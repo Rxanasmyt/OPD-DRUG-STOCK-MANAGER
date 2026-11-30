@@ -117,7 +117,22 @@ export function urgencyLevel(coverDays) {
   return { n: 3, label: 'เร่งด่วน', sub: 'หมดใน 4–7 วัน', ink: '#9A5B00', bg: '#FFF8C4', dot: '🟡' };
 }
 
-export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(), horizonDays = 7, usageStatsRecomputedAt = null }) {
+// Which drug categories the LINE stock alert covers. Chosen by an admin in the app (หน้าตั้งค่า → meta/settings.lineNotifyCategories); ids are the
+// same as Med.reqCategory (src/data/reqCategories.ts) plus 'none' for drugs whose category is not set yet. null / empty / unknown = every category.
+export const NOTIFY_CATEGORY_LABELS = { tab: 'ยาเม็ด', liquid: 'ยาน้ำ', injection: 'ยาฉีด', external: 'ยาใช้ภายนอก', none: 'ยังไม่ระบุหมวด' };
+export function normalizeNotifyCategories(raw) {
+  if (!Array.isArray(raw)) return null;
+  const ids = [...new Set(raw.filter((x) => typeof x === 'string' && Object.prototype.hasOwnProperty.call(NOTIFY_CATEGORY_LABELS, x)))];
+  return ids.length && ids.length < Object.keys(NOTIFY_CATEGORY_LABELS).length ? ids : null; // all five selected = no filter
+}
+export function filterMedsByCategories(meds, raw) {
+  const ids = normalizeNotifyCategories(raw);
+  if (!ids) return { meds, scope: '' };
+  const set = new Set(ids);
+  return { meds: meds.filter((m) => set.has(Object.prototype.hasOwnProperty.call(NOTIFY_CATEGORY_LABELS, m.reqCategory) ? m.reqCategory : 'none')), scope: ids.map((i) => NOTIFY_CATEGORY_LABELS[i]).join(' · ') };
+}
+
+export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(), horizonDays = 7, usageStatsRecomputedAt = null, scope = '' }) {
   const active = meds.filter((m) => m.active);
   const byId = new Map(active.map((m) => [m.id, m]));
   const subByMed = new Map();
@@ -178,7 +193,7 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
   const belowSubPar = placed.belowSubPar.sort((a, b) => hadFirst(a, b) || (a.cur / (a.ref || 1)) - (b.cur / (b.ref || 1)));
   // The emergency list is only as good as used30/usedPrev30, which a daily job refreshes. If that job stopped, say so on the message.
   const usageStaleDays = typeof usageStatsRecomputedAt === 'number' ? Math.floor((now - usageStatsRecomputedAt) / DAY_MS) : null;
-  return { usageStaleDays, emergency, horizonDays, belowMin: belowMinShown, belowSubPar, zeroFloor, expiring, expiryWarnDays, empty: !emergency.length && !belowMinShown.length && !belowSubPar.length && !zeroFloor.length && !expiring.length };
+  return { scope, usageStaleDays, emergency, horizonDays, belowMin: belowMinShown, belowSubPar, zeroFloor, expiring, expiryWarnDays, empty: !emergency.length && !belowMinShown.length && !belowSubPar.length && !zeroFloor.length && !expiring.length };
 }
 
 const SECTIONS = [
@@ -196,7 +211,7 @@ export function dateLabelBkk(now = Date.now()) {
 
 /** Plain-text version (LINE OA broadcast + dry-run printout). */
 export function buildText(report, dateLabel) {
-  let text = `📋 แจ้งเตือนสต็อกยา รพ.กรงปินัง\n${dateLabel}`;
+  let text = `📋 แจ้งเตือนสต็อกยา รพ.กรงปินัง\n${dateLabel}` + (report.scope ? `\nเฉพาะหมวด: ${report.scope}` : '');
   for (const sec of SECTIONS) {
     const rows = report[sec.key];
     if (!rows.length) continue;
@@ -258,6 +273,7 @@ function summaryBubble(report, dateLabel) {
     ] },
     body: { type: 'box', layout: 'vertical', paddingAll: '14px', spacing: 'md', contents: [
       { type: 'text', text: `พบ ${total} รายการที่ควรดำเนินการ`, size: 'sm', weight: 'bold', color: '#12211A' },
+      ...(report.scope ? [{ type: 'text', text: `เฉพาะหมวด: ${report.scope}`, size: 'xs', color: '#007371', weight: 'bold', wrap: true }] : []),
       ...(report.emergency.length ? [{ type: 'box', layout: 'horizontal', contents: [tile('emergency')] }, ...levelStrip(report)] : []),
       { type: 'box', layout: 'horizontal', spacing: 'md', contents: [tile('belowMin'), tile('zeroFloor')] },
       { type: 'box', layout: 'horizontal', spacing: 'md', contents: [tile('belowSubPar'), tile('expiring')] },
@@ -398,9 +414,11 @@ export async function main() {
       db.collection('lots').where('qty', '>', 0).get(),
       db.doc('meta/settings').get().catch(() => null),
     ]);
-    const meds = medSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const allMeds = medSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const lots = lotSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const settings = settingsSnap && typeof settingsSnap.data === 'function' ? (settingsSnap.data() || {}) : {};
+    const { meds, scope } = filterMedsByCategories(allMeds, settings.lineNotifyCategories);
+    if (scope) console.log('Category filter: ' + scope + ' (' + meds.length + '/' + allMeds.length + ' meds)');
     const expiryWarnDays = typeof settings.expiryWarnDays === 'number' ? settings.expiryWarnDays : 30;
 
     // Days until the next regular warehouse delivery: NEXT_DELIVERY_DATE (YYYY-MM-DD, set as a repo variable) when given and in the
@@ -411,7 +429,7 @@ export async function main() {
       const diff = Math.ceil((Date.parse(nd + 'T00:00:00+07:00') - Date.now()) / DAY_MS);
       if (diff > 0) horizonDays = diff;
     }
-    const report = buildReport({ meds, lots, expiryWarnDays, horizonDays, usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });
+    const report = buildReport({ meds, lots, scope, expiryWarnDays, horizonDays, usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });
     if (report.empty) {
       console.log('Nothing below par today — skipping notification (no alert fatigue for a clean day).');
       if (!dryRun) await stampRun(db, 'stock', 'nothing');

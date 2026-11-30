@@ -5,6 +5,10 @@ import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY 
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
 import { WEEKDAY_NAME, WEEKDAY_CLINICS } from '../data/clinics';
+import { REQ_CATEGORIES } from '../data/reqCategories';
+
+// Categories the LINE stock alert can cover: the 4 requisition categories + drugs with no category set yet.
+const NOTIFY_CAT_OPTIONS: { id: string; label: string }[] = [...REQ_CATEGORIES, { id: 'none', label: '❔ ยังไม่ระบุหมวด' }];
 
 export default function SettingsScreen() {
   const {
@@ -39,6 +43,12 @@ export default function SettingsScreen() {
   useEffect(() => setFloorDraft(String(state.parFloorCoverDays)), [state.parFloorCoverDays]);
   useEffect(() => setSubDraft(String(state.parSubCoverDays)), [state.parSubCoverDays]);
   useEffect(() => setIdleDraft(String(state.idleLogoutMinutes)), [state.idleLogoutMinutes]);
+  // LINE stock alert categories (admin). null in state = every category; the draft always holds an explicit list.
+  const allNotifyIds = NOTIFY_CAT_OPTIONS.map((o) => o.id);
+  const savedNotifyIds = state.lineNotifyCategories && state.lineNotifyCategories.length ? state.lineNotifyCategories : allNotifyIds;
+  const [notifyDraft, setNotifyDraft] = useState<string[]>(savedNotifyIds);
+  useEffect(() => setNotifyDraft(savedNotifyIds), [state.lineNotifyCategories]); // eslint-disable-line react-hooks/exhaustive-deps
+  const notifyDirty = notifyDraft.length !== savedNotifyIds.length || notifyDraft.some((x) => !savedNotifyIds.includes(x));
   const warnDirty = warnDraft !== '' && parseIntSafe(warnDraft) !== state.expiryWarnDays;
   const coverDirty = (floorDraft !== '' && parseIntSafe(floorDraft) !== state.parFloorCoverDays)
     || (subDraft !== '' && parseIntSafe(subDraft) !== state.parSubCoverDays);
@@ -201,6 +211,46 @@ export default function SettingsScreen() {
           </div>
         ) : (
           <StatusDot color={state.requireHadScan ? 'var(--green)' : 'var(--muted)'}>{state.requireHadScan ? 'เปิดอยู่' : 'ปิดอยู่'}</StatusDot>
+        )}
+      </div>
+
+      {/* Real-world request: "การแจ้งเตือนสต็อกยา อยากให้เลือกเป็นหมวดหมู่ได้ เช่น ยากิน ยาฉีด" — which drug categories the scheduled LINE stock
+          alert (scripts/notify-low-stock.mjs) covers. Shared hospital-wide (meta/settings.lineNotifyCategories), admin-edited; all selected = no filter. */}
+      <div className="card" style={{ padding: 13, marginBottom: 13 }} data-testid="notify-categories-card">
+        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>หมวดยาที่แจ้งเตือนสต็อกทาง LINE</div>
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
+          เลือกหมวดที่ต้องการให้ข้อความแจ้งเตือนสต็อกประจำวัน (เข้ากลุ่ม LINE) รวมไว้ — เลือกทุกหมวดเพื่อแจ้งทั้งหมด หมวดที่ไม่เลือกจะไม่ถูกนับในข้อความเลย (ทั้งยาต่ำกว่า Min/par, ยอด 0, เบิกฉุกเฉิน และใกล้หมดอายุ) ใช้ตั้งแต่รอบแจ้งเตือนถัดไป
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          {NOTIFY_CAT_OPTIONS.map((o) => {
+            const on = notifyDraft.includes(o.id);
+            return (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={on}
+                disabled={!canEdit}
+                onClick={() => setNotifyDraft((d) => (d.includes(o.id) ? d.filter((x) => x !== o.id) : [...d, o.id]))}
+                style={{ border: '1px solid ' + (on ? 'var(--green)' : 'var(--border)'), background: on ? 'var(--green-soft, var(--bg-card))' : 'var(--bg-card)', color: 'var(--ink)', padding: '9px 13px', borderRadius: 20, fontSize: 13, fontWeight: on ? 700 : 500, minHeight: 44, whiteSpace: 'nowrap' }}
+              >
+                {on ? '✓ ' : ''}{o.label}
+              </button>
+            );
+          })}
+        </div>
+        {canEdit ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="muted" style={{ fontSize: 12 }}>{notifyDraft.length === 0 ? 'ต้องเลือกอย่างน้อย 1 หมวด' : notifyDraft.length === allNotifyIds.length ? 'แจ้งทุกหมวด' : 'แจ้งเฉพาะ ' + notifyDraft.length + ' หมวดที่เลือก'}</span>
+            <button
+              onClick={() => updateGlobalSettings({ lineNotifyCategories: notifyDraft.length === allNotifyIds.length ? null : notifyDraft })}
+              disabled={!notifyDirty || notifyDraft.length === 0}
+              style={{ marginLeft: 'auto', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44, opacity: !notifyDirty || notifyDraft.length === 0 ? 0.5 : 1 }}
+            >
+              บันทึก
+            </button>
+          </div>
+        ) : (
+          <div className="muted" style={{ fontSize: 12 }}>แก้ไขได้เฉพาะแอดมิน</div>
         )}
       </div>
 

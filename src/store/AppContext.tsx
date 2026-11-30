@@ -405,6 +405,7 @@ function freshState(): AppState {
     // ready, and back on once they are, same self-service pattern as every other global setting
     // here (see updateGlobalSettings/SettingsScreen.tsx).
     requireHadScan: true,
+    lineNotifyCategories: null,
     hosxpIgnoredNames: [],
 
     confirmDialog: null,
@@ -615,7 +616,7 @@ export interface AppCtx {
    * signal — see its own doc comment at the implementation. */
   clearMedPeakDay: (medId: MedId) => void;
   ignoreHosxpName: (fileText: string, ignore: boolean) => Promise<void>;
-  updateGlobalSettings: (patch: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean }>) => void;
+  updateGlobalSettings: (patch: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: string[] | null }>) => void;
 
   // meds (formulary) management
   // Bug fix (flow friction): returns whether the add actually succeeded — MedsScreen's "add
@@ -1629,13 +1630,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // already has sane defaults, so a snapshot with no data simply leaves them as-is.
       subscribeSettings((snap) => {
         if (!snap.exists()) return;
-        const d = snap.data() as Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; hosxpIgnoredNames: unknown; usageStatsRecomputedAt: number; latestVersion: string; effectiveLeadTimeDays: number }>;
+        const d = snap.data() as Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: unknown; hosxpIgnoredNames: unknown; usageStatsRecomputedAt: number; latestVersion: string; effectiveLeadTimeDays: number }>;
         patch((st) => ({
           expiryWarnDays: typeof d.expiryWarnDays === 'number' ? d.expiryWarnDays : st.expiryWarnDays,
           parFloorCoverDays: typeof d.parFloorCoverDays === 'number' ? d.parFloorCoverDays : st.parFloorCoverDays,
           parSubCoverDays: typeof d.parSubCoverDays === 'number' ? d.parSubCoverDays : st.parSubCoverDays,
           idleLogoutMinutes: typeof d.idleLogoutMinutes === 'number' ? d.idleLogoutMinutes : st.idleLogoutMinutes,
           requireHadScan: typeof d.requireHadScan === 'boolean' ? d.requireHadScan : st.requireHadScan,
+          lineNotifyCategories: d.lineNotifyCategories === null ? null : Array.isArray(d.lineNotifyCategories) ? d.lineNotifyCategories.filter((x): x is string => typeof x === 'string') : st.lineNotifyCategories,
           hosxpIgnoredNames: Array.isArray(d.hosxpIgnoredNames) ? d.hosxpIgnoredNames.filter((x): x is string => typeof x === 'string') : st.hosxpIgnoredNames,
           // Real-world request: "used30 ไม่มีการคำนวณใหม่อัตโนมัติ...ไม่มีสัญญาณเตือนว่าข้อมูลเก่า
           // แค่ไหนแล้ว" — written by recomputeUsageStats() (this file) and by the scheduled
@@ -4991,7 +4993,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }, [state.role, state.hosxpIgnoredNames, toast, toastErr, logAudit]);
 
-  const updateGlobalSettings = useCallback(async (patchFields: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean }>) => {
+  const updateGlobalSettings = useCallback(async (patchFields: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: string[] | null }>) => {
     if (!canEditMeds) return;
     // Bug fix (data integrity): parFloorCoverDays/parSubCoverDays feed suggestPar()'s
     // `roundStep(daily * coverDays * volatility)` for the WHOLE shared formulary (this is
