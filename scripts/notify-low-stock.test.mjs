@@ -385,3 +385,49 @@ describe('notify-low-stock — shelf location and health stamp', () => {
     vi.unstubAllGlobals(); delete globalThis.__stamps;
   });
 });
+
+describe('category filter (admin picks e.g. เม็ด + ฉีด in the app)', () => {
+  const med = (id, reqCategory, floor = 0) => ({ id, name: id, unit: 'หน่วย', active: true, floor, floorMin: 10, parFloor: 20, reqCategory });
+  const meds = [med('tab1', 'tab'), med('inj1', 'injection'), med('liq1', 'liquid'), med('ext1', 'external'), med('none1', undefined)];
+  it('null / empty / unknown / all five = no filter and no scope line', async () => {
+    const { filterMedsByCategories } = await import('./notify-low-stock.mjs');
+    for (const raw of [null, undefined, [], ['x'], 'tab', ['tab', 'liquid', 'injection', 'external', 'none']]) {
+      const r = filterMedsByCategories(meds, raw);
+      expect(r.meds).toHaveLength(5); expect(r.scope).toBe('');
+    }
+  });
+  it('keeps only the chosen categories; "none" covers drugs without a category', async () => {
+    const { filterMedsByCategories } = await import('./notify-low-stock.mjs');
+    expect(filterMedsByCategories(meds, ['tab', 'injection']).meds.map((m) => m.id)).toEqual(['tab1', 'inj1']);
+    expect(filterMedsByCategories(meds, ['none']).meds.map((m) => m.id)).toEqual(['none1']);
+    expect(filterMedsByCategories(meds, ['tab', 'injection']).scope).toBe('ยาเม็ด · ยาฉีด');
+  });
+  it('the message says which categories it covers, and drugs of other categories are not counted', async () => {
+    const { filterMedsByCategories, buildReport, buildText, buildFlex } = await import('./notify-low-stock.mjs');
+    const { meds: picked, scope } = filterMedsByCategories(meds, ['injection']);
+    const report = buildReport({ meds: picked, lots: [], scope, now: Date.parse('2026-11-30T03:00:00Z') });
+    expect(report.zeroFloor.map((r) => r.name)).toEqual(['inj1']);
+    expect(buildText(report, '30 พ.ย.')).toContain('เฉพาะหมวด: ยาฉีด');
+    expect(JSON.stringify(buildFlex(report, '30 พ.ย.'))).toContain('เฉพาะหมวด: ยาฉีด');
+    const all = buildReport({ meds, lots: [], now: Date.parse('2026-11-30T03:00:00Z') });
+    expect(buildText(all, '30 พ.ย.')).not.toContain('เฉพาะหมวด');
+  });
+});
+
+describe('per-category cards', () => {
+  const NOW = Date.parse('2026-11-30T03:00:00Z');
+  const m = (id, reqCategory, floor = 0) => ({ id, name: 'ยา ' + id, unit: 'หน่วย', active: true, floor, floorMin: 10, parFloor: 20, reqCategory });
+  it('groups each flagged drug once under its category (none = no category set)', () => {
+    const report = buildReport({ meds: [m('a', 'tab'), m('b', 'injection'), m('c', 'injection'), m('d', undefined)], lots: [], now: NOW });
+    expect(Object.keys(report.byCategory).sort()).toEqual(['injection', 'none', 'tab']);
+    expect(report.byCategory.injection).toHaveLength(2);
+    const total = Object.values(report.byCategory).reduce((a, v) => a + v.length, 0);
+    expect(total).toBe(4);
+  });
+  it('adds one card per category when 2+ categories are flagged, none when only one', () => {
+    const two = buildFlex(buildReport({ meds: [m('a', 'tab'), m('b', 'injection')], lots: [], now: NOW }), 'x').contents.contents;
+    const one = buildFlex(buildReport({ meds: [m('a', 'tab'), m('b', 'tab')], lots: [], now: NOW }), 'x').contents.contents;
+    expect(two.length - one.length).toBe(2); // 2 category cards on top of the same alert-type cards
+    expect(JSON.stringify(one)).not.toContain('แยกตามหมวด:');
+  });
+});

@@ -1109,6 +1109,9 @@ export interface AppState {
   // transfer. Shared hospital-wide setting like expiryWarnDays above (meta/settings) — see
   // updateGlobalSettings/SettingsScreen.tsx.
   requireHadScan: boolean;
+  // Which drug categories the scheduled LINE stock alert (scripts/notify-low-stock.mjs) covers — Med.reqCategory ids plus 'none' (no category set).
+  // null = every category. Shared hospital-wide setting (meta/settings), edited by an admin in หน้าตั้งค่า.
+  lineNotifyCategories: string[] | null;
   // HOSxP file names the admin marked "ไม่ตามสต็อก — ข้ามทุกวัน" (normalised keys, meta/settings.hosxpIgnoredNames). Only consulted for
   // rows that match NO med, so it can never hide a drug the app does track.
   hosxpIgnoredNames: string[];
