@@ -12,6 +12,14 @@ on:
     - cron: '30 8 * * 1-5' # starts 15:30 Asia/Bangkok Mon–Fri (= 08:30 UTC); sends at exactly 16:00 ONLY if still not done (round 2)
   workflow_dispatch:
     inputs:
+      round:
+        description: 'รอบการเตือน: 1 = 15:00, 2 = 16:00 (ใช้กับตัวกระตุ้นภายนอก)'
+        required: false
+        default: '1'
+      target_time:
+        description: 'สำหรับตัวกระตุ้นภายนอก (cron-job.org): เวลาเป้าหมาย HH:MM เวลาไทย เช่น 08:30 — งานจะรอส่งตรงเวลา (เว้นว่าง = ส่งทันที)'
+        required: false
+        default: ''
       dry_run:
         description: 'ทดสอบ: ตรวจและพิมพ์ผลใน log แต่ไม่ส่งเข้า LINE'
         type: boolean
@@ -30,8 +38,8 @@ jobs:
       - run: npm ci
       - run: node scripts/notify-hosxp-missing.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
-          TARGET_TIME_BKK: ${{ github.event_name == 'schedule' && (github.event.schedule == '30 8 * * 1-5' && '16:00' || '15:00') || '' }}
-          REMINDER_ROUND: ${{ github.event.schedule == '30 8 * * 1-5' && '2' || '1' }}
+          TARGET_TIME_BKK: ${{ github.event_name == 'schedule' && (github.event.schedule == '30 8 * * 1-5' && '16:00' || '15:00') || inputs.target_time }}
+          REMINDER_ROUND: ${{ github.event_name == 'schedule' && (github.event.schedule == '30 8 * * 1-5' && '2' || '1') || inputs.round || '1' }}
           FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
           MOPH_NOTIFY_CLIENT_KEY: ${{ secrets.MOPH_NOTIFY_CLIENT_KEY }}
           MOPH_NOTIFY_SECRET_KEY: ${{ secrets.MOPH_NOTIFY_SECRET_KEY }}

@@ -22,7 +22,7 @@
 
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { mophNotify, waitUntilBangkokTime, stampRun } from './moph-notify.mjs';
+import { mophNotify, waitUntilBangkokTime, stampRun, alreadySentToday } from './moph-notify.mjs';
 
 const APP_URL = 'https://rxanasmyt.github.io/OPD-DRUG-STOCK-MANAGER/';
 const MAX_ROWS_PER_SECTION = 15; // keeps the broadcast readable — the app itself has the full list
@@ -388,6 +388,7 @@ export async function main() {
   if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   initializeApp({ credential: cert(JSON.parse(keyJson)) });
   const db = getFirestore();
+  if (process.env.TARGET_TIME_BKK && !dryRun && await alreadySentToday(db, 'stock')) { console.log('Already sent today (another trigger ran first) — nothing to do.'); return; }
 
   try {
     // Only lots with qty > 0 are read (server-side filter) — `lots` never deletes spent lots, so an unfiltered read grows forever.

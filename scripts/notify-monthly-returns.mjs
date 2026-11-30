@@ -7,7 +7,7 @@
 //   FIREBASE_SERVICE_ACCOUNT_KEY=... MOPH_NOTIFY_CLIENT_KEY=... MOPH_NOTIFY_SECRET_KEY=... node scripts/notify-monthly-returns.mjs [--dry-run] [--month=2026-10]
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { APP_URL, sendIfConfigured, waitUntilBangkokTime, stampRun } from './moph-notify.mjs';
+import { APP_URL, sendIfConfigured, waitUntilBangkokTime, stampRun, alreadySentToday } from './moph-notify.mjs';
 
 // ---- copies of the app's constants (src/utils/returnReasons.ts, src/data/categories.ts) --------------------------------------
 export const REVERSAL_PREFIX = '↩ ยกเลิกรายการคืน · ';
@@ -421,6 +421,7 @@ export async function main() {
   if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   initializeApp({ credential: cert(JSON.parse(keyJson)) });
   const db = getFirestore();
+  if (process.env.TARGET_TIME_BKK && !dryRun && await alreadySentToday(db, 'monthly')) { console.log('Already sent today (another trigger ran first) — nothing to do.'); return; }
   const from = monthRange(shiftMonth(month, -12)).from; const to = monthRange(month).to; // 13 months: trend + previous month + same month last year
   try {
     // `date` is a single-field range (+ orderBy on the same field) — no composite index. ~13 months of returns, once a month.
