@@ -144,7 +144,7 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
     // The "ปรับยอด (นับสต็อก)" placeholder lot has no real expiry (set ~100 years out) — never worth an expiry alert.
     if (!m || typeof l.exp !== 'number' || l.exp > now + 50 * 365 * DAY_MS) continue;
     const days = daysUntilBkk(l.exp, now);
-    if (days < expiryWarnDays) expiring.push({ name: m.name, unit: m.unit, bin: binOf(m), lotNo: l.lotNo, qty: l.qty, days });
+    if (days < expiryWarnDays) expiring.push({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), lotNo: l.lotNo, qty: l.qty, days });
   }
   expiring.sort((a, b) => a.days - b.days);
   const subQty = (id) => subByMed.get(id) || 0;
@@ -193,7 +193,14 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
   const belowSubPar = placed.belowSubPar.sort((a, b) => hadFirst(a, b) || (a.cur / (a.ref || 1)) - (b.cur / (b.ref || 1)));
   // The emergency list is only as good as used30/usedPrev30, which a daily job refreshes. If that job stopped, say so on the message.
   const usageStaleDays = typeof usageStatsRecomputedAt === 'number' ? Math.floor((now - usageStatsRecomputedAt) / DAY_MS) : null;
-  return { scope, usageStaleDays, emergency, horizonDays, belowMin: belowMinShown, belowSubPar, zeroFloor, expiring, expiryWarnDays, empty: !emergency.length && !belowMinShown.length && !belowSubPar.length && !zeroFloor.length && !expiring.length };
+  // The same flagged drugs, regrouped by category (one LINE card per category): each drug once, most urgent reason first.
+  const byCategory = {};
+  const catOfMed = (id) => { const c = byId.get(id)?.reqCategory; return Object.prototype.hasOwnProperty.call(NOTIFY_CATEGORY_LABELS, c) ? c : 'none'; };
+  const lists = { emergency, zeroFloor, belowMin: belowMinShown, belowSubPar, expiring };
+  for (const key of ['emergency', 'zeroFloor', 'belowMin', 'belowSubPar', 'expiring']) {
+    for (const r of lists[key]) (byCategory[catOfMed(r.id)] ||= []).push({ key, row: r });
+  }
+  return { scope, byCategory, usageStaleDays, emergency, horizonDays, belowMin: belowMinShown, belowSubPar, zeroFloor, expiring, expiryWarnDays, empty: !emergency.length && !belowMinShown.length && !belowSubPar.length && !zeroFloor.length && !expiring.length };
 }
 
 const SECTIONS = [
@@ -273,12 +280,13 @@ function summaryBubble(report, dateLabel) {
     ] },
     body: { type: 'box', layout: 'vertical', paddingAll: '14px', spacing: 'md', contents: [
       { type: 'text', text: `พบ ${total} รายการที่ควรดำเนินการ`, size: 'sm', weight: 'bold', color: '#12211A' },
+      ...(catsWithItems(report).length >= 2 ? [{ type: 'text', text: 'แยกตามหมวด: ' + catsWithItems(report).map((c) => `${CAT_THEME[c].icon} ${NOTIFY_CATEGORY_LABELS[c].replace(/^ยา/, '')} ${report.byCategory[c].length}`).join(' · '), size: 'xs', color: '#455A64', weight: 'bold', wrap: true }] : []),
       ...(report.scope ? [{ type: 'text', text: `เฉพาะหมวด: ${report.scope}`, size: 'xs', color: '#007371', weight: 'bold', wrap: true }] : []),
       ...(report.emergency.length ? [{ type: 'box', layout: 'horizontal', contents: [tile('emergency')] }, ...levelStrip(report)] : []),
       { type: 'box', layout: 'horizontal', spacing: 'md', contents: [tile('belowMin'), tile('zeroFloor')] },
       { type: 'box', layout: 'horizontal', spacing: 'md', contents: [tile('belowSubPar'), tile('expiring')] },
       ...(report.usageStaleDays != null && report.usageStaleDays > 3 ? [{ type: 'text', text: `⚠️ ข้อมูลอัตราการใช้ยาไม่ได้อัปเดตมา ${report.usageStaleDays} วัน — “เบิกฉุกเฉิน” อาจคลาดเคลื่อน`, size: 'xxs', color: '#C62828', weight: 'bold', wrap: true }] : []),
-      { type: 'text', text: 'ปัดการ์ดไปทางซ้ายเพื่อดูรายชื่อยาในแต่ละหมวด', size: 'xxs', color: '#8A918B', wrap: true },
+      { type: 'text', text: 'ปัดการ์ดไปทางซ้าย: ดูตามประเภทการแจ้งเตือน แล้วต่อด้วยการ์ดแยกตามหมวดยา', size: 'xxs', color: '#8A918B', wrap: true },
     ] },
     footer: { type: 'box', layout: 'vertical', contents: [
       { type: 'button', style: 'primary', color: '#007371', height: 'sm', action: { type: 'uri', label: 'เปิดแอปสต็อกยา', uri: APP_URL } },
@@ -370,12 +378,57 @@ function sectionBubble(sec, report, rowsPerCard = ROWS_PER_CARD) {
   };
 }
 
-/** Flex carousel for MOPH Notify: summary card + one coloured card per non-empty alert type. */
+const CAT_THEME = {
+  tab: { icon: '💊', c1: '#26A69A', c2: '#00695C' },
+  liquid: { icon: '🧪', c1: '#42A5F5', c2: '#0D47A1' },
+  injection: { icon: '💉', c1: '#AB47BC', c2: '#4A148C' },
+  external: { icon: '🧴', c1: '#FFA726', c2: '#BF360C' },
+  none: { icon: '❔', c1: '#90A4AE', c2: '#455A64' },
+};
+const CAT_ORDER = ['tab', 'liquid', 'injection', 'external', 'none'];
+const SEC_ICON = { emergency: '🚨', zeroFloor: '0️⃣', belowMin: '🔴', belowSubPar: '🟡', expiring: '⏳' };
+const catsWithItems = (report) => CAT_ORDER.filter((c) => (report.byCategory?.[c] || []).length);
+
+/** One compact card per drug category: every flagged drug of that category (all alert types together, most urgent first). */
+function categoryBubble(catId, report, rowsPerCard) {
+  const t = CAT_THEME[catId]; const entries = report.byCategory[catId];
+  const shown = entries.slice(0, rowsPerCard);
+  const body = shown.map(({ key, row }) => {
+    const sec = SECTIONS.find((x) => x.key === key);
+    const status = key === 'emergency' ? `${row.level.label} · เหลือ ~${row.cover} วัน` : key === 'zeroFloor' ? 'ยอด 0' : key === 'expiring' ? sec.fmt(row).replace(/^lot \S+ · /, '') : `${sec.title.split(' — ')[0]} ${nf(row.cur)}/${nf(row.ref)}`;
+    return { type: 'box', layout: 'horizontal', spacing: 'sm', margin: 'sm', contents: [
+      { type: 'text', text: SEC_ICON[key], size: 'sm', flex: 0 },
+      { type: 'box', layout: 'vertical', flex: 1, contents: [
+        { type: 'text', text: (row.had ? '⚠ ' : '') + row.name, size: 'sm', weight: 'bold', wrap: true, color: '#12211A' },
+        { type: 'text', text: status + (row.bin ? ' · 📍' + row.bin : ''), size: 'xxs', color: '#607D8B', wrap: true },
+      ] },
+    ] };
+  });
+  if (entries.length > shown.length) body.push({ type: 'text', text: `…และอีก ${entries.length - shown.length} รายการ — ดูทั้งหมดในแอป`, size: 'xs', color: '#8A918B', margin: 'md', wrap: true });
+  return {
+    type: 'bubble', size: 'mega',
+    header: { type: 'box', layout: 'horizontal', paddingAll: '14px', background: grad(t.c1, t.c2), contents: [
+      { type: 'text', text: t.icon, size: 'xxl', flex: 0, gravity: 'center' },
+      { type: 'box', layout: 'vertical', margin: 'md', flex: 1, contents: [
+        { type: 'text', text: `${NOTIFY_CATEGORY_LABELS[catId]} · ${entries.length} รายการ`, color: '#FFFFFF', weight: 'bold', size: 'md', wrap: true },
+        { type: 'text', text: 'หมวดนี้ทั้งหมดในที่เดียว · เรียงตามความเร่งด่วน', color: '#FFFFFFD9', size: 'xs', wrap: true },
+      ] },
+    ] },
+    body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: body },
+    footer: { type: 'box', layout: 'vertical', contents: [
+      { type: 'button', style: 'link', height: 'sm', action: { type: 'uri', label: 'เปิดแอปสต็อกยา', uri: APP_URL } },
+    ] },
+  };
+}
+
+/** Flex carousel for MOPH Notify: summary card + one coloured card per non-empty alert type + (when 2+ categories are involved) one card per drug category. */
 export function buildFlex(report, dateLabel) {
   const counts = SECTIONS.map((s) => report[s.key].length ? `${s.icon}${report[s.key].length}` : '').filter(Boolean).join(' ');
-  const make = (rowsPerCard) => {
+  const cats = catsWithItems(report);
+  const make = (rowsPerCard, withCats = cats.length >= 2) => {
     const bubbles = [summaryBubble(report, dateLabel)];
     for (const sec of SECTIONS) if (report[sec.key].length) bubbles.push(sectionBubble(sec, report, rowsPerCard));
+    if (withCats) for (const c of cats) bubbles.push(categoryBubble(c, report, Math.min(rowsPerCard, 8)));
     return {
       type: 'flex',
       altText: `แจ้งเตือนสต็อกยา ${dateLabel} ${counts}`.slice(0, 400),
@@ -386,6 +439,8 @@ export function buildFlex(report, dateLabel) {
   // a busy day could exceed it and the whole message would be rejected — so shrink rows per card until it fits.
   let flex = make(ROWS_PER_CARD);
   for (let rows = ROWS_PER_CARD - 1; rows >= 2 && JSON.stringify(flex).length > FLEX_MAX_BYTES; rows--) flex = make(rows);
+  // Still too big: the per-category cards are the optional, repeated view — drop them rather than lose the alert cards.
+  if (JSON.stringify(flex).length > FLEX_MAX_BYTES && cats.length >= 2) flex = make(2, false);
   return flex;
 }
 

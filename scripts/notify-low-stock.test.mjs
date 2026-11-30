@@ -413,3 +413,21 @@ describe('category filter (admin picks e.g. เม็ด + ฉีด in the app)
     expect(buildText(all, '30 พ.ย.')).not.toContain('เฉพาะหมวด');
   });
 });
+
+describe('per-category cards', () => {
+  const NOW = Date.parse('2026-11-30T03:00:00Z');
+  const m = (id, reqCategory, floor = 0) => ({ id, name: 'ยา ' + id, unit: 'หน่วย', active: true, floor, floorMin: 10, parFloor: 20, reqCategory });
+  it('groups each flagged drug once under its category (none = no category set)', () => {
+    const report = buildReport({ meds: [m('a', 'tab'), m('b', 'injection'), m('c', 'injection'), m('d', undefined)], lots: [], now: NOW });
+    expect(Object.keys(report.byCategory).sort()).toEqual(['injection', 'none', 'tab']);
+    expect(report.byCategory.injection).toHaveLength(2);
+    const total = Object.values(report.byCategory).reduce((a, v) => a + v.length, 0);
+    expect(total).toBe(4);
+  });
+  it('adds one card per category when 2+ categories are flagged, none when only one', () => {
+    const two = buildFlex(buildReport({ meds: [m('a', 'tab'), m('b', 'injection')], lots: [], now: NOW }), 'x').contents.contents;
+    const one = buildFlex(buildReport({ meds: [m('a', 'tab'), m('b', 'tab')], lots: [], now: NOW }), 'x').contents.contents;
+    expect(two.length - one.length).toBe(2); // 2 category cards on top of the same alert-type cards
+    expect(JSON.stringify(one)).not.toContain('แยกตามหมวด:');
+  });
+});

@@ -86,6 +86,16 @@ describe('Flex messages obey LINE rules', () => {
   it('daily stock alert (all sections present)', () => {
     expect(flexMessage(buildFlex(buildReport({ meds, lots, now: NOW, usageStatsRecomputedAt: NOW - 9 * 86400000 }), 'x'), 'stock')).toEqual([]);
   });
+  it('daily stock alert with per-category cards (mixed categories, many drugs)', () => {
+    const cats = ['tab', 'liquid', 'injection', 'external', undefined];
+    const many = Array.from({ length: 60 }, (_, i) => ({ ...base, id: 'c' + i, name: 'ยาทดสอบหมวดยาตัวที่ ' + i + ' 500 mg/2 ml ยาวพอสมควร', floor: i % 3 === 0 ? 0 : 5, floorMin: 40, reqCategory: cats[i % 5], bin: 'A' + i }));
+    const report = buildReport({ meds: many, lots: [], now: NOW });
+    const m = buildFlex(report, 'x');
+    expect(flexMessage(m, 'stock-cats')).toEqual([]);
+    const titles = m.contents.contents.map((b) => JSON.stringify(b.header || ''));
+    expect(titles.some((t) => t.includes('ยาฉีด ·'))).toBe(true);
+    expect(JSON.stringify(m.contents.contents[0])).toContain('แยกตามหมวด:');
+  });
   it('monthly returns report (and the empty-month card)', () => {
     const records = [rec({ value: 500 }), rec({ category: 'cardio', reason: 'Non-compliance', value: 900 }), rec({ id: 'p', date: '2026-09-02', value: 100 }), rec({ reason: REVERSAL_PREFIX + 'ปรับเปลี่ยนการรักษา', note: '#zzz', value: 5 })];
     expect(flexMessage(buildMonthlyFlex(buildMonthlyReport({ records, month: '2026-10' })), 'monthly')).toEqual([]);
