@@ -178,3 +178,20 @@ describe('office hours (Mon–Fri 08:30–16:30 Bangkok)', () => {
     expect(isFirstWeekdayOfMonth(d('2027-08-03'))).toBe(false);
   });
 });
+
+describe('alreadySentToday (no double post when GitHub schedule and an external trigger both run)', () => {
+  const dbWith = (st) => ({ doc: () => ({ get: async () => ({ data: () => ({ hosxp: st, stock: st }) }) }) });
+  const at = (iso) => Date.parse(iso);
+  it('true only for a SENT stamp from the same Bangkok day (and same round when given)', async () => {
+    const { alreadySentToday } = await import('./moph-notify.mjs');
+    const now = at('2026-11-30T05:00:00Z'); // Mon 12:00 Bangkok
+    const sent = { result: 'sent', ranAt: at('2026-11-30T01:31:00Z'), round: 1 }; // 08:31 same day
+    expect(await alreadySentToday(dbWith(sent), 'stock', { now })).toBe(true);
+    expect(await alreadySentToday(dbWith(sent), 'hosxp', { now, round: 1 })).toBe(true);
+    expect(await alreadySentToday(dbWith(sent), 'hosxp', { now, round: 2 })).toBe(false);
+    expect(await alreadySentToday(dbWith({ ...sent, ranAt: at('2026-11-29T05:00:00Z') }), 'stock', { now })).toBe(false); // yesterday
+    expect(await alreadySentToday(dbWith({ ...sent, result: 'nothing' }), 'stock', { now })).toBe(false);
+    expect(await alreadySentToday(dbWith({ ...sent, ranAt: at('2026-11-29T17:30:00Z') }), 'stock', { now })).toBe(true); // 00:30 Bangkok today = same Bangkok day
+    expect(await alreadySentToday({ doc: () => ({ get: async () => { throw new Error('x'); } }) }, 'stock', { now })).toBe(false);
+  });
+});

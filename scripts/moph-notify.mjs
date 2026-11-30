@@ -105,6 +105,17 @@ export async function waitUntilBangkokTime(hhmm, { now = () => Date.now(), sleep
   return { waited: ms, reason: 'waited' };
 }
 
+/** True when this notifier already SENT today (Bangkok date) — so a GitHub-scheduled fallback run and an external (cron-job.org) trigger never
+ * both post the same message. `round` (optional) must match too (HOSxP round 1 vs 2). Reads meta/notifyStatus; never throws (false on error). */
+export async function alreadySentToday(db, kind, { now = Date.now(), round = null } = {}) {
+  try {
+    const st = (await db.doc('meta/notifyStatus').get()).data()?.[kind];
+    if (!st || st.result !== 'sent' || !Number.isFinite(st.ranAt)) return false;
+    if (round != null && st.round !== round) return false;
+    return bkkStartOfDay(st.ranAt) === bkkStartOfDay(now);
+  } catch (e) { console.error('could not read notifyStatus:', e.message || e); return false; }
+}
+
 // ---- Run health stamps -------------------------------------------------------------------------------------------------------------
 // Each scheduled notifier records that it RAN (and how it ended) in meta/notifyStatus.<kind> via the Admin SDK (bypasses rules; the app may
 // read meta/*). The app warns an admin when a job has not run for days or its last run failed — otherwise a stopped scheduler, a revoked

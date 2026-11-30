@@ -7,7 +7,7 @@
 //   FIREBASE_SERVICE_ACCOUNT_KEY=... MOPH_NOTIFY_CLIENT_KEY=... MOPH_NOTIFY_SECRET_KEY=... node scripts/notify-hosxp-missing.mjs [--dry-run]
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { alertFlex, sendIfConfigured, waitUntilBangkokTime, stampRun, inOfficeHours } from './moph-notify.mjs';
+import { alertFlex, sendIfConfigured, waitUntilBangkokTime, stampRun, inOfficeHours, alreadySentToday } from './moph-notify.mjs';
 
 const BKK = 7 * 3600000;
 const bkkDay = (ms) => new Date(ms + BKK).toISOString().slice(0, 10);
@@ -76,6 +76,7 @@ export async function main() {
   if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   initializeApp({ credential: cert(JSON.parse(keyJson)) });
   const db = getFirestore();
+  if (process.env.TARGET_TIME_BKK && !dryRun && await alreadySentToday(db, 'hosxp', { round })) { console.log('This round was already sent today (another trigger ran first) — nothing to do.'); return; }
   try {
     const now = Date.now();
     const snap = await db.collection('txs').where('ts', '>=', bkkDayStart(now)).get();
