@@ -54,6 +54,20 @@ describe('ReturnsDashboardTab', () => {
     expect(fetchRecords.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('reload refetches once, and afterwards the cache works again (no refetch when going back to a period already loaded)', async () => {
+    const user = userEvent.setup();
+    const { fetchRecords } = setup();
+    await screen.findByTestId('dash-compare');
+    expect(fetchRecords).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByTestId('dash-reload'));
+    await waitFor(() => expect(fetchRecords).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByTestId('dash-kind-month')); // different span → one more fetch
+    await waitFor(() => expect(fetchRecords).toHaveBeenCalledTimes(3));
+    await user.click(screen.getByTestId('dash-kind-fy')); // back to the FY span, loaded before → served from cache
+    await waitFor(() => expect(screen.getByTestId('dash-title').textContent).toBe('ปีงบประมาณ 2570'));
+    expect(fetchRecords).toHaveBeenCalledTimes(3);
+  });
+
   it('shows a clear empty state for a period with no returns', async () => {
     const user = userEvent.setup();
     setup();
