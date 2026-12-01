@@ -49,6 +49,18 @@ describe('notify-hosxp-missing main()', () => {
     expect(f).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+  it('does not trust the covered range of a newest row that is a HOSxP reversal (ย้อนการตัดยอด) when counting outstanding days', async () => {
+    // The newest coveredTo row is a reversal: that range is cancelled, so the "ค้างตัดยอด N วันทำการ" count must be left out (uncertain), even though
+    // 2026-11-18 is old enough that — if trusted — it would escalate to several missing weekdays.
+    mockDb({ txs: [{ type: 'reconcile_hosxp', qty: 5, reportedQty: -5, reason: 'ย้อนการตัดยอด HOSxP', coveredFrom: '2026-11-18', coveredTo: '2026-11-18', ts: Date.parse('2026-11-18T05:00:00Z') }] });
+    const f = fetchOk(); vi.stubGlobal('fetch', f);
+    const { main } = await import('./notify-hosxp-missing.mjs');
+    await main();
+    expect(f).toHaveBeenCalledTimes(1);
+    const body = JSON.stringify(f.mock.calls[0]);
+    expect(body).not.toContain('ค้างตัดยอด');
+    vi.unstubAllGlobals();
+  });
   it('FAILS (red run) when a reminder is due but the MOPH keys are missing', async () => {
     delete process.env.MOPH_NOTIFY_CLIENT_KEY;
     mockDb({ txs: [] });
