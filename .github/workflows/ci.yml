@@ -12,9 +12,14 @@ on:
     branches: ['**']
   pull_request:
 
+# Least privilege: these jobs only read the repo (Firestore access is via the service-account secret, not GITHUB_TOKEN).
+permissions:
+  contents: read
+
 jobs:
   typecheck-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,6 +43,7 @@ jobs:
   # role limits, Infinity/negative guards, immutable lot fields. Fails the PR if a rules change opens a hole.
   firestore-rules:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

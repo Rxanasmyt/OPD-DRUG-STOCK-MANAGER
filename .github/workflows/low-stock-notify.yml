@@ -44,6 +44,10 @@ on:
         type: boolean
         default: false
 
+# Least privilege: these jobs only read the repo (Firestore access is via the service-account secret, not GITHUB_TOKEN).
+permissions:
+  contents: read
+
 jobs:
   notify:
     runs-on: ubuntu-latest
