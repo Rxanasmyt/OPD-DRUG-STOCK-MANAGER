@@ -22,9 +22,14 @@ on:
     - cron: '30 17 * * *' # 17:30 UTC = 00:30 Asia/Bangkok
   workflow_dispatch:
 
+# Least privilege: these jobs only read the repo (Firestore access is via the service-account secret, not GITHUB_TOKEN).
+permissions:
+  contents: read
+
 jobs:
   recompute:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
