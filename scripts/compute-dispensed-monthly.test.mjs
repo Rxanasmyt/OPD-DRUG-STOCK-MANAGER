@@ -2,27 +2,42 @@ import { describe, it, expect } from 'vitest';
 import { aggregateDispensed, monthsToCompute } from './compute-dispensed-monthly.mjs';
 
 const med = (id, o = {}) => ({ id, name: 'ยา ' + id, unit: 'เม็ด', category: 'pain', price: 2, ...o });
-const tx = (o) => ({ type: 'reconcile_hosxp', ts: Date.parse('2026-11-03T03:00:00Z'), name: 'ยา a', medId: 'a', qty: -30, reportedQty: -30, coveredFrom: '2026-11-02', coveredTo: '2026-11-02', ...o });
+// As the app writes them: a normal deduction has a NEGATIVE qty and no reportedQty (reportedQty > 0 only when a floor clamp understated qty);
+// a reversal has POSITIVE qty and a NEGATIVE reportedQty.
+const tx = (o) => ({ type: 'reconcile_hosxp', ts: Date.parse('2026-11-03T03:00:00Z'), name: 'ยา a', medId: 'a', qty: -30, coveredFrom: '2026-11-02', coveredTo: '2026-11-02', ...o });
 const NOW = Date.parse('2026-12-02T03:00:00Z'); // Dec 2: November is over
 
 describe('aggregateDispensed', () => {
   it('sums dispensed quantity per drug for the month; value = qty × price', () => {
-    const d = aggregateDispensed([tx({}), tx({ qty: -20, reportedQty: -20, coveredFrom: '2026-11-05', coveredTo: '2026-11-05' })], [med('a')], '2026-11', NOW);
+    const d = aggregateDispensed([tx({}), tx({ qty: -20, coveredFrom: '2026-11-05', coveredTo: '2026-11-05' })], [med('a')], '2026-11', NOW);
     expect(d.meds.a).toEqual({ name: 'ยา a', unit: 'เม็ด', category: 'pain', qty: 50, value: 100 });
   });
   it('a file covering several days is spread evenly and only the days INSIDE the month count (Mon file covering Sat–Mon across a month boundary)', () => {
     // covers 29 Nov – 2 Dec (4 days), 60 dispensed → 15/day; November gets 2 days = 30
-    const d = aggregateDispensed([tx({ qty: -60, reportedQty: -60, coveredFrom: '2026-11-29', coveredTo: '2026-12-02', ts: Date.parse('2026-12-02T03:00:00Z') })], [med('a')], '2026-11', NOW);
+    const d = aggregateDispensed([tx({ qty: -60, coveredFrom: '2026-11-29', coveredTo: '2026-12-02', ts: Date.parse('2026-12-02T03:00:00Z') })], [med('a')], '2026-11', NOW);
     expect(d.meds.a?.qty).toBe(30);
-    const dec = aggregateDispensed([tx({ qty: -60, reportedQty: -60, coveredFrom: '2026-11-29', coveredTo: '2026-12-02', ts: Date.parse('2026-12-02T03:00:00Z') })], [med('a')], '2026-12', NOW);
+    const dec = aggregateDispensed([tx({ qty: -60, coveredFrom: '2026-11-29', coveredTo: '2026-12-02', ts: Date.parse('2026-12-02T03:00:00Z') })], [med('a')], '2026-12', NOW);
     expect(dec.meds.a?.qty).toBe(30);
   });
   it('uses reportedQty (the real HOSxP amount) when the floor clamp understated qty', () => {
-    const d = aggregateDispensed([tx({ qty: -10, reportedQty: -40 })], [med('a')], '2026-11', NOW);
+    const d = aggregateDispensed([tx({ qty: -10, reportedQty: 40 })], [med('a')], '2026-11', NOW);
     expect(d.meds.a?.qty).toBe(40);
   });
+  it('a floor clamp (qty 0, reportedQty = the real HOSxP amount) still counts — it used to be skipped', () => {
+    const d = aggregateDispensed([tx({ qty: 0, reportedQty: 40 })], [med('a')], '2026-11', NOW);
+    expect(d.meds.a?.qty).toBe(40);
+  });
+  it('a cancelled reconcile (reversal: positive qty + NEGATIVE reportedQty) SUBTRACTS, never adds; it does not count as a covered day; the total never goes below 0', () => {
+    const orig = tx({ qty: -50, reportedQty: undefined, coveredFrom: '2026-11-04', coveredTo: '2026-11-04' });
+    const rev = tx({ qty: 50, reportedQty: -50, coveredFrom: '2026-11-04', coveredTo: '2026-11-04', ts: Date.parse('2026-11-05T03:00:00Z') });
+    const net = aggregateDispensed([orig, tx({ qty: -20, reportedQty: undefined, coveredFrom: '2026-11-09', coveredTo: '2026-11-09' }), rev], [med('a')], '2026-11', NOW);
+    expect(net.meds.a?.qty).toBe(20); // 50 + 20 − 50
+    const onlyRev = aggregateDispensed([rev], [med('a')], '2026-11', NOW);
+    expect(onlyRev.meds).toEqual({}); // would be −50 → dropped, not written as a negative
+    expect(onlyRev.coveredDays).toBe(0);
+  });
   it('ignores other tx types, positive (non-dispensed) rows, unknown drugs, and ambiguous names without a medId', () => {
-    const rows = [tx({ type: 'transfer' }), tx({ qty: 5, reportedQty: undefined }), tx({ medId: 'zzz', name: 'ไม่มีในระบบ' }), tx({ medId: undefined, name: 'ซ้ำ' })];
+    const rows = [tx({ type: 'transfer' }), tx({ qty: 5 }), tx({ medId: 'zzz', name: 'ไม่มีในระบบ' }), tx({ medId: undefined, name: 'ซ้ำ' })];
     const d = aggregateDispensed(rows, [med('a'), med('b', { name: 'ซ้ำ' }), med('c', { name: 'ซ้ำ' })], '2026-11', NOW);
     expect(d.meds).toEqual({});
   });

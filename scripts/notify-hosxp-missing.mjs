@@ -23,7 +23,12 @@ export function needsReminder({ txs, now = Date.now(), holidays = [] }) {
   // Defence in depth (real case: a reminder arrived at 00:51): LINE only inside office hours, Mon–Fri 08:30–16:30.
   if (!inOfficeHours(now)) return { remind: false, reason: 'off-hours' };
   // A malformed tx without a numeric ts must not crash the check (new Date(NaN).toISOString() throws).
-  const done = txs.some((t) => t.type === 'reconcile_hosxp' && Number.isFinite(t.ts) && bkkDay(t.ts) === today);
+  // An undone import ("ย้อนการตัดยอด HOSxP" = reversal row: positive qty + NEGATIVE reportedQty, same drug + covered range) is no longer a reconcile.
+  const key = (t) => (t.medId ?? t.name) + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
+  const net = new Map(); const reversed = new Set();
+  for (const t of txs) if (t.type === 'reconcile_hosxp') { net.set(key(t), (net.get(key(t)) ?? 0) + (t.reportedQty ?? -t.qty)); if ((t.reportedQty ?? 0) < 0) reversed.add(key(t)); }
+  const done = txs.some((t) => t.type === 'reconcile_hosxp' && Number.isFinite(t.ts) && bkkDay(t.ts) === today && !((t.reportedQty ?? 0) < 0)
+    && !(reversed.has(key(t)) && (net.get(key(t)) ?? 0) <= 0));
   return done ? { remind: false, reason: 'already-reconciled' } : { remind: true, reason: 'not-reconciled' };
 }
 

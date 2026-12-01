@@ -211,8 +211,23 @@ export function needsWarehouseRequest(m: Med, curSub: number): boolean {
  * a real, recurring risk for a short-staffed team: skip a day's reconcile and the app's floor
  * numbers silently drift from what's actually on the shelf, with nothing else to catch it. */
 export function lastReconcileDateIso(txs: Tx[]): string | null {
-  const last = txs.find((t) => t.type === 'reconcile_hosxp');
+  const last = liveReconcileRows(txs)[0];
   return last ? isoDate(last.ts) : null;
+}
+
+/** The 'reconcile_hosxp' rows that are still IN EFFECT, in the order given (newest first). "ย้อนการตัดยอด HOSxP" does not delete anything (txs are
+ * append-only): it writes a reversal row (positive qty + NEGATIVE reportedQty) for the same drug and covered range. Counting that row — or the original it
+ * cancelled — as "a reconcile happened" made the app and the LINE reminder believe a day/range was accounted for right after it was undone. A forward row
+ * is dropped only when a reversal exists for its drug + covered range AND the signed total for that range is back to ≤ 0 (a re-import after an undo keeps it). */
+export function liveReconcileRows(txs: readonly Tx[]): Tx[] {
+  const key = (t: Tx) => (t.medId ?? t.name) + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
+  const net = new Map<string, number>(); const reversed = new Set<string>();
+  for (const t of txs) {
+    if (t.type !== 'reconcile_hosxp') continue;
+    net.set(key(t), (net.get(key(t)) ?? 0) + (t.reportedQty ?? -t.qty));
+    if ((t.reportedQty ?? 0) < 0) reversed.add(key(t));
+  }
+  return txs.filter((t) => t.type === 'reconcile_hosxp' && !((t.reportedQty ?? 0) < 0) && !(reversed.has(key(t)) && (net.get(key(t)) ?? 0) <= 0));
 }
 
 /** ISO date (YYYY-MM-DD) of the LAST REAL DISPENSING DAY the most recent 'reconcile_hosxp' tx
@@ -226,7 +241,8 @@ export function lastReconcileDateIso(txs: Tx[]): string | null {
  * Fri/Sat catch-up range, and (2) warn before a NEW file's covered range leaves a gap or
  * overlaps what's already been accounted for. See their own doc comments (AppContext.tsx). */
 export function lastReconcileCoveredToIso(txs: Tx[]): string | null {
-  const last = txs.find((t) => t.type === 'reconcile_hosxp');
+  const last = liveReconcileRows(txs)[0]; // an undone reconcile must not count as "already accounted for"
+
   if (!last) return null;
   return last.coveredTo || isoDate(last.ts);
 }

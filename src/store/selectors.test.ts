@@ -813,6 +813,25 @@ describe('lastReconcileDateIso', () => {
     const txs = [{ type: 'adjust', ts: Date.now() }] as unknown as Parameters<typeof lastReconcileDateIso>[0];
     expect(lastReconcileDateIso(txs)).toBeNull();
   });
+
+  const day = (iso: string) => new Date(iso + 'T10:00:00').getTime();
+  it('ignores a reconcile that was undone (reversal row: positive qty + negative reportedQty) — falls back to the previous live one', () => {
+    const txs = [
+      { type: 'reconcile_hosxp', medId: 'a', qty: 5, reportedQty: -5, reason: 'ย้อนการตัดยอด HOSxP', coveredFrom: '2026-09-10', coveredTo: '2026-09-10', ts: day('2026-09-10') },
+      { type: 'reconcile_hosxp', medId: 'a', qty: -5, coveredFrom: '2026-09-10', coveredTo: '2026-09-10', ts: day('2026-09-10') },
+      { type: 'reconcile_hosxp', medId: 'a', qty: -3, coveredFrom: '2026-09-09', coveredTo: '2026-09-09', ts: day('2026-09-09') },
+    ] as unknown as Parameters<typeof lastReconcileDateIso>[0];
+    expect(lastReconcileDateIso(txs)).toBe('2026-09-09');
+  });
+
+  it('a re-import after the undo counts again', () => {
+    const txs = [
+      { type: 'reconcile_hosxp', medId: 'a', qty: -5, coveredFrom: '2026-09-10', coveredTo: '2026-09-10', ts: day('2026-09-10') + 2000 },
+      { type: 'reconcile_hosxp', medId: 'a', qty: 5, reportedQty: -5, coveredFrom: '2026-09-10', coveredTo: '2026-09-10', ts: day('2026-09-10') + 1000 },
+      { type: 'reconcile_hosxp', medId: 'a', qty: -5, coveredFrom: '2026-09-10', coveredTo: '2026-09-10', ts: day('2026-09-10') },
+    ] as unknown as Parameters<typeof lastReconcileDateIso>[0];
+    expect(lastReconcileDateIso(txs)).toBe('2026-09-10');
+  });
 });
 
 describe('roundStep', () => {
