@@ -2,7 +2,7 @@
 // scripts/notify-monthly-returns.mjs keeps an identical copy for the LINE monthly report (parity is tested).
 // Counts use LIVE originals (a cancelled return and its reversal row cancel out); qty/value use the NET rows (reversal = negative).
 import type { DrugReturnRecord } from '../types';
-import { categoryLabel } from '../data/categories';
+import { categoryKey, categoryLabel } from '../data/categories';
 import { RETURN_REASON_GROUPS, REVERSAL_PREFIX, isReversalReason, liveReturnRecords, netReturnRecords } from './returnReasons';
 
 export type ReturnsView = 'all' | 'cat' | 'reason';
@@ -42,7 +42,7 @@ export function groupReturns(records: DrugReturnRecord[], by: 'cat' | 'reason'):
   const net = netReturnRecords(records);
   const live = liveReturnRecords(records);
   const map = new Map<string, ReturnGroup>();
-  const keyOf = (r: DrugReturnRecord) => by === 'cat' ? { key: r.category || 'other', label: categoryLabel(r.category), icon: undefined as string | undefined } : (() => { const g = reasonGroupOf(baseReason(r)); return { key: g.key, label: g.label, icon: g.icon }; })();
+  const keyOf = (r: DrugReturnRecord) => by === 'cat' ? { key: categoryKey(r.category), label: categoryLabel(r.category), icon: undefined as string | undefined } : (() => { const g = reasonGroupOf(baseReason(r)); return { key: g.key, label: g.label, icon: g.icon }; })();
   const get = (r: DrugReturnRecord): ReturnGroup => {
     const k = keyOf(r);
     const found = map.get(k.key);

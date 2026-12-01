@@ -49,6 +49,11 @@ const LABEL_BY_ID: Record<string, string> = Object.fromEntries(DRUG_CATEGORIES.m
 /** `m.category` is optional/free — old docs have none, and even a stored value could in
  * theory not match this fixed list any more (a category renamed/removed later). Both fall
  * back to the same "ยังไม่ระบุหมวด" bucket rather than a blank/undefined label. */
+/** The id a return/med is GROUPED under: its own id when it is a known category, else the shared "ยังไม่ระบุหมวด" bucket — so several retired/unknown
+ * ids never show up as separate rows that all carry the same label. */
+export function categoryKey(id: string | undefined): string {
+  return id && LABEL_BY_ID[id] ? id : UNCATEGORIZED;
+}
 export function categoryLabel(id: string | undefined): string {
   return (id && LABEL_BY_ID[id]) || LABEL_BY_ID[UNCATEGORIZED];
 }
