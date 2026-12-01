@@ -618,6 +618,21 @@ describe('scrapLot — data-integrity regression', () => {
     expect(lotWrite?.data).toEqual({ qty: 0 });
     expect(txWrite?.data.qty).toBe(-4);
   });
+
+  it('writes nothing when another device already emptied the lot (no bogus "−0 หมดอายุ" log row)', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<><ScrapHarness /><AutoConfirmYes /><Toast /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    await waitFor(() => expect(hasListener('lots')).toBe(true));
+    fireCollection('lots', [{ id: 'lotKnown', medId: MED.id, qty: 10, lotNo: 'LK', exp: Date.now() + 86400000 }]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'scrap-lotKnown' })).not.toBeDisabled());
+    seedDoc('lots/lotKnown', { qty: 0, lotNo: 'LK' });
+    await user.click(screen.getByRole('button', { name: 'scrap-lotKnown' }));
+    await screen.findByText(/มียอด 0 อยู่แล้ว/);
+    expect(getLastTransactionWrites().filter((w) => w.kind !== 'get')).toEqual([]);
+  });
 });
 
 function DeleteMedHarness() {

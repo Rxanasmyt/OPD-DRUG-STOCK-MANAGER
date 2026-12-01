@@ -3817,10 +3817,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // someone else's transfer/count had already changed this lot) AND leave the two writes
       // non-atomic (see commitAdjust's note on this exact class of gap).
       let realQty = l.qty;
+      let alreadyEmpty = false;
       await runTx(async (trx) => {
         const ref = lotRef(lotId);
         const snap = await trx.get(ref);
         realQty = (snap.data() as { qty?: number } | undefined)?.qty ?? l.qty;
+        // Another device already scrapped / emptied this lot while the confirm dialog was open: writing again would only add a bogus
+        // "หมดอายุ −0" row to the discrepancy log (and re-create the lot doc if it had been deleted).
+        alreadyEmpty = !(realQty > 0);
+        if (alreadyEmpty) return;
         trx.update(ref, { qty: 0 });
         trx.set(newTxRef(), {
           type: 'expired', name: m.name, medId: m.id, qty: -realQty, unit: m.unit,
@@ -3828,6 +3833,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           loc: 'substock', by: userName(), ts: Date.now(),
         } satisfies Omit<import('../types').Tx, 'id'>);
       });
+      if (alreadyEmpty) { toast('lot ' + lotLabel(l.lotNo) + ' มียอด 0 อยู่แล้ว (มีคนตัดออกไปก่อนหน้านี้) — ไม่ได้บันทึกซ้ำ'); return; }
       hapticSuccess();
       toast('ตัด lot ' + lotLabel(l.lotNo) + ' ออกจาก substock แล้ว · บันทึกลง discrepancy log');
     } catch (e) {
