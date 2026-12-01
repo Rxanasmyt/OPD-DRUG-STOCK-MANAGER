@@ -207,47 +207,50 @@ describe('monthly returns report — detail', () => {
 });
 
 
-describe('full details as text (no need to open the app)', () => {
+describe('full details as designed cards (no long text, no need to open the app)', () => {
   const r = (o) => ({ id: 'x' + Math.random(), medId: 'm1', medName: 'PARACETAMOL 500 mg', unit: 'เม็ด', category: 'pain', hn: '123456', qty: 10, value: 20, reason: 'ปรับเปลี่ยนการรักษา', note: '', date: '2026-10-05', ...o });
-  it('lists every category, reason and drug, never a patient identifier', async () => {
-    const { buildMonthlyReport, buildMonthlyDetailTexts } = await import('./notify-monthly-returns.mjs');
+  const flat = (res) => JSON.stringify(res.messages);
+  it('sends Flex carousels (never plain text) listing every category, reason and drug — never a patient identifier', async () => {
+    const { buildMonthlyReport, buildMonthlyDetailFlex } = await import('./notify-monthly-returns.mjs');
     const rep = buildMonthlyReport({ records: [r({}), r({ medId: 'm2', medName: 'AMLODIPINE 10 mg', category: 'cardio', value: 90, qty: 30, hn: '999888', reason: 'Non-compliance' }), r({ medId: 'm1', reason: 'ไม่ประสงค์รับยา' })], month: '2026-10' });
-    const { messages, omitted } = buildMonthlyDetailTexts(rep);
-    const text = messages.join('\n');
-    expect(omitted).toBe(0);
-    expect(text).toContain('PARACETAMOL 500 mg');
-    expect(text).toContain('AMLODIPINE 10 mg');
-    expect(text).toContain('แยกตามหมวดหมู่ยา');
-    expect(text).toContain('แยกตามเหตุผลการคืน');
-    expect(text).toContain('Non-compliance');
+    const res = buildMonthlyDetailFlex(rep);
+    expect(res.omitted).toBe(0);
+    for (const m of res.messages) { expect(m.type).toBe('flex'); expect(m.contents.type).toBe('carousel'); }
+    const text = flat(res);
+    for (const needle of ['PARACETAMOL 500 mg', 'AMLODIPINE 10 mg', 'ทุกหมวดหมู่ยา', 'ทุกเหตุผลการคืนยา', 'Non-compliance', 'รายการยา ลำดับ 1–2']) expect(text).toContain(needle);
     expect(text).not.toContain('123456'); // HN never leaves the app
     expect(text).not.toContain('999888');
-    // AMLODIPINE (90 baht) ranks above PARACETAMOL (40 baht)
-    expect(text.indexOf('AMLODIPINE')).toBeLessThan(text.indexOf('1. AMLODIPINE') + 20);
-    expect(text.indexOf('1. AMLODIPINE')).toBeGreaterThan(-1);
+    // AMLODIPINE (90 baht) is rank 1, PARACETAMOL (40 baht) rank 2
+    expect(text.indexOf('AMLODIPINE 10 mg')).toBeLessThan(text.indexOf('PARACETAMOL 500 mg', text.indexOf('รายการยา ลำดับ')));
   });
   it('a cancelled return is netted out of the drug totals', async () => {
-    const { buildMonthlyReport, buildMonthlyDetailTexts, REVERSAL_PREFIX } = await import('./notify-monthly-returns.mjs');
+    const { buildMonthlyReport, buildMonthlyDetailFlex, REVERSAL_PREFIX } = await import('./notify-monthly-returns.mjs');
     const orig = r({ id: 'orig', value: 100, qty: 50 });
     const rev = r({ id: 'rev', reason: REVERSAL_PREFIX + 'ปรับเปลี่ยนการรักษา', note: '#orig', value: 100, qty: 50 });
     const rep = buildMonthlyReport({ records: [orig, rev, r({ medId: 'm3', medName: 'KEPT DRUG', value: 10, qty: 1 })], month: '2026-10' });
-    const text = buildMonthlyDetailTexts(rep).messages.join('\n');
+    const text = flat(buildMonthlyDetailFlex(rep));
     expect(text).toContain('KEPT DRUG');
-    expect(text).not.toMatch(/PARACETAMOL 500 mg — [1-9]/); // cancelled → no live returns for it
+    expect(text).not.toContain('PARACETAMOL 500 mg'); // its only return was cancelled
   });
-  it('a long month is split into messages under LINE\'s 5,000 characters, capped, with an "and N more" line', async () => {
-    const { buildMonthlyReport, buildMonthlyDetailTexts, MAX_DETAIL_MESSAGES } = await import('./notify-monthly-returns.mjs');
-    const many = Array.from({ length: 400 }, (_, i) => r({ medId: 'd' + i, medName: 'ยาทดสอบชื่อยาวพอสมควรตัวที่ ' + i + ' 500 mg/5 ml', value: 1000 - i, qty: 5 + i }));
+  it('a long month obeys LINE limits (≤12 bubbles, bubble <10 KB, carousel <50 KB), is capped, and says how many drugs are left', async () => {
+    const { buildMonthlyReport, buildMonthlyDetailFlex, MAX_DETAIL_CAROUSELS } = await import('./notify-monthly-returns.mjs');
+    const cats = ['pain', 'cardio', 'antibiotic', 'gi', 'diabetes', 'respiratory'];
+    const many = Array.from({ length: 600 }, (_, i) => r({ medId: 'd' + i, medName: 'ยาทดสอบชื่อยาวพอสมควรตัวที่ ' + i + ' 500 mg/5 ml', category: cats[i % 6], value: 1000 - i, qty: 5 + i, reason: ['ปรับเปลี่ยนการรักษา', 'Non-compliance', 'ไม่ประสงค์รับยา', 'แพ้ยา/ผลข้างเคียง'][i % 4] }));
     const rep = buildMonthlyReport({ records: many, month: '2026-10' });
-    const { messages, omitted } = buildMonthlyDetailTexts(rep);
-    expect(messages.length).toBeLessThanOrEqual(MAX_DETAIL_MESSAGES);
-    for (const m of messages) expect(m.length).toBeLessThanOrEqual(5000);
-    expect(omitted).toBeGreaterThan(0);
-    expect(messages[messages.length - 1]).toContain(`และอีก ${omitted} รายการยา`);
-    expect(messages[0].startsWith('(1/')).toBe(true);
+    const res = buildMonthlyDetailFlex(rep);
+    expect(res.messages.length).toBeLessThanOrEqual(MAX_DETAIL_CAROUSELS);
+    for (const m of res.messages) {
+      expect(m.contents.contents.length).toBeLessThanOrEqual(12);
+      expect(JSON.stringify(m).length).toBeLessThan(50000);
+      expect(m.altText.length).toBeLessThanOrEqual(400);
+      for (const b of m.contents.contents) expect(JSON.stringify(b).length).toBeLessThan(10000);
+    }
+    expect(res.omitted).toBeGreaterThan(0);
+    expect(flat(res)).toContain('รายการยา');
+    expect(flat(res)).toContain('และอีก ' + res.omitted.toLocaleString('en-US') + ' รายการยา');
   });
   it('an empty month has no detail messages', async () => {
-    const { buildMonthlyReport, buildMonthlyDetailTexts } = await import('./notify-monthly-returns.mjs');
-    expect(buildMonthlyDetailTexts(buildMonthlyReport({ records: [], month: '2026-10' })).messages).toEqual([]);
+    const { buildMonthlyReport, buildMonthlyDetailFlex } = await import('./notify-monthly-returns.mjs');
+    expect(buildMonthlyDetailFlex(buildMonthlyReport({ records: [], month: '2026-10' })).messages).toEqual([]);
   });
 });

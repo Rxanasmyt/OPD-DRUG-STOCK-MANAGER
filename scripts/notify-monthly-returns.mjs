@@ -301,7 +301,7 @@ function groupsCard(rep, by, limit = 7) {
     ...(by === 'cat' && g.prevValue != null && g.prevValue !== 0 ? [{ type: 'text', text: `${g.value >= g.prevValue ? '▲' : '▼'} ${nf(Math.abs(g.value - g.prevValue))} จากเดือนก่อน (${nf(g.prevValue)})${g.topMed ? ' · หลัก: ' + g.topMed : ''}`, size: 'xxs', color: g.value >= g.prevValue ? '#C62828' : '#2E7D32', wrap: true }] : (by === 'cat' && g.topMed ? [{ type: 'text', text: `หลัก: ${g.topMed}`, size: 'xxs', color: '#6D736D', wrap: true }] : [])),
     bar((Math.max(0, g.value) / total) * 100, colorOf(i)),
   ] }));
-  if (rest.length) rows.push({ type: 'text', text: `…และอีก ${rest.length} กลุ่ม (${nf(rest.reduce((s, g) => s + g.value, 0))} บาท) — ดูครบในข้อความรายละเอียดด้านล่าง`, size: 'xs', color: '#8A918B', margin: 'md', wrap: true });
+  if (rest.length) rows.push({ type: 'text', text: `…และอีก ${rest.length} กลุ่ม (${nf(rest.reduce((s, g) => s + g.value, 0))} บาท) — ดูครบในการ์ดรายละเอียดที่ส่งตามหลัง`, size: 'xs', color: '#8A918B', margin: 'md', wrap: true });
   if (!groups.length) rows.push({ type: 'text', text: 'ไม่มีข้อมูล', size: 'sm', color: '#8A918B' });
   return { type: 'bubble', size: 'mega',
     header: by === 'cat' ? header('🗂', 'แยกตามหมวดหมู่ยา', `${monthLabel(rep.month)} · มูลค่า (บาท)`, '#02B0AE', '#004C4B') : header('💬', 'แยกตามเหตุผลการคืนยา', `${monthLabel(rep.month)} · มูลค่า (บาท)`, '#FF8A65', '#BF360C'),
@@ -407,50 +407,91 @@ export function buildMonthlyFlex(rep) {
   return flex;
 }
 
-// ---- full details as plain text (follows the cards) ------------------------------------------------------------------------------
-// Every category, every reason, every drug — readable in LINE without opening the app. NO patient identifiers (no HN): the LINE group may include
-// people who should not see them; per-patient detail stays in the app. LINE allows 5,000 characters per text message.
-const TEXT_MAX = 4800;
-export const MAX_DETAIL_MESSAGES = 5;
+// ---- full details as designed cards (follow the overview carousel) ----------------------------------------------------------------
+// Every category, every reason and every drug, as Flex cards (colour headers, rank badges, bars) — readable in LINE without opening the app.
+// NO patient identifiers (no HN): the LINE group may include people who should not see them; per-patient detail stays in the app.
+// LINE limits: ≤12 bubbles per carousel, bubble ≤10 KB, carousel ≤50 KB — so the cards are paged and sent as up to 3 carousels.
+const PER_CAROUSEL = 12;
+const CAROUSEL_MAX_BYTES = 44000;
+export const MAX_DETAIL_CAROUSELS = 3;
+const reasonsText = (reasons) => { const all = [...reasons.entries()].sort((a, b) => b[1] - a[1]); const top = all.slice(0, 2).map(([r, n]) => `${r}${n > 1 ? ' ×' + n : ''}`).join(', '); return top + (all.length > 2 ? ` +${all.length - 2}` : ''); };
 
-export function buildMonthlyDetailTexts(rep, maxMessages = MAX_DETAIL_MESSAGES) {
+function pageSub(rep, what, page, pages) { return `${monthLabel(rep.month)} · ${what}${pages > 1 ? ` · หน้า ${page}/${pages}` : ''}`; }
+
+function catDetailCard(rep, groups, startIdx, total, page, pages) {
+  const max = Math.max(1, ...rep.byCategory.map((g) => Math.max(0, g.value)));
+  const rows = groups.map((g, i) => ({ type: 'box', layout: 'vertical', margin: 'md', contents: [
+    { type: 'box', layout: 'horizontal', contents: [
+      { type: 'text', text: g.label, size: 'sm', weight: 'bold', wrap: true, flex: 6, color: '#12211A' },
+      { type: 'text', text: nf(g.value), size: 'sm', weight: 'bold', align: 'end', flex: 3, color: '#007371' },
+    ] },
+    { type: 'text', text: `${nf(g.count)} ครั้ง · ${Math.round((Math.max(0, g.value) / total) * 100)}% ของมูลค่า`, size: 'xxs', color: '#6D736D' },
+    bar((Math.max(0, g.value) / max) * 100, PALETTE[Math.min(startIdx + i, PALETTE.length - 1)]),
+  ] }));
+  return { type: 'bubble', size: 'mega', header: header('🗂', 'ทุกหมวดหมู่ยา', pageSub(rep, 'มูลค่า (บาท)', page, pages), '#02B0AE', '#004C4B'),
+    body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: rows }, footer: footerBtn('เปิดรายงานในแอป', link(rep.month, 'cat'), '#007371') };
+}
+
+function reasonDetailPage(rep, entries, page, pages) {
+  const rows = entries.map((e) => e.group
+    ? { type: 'box', layout: 'horizontal', margin: 'lg', paddingAll: '6px', backgroundColor: '#FBE9E7', cornerRadius: '8px', contents: [
+      { type: 'text', text: `${e.group.icon ? e.group.icon + ' ' : ''}${e.group.label}`, size: 'sm', weight: 'bold', wrap: true, flex: 6, color: '#BF360C' },
+      { type: 'text', text: `${nf(e.group.count)} ครั้ง · ${nf(e.group.value)}`, size: 'xs', weight: 'bold', align: 'end', flex: 5, color: '#BF360C', wrap: true },
+    ] }
+    : { type: 'box', layout: 'horizontal', margin: 'sm', paddingStart: '10px', contents: [
+      { type: 'text', text: e.child.label, size: 'xs', wrap: true, flex: 6, color: '#37474F' },
+      { type: 'text', text: `${nf(e.child.count)} ครั้ง · ${nf(e.child.value)}`, size: 'xs', align: 'end', flex: 5, color: '#546E7A', wrap: true },
+    ] });
+  return { type: 'bubble', size: 'mega', header: header('💬', 'ทุกเหตุผลการคืนยา', pageSub(rep, 'จำนวนครั้ง · มูลค่า (บาท)', page, pages), '#FF8A65', '#BF360C'),
+    body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: rows }, footer: footerBtn('เปิดรายงานในแอป', link(rep.month, 'reason'), '#BF360C') };
+}
+
+function drugDetailCard(rep, meds, startRank, page, pages) {
+  const max = Math.max(1, ...rep.byMed.map((e) => Math.max(0, e.value)));
+  const rows = meds.map((e, i) => ({ type: 'box', layout: 'horizontal', margin: 'md', spacing: 'sm', contents: [
+    { type: 'box', layout: 'vertical', width: '26px', height: '26px', flex: 0, cornerRadius: '13px', backgroundColor: startRank + i <= 3 ? '#7E57C2' : '#B39DDB', justifyContent: 'center', contents: [
+      { type: 'text', text: String(startRank + i), size: 'xxs', weight: 'bold', color: '#FFFFFF', align: 'center' },
+    ] },
+    { type: 'box', layout: 'vertical', flex: 1, contents: [
+      { type: 'box', layout: 'horizontal', contents: [
+        { type: 'text', text: e.name, size: 'sm', weight: 'bold', wrap: true, flex: 6, color: '#12211A' },
+        { type: 'text', text: nf(e.value), size: 'sm', weight: 'bold', align: 'end', flex: 2, color: '#4527A0' },
+      ] },
+      { type: 'text', text: `${nf(e.count)} ครั้ง · ${nf(e.qty)} ${e.unit || ''}`, size: 'xxs', color: '#6D736D', wrap: true },
+      ...(e.reasons.size ? [{ type: 'text', text: reasonsText(e.reasons), size: 'xxs', color: '#8A918B', wrap: true }] : []),
+      bar((Math.max(0, e.value) / max) * 100, '#7E57C2'),
+    ] },
+  ] }));
+  return { type: 'bubble', size: 'mega', header: header('💊', `รายการยา ลำดับ ${startRank}–${startRank + meds.length - 1}`, pageSub(rep, 'เรียงตามมูลค่า (บาท)', page, pages), '#7E57C2', '#311B92'),
+    body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: rows }, footer: footerBtn('เปิดรายงานในแอป', link(rep.month, 'all'), '#4527A0') };
+}
+
+const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
+
+/** The "all details" Flex messages: category cards, reason cards, then drug cards; { messages: [flex…], omitted: drugs not shown }. */
+export function buildMonthlyDetailFlex(rep) {
   if (rep.empty) return { messages: [], omitted: 0 };
-  const lines = [];
-  lines.push(`📋 รายละเอียดคืนยา ${monthLabel(rep.month)} (ทั้งหมด)`, `รวม ${nf(rep.total.count)} ครั้ง · ${nf(rep.total.value)} บาท`, '');
-  lines.push('🗂 แยกตามหมวดหมู่ยา');
-  for (const g of rep.byCategory) lines.push(`• ${g.label} — ${nf(g.count)} ครั้ง · ${nf(g.value)} บาท`);
-  lines.push('', '💬 แยกตามเหตุผลการคืน');
-  for (const g of rep.byReason) {
-    lines.push(`• ${g.icon ? g.icon + ' ' : ''}${g.label} — ${nf(g.count)} ครั้ง · ${nf(g.value)} บาท`);
-    for (const c of g.children || []) lines.push(`   – ${c.label}: ${nf(c.count)} ครั้ง · ${nf(c.value)} บาท`);
+  const okSize = (b) => JSON.stringify(b).length <= BUBBLE_MAX_BYTES;
+  const catTotal = Math.max(1, rep.byCategory.reduce((s, g) => s + Math.max(0, g.value), 0));
+  const reasonEntries = rep.byReason.flatMap((g) => [{ group: g }, ...(g.children || []).map((c) => ({ child: c }))]);
+  // pages: shrink rows per card until every bubble fits the size limit; returns the cards and how many rows each holds
+  const paged = (items, make, sizes) => {
+    for (const n of sizes) { const pages = chunk(items, n); const cards = pages.map((pg, i) => make(pg, i, pages.length, i * n)); if (cards.every(okSize)) return { cards, n }; }
+    const n = sizes[sizes.length - 1]; const pages = chunk(items, n); return { cards: pages.map((pg, i) => make(pg, i, pages.length, i * n)), n };
+  };
+  const cat = paged(rep.byCategory, (pg, i, n, off) => catDetailCard(rep, pg, off, catTotal, i + 1, n), [8, 6, 4]);
+  const reason = paged(reasonEntries, (pg, i, n) => reasonDetailPage(rep, pg, i + 1, n), [10, 8, 6]);
+  const drug = paged(rep.byMed, (pg, i, n, off) => drugDetailCard(rep, pg, off + 1, i + 1, n), [8, 6, 4]);
+  const moreCard = (omitted) => ({ type: 'bubble', size: 'mega', header: header('💊', `…และอีก ${nf(omitted)} รายการยา`, monthLabel(rep.month), '#7E57C2', '#311B92'),
+    body: { type: 'box', layout: 'vertical', paddingAll: '14px', contents: [{ type: 'text', text: 'ดูรายการยาที่เหลือและรายละเอียดรายผู้ป่วยได้ในแอป', size: 'sm', wrap: true, color: '#455A64' }] }, footer: footerBtn('เปิดรายงานในแอป', link(rep.month, 'all'), '#4527A0') });
+  // a carousel holds ≤12 bubbles and ≤50 KB: pack greedily by both, then keep at most MAX_DETAIL_CAROUSELS of them (dropping the last drug cards)
+  const pack = (bubbles) => { const parts = []; let cur = []; let bytes = 0; for (const b of bubbles) { const sz = JSON.stringify(b).length; if (cur.length && (cur.length >= PER_CAROUSEL || bytes + sz > CAROUSEL_MAX_BYTES)) { parts.push(cur); cur = []; bytes = 0; } cur.push(b); bytes += sz; } if (cur.length) parts.push(cur); return parts; };
+  let k = drug.cards.length; let parts = pack([...cat.cards, ...reason.cards, ...drug.cards]);
+  let omitted = 0;
+  if (parts.length > MAX_DETAIL_CAROUSELS) {
+    while (k > 0) { k--; omitted = Math.max(0, rep.byMed.length - k * drug.n); parts = pack([...cat.cards, ...reason.cards, ...drug.cards.slice(0, k), moreCard(omitted)]); if (parts.length <= MAX_DETAIL_CAROUSELS) break; }
   }
-  lines.push('', '💊 รายการตามชื่อยา (มูลค่าสูง → ต่ำ)');
-  const medLines = rep.byMed.map((e, i) => {
-    const reasons = [...e.reasons.entries()].sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r}${n > 1 ? ' ×' + n : ''}`).join(', ');
-    return `${i + 1}. ${e.name} — ${nf(e.count)} ครั้ง · ${nf(e.qty)} ${e.unit || ''} · ${nf(e.value)} บาท` + (reasons ? `\n    เหตุผล: ${reasons}` : '');
-  });
-  const head = lines.join('\n');
-  // pack into messages at line boundaries
-  const messages = []; let cur = head;
-  const flush = () => { messages.push(cur); cur = ''; };
-  let usedMeds = 0;
-  for (const ml of medLines) {
-    if ((cur + '\n' + ml).length > TEXT_MAX) { flush(); if (messages.length >= maxMessages) break; cur = ml; } else cur += '\n' + ml;
-    usedMeds++;
-  }
-  if (cur && messages.length < maxMessages) flush();
-  const omitted = medLines.length - usedMeds;
-  if (omitted > 0) { const tail = `\n…และอีก ${omitted} รายการยา — ดูครบในแอป: ${link(rep.month, 'all')}`; const last = messages.length - 1; if (messages[last].length + tail.length > TEXT_MAX + 150) messages[last] = messages[last].slice(0, TEXT_MAX - tail.length) + tail; else messages[last] += tail; }
-  // the head itself can exceed one message when there are many reasons — split at line boundaries
-  const out = [];
-  for (const m of messages) {
-    if (m.length <= TEXT_MAX + 200) { out.push(m); continue; }
-    let buf = '';
-    for (const ln of m.split('\n')) { if ((buf + '\n' + ln).length > TEXT_MAX) { out.push(buf); buf = ln; } else buf += (buf ? '\n' : '') + ln; }
-    if (buf) out.push(buf);
-  }
-  const total = out.length;
-  return { messages: out.map((m, i) => (total > 1 ? `(${i + 1}/${total})\n` : '') + m), omitted };
+  return { omitted, messages: parts.map((bubbles, i) => ({ type: 'flex', altText: `รายละเอียดคืนยา ${monthLabel(rep.month)} (${i + 1}/${parts.length})`.slice(0, 400), contents: { type: 'carousel', contents: bubbles } })) };
 }
 
 // ---- main ---------------------------------------------------------------------------------------------------------------------------
@@ -485,13 +526,13 @@ export async function main() {
     const rep = buildMonthlyReport({ records, month });
     console.log(`${monthLabel(month)}: ${rep.total.count} returns, ${rep.total.value} baht`);
     const flex = buildMonthlyFlex(rep);
-    if (dryRun) { const d = buildMonthlyDetailTexts(rep); console.log(JSON.stringify(flex.contents.contents.length) + ' cards, ' + JSON.stringify(flex).length + ' bytes + ' + d.messages.length + ' detail text message(s), omitted ' + d.omitted + ' (--dry-run — not sending)'); return; }
-    const detail = buildMonthlyDetailTexts(rep);
+    if (dryRun) { const d = buildMonthlyDetailFlex(rep); console.log(JSON.stringify(flex.contents.contents.length) + ' cards, ' + JSON.stringify(flex).length + ' bytes + ' + d.messages.length + ' detail carousel(s), omitted ' + d.omitted + ' (--dry-run — not sending)'); return; }
+    const detail = buildMonthlyDetailFlex(rep);
     await sendIfConfigured([flex], process.env, { required: true });
-    // The full details follow as plain text, one message per request. The cards are already out, so a failure here is logged, not fatal.
+    // The full details follow as more card carousels, one per request. The overview is already out, so a failure here is logged, not fatal.
     let detailFailed = false;
-    for (const text of detail.messages) {
-      try { await sendIfConfigured([{ type: 'text', text }], process.env, { required: true }); } catch (e) { detailFailed = true; console.error('detail message not sent:', e.message || e); break; }
+    for (const msg of detail.messages) {
+      try { await sendIfConfigured([msg], process.env, { required: true }); } catch (e) { detailFailed = true; console.error('detail message not sent:', e.message || e); break; }
     }
     await stampRun(db, 'monthly', 'sent', { month, ...(detailFailed ? { detailFailed: true } : {}) });
   } catch (e) {
