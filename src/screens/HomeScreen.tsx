@@ -1,3 +1,4 @@
+import { LineSendButtons } from '../components/LineSendButtons';
 import { useMemo, useRef } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
@@ -54,7 +55,7 @@ function toneGradient(tone?: string): string {
 const surface: React.CSSProperties = { background: 'var(--bg-card)', borderRadius: 18, boxShadow: 'var(--shadow-xs)' };
 
 export default function HomeScreen() {
-  const { state, myProfile, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor } = useApp();
+  const { state, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor } = useApp();
   // Bug fix (flow clarity): every med row in the three lists below (ต้องเติมหน้างาน/ควรเบิกจาก
   // คลังยาใหญ่/ใกล้หมดอายุ) already carries the "row-interactive" class — the same hover-
   // highlight + press-scale styling ReportScreen's own goSubstockCardFor() rows use to signal
@@ -103,6 +104,8 @@ export default function HomeScreen() {
   // has to currently piece together from several separate screens every morning (เร่งด่วนวันนี้
   // on TransferScreen, pending approvals on ReceiveScreen, ตัดยอด HOSxP status on
   // ReconcileScreen, the warehouse-request count) into one glance here instead.
+  // Drugs whose substock is exactly 0 (par > 0, not on stock-hold) — what the LINE "ส่งแจ้งเตือน" card below reports (same rule as scripts/notify-substock-zero.mjs).
+  const zeroSub = useMemo(() => meds.filter((m) => usesSubstock(m) && m.parSub > 0 && sub(m.id) === 0 && !isOnStockHold(m)), [meds, sub]);
   const urgent = useMemo(() => meds.filter((m) => usesSubstock(m) && isUrgentLow(m) && !isOnStockHold(m)), [meds]);
   const zeroFloor = useMemo(() => meds.filter((m) => needsZeroFloorCheck(m)), [meds]);
   const needsWarehouse = useMemo(() => meds.filter((m) => needsWarehouseRequest(m, sub(m.id))), [meds, sub]);
@@ -359,6 +362,8 @@ export default function HomeScreen() {
         ))}
         {lowSub.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>substock ยังสูงกว่า par ทุกรายการ</div>}
       </div>
+
+      {(myProfile?.role === 'admin' || myProfile?.role === 'pharm') && zeroSub.length > 0 && <LineSendButtons count={zeroSub.length} toast={toast} />}
 
       <div ref={expRef} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, margin: '0 2px 9px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

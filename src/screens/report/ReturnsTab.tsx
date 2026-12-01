@@ -7,20 +7,11 @@ import { SkeletonList } from '../../components/Skeleton';
 import { chip, ExecStat } from './shared';
 import { useState } from 'react';
 import { markReturnsMonthSeen } from '../../utils/deepLink';
+import { clearToken, dispatchErrorText, dispatchWorkflow, readToken, saveToken, workflowPageUrl } from '../../utils/githubDispatch';
 import { groupReturns, monthRange, previousMonth, type ReturnGroup, type ReturnsView } from '../../utils/returnsSummary';
 
-const MONTHLY_WORKFLOW_URL = 'https://github.com/Rxanasmyt/OPD-DRUG-STOCK-MANAGER/actions/workflows/monthly-returns-report.yml';
-const DISPATCH_URL = 'https://api.github.com/repos/Rxanasmyt/OPD-DRUG-STOCK-MANAGER/actions/workflows/monthly-returns-report.yml/dispatches';
-const TOKEN_KEY = 'opd-gh-dispatch-token';
-const readToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
-
-/** Why a dispatch failed, in plain Thai (never includes the token). */
-export function dispatchErrorText(status: number): string {
-  if (status === 401) return 'token ไม่ถูกต้องหรือหมดอายุ — สร้าง token ใหม่แล้ววางอีกครั้ง';
-  if (status === 403 || status === 404) return 'token ไม่มีสิทธิ์สั่งงานโปรเจกต์นี้ (ต้องเลือก repo OPD-DRUG-STOCK-MANAGER และสิทธิ์ Actions: Read and write)';
-  if (status === 422) return 'GitHub ไม่รับค่าที่ส่ง (เวอร์ชันเก่า/เดือนไม่ถูกต้อง) — ลองใช้ปุ่มเปิดหน้า GitHub แทน';
-  return 'ส่งคำสั่งไม่สำเร็จ (รหัส ' + status + ')';
-}
+const MONTHLY_WORKFLOW = 'monthly-returns-report.yml';
+const MONTHLY_WORKFLOW_URL = workflowPageUrl(MONTHLY_WORKFLOW);
 
 /** Admin helper. The app is a static site with no server and the MOPH Notify keys are GitHub secrets, so "send to LINE" asks GitHub to run the
  * "Monthly Returns Report (LINE)" workflow. Each admin pastes their OWN fine-grained GitHub token (Actions: Read and write, this repo only);
@@ -34,23 +25,19 @@ export function SendToLineCard({ month, toast }: { month: string; toast: (t: str
   const copy = async () => {
     try { await navigator.clipboard.writeText(month); setCopied(true); window.setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked: the month is shown on screen */ }
   };
-  const saveToken = () => {
-    const t = draft.trim();
-    if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)) { toast('token ไม่ถูกต้อง — ต้องขึ้นต้นด้วย github_pat_ (ดูวิธีสร้างในคู่มือ)'); return; }
-    try { localStorage.setItem(TOKEN_KEY, t); } catch { toast('เบราว์เซอร์นี้ไม่ยอมให้เก็บ token ไว้ในเครื่อง'); return; }
-    setToken(t); setDraft(''); toast('บันทึก token ไว้ในเครื่องนี้แล้ว');
+  const doSaveToken = () => {
+    const r = saveToken(draft);
+    if (r === 'invalid') { toast('token ไม่ถูกต้อง — ต้องขึ้นต้นด้วย github_pat_ (ดูวิธีสร้างในคู่มือ)'); return; }
+    if (r === 'blocked') { toast('เบราว์เซอร์นี้ไม่ยอมให้เก็บ token ไว้ในเครื่อง'); return; }
+    setToken(readToken()); setDraft(''); toast('บันทึก token ไว้ในเครื่องนี้แล้ว');
   };
-  const removeToken = () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } setToken(''); setConfirming(false); };
+  const removeToken = () => { clearToken(); setToken(''); setConfirming(false); };
   const send = async () => {
     setBusy(true);
     try {
-      const res = await fetch(DISPATCH_URL, {
-        method: 'POST',
-        headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token, 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ref: 'main', inputs: { month } }),
-      });
-      if (res.status === 204) { toast('สั่งส่งรายงานเดือน ' + month + ' แล้ว — ข้อความเข้ากลุ่ม LINE ภายใน ~1 นาที'); setConfirming(false); }
-      else toast(dispatchErrorText(res.status));
+      const status = await dispatchWorkflow(MONTHLY_WORKFLOW, { month }, token);
+      if (status === 204) { toast('สั่งส่งรายงานเดือน ' + month + ' แล้ว — ข้อความเข้ากลุ่ม LINE ภายใน ~1 นาที'); setConfirming(false); }
+      else toast(dispatchErrorText(status));
     } catch { toast('ติดต่อ GitHub ไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่'); }
     finally { setBusy(false); }
   };
@@ -81,7 +68,7 @@ export function SendToLineCard({ month, toast }: { month: string; toast: (t: str
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input type="password" autoComplete="off" spellCheck={false} placeholder="github_pat_…" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="GitHub token" data-testid="send-line-token" style={{ flex: '1 1 220px', minHeight: 44, border: '1px solid var(--border)', borderRadius: 9, padding: '8px 10px', fontSize: 14 }} />
-            <button type="button" className="btn-primary" onClick={saveToken} disabled={!draft.trim()} data-testid="send-line-save" style={{ ...btn, opacity: draft.trim() ? 1 : 0.6 }}>บันทึก token</button>
+            <button type="button" className="btn-primary" onClick={doSaveToken} disabled={!draft.trim()} data-testid="send-line-save" style={{ ...btn, opacity: draft.trim() ? 1 : 0.6 }}>บันทึก token</button>
           </div>
         </div>
       )}
