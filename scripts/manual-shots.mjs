@@ -47,7 +47,29 @@ const overflowCheck = (name) => page.evaluate(({ name, W }) => {
   }
   return bad.length ? name + ': ' + bad.join(' | ') : null;
 }, { name, W: SHOT_W });
-const shot = async (name) => { await page.waitForTimeout(500); if (process.env.SHOT_CHECK) { const o = await overflowCheck(name); if (o) console.log('OVERFLOW ' + o); } await page.screenshot({ path: path.join(out, name + '.jpg'), type: 'jpeg', quality: 82 }); console.log('saved', name); };
+// SHOT_A11Y=1: WCAG-2.2-style spot checks on each screen (target size 2.5.8, accessible names 4.1.2 / 1.3.1, tiny text) — report only, never fails the run.
+const a11yCheck = (name) => page.evaluate((name) => {
+  const out = { small: [], noName: [], tiny: new Set() };
+  const vis = (e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+  for (const e of document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [tabindex]:not([tabindex="-1"])')) {
+    if (!vis(e)) continue;
+    const r = e.getBoundingClientRect();
+    if ((r.width < 24 || r.height < 24) && e.type !== 'checkbox' && e.type !== 'radio') out.small.push(e.tagName + ' "' + (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 14) + '" ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    const label = (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.getAttribute('title') || (e.textContent || '').trim() || e.getAttribute('placeholder') || (e.labels && e.labels.length ? 'x' : '') || '');
+    if (!label) out.noName.push(e.outerHTML.slice(0, 110));
+  }
+  for (const e of document.querySelectorAll('main *, nav *')) {
+    if (!e.childNodes.length || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (!vis(e)) continue;
+    const fs = parseFloat(getComputedStyle(e).fontSize); if (fs < 11) out.tiny.add(fs + 'px ' + e.tagName + '.' + (typeof e.className === 'string' ? e.className : '').slice(0, 20) + ' "' + (e.textContent || '').trim().slice(0, 16) + '"');
+  }
+  const bits = [];
+  if (out.small.length) bits.push('small<24px[' + out.small.length + ']: ' + out.small.slice(0, 4).join('; '));
+  if (out.noName.length) bits.push('noName[' + out.noName.length + ']: ' + out.noName.slice(0, 4).join('; '));
+  if (out.tiny.size) bits.push('text<11px: ' + [...out.tiny].slice(0, 4).join('; '));
+  return bits.length ? name + ' → ' + bits.join(' | ') : null;
+}, name);
+const shot = async (name) => { await page.waitForTimeout(500); if (process.env.SHOT_CHECK) { const o = await overflowCheck(name); if (o) console.log('OVERFLOW ' + o); } if (process.env.SHOT_A11Y) { const o = await a11yCheck(name); if (o) console.log('A11Y ' + o); } await page.screenshot({ path: path.join(out, name + '.jpg'), type: 'jpeg', quality: 82 }); console.log('saved', name); };
 const demo = (fn, arg) => page.evaluate(fn, arg);
 
 await page.goto('http://localhost/');
