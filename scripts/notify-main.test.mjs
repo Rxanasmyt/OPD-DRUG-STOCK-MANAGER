@@ -37,7 +37,7 @@ describe('notify-hosxp-missing main()', () => {
     const { main } = await import('./notify-hosxp-missing.mjs');
     await main();
     expect(calls.txs[0]).toEqual(['where', 'ts', '>=', Date.parse('2026-11-24T17:00:00Z')]); // today only, single-field range
-    expect(calls.txs.slice(1)).toEqual([['orderBy', 'coveredTo', 'desc'], ['limit', 1]]); // + ONE read for the last covered date
+    expect(calls.txs.slice(1)).toEqual([['orderBy', 'coveredTo', 'desc'], ['limit', 25]]); // + ONE small read for the last covered date (a few rows share the newest coveredTo)
     expect(f).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();
   });
@@ -59,6 +59,19 @@ describe('notify-hosxp-missing main()', () => {
     expect(f).toHaveBeenCalledTimes(1);
     const body = JSON.stringify(f.mock.calls[0]);
     expect(body).not.toContain('ค้างตัดยอด');
+    vi.unstubAllGlobals();
+  });
+  it('treats the last covered date as uncertain when a reversal shares the newest coveredTo, even if the cancelled original sorts first', async () => {
+    const cov = { coveredFrom: '2026-11-18', coveredTo: '2026-11-18' };
+    mockDb({ txs: [
+      { type: 'reconcile_hosxp', qty: -5, medId: 'a', ...cov, ts: Date.parse('2026-11-18T04:00:00Z') }, // the cancelled original (sorts first)
+      { type: 'reconcile_hosxp', qty: 5, reportedQty: -5, medId: 'a', reason: 'ย้อนการตัดยอด HOSxP', ...cov, ts: Date.parse('2026-11-18T05:00:00Z') },
+    ] });
+    const f = fetchOk(); vi.stubGlobal('fetch', f);
+    const { main } = await import('./notify-hosxp-missing.mjs');
+    await main();
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(f.mock.calls[0])).not.toContain('ค้างตัดยอด');
     vi.unstubAllGlobals();
   });
   it('FAILS (red run) when a reminder is due but the MOPH keys are missing', async () => {

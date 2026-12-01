@@ -108,7 +108,14 @@ export function fetchTxsByCoveredRange(from: string, to: string) {
 /** The newest txs row that carries a `coveredTo` (= a reconcile_hosxp row), ONE read, via the automatic single-field index.
  * The live txs window (300 rows) can lose the last reconcile after a busy stretch — this is the cheap way to still know it. */
 export async function fetchLatestReconcileRow(): Promise<{ coveredTo: string; ts: number; reason: string } | null> {
-  const snap = await getDocs(query(txsCollection(), orderBy('coveredTo', 'desc'), limit(1)));
-  const d = snap.docs[0]?.data() as { coveredTo?: string; ts?: number; reason?: string } | undefined;
-  return d?.coveredTo ? { coveredTo: d.coveredTo, ts: d.ts ?? 0, reason: d.reason ?? '' } : null;
+  // A deduction and its "ย้อนการตัดยอด HOSxP" reversal row carry the SAME coveredTo, so which of them sorts first is arbitrary — with limit(1) the cancelled original
+  // could win and be trusted as proof of coverage. Read a few more and, among the rows sharing the newest coveredTo, prefer a reversal if there is one (the caller
+  // then treats the answer as "uncertain").
+  const snap = await getDocs(query(txsCollection(), orderBy('coveredTo', 'desc'), limit(25)));
+  const rows = snap.docs.map((x) => x.data() as { coveredTo?: string; ts?: number; reason?: string }).filter((x) => !!x.coveredTo);
+  const newest = rows[0];
+  if (!newest?.coveredTo) return null;
+  const same = rows.filter((x) => x.coveredTo === newest.coveredTo);
+  const pick = same.find((x) => (x.reason ?? '').startsWith('ย้อนการตัดยอด')) ?? newest;
+  return { coveredTo: newest.coveredTo, ts: pick.ts ?? 0, reason: pick.reason ?? '' };
 }
