@@ -127,3 +127,29 @@ describe('recomputeUsageStats — never writes a negative usage rate', () => {
     expect(write.data!.usedPrev30).toBe(50);
   });
 });
+
+
+// Audit finding: dispenseDays30 (the "regularly dispensed" bar that drives the missed-deduction detector) counted the covered days of a deduction that had
+// since been cancelled ("ย้อนการตัดยอด HOSxP"), so a cancelled day still looked like a dispensing day.
+describe('recomputeUsageStats — dispenseDays30 ignores cancelled deductions', () => {
+  const DAY = 86400000;
+  it('a deduction and its reversal (same drug + covered range) contribute no dispensing day', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<Harness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    const { isoDate } = await import('../utils/format');
+    const day = isoDate(Date.now() - 5 * DAY);
+    seedCollection('txs', [
+      { type: 'reconcile_hosxp', name: MED.name, medId: MED.id, qty: -5, unit: 'เม็ด', by: 'u1', ts: Date.now() - 4 * DAY, coveredFrom: day, coveredTo: day },
+      { type: 'reconcile_hosxp', name: MED.name, medId: MED.id, qty: 5, reportedQty: -5, unit: 'เม็ด', by: 'u1', ts: Date.now() - 3 * DAY, coveredFrom: day, coveredTo: day, reason: 'ย้อนการตัดยอด HOSxP' },
+      { type: 'reconcile_hosxp', name: MED.name, medId: MED.id, qty: -2, unit: 'เม็ด', by: 'u1', ts: Date.now() - 1 * DAY, coveredFrom: isoDate(Date.now() - 1 * DAY), coveredTo: isoDate(Date.now() - 1 * DAY) },
+    ]);
+    await user.click(screen.getByRole('button', { name: 'recompute' }));
+    await waitFor(() => expect(getLastBatchWrites().length).toBeGreaterThan(0));
+    const [write] = getLastBatchWrites();
+    expect(write.data!.dispenseDays30).toBe(1); // only the live day, not the cancelled one
+    expect(write.data!.used30).toBe(2);
+  });
+});
