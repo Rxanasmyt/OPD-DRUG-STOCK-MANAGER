@@ -6,7 +6,7 @@
 // adjust/return/stock-hold reason, audit note) flow unmodified into several exports (discrepancy,
 // audit_log, exec summary, etc.), so a staff member typing e.g. a med name starting with "="
 // could plant a formula that fires the moment anyone opens that export in Excel.
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { downloadCsv } from './csv';
 
 async function exportedText(rows: (string | number)[][]): Promise<string> {

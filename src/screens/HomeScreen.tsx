@@ -25,19 +25,7 @@ function greetingFor(hour: number): string {
   return 'สวัสดีตอนค่ำ';
 }
 
-// Maps a severity tone token to its matching pale-tint token — every card/badge on this screen
-// that colors itself by tone uses the same tint family instead of each inventing its own, so
-// "this number is bad news" reads consistently everywhere on the dashboard, not just per-widget.
-function toneTint(tone?: string): string {
-  if (tone === 'var(--red)') return 'var(--red-bg)';
-  if (tone === 'var(--amber)') return 'var(--amber-bg)';
-  if (tone === 'var(--green)') return 'var(--green-tint)';
-  return 'var(--bg-subtle)';
-}
-
-// Real-world request: "ปรับสีสันให้ดูน่าใช้งาน" — StatTile's own gradient companion to toneTint()
-// above, used for its solid-filled background instead of the pale tint (which stays reserved
-// for the small icon badge sitting on top of it — see StatTile below). Same severity meaning as
+// Real-world request: "ปรับสีสันให้ดูน่าใช้งาน" — StatTile's solid-filled gradient background (the small icon badge on top of it uses a pale tint — see StatTile below). Same severity meaning as
 // every tone everywhere else in this app (never decorative) — just a bolder treatment for the
 // FIRST thing a pharmacist sees logging in. No tone (the neutral "ธุรกรรมวันนี้" case) gets the
 // app's own brand gradient, not a grey/neutral one — a neutral count isn't bad news, so it reads

@@ -11,7 +11,7 @@ import { renderWithApp } from '../test-utils/renderWithApp';
 import Toast from '../components/Toast';
 import ConfirmDialog from '../components/ConfirmDialog';
 import {
-  signInAs, fireCollection, hasListener, seedDoc, seedCollection,
+  signInAs, fireCollection, hasListener, seedDoc,
   getLastTransactionWrites, failNextTransactionCommitWritingPathPrefix,
 } from '../test-utils/firebaseTestDouble';
 
