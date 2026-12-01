@@ -444,17 +444,20 @@ describe('substock-zero LINE message (home-screen buttons)', () => {
     const lots = [{ medId: 'has', qty: 5 }, { medId: 'zero-a', qty: 0 }];
     expect(zeroSubstockMeds(meds, lots).map((r) => r.id)).toEqual(['zero-had', 'zero-empty', 'zero-a']);
   });
-  it('two wordings, same list; long lists become at most 3 cards with a "and N more" line', async () => {
+  it('two wordings, same list; long lists become at most 5 cards (LINE size limits) with a "and N more" line', async () => {
     const { buildSubstockZeroFlex } = await import('./notify-substock-zero.mjs');
     const items = Array.from({ length: 50 }, (_, i) => ({ id: 'i' + i, name: 'ยาทดสอบตัวที่ ' + i, unit: 'เม็ด', bin: 'A' + i, floor: i, had: i === 0, parSub: 300 }));
     const e = buildSubstockZeroFlex(items, 'emergency', { now: NOW });
     const c = buildSubstockZeroFlex(items, 'cycle', { now: NOW });
     expect(JSON.stringify(e)).toContain('ต้องเบิกฉุกเฉิน');
     expect(JSON.stringify(c)).toContain('รีบนำยาเข้า substock');
-    expect(e.contents.contents).toHaveLength(3);
-    expect(JSON.stringify(e)).toContain('และอีก 14 รายการ');
+    expect(e.contents.contents).toHaveLength(5);
+    expect(JSON.stringify(e)).toContain('และอีก 15 รายการ');
     expect(JSON.stringify(e).length).toBeLessThan(50000);
     for (const b of e.contents.contents) expect(JSON.stringify(b).length).toBeLessThan(10000);
+    // a drug whose shelf is also empty is flagged, and HAD drugs carry their tag
+    expect(JSON.stringify(e)).toContain('หน้างานหมดด้วย');
+    expect(JSON.stringify(e)).toContain('⚠ HAD');
     expect(e.altText.length).toBeLessThanOrEqual(400);
     const one = buildSubstockZeroFlex(items.slice(0, 3), 'cycle', { now: NOW, scope: 'ยาเม็ด' });
     expect(one.contents.type).toBe('bubble');
