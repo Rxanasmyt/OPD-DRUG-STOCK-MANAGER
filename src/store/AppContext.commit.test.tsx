@@ -631,7 +631,7 @@ describe('scrapLot — data-integrity regression', () => {
     seedDoc('lots/lotKnown', { qty: 0, lotNo: 'LK' });
     await user.click(screen.getByRole('button', { name: 'scrap-lotKnown' }));
     await screen.findByText(/มียอด 0 อยู่แล้ว/);
-    expect(getLastTransactionWrites().filter((w) => w.kind !== 'get')).toEqual([]);
+    expect(getLastTransactionWrites()).toEqual([]);
   });
 });
 
