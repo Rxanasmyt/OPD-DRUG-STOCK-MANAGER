@@ -135,6 +135,16 @@ async function main() {
   const prevById = {};
   const curDaysByName = {};
   const curDaysById = {};
+  // A cancelled deduction ("ย้อนการตัดยอด HOSxP": reversal row = positive qty + NEGATIVE reportedQty, same drug + covered range) must not leave its days behind as
+  // "dispensing days" — net the signed total per drug+range, count a day only while it is still positive (same rule as the app's recomputeUsageStats / liveReconcileRows).
+  const cdKey = (t) => (t.medId ?? t.name) + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
+  const cdNet = new Map(); const cdReversed = new Set();
+  for (const d of txSnap.docs) {
+    const t = d.data();
+    if (t.type !== 'reconcile_hosxp' || typeof t.qty !== 'number') continue;
+    cdNet.set(cdKey(t), (cdNet.get(cdKey(t)) ?? 0) + (t.reportedQty ?? -t.qty));
+    if ((t.reportedQty ?? 0) < 0) cdReversed.add(cdKey(t));
+  }
   for (const d of txSnap.docs) {
     const x = d.data();
     // txSnap is now `ts`-range-bounded but type-UNfiltered (see the comment at its own fetch
@@ -160,6 +170,7 @@ async function main() {
       map[x.name] = (map[x.name] || 0) + dispensedQty;
     }
     if (bucket !== 30) continue; // dispenseDays30 only ever covers the current 30-day bucket
+    if ((x.reportedQty ?? 0) < 0 || (cdReversed.has(cdKey(x)) && (cdNet.get(cdKey(x)) ?? 0) <= 0)) continue; // a reversal row / a cancelled deduction is not a dispensing day
     const fromIso = x.coveredFrom || isoDate(x.ts);
     const toIso = x.coveredTo || isoDate(x.ts);
     const fromTs = new Date(fromIso + 'T00:00:00+07:00').getTime();

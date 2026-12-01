@@ -4631,8 +4631,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // analyzeWeekdayUsage() already uses for its own weekday/peak-day maps.
       const curDaysByName: Record<string, Set<string>> = {};
       const curDaysById: Record<string, Set<string>> = {};
+      // A cancelled deduction ("ย้อนการตัดยอด HOSxP" = reversal row: positive qty + NEGATIVE reportedQty, same drug + covered range) must not leave its days
+      // behind as "dispensing days": net the signed total per drug+range and count a day only while that total is still positive (same rule as liveReconcileRows).
+      type CdTx = { type?: string; name?: string; medId?: string; qty?: number; reportedQty?: number; ts?: number; coveredFrom?: string; coveredTo?: string };
+      const cdKey = (t: CdTx) => (t.medId ?? t.name) + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
+      const cdNet = new Map<string, number>(); const cdReversed = new Set<string>();
       snap.docs.forEach((d) => {
-        const x = d.data() as { type?: string; name?: string; medId?: string; qty?: number; reportedQty?: number; ts?: number; coveredFrom?: string; coveredTo?: string };
+        const t = d.data() as CdTx;
+        if (t.type !== 'reconcile_hosxp' || typeof t.qty !== 'number') return;
+        cdNet.set(cdKey(t), (cdNet.get(cdKey(t)) ?? 0) + (t.reportedQty ?? -t.qty));
+        if ((t.reportedQty ?? 0) < 0) cdReversed.add(cdKey(t));
+      });
+      snap.docs.forEach((d) => {
+        const x = d.data() as CdTx;
         // fetchTxsAfter() no longer filters by type server-side (see this function's own
         // comment above on why) — every other tx type (transfer/receive/adjust/count/...) in
         // this window must be excluded here instead, restoring exactly what the removed
@@ -4658,6 +4669,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           map[x.name] = (map[x.name] || 0) + dispensedQty;
         }
         if (bucket !== 30) return; // dispenseDays30 only ever covers the current 30-day bucket
+        if ((x.reportedQty ?? 0) < 0 || (cdReversed.has(cdKey(x)) && (cdNet.get(cdKey(x)) ?? 0) <= 0)) return; // a reversal row / a cancelled deduction is not a dispensing day
         const fromIso = x.coveredFrom || isoDate(x.ts);
         const toIso = x.coveredTo || isoDate(x.ts);
         const fromTs = new Date(fromIso + 'T00:00:00+07:00').getTime();
