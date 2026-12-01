@@ -254,3 +254,22 @@ describe('full details as designed cards (no long text, no need to open the app)
     expect(buildMonthlyDetailFlex(buildMonthlyReport({ records: [], month: '2026-10' })).messages).toEqual([]);
   });
 });
+
+describe('unknown / retired category ids share ONE "ยังไม่ระบุหมวด" group (not several rows with the same label)', () => {
+  const r = (o) => ({ id: 'x' + Math.random(), medId: 'm1', medName: 'ยา', unit: 'เม็ด', category: 'pain', hn: '1', qty: 1, value: 100, reason: 'ปรับเปลี่ยนการรักษา', note: '', date: '2026-10-05', ...o });
+  it('groupReturns merges them and keeps the total', async () => {
+    const { groupReturns } = await import('./notify-monthly-returns.mjs');
+    const g = groupReturns([r({ category: 'pain' }), r({ category: 'old-cat-1', value: 50 }), r({ category: 'old-cat-2', value: 30 }), r({ category: undefined, value: 20 }), r({ category: 'other', value: 10 })], 'cat');
+    expect(g.map((x) => x.label)).toEqual(expect.arrayContaining(['ยาแก้ปวด/ลดไข้/ต้านอักเสบ (NSAID)']));
+    const others = g.filter((x) => x.label.includes('ยังไม่ระบุ'));
+    expect(others).toHaveLength(1);
+    expect(others[0].value).toBe(110); // 50 + 30 + 20 + 10
+    expect(others[0].count).toBe(4);
+  });
+  it('the app copy (src/utils/returnsSummary.ts) behaves the same', async () => {
+    const { groupReturns } = await import('../src/utils/returnsSummary.ts');
+    const g = groupReturns([r({ category: 'pain' }), r({ category: 'old-cat-1', value: 50 }), r({ category: 'old-cat-2', value: 30 })], 'cat');
+    expect(g.filter((x) => x.label.includes('ยังไม่ระบุ'))).toHaveLength(1);
+    expect(g.find((x) => x.label.includes('ยังไม่ระบุ'))?.value).toBe(80);
+  });
+});

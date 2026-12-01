@@ -27,6 +27,7 @@ export const CATEGORY_LABELS = {
   herbal: 'ยาสมุนไพร/แผนไทย', supply: 'เวชภัณฑ์ที่ไม่ใช่ยา', other: 'อื่นๆ / ยังไม่ระบุหมวด',
 };
 const categoryLabel = (id) => (id && CATEGORY_LABELS[id]) || CATEGORY_LABELS.other;
+const categoryKey = (id) => (id && CATEGORY_LABELS[id] ? id : 'other'); // unknown/retired ids share ONE bucket (same as src/data/categories.ts)
 const UNKNOWN_REASON = 'ไม่ระบุเหตุผล (รายการเก่า)';
 const OTHER_REASON = 'อื่น ๆ (ระบุเอง)';
 const GROUP_OF_REASON = new Map(RETURN_REASON_GROUPS.flatMap((g) => g.reasons.map((x) => [x, g])));
@@ -48,7 +49,7 @@ export function netAndLive(records) {
 export function groupReturns(records, by) {
   const { net, live } = netAndLive(records);
   const map = new Map();
-  const keyOf = (r) => by === 'cat' ? { key: r.category || 'other', label: categoryLabel(r.category), icon: undefined } : (() => { const g = reasonGroupOf(baseReason(r)); return { key: g.key, label: g.label, icon: g.icon }; })();
+  const keyOf = (r) => by === 'cat' ? { key: categoryKey(r.category), label: categoryLabel(r.category), icon: undefined } : (() => { const g = reasonGroupOf(baseReason(r)); return { key: g.key, label: g.label, icon: g.icon }; })();
   const get = (r) => {
     const k = keyOf(r);
     let g = map.get(k.key);
@@ -132,7 +133,7 @@ export function buildMonthlyReport({ records, month, monthsBack = 13 }) {
   const byCategory = groupReturns(cur, 'cat');
   const prevCat = new Map(groupReturns(byMonth.get(shiftMonth(month, -1)), 'cat').map((g) => [g.key, g.value]));
   const catTop = new Map();
-  for (const r of curNet) { const k = r.category || 'other'; const m = catTop.get(k) || new Map(); m.set(r.medName, (m.get(r.medName) || 0) + Math.round(r.value)); catTop.set(k, m); }
+  for (const r of curNet) { const k = categoryKey(r.category); const m = catTop.get(k) || new Map(); m.set(r.medName, (m.get(r.medName) || 0) + Math.round(r.value)); catTop.set(k, m); }
   for (const g of byCategory) {
     g.prevValue = prevCat.has(g.key) ? prevCat.get(g.key) : null;
     const m = catTop.get(g.key); g.topMed = m ? [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null : null;
