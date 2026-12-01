@@ -8,7 +8,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { meds, lots, floorLots, users, txs, returnsToday } from './manual-shots/fixtures.mjs';
+import { meds, lots, floorLots, users, txs, returnsToday, returnsHistory } from './manual-shots/fixtures.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOT_W = Number(process.env.SHOT_W || 390);
@@ -65,8 +65,8 @@ await page.waitForFunction(() => window.__demo.hasListener('meds'));
 await demo((d) => {
   const D = window.__demo;
   D.fireCollection('meds', d.meds); D.fireCollection('lots', d.lots); D.fireCollection('floorLots', d.floorLots);
-  D.fireCollection('txs', d.txs); D.fireCollection('users', d.users); D.seedCollection('returns', d.returnsToday);
-}, { meds, lots, floorLots, txs, users, returnsToday });
+  D.fireCollection('txs', d.txs); D.fireCollection('users', d.users); D.seedCollection('returns', d.returnsToday.concat(d.returnsHistory));
+}, { meds, lots, floorLots, txs, users, returnsToday, returnsHistory: returnsHistory() });
 await page.waitForTimeout(1200);
 await shot('02-home');
 
@@ -187,6 +187,12 @@ await nav('เพิ่มเติม'); await shot('10-more');
 for (const [id, label] of [['11-adjust', 'ปรับยอด / คืนยา'], ['12-count', 'นับสต็อกหน้างาน'], ['13-wardmove', 'ย้ายยาระหว่างชั้นวาง'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
   await more(label); await shot(id);
 }
+// --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
+await more('รายงานและ Export');
+await page.getByRole('button', { name: '📊 แดชบอร์ดคืนยา (ผู้บริหาร)' }).click(); await page.waitForTimeout(1200);
+await page.evaluate(() => document.querySelector('[data-testid=returns-dash]')?.scrollIntoView({ block: 'start' })); await shot('15b-returns-dash');
+await page.evaluate(() => document.querySelector('[data-testid=dash-cats]')?.scrollIntoView({ block: 'start' })); await shot('15c-returns-dash-detail');
+await page.evaluate(() => document.querySelector('[data-testid=dash-meds]')?.scrollIntoView({ block: 'start' })); await shot('15d-returns-dash-meds');
 // --- นับสต็อก: เตือนเลขผิดที่ (เลขเป็นของ substock แต่นับหน้างาน)
 await more('นับสต็อกหน้างาน');
 await page.getByLabel('จำนวนที่นับได้ AMLODIPINE 10 mg เม็ด').first().fill('1300');
