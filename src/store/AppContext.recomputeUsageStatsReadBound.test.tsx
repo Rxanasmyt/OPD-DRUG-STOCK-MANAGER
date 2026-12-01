@@ -104,3 +104,26 @@ describe('recomputeUsageStats — dispenseDays30 computation regression', () => 
     expect(write.data!.dispenseDays30).toBe(3);
   });
 });
+
+
+// Audit finding: a reversal row (cancelled reconcile: positive qty + NEGATIVE reportedQty) subtracts from the window its OWN ts falls in. When the original
+// deduction is from 31–60 days ago (usedPrev30 window) and the cancellation happens now, the current window total went negative and was written to the med.
+describe('recomputeUsageStats — never writes a negative usage rate', () => {
+  const DAY = 86400000;
+  it('a cancellation now of a deduction from the previous window clamps used30 at 0 (and still subtracts it from usedPrev30 as before)', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<Harness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    seedCollection('txs', [
+      { type: 'reconcile_hosxp', name: MED.name, medId: MED.id, qty: -50, unit: 'เม็ด', by: 'u1', ts: Date.now() - 40 * DAY }, // previous window
+      { type: 'reconcile_hosxp', name: MED.name, medId: MED.id, qty: 50, reportedQty: -50, unit: 'เม็ด', by: 'u1', ts: Date.now() - 1 * DAY }, // its cancellation, current window
+    ]);
+    await user.click(screen.getByRole('button', { name: 'recompute' }));
+    await waitFor(() => expect(getLastBatchWrites().length).toBeGreaterThan(0));
+    const [write] = getLastBatchWrites();
+    expect(write.data!.used30).toBe(0); // was −50
+    expect(write.data!.usedPrev30).toBe(50);
+  });
+});

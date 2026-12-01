@@ -6,7 +6,7 @@
 // A HOSxP file covers coveredFrom..coveredTo (a Monday file covers the weekend): its quantity is spread evenly over those days (same as
 // recompute-usage-stats.mjs) and only the days inside the month count. `coverage` = covered days ÷ days that should be covered by now, so the app can
 // ignore a month whose data is still incomplete instead of inflating the rate. value = qty × the drug's CURRENT price (an estimate, like every usage value).
-// Cancelled reconciles are not subtracted (same simplification as the usage stats).
+// A cancelled reconcile (reversal row: positive qty + negative reportedQty) is subtracted, like the usage stats do; a drug's month total never goes below 0.
 //   node scripts/compute-dispensed-monthly.mjs                # current month, plus last month on days 1–3
 //   MONTHS=2026-09,2026-10 node scripts/compute-dispensed-monthly.mjs   # backfill
 import { initializeApp, cert } from 'firebase-admin/app';
@@ -39,15 +39,20 @@ export function aggregateDispensed(txs, meds, month, now = Date.now()) {
   const qtyBy = new Map(); const covered = new Set();
   for (const x of txs) {
     if (x.type !== 'reconcile_hosxp' || typeof x.ts !== 'number' || !x.name) continue;
-    if (typeof x.qty !== 'number' || (x.qty >= 0 && !(x.reportedQty < 0))) continue; // only dispensed (negative) entries, like the usage stats
-    const dispensed = (x.reportedQty ?? 0) < 0 ? -x.reportedQty : Math.abs(x.reportedQty ?? x.qty);
+    // Same tests as recompute-usage-stats.mjs / AppContext.tsx (kept identical on purpose):
+    //  • a row counts when qty < 0 (dispensed), OR when reportedQty is set — a clamp at 0 leaves qty = 0 but reportedQty > 0 is the real amount
+    //  • a REVERSAL (cancelled reconcile) is stored as positive qty + NEGATIVE reportedQty: it subtracts, so the month nets out
+    if (typeof x.qty !== 'number') continue;
+    const rq = x.reportedQty ?? 0;
+    if (x.qty >= 0 && !(rq > 0) && !(rq < 0)) continue;
+    const dispensed = rq < 0 ? rq : Math.abs(x.reportedQty ?? x.qty); // negative for a reversal
     const med = (x.medId && byId.get(x.medId)) || (!dup.has(x.name) ? byName.get(x.name) : null);
     if (!med) continue;
     const from = dayMs(x.coveredFrom || isoDate(x.ts)); const to = dayMs(x.coveredTo || isoDate(x.ts));
     if (!(from <= to)) continue;
     const n = Math.round((to - from) / DAY) + 1;
     let inMonth = 0;
-    for (let i = 0; i < n; i++) { const d = from + i * DAY; if (d >= first && d <= lastDay) { inMonth++; covered.add(isoDate(d)); } }
+    for (let i = 0; i < n; i++) { const d = from + i * DAY; if (d >= first && d <= lastDay) { inMonth++; if (dispensed > 0) covered.add(isoDate(d)); } } // a reversal does not make its days "covered"
     if (!inMonth) continue;
     qtyBy.set(med.id, (qtyBy.get(med.id) || 0) + (dispensed * inMonth) / n);
   }

@@ -13,6 +13,13 @@ describe('HOSxP reminder decision', () => {
   });
   it('is silent when a reconcile_hosxp tx exists today (Bangkok date)', () => {
     expect(needsReminder({ txs: [{ type: 'reconcile_hosxp', ts: WED - 3600000 }], now: WED }).reason).toBe('already-reconciled');
+    // …but not when that import was undone the same day (reversal row) — the reminder must still go out
+    const cov = { medId: 'a', coveredFrom: '2026-01-07', coveredTo: '2026-01-07' };
+    const undone = [
+      { type: 'reconcile_hosxp', ...cov, qty: -5, ts: WED - 3600000 },
+      { type: 'reconcile_hosxp', ...cov, qty: 5, reportedQty: -5, ts: WED - 1800000 },
+    ];
+    expect(needsReminder({ txs: undone, now: WED }).remind).toBe(true);
   });
   it('a reconcile from YESTERDAY does not count', () => {
     expect(needsReminder({ txs: [{ type: 'reconcile_hosxp', ts: WED - 26 * 3600000 }], now: WED }).remind).toBe(true);

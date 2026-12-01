@@ -213,7 +213,7 @@ async function main() {
   const txs = txSnap.docs.map((d) => d.data());
   let receivedQty = 0, receivedCount = 0, transferredQty = 0, dispensedQty = 0, adjustQty = 0;
   let damagedLossValue = 0, expiredLossValue = 0;
-  let countDiscrepancyCount = 0, reconciledToday = false;
+  let countDiscrepancyCount = 0, reconciledToday = false, reconcileNet = 0;
   const txByUser = {};
   // Real-world request: "ความถี่การเติมหน้างานต่อยา (ไม่ใช่แค่ยอดรวม)" — transferredQty above is
   // one mixed-unit total across every drug refilled that day, so a drug that needs refilling 5
@@ -233,7 +233,7 @@ async function main() {
     // `qty` alone understates it whenever AppContext.tsx's commitReconcile floor clamp fired
     // (see Tx.reportedQty's own doc comment, src/types.ts). Falls back to qty for every row
     // from before this field existed, or where the clamp never fired.
-    else if (t.type === 'reconcile_hosxp') { dispensedQty += ((t.reportedQty ?? 0) < 0 ? t.reportedQty : Math.abs(t.reportedQty ?? t.qty ?? 0)); reconciledToday = true; }
+    else if (t.type === 'reconcile_hosxp') { dispensedQty += ((t.reportedQty ?? 0) < 0 ? t.reportedQty : Math.abs(t.reportedQty ?? t.qty ?? 0)); reconcileNet += ((t.reportedQty ?? 0) < 0 ? t.reportedQty : Math.abs(t.reportedQty ?? t.qty ?? 0)); reconciledToday = true; }
     else if (['adjust', 'damaged', 'return', 'expired', 'ward_move_out', 'ward_move_in'].includes(t.type)) {
       // A cancelled return (คืนยา → ยกเลิก) is a NEGATIVE-qty 'return' row: it nets the original back out.
       adjustQty += (t.type === 'return' && (t.qty || 0) < 0) ? -Math.abs(t.qty) : Math.abs(t.qty || 0);
@@ -251,6 +251,8 @@ async function main() {
       countDiscrepancyCount++;
     }
   }
+  // A day whose only HOSxP import was undone (net dispensed ≤ 0) is not "reconciled".
+  if (reconcileNet <= 0) reconciledToday = false;
 
   // ---- ความแม่นยำข้อมูล ----
   const { errors: parErrorCount, reviews: parReviewCount } = parAnomalyCounts(meds, floorCoverDays, subCoverDays);

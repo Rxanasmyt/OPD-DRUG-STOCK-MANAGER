@@ -4676,7 +4676,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const used30 = dupNames.has(m.name) ? (curById[m.id] || 0) : (curByName[m.name] || 0);
           const usedPrev30 = dupNames.has(m.name) ? (prevById[m.id] || 0) : (prevByName[m.name] || 0);
           const dispenseDays30 = dupNames.has(m.name) ? (curDaysById[m.id]?.size || 0) : (curDaysByName[m.name]?.size || 0);
-          batch.update(medRef(m.id), { used30: Math.round(used30), usedPrev30: Math.round(usedPrev30), dispenseDays30 });
+          // A cancelled reconcile (reversal: negative contribution) landing in a window where its original is NOT (original 31–60 days ago, reversal now) could
+          // push a window total below 0 — never write a negative usage rate (suggestPar would read it as "no usage" / garbage).
+          batch.update(medRef(m.id), { used30: Math.max(0, Math.round(used30)), usedPrev30: Math.max(0, Math.round(usedPrev30)), dispenseDays30 });
         });
         await withTimeout(batch.commit());
       }
