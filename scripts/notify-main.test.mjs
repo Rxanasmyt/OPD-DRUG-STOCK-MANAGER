@@ -72,15 +72,14 @@ describe('notify-monthly-returns main()', () => {
     const { main } = await import('./notify-monthly-returns.mjs');
     await main();
     expect(calls.returns).toEqual([['where', 'date', '>=', '2025-10-01'], ['where', 'date', '<=', '2026-10-31'], ['orderBy', 'date', 'asc']]);
-    // 1st request: the carousel; then the full details as plain text (one message per request), with no patient identifiers
+    // 1st request: the overview carousel; then the full details as more card carousels (one per request), with no patient identifiers
     expect(f).toHaveBeenCalledTimes(2);
     const body = JSON.parse(f.mock.calls[0][1].body);
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0].contents.type).toBe('carousel');
     const detail = JSON.parse(f.mock.calls[1][1].body);
-    expect(detail.messages[0].type).toBe('text');
-    expect(detail.messages[0].text).toContain('รายละเอียดคืนยา');
-    expect(detail.messages[0].text).toContain('ยา');
+    expect(detail.messages[0].type).toBe('flex'); // designed cards, not a wall of text
+    expect(JSON.stringify(detail.messages[0])).toContain('รายการยา');
     vi.unstubAllGlobals();
   });
   it('a failing detail message does not undo the cards: the run still finishes and is stamped sent (detailFailed)', async () => {
