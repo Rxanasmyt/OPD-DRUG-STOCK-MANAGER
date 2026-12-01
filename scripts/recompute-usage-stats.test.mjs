@@ -1,0 +1,99 @@
+// Script-level test of recompute-usage-stats.mjs against a mocked Firestore: what it actually WRITES to each med (used30 / usedPrev30 / dispenseDays30).
+// The script runs main() when imported, so each test mocks firebase-admin, imports it fresh and waits for the final meta/settings write.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const DAY = 86400000;
+const NOW = Date.parse('2026-11-25T08:00:00Z'); // Wed 15:00 Bangkok
+const bkk = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
+
+function mockFirebase({ meds, txs }) {
+  const calls = { updates: [], settings: null };
+  const snap = (rows) => ({ size: rows.length, docs: rows.map((r, i) => ({ id: r.id ?? 'd' + i, data: () => r })) });
+  vi.doMock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn((x) => x) }));
+  vi.doMock('firebase-admin/firestore', () => ({
+    FieldValue: { delete: () => '__delete__' },
+    getFirestore: () => ({
+      batch: () => ({ update: (ref, data) => calls.updates.push({ path: ref.path, data }), commit: async () => {} }),
+      collection: (name) => {
+        const chain = {
+          where() { return chain; }, orderBy() { return chain; }, limit() { return chain; },
+          get: async () => snap(name === 'meds' ? meds : name === 'txs' ? txs : []),
+          doc: (id) => ({ path: name + '/' + id, set: async (d) => { if (name === 'meta' && id === 'settings') calls.settings = d; }, get: async () => ({ data: () => ({}) }) }),
+        };
+        return chain;
+      },
+    }),
+  }));
+  return calls;
+}
+
+async function run(setup) {
+  vi.resetModules();
+  const calls = mockFirebase(setup);
+  await import('./recompute-usage-stats.mjs');
+  await vi.waitFor(() => expect(calls.settings).not.toBeNull(), { timeout: 3000 });
+  return calls;
+}
+
+describe('recompute-usage-stats.mjs — what gets written to each med', () => {
+  beforeEach(() => {
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY = JSON.stringify({ project_id: 'p' });
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation((c) => { throw new Error('process.exit(' + c + ')'); });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  const med = { id: 'a', name: 'Paracetamol', active: true, unit: 'เม็ด', floor: 100 };
+  const fwd = (qty, daysAgo, extra = {}) => ({ type: 'reconcile_hosxp', name: med.name, medId: 'a', qty, ts: NOW - daysAgo * DAY, coveredFrom: bkk(NOW - daysAgo * DAY), coveredTo: bkk(NOW - daysAgo * DAY), ...extra });
+
+  it('sums the 30/60-day windows, ignores other tx types, counts distinct dispensing days', async () => {
+    const calls = await run({ meds: [med], txs: [
+      fwd(-10, 1), fwd(-20, 2), fwd(-3, 2), // two rows on the same day = one day
+      fwd(-50, 40),                         // previous 30-day window
+      { type: 'transfer_to_floor', name: med.name, medId: 'a', qty: -100, ts: NOW - DAY }, // never counted
+    ] });
+    const w = calls.updates.find((u) => u.path === 'meds/a').data;
+    expect(w.used30).toBe(33);
+    expect(w.usedPrev30).toBe(50);
+    expect(w.dispenseDays30).toBe(2);
+  });
+
+  it('prefers reportedQty (the real HOSxP amount) over the floor-clamped qty', async () => {
+    const calls = await run({ meds: [med], txs: [fwd(-5, 1, { reportedQty: 20 })] });
+    expect(calls.updates.find((u) => u.path === 'meds/a').data.used30).toBe(20);
+  });
+
+  it('a cancelled deduction nets to zero and leaves no dispensing day behind', async () => {
+    const calls = await run({ meds: [med], txs: [
+      fwd(-5, 3),
+      fwd(5, 2, { reportedQty: -5, coveredFrom: bkk(NOW - 3 * DAY), coveredTo: bkk(NOW - 3 * DAY), reason: 'ย้อนการตัดยอด HOSxP' }), // its reversal
+      fwd(-7, 1),
+    ] });
+    const w = calls.updates.find((u) => u.path === 'meds/a').data;
+    expect(w.used30).toBe(7);
+    expect(w.dispenseDays30).toBe(1); // only the live day
+  });
+
+  it('never writes a negative rate when a cancellation lands in a later window than its original', async () => {
+    const calls = await run({ meds: [med], txs: [
+      fwd(-50, 40),
+      fwd(50, 1, { reportedQty: -50, coveredFrom: bkk(NOW - 40 * DAY), coveredTo: bkk(NOW - 40 * DAY), reason: 'ย้อนการตัดยอด HOSxP' }),
+    ] });
+    const w = calls.updates.find((u) => u.path === 'meds/a').data;
+    expect(w.used30).toBe(0);
+    expect(w.usedPrev30).toBe(50);
+  });
+
+  it('keeps same-named OPD/IPD twins separate (aggregates by medId, not name)', async () => {
+    const twin = { ...med, id: 'b' };
+    const calls = await run({ meds: [med, twin], txs: [fwd(-10, 1), { ...fwd(-4, 1), medId: 'b' }] });
+    expect(calls.updates.find((u) => u.path === 'meds/a').data.used30).toBe(10);
+    expect(calls.updates.find((u) => u.path === 'meds/b').data.used30).toBe(4);
+  });
+
+  it('stamps meta/settings.usageStatsRecomputedAt', async () => {
+    const calls = await run({ meds: [med], txs: [] });
+    expect(calls.settings.usageStatsRecomputedAt).toBe(NOW);
+  });
+});

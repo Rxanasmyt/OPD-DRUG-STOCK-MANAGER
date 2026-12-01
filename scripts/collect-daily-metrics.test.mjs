@@ -1,0 +1,78 @@
+// Script-level test of collect-daily-metrics.mjs against a mocked Firestore: the dailyMetrics doc it writes for a backfilled date.
+// Focus: dispensedQty / reconciledToday when a HOSxP import was undone ("ย้อนการตัดยอด": reversal row = positive qty + NEGATIVE reportedQty).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const DATE = '2026-11-24';
+const DAY_START = Date.parse(DATE + 'T00:00:00+07:00');
+
+function mockFirebase({ txs }) {
+  const calls = { metrics: null };
+  const snap = (rows) => ({ size: rows.length, empty: rows.length === 0, docs: rows.map((r, i) => ({ id: 'd' + i, data: () => r })) });
+  vi.doMock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn((x) => x) }));
+  vi.doMock('firebase-admin/firestore', () => ({
+    Timestamp: { fromMillis: (ms) => ms },
+    FieldValue: { delete: () => '__delete__' },
+    getFirestore: () => ({
+      collection: (name) => {
+        const chain = {
+          where() { return chain; }, orderBy() { return chain; }, limit() { return chain; },
+          get: async () => snap(name === 'txs' ? txs : []),
+          doc: (id) => ({ set: async (d) => { if (name === 'dailyMetrics') calls.metrics = { id, ...d }; }, get: async () => ({ exists: false, data: () => ({}) }) }),
+        };
+        return chain;
+      },
+    }),
+  }));
+  return calls;
+}
+
+async function run(txs) {
+  vi.resetModules();
+  const calls = mockFirebase({ txs });
+  await import('./collect-daily-metrics.mjs');
+  await vi.waitFor(() => expect(calls.metrics).not.toBeNull(), { timeout: 3000 });
+  return calls.metrics;
+}
+
+describe('collect-daily-metrics.mjs — reconcile figures', () => {
+  beforeEach(() => {
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY = JSON.stringify({ project_id: 'p' });
+    process.argv = ['node', 'x', '--date=' + DATE];
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation((c) => { throw new Error('process.exit(' + c + ')'); });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  const cov = { coveredFrom: DATE, coveredTo: DATE };
+  const fwd = (qty, extra = {}) => ({ type: 'reconcile_hosxp', name: 'A', medId: 'a', qty, unit: 'เม็ด', ts: DAY_START + 3600000, ...cov, ...extra });
+  const rev = (reported) => fwd(-reported * -1, { reportedQty: -reported, reason: 'ย้อนการตัดยอด HOSxP', ts: DAY_START + 7200000 });
+
+  it('a day with one HOSxP deduction: reconciledToday true, dispensedQty = the amount', async () => {
+    const m = await run([fwd(-12)]);
+    expect(m.reconciledToday).toBe(true);
+    expect(m.dispensedQty).toBe(12);
+  });
+
+  it('prefers reportedQty over the floor-clamped qty', async () => {
+    const m = await run([fwd(-5, { reportedQty: 30 })]);
+    expect(m.dispensedQty).toBe(30);
+  });
+
+  it('a deduction that was undone the same day: dispensedQty nets to 0 and the day is NOT reconciled', async () => {
+    const m = await run([fwd(-12), rev(12)]);
+    expect(m.dispensedQty).toBe(0);
+    expect(m.reconciledToday).toBe(false);
+  });
+
+  it('undone then re-imported: reconciled again', async () => {
+    const m = await run([fwd(-12), rev(12), fwd(-12, { ts: DAY_START + 10800000 })]);
+    expect(m.reconciledToday).toBe(true);
+    expect(m.dispensedQty).toBe(12);
+  });
+
+  it('no HOSxP rows at all: reconciledToday false', async () => {
+    const m = await run([]);
+    expect(m.reconciledToday).toBe(false);
+    expect(m.dispensedQty).toBe(0);
+  });
+});
