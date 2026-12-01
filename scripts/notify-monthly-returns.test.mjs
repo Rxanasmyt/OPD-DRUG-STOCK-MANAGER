@@ -205,3 +205,49 @@ describe('monthly returns report — detail', () => {
     expect(buildMonthlyFlex(e).contents.contents).toHaveLength(1);
   });
 });
+
+
+describe('full details as text (no need to open the app)', () => {
+  const r = (o) => ({ id: 'x' + Math.random(), medId: 'm1', medName: 'PARACETAMOL 500 mg', unit: 'เม็ด', category: 'pain', hn: '123456', qty: 10, value: 20, reason: 'ปรับเปลี่ยนการรักษา', note: '', date: '2026-10-05', ...o });
+  it('lists every category, reason and drug, never a patient identifier', async () => {
+    const { buildMonthlyReport, buildMonthlyDetailTexts } = await import('./notify-monthly-returns.mjs');
+    const rep = buildMonthlyReport({ records: [r({}), r({ medId: 'm2', medName: 'AMLODIPINE 10 mg', category: 'cardio', value: 90, qty: 30, hn: '999888', reason: 'Non-compliance' }), r({ medId: 'm1', reason: 'ไม่ประสงค์รับยา' })], month: '2026-10' });
+    const { messages, omitted } = buildMonthlyDetailTexts(rep);
+    const text = messages.join('\n');
+    expect(omitted).toBe(0);
+    expect(text).toContain('PARACETAMOL 500 mg');
+    expect(text).toContain('AMLODIPINE 10 mg');
+    expect(text).toContain('แยกตามหมวดหมู่ยา');
+    expect(text).toContain('แยกตามเหตุผลการคืน');
+    expect(text).toContain('Non-compliance');
+    expect(text).not.toContain('123456'); // HN never leaves the app
+    expect(text).not.toContain('999888');
+    // AMLODIPINE (90 baht) ranks above PARACETAMOL (40 baht)
+    expect(text.indexOf('AMLODIPINE')).toBeLessThan(text.indexOf('1. AMLODIPINE') + 20);
+    expect(text.indexOf('1. AMLODIPINE')).toBeGreaterThan(-1);
+  });
+  it('a cancelled return is netted out of the drug totals', async () => {
+    const { buildMonthlyReport, buildMonthlyDetailTexts, REVERSAL_PREFIX } = await import('./notify-monthly-returns.mjs');
+    const orig = r({ id: 'orig', value: 100, qty: 50 });
+    const rev = r({ id: 'rev', reason: REVERSAL_PREFIX + 'ปรับเปลี่ยนการรักษา', note: '#orig', value: 100, qty: 50 });
+    const rep = buildMonthlyReport({ records: [orig, rev, r({ medId: 'm3', medName: 'KEPT DRUG', value: 10, qty: 1 })], month: '2026-10' });
+    const text = buildMonthlyDetailTexts(rep).messages.join('\n');
+    expect(text).toContain('KEPT DRUG');
+    expect(text).not.toMatch(/PARACETAMOL 500 mg — [1-9]/); // cancelled → no live returns for it
+  });
+  it('a long month is split into messages under LINE\'s 5,000 characters, capped, with an "and N more" line', async () => {
+    const { buildMonthlyReport, buildMonthlyDetailTexts, MAX_DETAIL_MESSAGES } = await import('./notify-monthly-returns.mjs');
+    const many = Array.from({ length: 400 }, (_, i) => r({ medId: 'd' + i, medName: 'ยาทดสอบชื่อยาวพอสมควรตัวที่ ' + i + ' 500 mg/5 ml', value: 1000 - i, qty: 5 + i }));
+    const rep = buildMonthlyReport({ records: many, month: '2026-10' });
+    const { messages, omitted } = buildMonthlyDetailTexts(rep);
+    expect(messages.length).toBeLessThanOrEqual(MAX_DETAIL_MESSAGES);
+    for (const m of messages) expect(m.length).toBeLessThanOrEqual(5000);
+    expect(omitted).toBeGreaterThan(0);
+    expect(messages[messages.length - 1]).toContain(`และอีก ${omitted} รายการยา`);
+    expect(messages[0].startsWith('(1/')).toBe(true);
+  });
+  it('an empty month has no detail messages', async () => {
+    const { buildMonthlyReport, buildMonthlyDetailTexts } = await import('./notify-monthly-returns.mjs');
+    expect(buildMonthlyDetailTexts(buildMonthlyReport({ records: [], month: '2026-10' })).messages).toEqual([]);
+  });
+});

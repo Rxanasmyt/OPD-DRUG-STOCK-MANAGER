@@ -72,10 +72,25 @@ describe('notify-monthly-returns main()', () => {
     const { main } = await import('./notify-monthly-returns.mjs');
     await main();
     expect(calls.returns).toEqual([['where', 'date', '>=', '2025-10-01'], ['where', 'date', '<=', '2026-10-31'], ['orderBy', 'date', 'asc']]);
-    expect(f).toHaveBeenCalledTimes(1);
+    // 1st request: the carousel; then the full details as plain text (one message per request), with no patient identifiers
+    expect(f).toHaveBeenCalledTimes(2);
     const body = JSON.parse(f.mock.calls[0][1].body);
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0].contents.type).toBe('carousel');
+    const detail = JSON.parse(f.mock.calls[1][1].body);
+    expect(detail.messages[0].type).toBe('text');
+    expect(detail.messages[0].text).toContain('รายละเอียดคืนยา');
+    expect(detail.messages[0].text).toContain('ยา');
+    vi.unstubAllGlobals();
+  });
+  it('a failing detail message does not undo the cards: the run still finishes and is stamped sent (detailFailed)', async () => {
+    mockDb({ returns: [r({})] });
+    let n = 0;
+    const f = vi.fn(async () => (++n === 1 ? { ok: true, status: 200, text: async () => '{"message_code":200}' } : { ok: true, status: 200, text: async () => '{"message_code":401}' }));
+    vi.stubGlobal('fetch', f);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { main } = await import('./notify-monthly-returns.mjs');
+    await expect(main()).resolves.toBeUndefined();
     vi.unstubAllGlobals();
   });
   it('--dry-run sends nothing; a bad --month exits', async () => {
