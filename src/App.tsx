@@ -23,8 +23,9 @@ import IdleLogoutWarning from './components/IdleLogoutWarning';
 import { SkeletonHome, SkeletonScreen } from './components/Skeleton';
 import { ContextBar } from './components/ContextBar';
 import type { Screen } from './types';
-import { captureReturnsDeepLink, hasReturnsDeepLink } from './utils/deepLink';
+import { captureReturnsDeepLink, hasReturnsDeepLink, captureDashDeepLink, hasDashDeepLink } from './utils/deepLink';
 
+captureDashDeepLink(); // ?r=dash&k=…&p=… — the executive returns dashboard link, parked until sign-in
 captureReturnsDeepLink(); // ?r=returns&m=YYYY-MM&v=… from the LINE monthly report — parked until sign-in
 
 // Code-split the screens that aren't part of the hot day-to-day path (settings, admin,
@@ -147,6 +148,13 @@ export default function App() {
   useEffect(() => {
     if (state.authStatus !== 'signedIn' || !state.dbReady || !hasReturnsDeepLink()) return;
     setReportTab('returns');
+    go('report');
+  }, [state.authStatus, state.dbReady, go, setReportTab]);
+
+  // Same for the executive dashboard link (📊 แดชบอร์ดคืนยา).
+  useEffect(() => {
+    if (state.authStatus !== 'signedIn' || !state.dbReady || !hasDashDeepLink()) return;
+    setReportTab('rdash');
     go('report');
   }, [state.authStatus, state.dbReady, go, setReportTab]);
 

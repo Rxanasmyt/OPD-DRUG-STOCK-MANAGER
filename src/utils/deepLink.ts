@@ -60,3 +60,38 @@ export function markReturnsMonthSeen(month: string): void {
 export function stashReturnsDeepLink(dl: ReturnsDeepLink): void {
   try { sessionStorage.setItem(KEY, JSON.stringify(dl)); } catch { /* ignore */ }
 }
+
+// ---- executive dashboard link: ?r=dash&k=month|quarter|fy&p=<period key> -------------------------------------------------------------
+// Same parking trick as above (survives the login screen via sessionStorage). Login-protected: the data is only readable after sign-in.
+const DASH_KEY = 'opd-dash-deeplink';
+export interface DashDeepLink { kind: 'month' | 'quarter' | 'fy'; key: string }
+export function parseDashDeepLink(search: string): DashDeepLink | null {
+  const q = new URLSearchParams(search);
+  if (q.get('r') !== 'dash') return null;
+  const kind = q.get('k'); const key = q.get('p') ?? '';
+  if (kind === 'month' && /^\d{4}-(0[1-9]|1[0-2])$/.test(key)) return { kind, key };
+  if (kind === 'quarter' && /^\d{4}-[1-4]$/.test(key)) return { kind, key };
+  if (kind === 'fy' && /^\d{4}$/.test(key)) return { kind, key };
+  return null;
+}
+export function captureDashDeepLink(): void {
+  try {
+    const dl = parseDashDeepLink(window.location.search);
+    if (!dl) return;
+    sessionStorage.setItem(DASH_KEY, JSON.stringify(dl));
+    const p = new URLSearchParams(window.location.search);
+    ['r', 'k', 'p'].forEach((k) => p.delete(k));
+    const qs = p.toString();
+    window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+  } catch { /* storage blocked — the link simply opens the app normally */ }
+}
+export function hasDashDeepLink(): boolean { try { return !!sessionStorage.getItem(DASH_KEY); } catch { return false; } }
+/** Read AND remove the parked dashboard link. */
+export function takeDashDeepLink(): DashDeepLink | null {
+  try {
+    const raw = sessionStorage.getItem(DASH_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(DASH_KEY);
+    return parseDashDeepLink('?r=dash&k=' + (JSON.parse(raw) as DashDeepLink).kind + '&p=' + (JSON.parse(raw) as DashDeepLink).key);
+  } catch { return null; }
+}

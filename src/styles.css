@@ -1250,3 +1250,12 @@ input[type='date'], input[type='time'], input[type='month'] { min-width: 0; max-
 .rr-go { color: #fff; background: var(--amber, #b9740b); } .rr-banner[data-level='overdue'] .rr-go { background: var(--red, #a32b22); }
 .rr-banner[data-level='info'] { background: var(--green-tint, #e1f7f6); color: var(--green-dark, #004c4b); border-bottom-color: var(--green, #007371); } .rr-banner[data-level='info'] .rr-go { background: var(--green, #007371); }
 .rr-x { flex: none; border: 0; background: transparent; color: inherit; font-size: 16px; min-width: 40px; min-height: 40px; opacity: .7; cursor: pointer; }
+
+/* Executive returns dashboard (📊 แดชบอร์ดคืนยา): print / save as PDF shows only the dashboard itself */
+@media print {
+  body * { visibility: hidden !important; }
+  .dash-print-root, .dash-print-root * { visibility: visible !important; }
+  .dash-print-root { position: absolute; left: 0; top: 0; width: 100%; padding: 0 8mm; }
+  .dash-print-root .no-print { display: none !important; }
+  .dash-print-root .card { break-inside: avoid; box-shadow: none !important; }
+}

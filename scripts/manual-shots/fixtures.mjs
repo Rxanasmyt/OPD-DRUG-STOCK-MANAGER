@@ -48,3 +48,26 @@ export const returnsToday = [
   ret('r2', '6612345', 'm3', 'METFORMIN 500 mg เม็ด', 'MED-0003', 'เม็ด', 60, 0.8, 'ยาโรคเรื้อรังเหลือเยอะ', 24),
   ret('r3', '6698765', 'm6', 'AMOXICILLIN 500 mg แคปซูล', 'MED-0006', 'แคปซูล', 14, 2.5, 'แพ้ยา/ผลข้างเคียงการรักษา', 8),
 ];
+
+// ~20 months of invented return history (for the 📊 แดชบอร์ดคืนยา screenshots): 6–12 returns a month, spread over drugs/categories/reasons.
+const HIST = [
+  ['m2', 'PARACETAMOL 500 mg เม็ด', 'MED-0002', 'เม็ด', 'pain', 1.2], ['m3', 'METFORMIN 500 mg เม็ด', 'MED-0003', 'เม็ด', 'endocrine', 0.8],
+  ['m6', 'AMOXICILLIN 500 mg แคปซูล', 'MED-0006', 'แคปซูล', 'antimicrobial', 2.5], ['m4', 'AMLODIPINE 10 mg เม็ด', 'MED-0004', 'เม็ด', 'cardio', 1.6],
+  ['m5', 'OMEPRAZOLE 20 mg แคปซูล', 'MED-0005', 'แคปซูล', 'gi', 3.1],
+];
+const HIST_REASONS = ['ปรับเปลี่ยนการรักษา', 'Non-compliance', 'ไม่ประสงค์รับยา', 'ได้ยาเกินจากวันนัดรอบก่อน', 'แพ้ยา/ผลข้างเคียงการรักษา', 'ยาโรคเรื้อรังเหลือเยอะ'];
+export function returnsHistory(nowMs = Date.now()) {
+  const out = []; let k = 0;
+  const base = new Date(nowMs + 7 * 3600000);
+  for (let mi = 0; mi < 20; mi++) {
+    const d0 = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() - mi, 1));
+    const n = 6 + ((mi * 5) % 7);
+    for (let j = 0; j < n; j++) {
+      const h = HIST[(k + j) % HIST.length]; const day = 1 + ((j * 4 + mi) % 27);
+      const date = `${d0.getUTCFullYear()}-${String(d0.getUTCMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const qty = 10 + ((k * 7 + j * 13) % 60);
+      out.push({ id: 'h' + (k++), medId: h[0], medName: h[1], medCode: h[2], unit: h[3], category: h[4], hn: '66' + String(100000 + k), qty, unitPrice: h[5], value: Math.round(qty * h[5] * 10) / 10, reason: HIST_REASONS[(k + mi) % HIST_REASONS.length], note: '—', date, ts: Date.parse(date + 'T03:00:00Z'), by: 'ภก.ตัวอย่าง ใจดี' });
+    }
+  }
+  return out;
+}
