@@ -195,3 +195,15 @@ describe('alreadySentToday (no double post when GitHub schedule and an external 
     expect(await alreadySentToday({ doc: () => ({ get: async () => { throw new Error('x'); } }) }, 'stock', { now })).toBe(false);
   });
 });
+
+describe('alreadySentToday for the monthly report: only the SAME month counts', () => {
+  it('a manual send of another month earlier the same day does not block the scheduled report', async () => {
+    const { alreadySentToday } = await import('./moph-notify.mjs');
+    const db = (st) => ({ doc: () => ({ get: async () => ({ data: () => ({ monthly: st }) }) }) });
+    const now = Date.parse('2026-12-01T02:00:00Z'); // 09:00 Bangkok on the 1st
+    const sentEarlier = { result: 'sent', ranAt: Date.parse('2026-12-01T01:00:00Z'), month: '2026-10' }; // someone re-sent October at 08:00
+    expect(await alreadySentToday(db(sentEarlier), 'monthly', { now, month: '2026-11' })).toBe(false);
+    expect(await alreadySentToday(db({ ...sentEarlier, month: '2026-11' }), 'monthly', { now, month: '2026-11' })).toBe(true);
+    expect(await alreadySentToday(db(sentEarlier), 'monthly', { now })).toBe(true); // no month asked → old behaviour
+  });
+});
