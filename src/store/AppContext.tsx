@@ -23,7 +23,7 @@ import { assessCount, assessTransfer, assessReceive, describeFindings, summarize
 import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds } from '../utils/moveUndo';
 import { REVERSAL_PREFIX, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
 import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef } from './repositories/pendingReceivesRepo';
-import { settingsRef, subscribeSettings, medSeqRef } from './repositories/metaRepo';
+import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
 import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMedId, fetchActiveFloorLotsByMedId } from './repositories/floorLotsRepo';
 import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './repositories/usersRepo';
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
@@ -560,6 +560,8 @@ export interface AppCtx {
   /** Cancels one return: appends a reversal row (txs + returns are append-only) and takes the qty back off the floor. */
   reverseReturn: (rec: import('../types').DrugReturnRecord) => Promise<void>;
   fetchDrugReturns: (fromDate: string, toDate: string) => Promise<import('../types').DrugReturnRecord[]>;
+  /** per-month dispensed summaries (meta/dispensed-YYYY-MM) for the return rate on the returns dashboard */
+  fetchDispensedMonths: (months: string[]) => Promise<import('../utils/returnRates').DispensedMonth[]>;
   exportDrugReturnsCsv: (records: import('../types').DrugReturnRecord[]) => Promise<void>;
   fetchFloorRefills: (fromDate: string, toDate: string) => Promise<Tx[]>;
   exportFloorRefillsCsv: (records: Tx[]) => Promise<void>;
@@ -6155,6 +6157,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return netReturnRecords(await withTimeout(fetchDrugReturnsByDateRange(fromDate, toDate)));
   }, []);
 
+  const fetchDispensedMonths = useCallback(async (months: string[]) => withTimeout(fetchDispensedMonthsRepo(months)), []);
+
   const exportDrugReturnsCsv = useCallback(async (records: import('../types').DrugReturnRecord[]) => {
     const header = ['วันที่', 'HN', 'ชื่อยา', 'หมวดยา', 'จำนวนที่คืน', 'ราคาต่อหน่วย (บาท)', 'มูลค่า (บาท)', 'เหตุผล', 'หมายเหตุ', 'ผู้บันทึก'];
     const sorted = records.slice().sort((a, b) => a.date.localeCompare(b.date) || a.hn.localeCompare(b.hn));
@@ -7919,7 +7923,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
     setWmFromSearch, pickWmFromMed, setWmToSearch, pickWmToMed, setWmQty, setWmReason, commitWardMove,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, refreshTodayReturns, reverseReturn, fetchDrugReturns, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,

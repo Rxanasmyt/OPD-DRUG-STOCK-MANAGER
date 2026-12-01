@@ -24,7 +24,7 @@ import { ReturnsDashboardTab } from './report/ReturnsDashboardTab';
 export default function ReportScreen() {
   const {
     state, setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary, goSubstockCardFor, fetchExecTxsThisMonth,
-    fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, fetchStockAsOf, exportStockAsOfCsv, fetchDrugReturns, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, userName, toast,
+    fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, fetchStockAsOf, exportStockAsOfCsv, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, userName, toast,
   } = useApp();
   // Discrepancy log had no way to narrow it down — always the same fixed most-recent-30 slice
   // of state.txs, with no type filter and no way to find one specific drug's history, unlike
@@ -562,7 +562,7 @@ export default function ReportScreen() {
           />
         )}
 
-        {state.reportTab === 'rdash' && <ReturnsDashboardTab fetchRecords={fetchDrugReturns} toast={toast} />}
+        {state.reportTab === 'rdash' && <ReturnsDashboardTab fetchRecords={fetchDrugReturns} fetchDispensed={fetchDispensedMonths} toast={toast} />}
 
         {state.reportTab === 'returns' && (
           <ReturnsTab

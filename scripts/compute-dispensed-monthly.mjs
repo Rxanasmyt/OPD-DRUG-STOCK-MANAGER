@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+// Monthly dispensed-quantity summary per drug, from the daily "นำเข้า HOSxP" (reconcile_hosxp) history — the one source the app fills EVERY working day.
+// Feeds the return RATE on the executive returns dashboard (returned ÷ dispensed). Written to meta/dispensed-YYYY-MM (the app may read meta/*), so the
+// dashboard reads ONE small document per month instead of thousands of tx rows (this project has had Firestore quota incidents).
+//   doc: { month, computedAt, daysInMonth, expectedDays, coveredDays, coverage, meds: { <medId>: { name, unit, category, qty, value } } }
+// A HOSxP file covers coveredFrom..coveredTo (a Monday file covers the weekend): its quantity is spread evenly over those days (same as
+// recompute-usage-stats.mjs) and only the days inside the month count. `coverage` = covered days ÷ days that should be covered by now, so the app can
+// ignore a month whose data is still incomplete instead of inflating the rate. value = qty × the drug's CURRENT price (an estimate, like every usage value).
+// Cancelled reconciles are not subtracted (same simplification as the usage stats).
+//   node scripts/compute-dispensed-monthly.mjs                # current month, plus last month on days 1–3
+//   MONTHS=2026-09,2026-10 node scripts/compute-dispensed-monthly.mjs   # backfill
+import { initializeApp, cert } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+
+const DAY = 86400000;
+const BKK = 7 * 3600000;
+const isoDate = (ms) => new Date(ms + BKK).toISOString().slice(0, 10);
+const dayMs = (iso) => Date.parse(iso + 'T00:00:00+07:00');
+const monthStartIso = (ym) => ym + '-01';
+const daysInMonth = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+const shiftYm = (ym, d) => { const [y, m] = ym.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1 + d, 1)); return x.getUTCFullYear() + '-' + String(x.getUTCMonth() + 1).padStart(2, '0'); };
+
+/** Months this run should (re)compute: the current month, plus the previous one in the first 3 days (late files) — or an explicit list. */
+export function monthsToCompute(now = Date.now(), explicit = '') {
+  const list = String(explicit || '').split(',').map((x) => x.trim()).filter((x) => /^\d{4}-(0[1-9]|1[0-2])$/.test(x));
+  if (list.length) return [...new Set(list)];
+  const cur = isoDate(now).slice(0, 7);
+  return Number(isoDate(now).slice(8, 10)) <= 3 ? [shiftYm(cur, -1), cur] : [cur];
+}
+
+/** Pure: aggregate reconcile txs into one month's document. `meds` = [{id,name,unit,category,price}]. */
+export function aggregateDispensed(txs, meds, month, now = Date.now()) {
+  const byId = new Map(meds.map((m) => [m.id, m]));
+  const byName = new Map(); const dup = new Set();
+  for (const m of meds) { if (byName.has(m.name)) dup.add(m.name); byName.set(m.name, m); }
+  const dim = daysInMonth(month);
+  const first = dayMs(monthStartIso(month));
+  const lastDay = first + (dim - 1) * DAY;
+  const qtyBy = new Map(); const covered = new Set();
+  for (const x of txs) {
+    if (x.type !== 'reconcile_hosxp' || typeof x.ts !== 'number' || !x.name) continue;
+    if (typeof x.qty !== 'number' || (x.qty >= 0 && !(x.reportedQty < 0))) continue; // only dispensed (negative) entries, like the usage stats
+    const dispensed = (x.reportedQty ?? 0) < 0 ? -x.reportedQty : Math.abs(x.reportedQty ?? x.qty);
+    const med = (x.medId && byId.get(x.medId)) || (!dup.has(x.name) ? byName.get(x.name) : null);
+    if (!med) continue;
+    const from = dayMs(x.coveredFrom || isoDate(x.ts)); const to = dayMs(x.coveredTo || isoDate(x.ts));
+    if (!(from <= to)) continue;
+    const n = Math.round((to - from) / DAY) + 1;
+    let inMonth = 0;
+    for (let i = 0; i < n; i++) { const d = from + i * DAY; if (d >= first && d <= lastDay) { inMonth++; covered.add(isoDate(d)); } }
+    if (!inMonth) continue;
+    qtyBy.set(med.id, (qtyBy.get(med.id) || 0) + (dispensed * inMonth) / n);
+  }
+  const meds2 = {};
+  for (const [id, qty] of qtyBy) { const m = byId.get(id); const q = Math.round(qty * 10) / 10; if (q > 0) meds2[id] = { name: m.name, unit: m.unit || '', category: m.category || 'other', qty: q, value: Math.round(q * (m.price || 0)) }; }
+  // days that SHOULD be covered by now: the whole month once it is over, else up to yesterday
+  const yesterday = dayMs(isoDate(now)) - DAY;
+  const expectedDays = yesterday >= lastDay ? dim : yesterday < first ? 0 : Math.round((yesterday - first) / DAY) + 1;
+  const coveredDays = covered.size;
+  return { month, computedAt: now, daysInMonth: dim, expectedDays, coveredDays, coverage: expectedDays > 0 ? Math.min(1, coveredDays / expectedDays) : 0, meds: meds2 };
+}
+
+export async function main() {
+  const keyJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  if (!keyJson) { console.error('FIREBASE_SERVICE_ACCOUNT_KEY env var is not set.'); process.exit(1); }
+  initializeApp({ credential: cert(JSON.parse(keyJson)) });
+  const db = getFirestore();
+  const now = Date.now();
+  const months = monthsToCompute(now, process.env.MONTHS);
+  const medSnap = await db.collection('meds').get();
+  const meds = medSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  for (const month of months) {
+    // a file imported up to ~10 days after the month ended can still cover its last days; `ts` is a single-field range (no composite index)
+    const from = dayMs(monthStartIso(month)); const to = from + (daysInMonth(month) + 10) * DAY;
+    const snap = await db.collection('txs').where('ts', '>=', from).where('ts', '<', to).get();
+    const doc = aggregateDispensed(snap.docs.map((d) => d.data()), meds, month, now);
+    await db.doc('meta/dispensed-' + month).set(doc);
+    console.log(`${month}: ${snap.size} txs read → ${Object.keys(doc.meds).length} drugs, covered ${doc.coveredDays}/${doc.expectedDays} days (coverage ${Math.round(doc.coverage * 100)}%)`);
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((err) => { console.error('Dispensed-monthly failed:', err); process.exit(1); });
+}

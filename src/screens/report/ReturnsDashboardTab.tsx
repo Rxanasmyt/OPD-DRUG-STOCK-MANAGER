@@ -4,20 +4,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DrugReturnRecord } from '../../types';
 import { nf, isoDate, thDate } from '../../utils/format';
+import { categoryLabel } from '../../data/categories';
+import { computeReturnRates, pctText, MIN_DISPENSED_QTY, type DispensedMonth } from '../../utils/returnRates';
 import { EmptyState } from '../../components/EmptyState';
 import { SkeletonList } from '../../components/Skeleton';
 import { chip, ExecStat } from './shared';
 import { takeDashDeepLink } from '../../utils/deepLink';
 import {
-  defaultPeriod, fetchSpan, insightsOf, labelOf, listPeriods, monthShortTh, pctChange, periodKey, previousPeriod, rangeOf, shortLabelOf, summarize, yearAgoPeriod,
+  defaultPeriod, fetchSpan, insightsOf, labelOf, listPeriods, monthShortTh, monthsOf, pctChange, periodKey, previousPeriod, rangeOf, shortLabelOf, summarize, yearAgoPeriod,
   type Period, type PeriodKind, type PeriodSummary,
 } from '../../utils/returnsDashboard';
 
 const KINDS: [PeriodKind, string][] = [['month', 'รายเดือน'], ['quarter', 'รายไตรมาส'], ['fy', 'ปีงบประมาณ']];
 const PALETTE = ['#02B0AE', '#7C4DFF', '#FF7043', '#FFB300', '#EC407A', '#26A69A', '#5C6BC0', '#90A4AE'];
 const cache = new Map<string, DrugReturnRecord[]>();
+const dispensedCache = new Map<string, DispensedMonth[]>();
 /** test hook */
-export const clearDashboardCache = () => cache.clear();
+export const clearDashboardCache = () => { cache.clear(); dispensedCache.clear(); };
 
 export const dashboardLink = (p: Period): string => `${window.location.origin}${import.meta.env.BASE_URL}?r=dash&k=${p.kind}&p=${p.key}`;
 
@@ -63,7 +66,7 @@ function BarRow({ label, value, share, color, sub }: { label: string; value: str
   );
 }
 
-export function ReturnsDashboardTab({ fetchRecords, toast, nowMs = Date.now() }: { fetchRecords: (from: string, to: string) => Promise<DrugReturnRecord[]>; toast: (t: string) => void; nowMs?: number }) {
+export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, toast, nowMs = Date.now() }: { fetchRecords: (from: string, to: string) => Promise<DrugReturnRecord[]>; fetchDispensed?: ((months: string[]) => Promise<DispensedMonth[]>) | undefined; toast: (t: string) => void; nowMs?: number }) {
   const nowYm = isoDate(nowMs).slice(0, 7);
   const [period, setPeriod] = useState<Period>(() => {
     const dl = takeDashDeepLink();
@@ -86,11 +89,31 @@ export function ReturnsDashboardTab({ fetchRecords, toast, nowMs = Date.now() }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [span.from, span.to, reload]);
 
+  // Dispensed quantities per month (one small doc each, written by scripts/compute-dispensed-monthly.mjs) for the return RATE. Independent of the
+  // returns read: the dashboard works without it.
+  const prevKey = useMemo(() => previousPeriod(period), [period]);
+  const wantedMonths = useMemo(() => [...new Set([...monthsOf(period), ...monthsOf(prevKey)])].sort(), [period, prevKey]);
+  const [dispensed, setDispensed] = useState<DispensedMonth[] | null>(null);
+  const [dispensedFailed, setDispensedFailed] = useState(false);
+  useEffect(() => {
+    if (!fetchDispensed) { setDispensed([]); return; }
+    let alive = true;
+    const k = wantedMonths.join(',');
+    const hit = dispensedCache.get(k);
+    if (hit) { setDispensed(hit); setDispensedFailed(false); return; }
+    setDispensed(null); setDispensedFailed(false);
+    fetchDispensed(wantedMonths).then((rows) => { if (!alive) return; dispensedCache.set(k, rows); setDispensed(rows); }).catch(() => { if (alive) { setDispensed([]); setDispensedFailed(true); } });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedMonths.join(','), reload]);
+
   const prevP = useMemo(() => previousPeriod(period), [period]);
   const yoyP = useMemo(() => yearAgoPeriod(period), [period]);
   const cur = useMemo<PeriodSummary | null>(() => (records ? summarize(records, period) : null), [records, period]);
   const prev = useMemo(() => (records ? summarize(records, prevP) : null), [records, prevP]);
   const yoy = useMemo(() => (records && yoyP ? summarize(records, yoyP) : null), [records, yoyP]);
+  const rates = useMemo(() => (records && dispensed ? computeReturnRates(records, dispensed, monthsOf(period)) : null), [records, dispensed, period]);
+  const prevRates = useMemo(() => (records && dispensed ? computeReturnRates(records, dispensed, monthsOf(prevP)) : null), [records, dispensed, prevP]);
   const insights = useMemo(() => (cur ? insightsOf(cur, prev, yoy, period) : []), [cur, prev, yoy, period]);
 
   const range = rangeOf(period);
@@ -149,6 +172,55 @@ export function ReturnsDashboardTab({ fetchRecords, toast, nowMs = Date.now() }:
             </div>
           </div>
 
+          {cur.count > 0 && (
+            <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-rate">
+              <div style={{ fontSize: 13.5, fontWeight: 700 }}>อัตราการคืนเทียบกับยาที่จ่าย</div>
+              <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 8 }}>ยาที่จ่ายเยอะย่อมคืนเยอะ — อัตราบอกว่ายาตัวไหนคืนมากกว่าที่ปริมาณการจ่ายอธิบาย (คืน ÷ จ่าย จากยอดตัดจ่ายรายวันของ HOSxP)</div>
+              {!rates ? (
+                <div className="muted" style={{ fontSize: 12.5 }}>กำลังโหลดข้อมูลยอดจ่าย…</div>
+              ) : rates.coveredMonths.length === 0 || rates.overall == null ? (
+                <div style={{ fontSize: 12.5, lineHeight: 1.7, color: 'var(--amber-ink)' }} data-testid="dash-rate-empty">
+                  {dispensedFailed ? 'โหลดข้อมูลยอดจ่ายไม่สำเร็จ — กด “โหลดใหม่”' : 'ยังไม่มีสรุปยอดจ่ายรายเดือนที่ครบของช่วงนี้ — ระบบคำนวณให้อัตโนมัติทุกคืน (เดือนที่กำลังดำเนินอยู่ต้องรอให้ข้อมูลครบก่อน) ส่วนเดือนเก่าให้ผู้ดูแลระบบรันงาน “Dispensed Monthly Summary” ย้อนหลัง'}
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 26, fontWeight: 800, color: '#4527A0' }} data-testid="dash-rate-overall">{pctText(rates.overall)}</span>
+                    <span className="muted" style={{ fontSize: 12 }}>ของมูลค่ายาที่จ่าย ({nf(rates.returnedValue)} ÷ {nf(rates.dispensedValue)} บาท)</span>
+                  </div>
+                  {prevRates && prevRates.overall != null && (
+                    <div style={{ fontSize: 11.5, fontWeight: 700, marginTop: 2, color: rates.overall >= prevRates.overall ? 'var(--red)' : 'var(--green)' }}>
+                      {rates.overall >= prevRates.overall ? '▲' : '▼'} {Math.abs((rates.overall - prevRates.overall) * 100).toFixed(1)} จุด <span className="muted" style={{ fontWeight: 500 }}>เทียบช่วงก่อนหน้า ({pctText(prevRates.overall)})</span>
+                    </div>
+                  )}
+                  {rates.skippedMonths.length > 0 && (
+                    <div style={{ fontSize: 11.5, marginTop: 6, color: 'var(--amber-ink)' }} data-testid="dash-rate-partial">⚠ ใช้ข้อมูล {rates.coveredMonths.length} จาก {rates.periodMonths.length} เดือน ({rates.coveredMonths.map((m) => monthShortTh(m)).join(', ')}) — เดือนที่ยอดจ่ายยังไม่ครบ/ยังไม่มีข้อมูลถูกตัดออก ทั้งยาคืนและยาที่จ่าย</div>
+                  )}
+                  {rates.drugs.length > 0 && (
+                    <div style={{ marginTop: 12 }} data-testid="dash-rate-drugs">
+                      <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>ยาที่อัตราคืนสูงสุด</div>
+                      {rates.drugs.slice(0, 8).map((d) => (
+                        <BarRow key={d.medId} label={d.name + (d.flagged ? '  ⚠' : '')} value={pctText(d.rate)} share={Math.min(100, d.rate * 100 * 4)} color={d.flagged ? '#C62828' : '#7E57C2'} sub={`คืน ${nf(d.returned)} จาก ${nf(d.dispensed)} ${d.unit} · ${nf(d.returns)} ครั้ง${d.flagged ? ' · สูงกว่าค่าเฉลี่ยอย่างน้อย 2 เท่า' : ''}`} />
+                      ))}
+                    </div>
+                  )}
+                  {rates.categories.length > 0 && (
+                    <div style={{ marginTop: 8 }} data-testid="dash-rate-cats">
+                      <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>แยกตามหมวดยา (ตามมูลค่า)</div>
+                      {rates.categories.slice(0, 5).map((c) => (
+                        <div key={c.key} style={{ display: 'flex', gap: 8, fontSize: 12.5, padding: '3px 0' }}>
+                          <span style={{ flex: 1 }}>{categoryLabel(c.key)}</span>
+                          <span style={{ fontWeight: 800 }}>{pctText(c.rate)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.6, marginTop: 8 }}>จัดอันดับเฉพาะยาที่จ่ายตั้งแต่ {MIN_DISPENSED_QTY} หน่วยขึ้นไปและมีการคืน · ปริมาณจ่ายเป็นค่าประมาณ (แบ่งตามวันที่ไฟล์ HOSxP ครอบคลุม) · ไม่หักรายการตัดยอดที่ยกเลิก</div>
+                </>
+              )}
+            </div>
+          )}
+
           {cur.count === 0 ? (
             <EmptyState icon="↩️" title="ช่วงนี้ไม่มีรายการคืนยา" sub="เลือกช่วงเวลาอื่นจากรายการด้านบน" />
           ) : (
@@ -191,7 +263,7 @@ export function ReturnsDashboardTab({ fetchRecords, toast, nowMs = Date.now() }:
       <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
         <button type="button" className="btn-primary" data-testid="dash-print" onClick={() => window.print()} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 700 }}>🖨 พิมพ์ / บันทึกเป็น PDF</button>
         <button type="button" className="btn-outline" data-testid="dash-copy" onClick={() => void copyLink()} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 }}>🔗 คัดลอกลิงก์แดชบอร์ด</button>
-        <button type="button" className="btn-outline" data-testid="dash-reload" disabled={loading} onClick={() => { cache.clear(); setReload((n) => n + 1); }} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 }}>{loading ? 'กำลังโหลด…' : '↻ โหลดใหม่'}</button>
+        <button type="button" className="btn-outline" data-testid="dash-reload" disabled={loading} onClick={() => { cache.clear(); dispensedCache.clear(); setReload((n) => n + 1); }} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 }}>{loading ? 'กำลังโหลด…' : '↻ โหลดใหม่'}</button>
       </div>
     </div>
   );

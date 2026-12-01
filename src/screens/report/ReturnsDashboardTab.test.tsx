@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DrugReturnRecord } from '../../types';
 import { ReturnsDashboardTab, clearDashboardCache } from './ReturnsDashboardTab';
+import type { DispensedMonth } from '../../utils/returnRates';
 import { parseDashDeepLink } from '../../utils/deepLink';
 
 const rec = (o: Partial<DrugReturnRecord>): DrugReturnRecord => ({ id: 'r' + Math.random(), medId: 'm1', medName: 'PARACETAMOL 500 mg', medCode: 'M1', unit: 'เม็ด', category: 'pain', hn: '123456', qty: 10, unitPrice: 2, value: 100, reason: 'ปรับเปลี่ยนการรักษา', note: '', date: '2026-11-10', ts: 1, by: 'x', ...o });
@@ -93,5 +94,44 @@ describe('dashboard deep link (?r=dash&k=…&p=…)', () => {
     expect(parseDashDeepLink('?r=dash&k=quarter&p=2569-2')).toEqual({ kind: 'quarter', key: '2569-2' });
     expect(parseDashDeepLink('?r=dash&k=month&p=2026-11')).toEqual({ kind: 'month', key: '2026-11' });
     for (const bad of ['?r=dash&k=quarter&p=2569-5', '?r=dash&k=month&p=2026-13', '?r=dash&k=fy&p=abc', '?r=dash&k=day&p=2026-11-01', '?r=returns&m=2026-11', '']) expect(parseDashDeepLink(bad)).toBeNull();
+  });
+});
+
+describe('ReturnsDashboardTab — return rate (returned ÷ dispensed)', () => {
+  const NOV: DispensedMonth = { month: '2026-11', coverage: 1, meds: [
+    { medId: 'm2', name: 'AMLODIPINE 10 mg', unit: 'เม็ด', category: 'cardio', qty: 1000, value: 10000 },
+    { medId: 'm1', name: 'PARACETAMOL 500 mg', unit: 'เม็ด', category: 'pain', qty: 40, value: 2000 },
+  ] };
+  async function openNovember(fetchDispensed: (m: string[]) => Promise<DispensedMonth[]>) {
+    const user = userEvent.setup();
+    render(<ReturnsDashboardTab fetchRecords={async () => RECORDS} fetchDispensed={fetchDispensed} toast={vi.fn()} nowMs={NOW} />);
+    await screen.findByTestId('dash-compare');
+    await user.click(screen.getByTestId('dash-kind-month'));
+    await waitFor(() => expect(screen.getByTestId('dash-title').textContent).toBe('พฤศจิกายน 2569'));
+  }
+
+  it('shows the overall rate, ranks drugs by rate and flags the ones far above average — and never shows an HN', async () => {
+    const fetchDispensed = vi.fn(async (_months: string[]) => [NOV]);
+    await openNovember(fetchDispensed);
+    // returned value in Nov 2026 = 600 + 200 = 800; dispensed value = 12,000 → 6.7%
+    await waitFor(() => expect(screen.getByTestId('dash-rate-overall').textContent).toBe('6.7%'));
+    const drugs = screen.getByTestId('dash-rate-drugs');
+    expect(drugs.textContent).toContain('PARACETAMOL 500 mg'); expect(drugs.textContent).toContain('25%'); // 10 of 40
+    expect(drugs.textContent).toContain('สูงกว่าค่าเฉลี่ยอย่างน้อย 2 เท่า');
+    expect(screen.getByTestId('dash-rate').textContent).not.toContain('123456');
+    expect(fetchDispensed).toHaveBeenCalled();
+    expect(fetchDispensed.mock.calls[0]?.[0]).toEqual(expect.arrayContaining(['2026-11', '2026-10'])); // the period and the previous one
+  });
+
+  it('a month with incomplete dispensing data is left out and the card says so', async () => {
+    await openNovember(async () => [{ ...NOV, coverage: 0.5 }]);
+    await waitFor(() => expect(screen.getByTestId('dash-rate-empty')).toBeInTheDocument());
+    expect(screen.queryByTestId('dash-rate-overall')).toBeNull();
+  });
+
+  it('no dispensing summary at all → an explanation, not a wrong number', async () => {
+    await openNovember(async () => []);
+    await waitFor(() => expect(screen.getByTestId('dash-rate-empty').textContent).toContain('ยังไม่มีสรุปยอดจ่ายรายเดือน'));
+    clearDashboardCache();
   });
 });
