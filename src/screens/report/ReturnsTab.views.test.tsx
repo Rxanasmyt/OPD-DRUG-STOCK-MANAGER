@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { ReturnsTab } from './ReturnsTab';
@@ -76,5 +76,74 @@ describe('ReturnsTab — send to LINE helper (admin)', () => {
     render(<ReturnsTab {...props} canSendLine rtnFrom="2026-01-01" rtnTo="2026-10-31" />);
     expect(screen.getByTestId('send-line-card').textContent).toMatch(/20\d\d-\d\d/);
     expect(screen.getByTestId('send-line-card').textContent).not.toContain('2026-01');
+  });
+});
+
+describe('ReturnsTab — send to LINE with the admin\'s own GitHub token', () => {
+  const props = { setRtnFrom: () => {}, setRtnTo: () => {}, rtnRecords: [], rtnLoading: false, rtnLoaded: true, loadReturns: () => {}, rtnTotalValue: 0, rtnTotalQty: 0, exportDrugReturnsCsv: async () => {}, rtnView: 'all' as ReturnsView, setRtnView: () => {}, rtnFrom: '2026-11-01', rtnTo: '2026-11-30', canSendLine: true };
+  const TOKEN = 'github_pat_' + 'A'.repeat(40);
+  beforeEach(() => { localStorage.clear(); });
+  afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
+
+  it('asks for a token first, rejects a malformed one, keeps a valid one only in this browser', async () => {
+    const user = userEvent.setup(); const toast = vi.fn();
+    render(<ReturnsTab {...props} toast={toast} />);
+    expect(screen.queryByTestId('send-line-now')).toBeNull();
+    await user.type(screen.getByTestId('send-line-token'), 'not-a-token');
+    await user.click(screen.getByTestId('send-line-save'));
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('token ไม่ถูกต้อง'));
+    expect(localStorage.getItem('opd-gh-dispatch-token')).toBeNull();
+    await user.clear(screen.getByTestId('send-line-token'));
+    await user.type(screen.getByTestId('send-line-token'), TOKEN);
+    await user.click(screen.getByTestId('send-line-save'));
+    expect(localStorage.getItem('opd-gh-dispatch-token')).toBe(TOKEN);
+    expect(screen.getByTestId('send-line-now')).toBeInTheDocument();
+    expect(screen.getByTestId('send-line-card').textContent).not.toContain(TOKEN); // never shown on screen
+  });
+
+  it('needs a confirmation click, then asks GitHub to run the monthly workflow for the month (token only in the Authorization header)', async () => {
+    localStorage.setItem('opd-gh-dispatch-token', TOKEN);
+    const fetchMock = vi.fn(async () => ({ status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup(); const toast = vi.fn();
+    render(<ReturnsTab {...props} toast={toast} />);
+    await user.click(screen.getByTestId('send-line-now'));
+    expect(fetchMock).not.toHaveBeenCalled(); // first click only asks to confirm
+    await user.click(screen.getByTestId('send-line-confirm'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.github.com/repos/Rxanasmyt/OPD-DRUG-STOCK-MANAGER/actions/workflows/monthly-returns-report.yml/dispatches');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer ' + TOKEN);
+    expect(JSON.parse(init.body as string)).toEqual({ ref: 'main', inputs: { month: '2026-11' } }); // no target_time → sends now
+    expect(init.body as string).not.toContain(TOKEN);
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining('สั่งส่งรายงานเดือน 2026-11')));
+  });
+
+  it('cancel sends nothing; failures are explained without leaking the token', async () => {
+    localStorage.setItem('opd-gh-dispatch-token', TOKEN);
+    const fetchMock = vi.fn(async () => ({ status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup(); const toast = vi.fn();
+    render(<ReturnsTab {...props} toast={toast} />);
+    await user.click(screen.getByTestId('send-line-now'));
+    await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('send-line-now'));
+    await user.click(screen.getByTestId('send-line-confirm'));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining('หมดอายุ')));
+    for (const c of toast.mock.calls) expect(String(c[0])).not.toContain(TOKEN);
+    fetchMock.mockImplementationOnce(async () => { throw new Error('offline'); });
+    await user.click(screen.getByTestId('send-line-confirm'));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringContaining('ติดต่อ GitHub ไม่ได้')));
+  });
+
+  it('removing the token returns to the paste form', async () => {
+    localStorage.setItem('opd-gh-dispatch-token', TOKEN);
+    const user = userEvent.setup();
+    render(<ReturnsTab {...props} toast={() => {}} />);
+    await user.click(screen.getByRole('button', { name: /ลบ token/ }));
+    expect(localStorage.getItem('opd-gh-dispatch-token')).toBeNull();
+    expect(screen.getByTestId('send-line-token')).toBeInTheDocument();
   });
 });

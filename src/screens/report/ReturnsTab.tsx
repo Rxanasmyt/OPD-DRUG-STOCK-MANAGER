@@ -10,24 +10,84 @@ import { markReturnsMonthSeen } from '../../utils/deepLink';
 import { groupReturns, monthRange, previousMonth, type ReturnGroup, type ReturnsView } from '../../utils/returnsSummary';
 
 const MONTHLY_WORKFLOW_URL = 'https://github.com/Rxanasmyt/OPD-DRUG-STOCK-MANAGER/actions/workflows/monthly-returns-report.yml';
+const DISPATCH_URL = 'https://api.github.com/repos/Rxanasmyt/OPD-DRUG-STOCK-MANAGER/actions/workflows/monthly-returns-report.yml/dispatches';
+const TOKEN_KEY = 'opd-gh-dispatch-token';
+const readToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
 
-/** Admin helper: the app is a static site with no server and the MOPH Notify keys are GitHub secrets, so "send to LINE" = open the
- * "Monthly Returns Report (LINE)" workflow page and press Run workflow there (month typed in, target_time left empty = send now). */
-export function SendToLineCard({ month }: { month: string }) {
+/** Why a dispatch failed, in plain Thai (never includes the token). */
+export function dispatchErrorText(status: number): string {
+  if (status === 401) return 'token ไม่ถูกต้องหรือหมดอายุ — สร้าง token ใหม่แล้ววางอีกครั้ง';
+  if (status === 403 || status === 404) return 'token ไม่มีสิทธิ์สั่งงานโปรเจกต์นี้ (ต้องเลือก repo OPD-DRUG-STOCK-MANAGER และสิทธิ์ Actions: Read and write)';
+  if (status === 422) return 'GitHub ไม่รับค่าที่ส่ง (เวอร์ชันเก่า/เดือนไม่ถูกต้อง) — ลองใช้ปุ่มเปิดหน้า GitHub แทน';
+  return 'ส่งคำสั่งไม่สำเร็จ (รหัส ' + status + ')';
+}
+
+/** Admin helper. The app is a static site with no server and the MOPH Notify keys are GitHub secrets, so "send to LINE" asks GitHub to run the
+ * "Monthly Returns Report (LINE)" workflow. Each admin pastes their OWN fine-grained GitHub token (Actions: Read and write, this repo only);
+ * it is kept only in this browser (localStorage) and used only for this one call. Without a token, a link opens the workflow page instead. */
+export function SendToLineCard({ month, toast }: { month: string; toast: (t: string) => void }) {
   const [copied, setCopied] = useState(false);
+  const [token, setToken] = useState(readToken);
+  const [draft, setDraft] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
   const copy = async () => {
     try { await navigator.clipboard.writeText(month); setCopied(true); window.setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked: the month is shown on screen */ }
   };
+  const saveToken = () => {
+    const t = draft.trim();
+    if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)) { toast('token ไม่ถูกต้อง — ต้องขึ้นต้นด้วย github_pat_ (ดูวิธีสร้างในคู่มือ)'); return; }
+    try { localStorage.setItem(TOKEN_KEY, t); } catch { toast('เบราว์เซอร์นี้ไม่ยอมให้เก็บ token ไว้ในเครื่อง'); return; }
+    setToken(t); setDraft(''); toast('บันทึก token ไว้ในเครื่องนี้แล้ว');
+  };
+  const removeToken = () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } setToken(''); setConfirming(false); };
+  const send = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(DISPATCH_URL, {
+        method: 'POST',
+        headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token, 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref: 'main', inputs: { month } }),
+      });
+      if (res.status === 204) { toast('สั่งส่งรายงานเดือน ' + month + ' แล้ว — ข้อความเข้ากลุ่ม LINE ภายใน ~1 นาที'); setConfirming(false); }
+      else toast(dispatchErrorText(res.status));
+    } catch { toast('ติดต่อ GitHub ไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่'); }
+    finally { setBusy(false); }
+  };
+  const btn = { minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 } as const;
   return (
     <div className="card" style={{ padding: 13, marginBottom: 14 }} data-testid="send-line-card">
       <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 4 }}>📨 ส่งรายงานคืนยาเดือน {month} เข้ากลุ่ม LINE (Admin)</div>
       <div className="muted" style={{ fontSize: 12, lineHeight: 1.7, marginBottom: 10 }}>
-        ระบบส่งอัตโนมัติวันทำการแรกของเดือนอยู่แล้ว — ถ้าต้องการส่งซ้ำหรือส่งเดือนอื่น: กดปุ่มด้านล่างเพื่อเปิด GitHub → กด <b>Run workflow</b> → ช่อง “เดือนที่รายงาน” พิมพ์ <b>{month}</b> →
-        ปล่อยช่อง “เวลาเป้าหมาย HH:MM” ว่างไว้ → กด <b>Run workflow</b> สีเขียว (ถ้าติ๊ก “ทดสอบ” จะไม่ส่งเข้ากลุ่ม) ต้องมีสิทธิ์ในโปรเจกต์ GitHub นี้
+        ระบบส่งอัตโนมัติวันทำการแรกของเดือนอยู่แล้ว — ใช้การ์ดนี้เมื่อต้องการส่งซ้ำหรือส่งเดือนอื่น ข้อความเข้ากลุ่มภายใน ~1 นาทีหลังกดส่ง
       </div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <a href={MONTHLY_WORKFLOW_URL} target="_blank" rel="noopener noreferrer" className="btn-primary" data-testid="send-line-open" style={{ minHeight: 44, padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>เปิดหน้าส่งรายงาน (GitHub) ↗</a>
-        <button type="button" onClick={() => void copy()} className="btn-outline" style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 }}>{copied ? '✓ คัดลอกแล้ว' : 'คัดลอกเดือน ' + month}</button>
+      {token ? (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {!confirming ? (
+            <button type="button" className="btn-primary" data-testid="send-line-now" onClick={() => setConfirming(true)} style={btn}>ส่งเข้า LINE ตอนนี้</button>
+          ) : (
+            <>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>ยืนยันส่งรายงานเดือน {month} เข้ากลุ่ม LINE?</span>
+              <button type="button" className="btn-primary" data-testid="send-line-confirm" disabled={busy} onClick={() => void send()} style={{ ...btn, opacity: busy ? 0.6 : 1 }}>{busy ? 'กำลังส่ง…' : 'ยืนยันส่ง'}</button>
+              <button type="button" className="btn-outline" disabled={busy} onClick={() => setConfirming(false)} style={btn}>ยกเลิก</button>
+            </>
+          )}
+          <button type="button" className="btn-outline" onClick={removeToken} style={btn}>ลบ token ในเครื่องนี้</button>
+        </div>
+      ) : (
+        <div>
+          <div className="muted" style={{ fontSize: 12, lineHeight: 1.7, marginBottom: 8 }}>
+            ครั้งแรก: วาง <b>GitHub token</b> ของคุณ (สร้างที่ GitHub → Settings → Developer settings → Fine-grained tokens, เลือกเฉพาะ repo OPD-DRUG-STOCK-MANAGER, สิทธิ์ <b>Actions: Read and write</b>) token จะเก็บไว้ในเครื่องนี้เท่านั้น ไม่ส่งให้ใครนอกจาก GitHub
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input type="password" autoComplete="off" spellCheck={false} placeholder="github_pat_…" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="GitHub token" data-testid="send-line-token" style={{ flex: '1 1 220px', minHeight: 44, border: '1px solid var(--border)', borderRadius: 9, padding: '8px 10px', fontSize: 14 }} />
+            <button type="button" className="btn-primary" onClick={saveToken} disabled={!draft.trim()} data-testid="send-line-save" style={{ ...btn, opacity: draft.trim() ? 1 : 0.6 }}>บันทึก token</button>
+          </div>
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+        <a href={MONTHLY_WORKFLOW_URL} target="_blank" rel="noopener noreferrer" className="btn-outline" data-testid="send-line-open" style={{ ...btn, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>หรือเปิดหน้า GitHub เอง ↗</a>
+        <button type="button" onClick={() => void copy()} className="btn-outline" style={btn}>{copied ? '✓ คัดลอกแล้ว' : 'คัดลอกเดือน ' + month}</button>
       </div>
     </div>
   );
@@ -35,7 +95,7 @@ export function SendToLineCard({ month }: { month: string }) {
 
 export function ReturnsTab({
   rtnFrom, setRtnFrom, rtnTo, setRtnTo, rtnRecords, rtnLoading, rtnLoaded, loadReturns,
-  rtnTotalValue, rtnTotalQty, exportDrugReturnsCsv, rtnView, setRtnView, canSendLine = false,
+  rtnTotalValue, rtnTotalQty, exportDrugReturnsCsv, rtnView, setRtnView, canSendLine = false, toast,
 }: {
   rtnFrom: string;
   setRtnFrom: (v: string) => void;
@@ -52,6 +112,7 @@ export function ReturnsTab({
   setRtnView: (v: ReturnsView) => void;
   /** Admin only: show the "send this month's report to the LINE group" helper (the app has no server, so it opens the GitHub workflow). */
   canSendLine?: boolean;
+  toast?: (t: string) => void;
 }) {
   // The month the send card talks about: the selected range when it is exactly one calendar month, else last month (what the monthly job reports).
   const sendMonth = rtnFrom.slice(0, 7) === rtnTo.slice(0, 7) && /^\d{4}-\d{2}$/.test(rtnFrom.slice(0, 7)) ? rtnFrom.slice(0, 7) : previousMonth();
@@ -81,7 +142,7 @@ export function ReturnsTab({
       </div>
       {rtnFrom > rtnTo && <div style={{ fontSize: 12, color: 'var(--red)', marginBottom: 10 }}>"จากวันที่" ต้องไม่มากกว่า "ถึงวันที่"</div>}
 
-      {canSendLine && <SendToLineCard month={sendMonth} />}
+      {canSendLine && <SendToLineCard month={sendMonth} toast={toast ?? (() => {})} />}
 
       {rtnLoading && !rtnLoaded && <SkeletonList rows={6} />}
 
