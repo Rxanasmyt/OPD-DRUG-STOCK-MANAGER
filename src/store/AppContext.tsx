@@ -320,9 +320,22 @@ async function mergeWardPairTx(
 // Monday catch-up file must mark Fri/Sat/Sun covered, not just "today".
 function collectDeductedByDay(docs: { data: () => unknown }[]): Map<string, Set<string>> {
   const deductedByDay = new Map<string, Set<string>>();
+  type DedTx = { type: string; medId?: string; qty?: number; reportedQty?: number; ts: number; coveredFrom?: string; coveredTo?: string };
+  // "ย้อนการตัดยอด HOSxP" appends a reversal row (positive qty + NEGATIVE reportedQty, same drug + covered range) instead of deleting anything. Without netting,
+  // the reversal row itself — and the cancelled original — kept marking those days as deducted, so the gap detector / attach calendar showed a day as done
+  // right after it was undone. Net the signed total per drug+range; a day counts only while that total is still positive (same rule as liveReconcileRows).
+  const key = (t: DedTx) => t.medId + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
+  const net = new Map<string, number>(); const reversed = new Set<string>();
   for (const d of docs) {
-    const x = d.data() as { type: string; medId?: string; ts: number; coveredFrom?: string; coveredTo?: string };
+    const t = d.data() as DedTx;
+    if (t.type !== 'reconcile_hosxp' || !t.medId || typeof t.qty !== 'number') continue;
+    net.set(key(t), (net.get(key(t)) ?? 0) + (t.reportedQty ?? -t.qty));
+    if ((t.reportedQty ?? 0) < 0) reversed.add(key(t));
+  }
+  for (const d of docs) {
+    const x = d.data() as DedTx;
     if (x.type !== 'reconcile_hosxp' || !x.medId) continue;
+    if ((x.reportedQty ?? 0) < 0 || (reversed.has(key(x)) && (net.get(key(x)) ?? 0) <= 0)) continue; // a reversal row / a cancelled deduction
     const fromIso = x.coveredFrom || isoDate(x.ts);
     const toIso = x.coveredTo || isoDate(x.ts);
     const fromTs = new Date(fromIso + 'T00:00:00+07:00').getTime();

@@ -34,7 +34,9 @@ export function needsReminder({ txs, now = Date.now(), holidays = [] }) {
 
 const TH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const thShort = (iso) => { const [, m, d] = iso.split('-').map(Number); return `${d} ${TH_SHORT[m - 1]}`; };
-const REVERSAL_PREFIX = '↩ ยกเลิกรายการคืน · ';
+// The app's "ย้อนการตัดยอด HOSxP" reversal rows carry reason 'ย้อนการตัดยอด HOSxP' (src/store/AppContext.tsx checks startsWith('ย้อนการตัดยอด')). This used to compare
+// against the RETURNS reversal prefix ('↩ ยกเลิกรายการคืน · '), which a HOSxP reversal never has — so a cancelled range was trusted as the last covered date.
+const HOSXP_REVERSAL_PREFIX = 'ย้อนการตัดยอด';
 
 /** Working days (Mon–Fri, minus listed holidays) between the day after the last covered date and YESTERDAY — the same rule as the app's
  * reconcileReminder() (src/store/selectors.ts). `lastCoveredTo` = newest `coveredTo` of any reconcile row (YYYY-MM-DD). */
@@ -102,7 +104,7 @@ export async function main() {
     try {
       const latest = await db.collection('txs').orderBy('coveredTo', 'desc').limit(1).get();
       const row = latest.docs[0]?.data();
-      if (row && typeof row.coveredTo === 'string' && !String(row.reason || '').startsWith(REVERSAL_PREFIX)) missing = missingWorkdays(row.coveredTo, now, holidays);
+      if (row && typeof row.coveredTo === 'string' && !String(row.reason || '').startsWith(HOSXP_REVERSAL_PREFIX)) missing = missingWorkdays(row.coveredTo, now, holidays);
     } catch (e) { console.error('could not read the last covered date:', e.message || e); }
     console.log(`Outstanding working days: ${missing.n}`);
     if (dryRun) { console.log('(--dry-run — would send reminder)'); return; }

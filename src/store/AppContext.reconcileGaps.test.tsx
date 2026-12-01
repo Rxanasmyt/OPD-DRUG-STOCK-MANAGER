@@ -100,6 +100,21 @@ describe('fetchReconcileGaps — missed-day and per-day leak detection regressio
     expect(screen.queryByTestId('gap-' + isoDay(1))).not.toBeInTheDocument();
   });
 
+  it('a day whose only deduction was cancelled ("ย้อนการตัดยอด HOSxP" reversal row) is "missing" again, so the app asks for the file once more', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<GapsHarness days={2} />);
+    await setup([MED_A]);
+    const cov = { coveredFrom: isoDay(1), coveredTo: isoDay(1) };
+    seedCollection('txs', [
+      { type: 'reconcile_hosxp', medId: MED_A.id, qty: -5, ts: NOW - 1 * DAY, ...cov },
+      { type: 'reconcile_hosxp', medId: MED_A.id, qty: 5, reportedQty: -5, reason: 'ย้อนการตัดยอด HOSxP', ts: NOW - 1 * DAY + 1000, ...cov },
+      { type: 'reconcile_hosxp', medId: MED_A.id, qty: -5, ts: NOW - 2 * DAY },
+    ]);
+    await user.click(screen.getByRole('button', { name: 'run' }));
+    await waitFor(() => expect(screen.getByTestId('gap-' + isoDay(1))).toHaveTextContent('missing'));
+    expect(screen.queryByTestId('gap-' + isoDay(2))).not.toBeInTheDocument(); // the untouched day stays covered
+  });
+
   it('flags a reconciled day as "partial" when a regularly-dispensed med got no deduction, naming only that med', async () => {
     const user = userEvent.setup();
     renderWithApp(<GapsHarness days={1} />);
