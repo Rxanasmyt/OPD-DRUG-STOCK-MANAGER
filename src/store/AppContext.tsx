@@ -7775,7 +7775,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ))) return;
     const left: typeof res.entries = [];
     let ok = 0;
+    let alreadyReversed = 0;
+    // Server truth first: txs are append-only and `res.undone` lives in this device's memory only, so a reversal that already landed (the first attempt
+    // timed out but was applied, or the same result is undone from a second device) must not credit the floor / write a reversal row again. Net the signed
+    // total per drug for EXACTLY this range (same helper commitReconcile uses to deduct only the remainder).
+    let netByMed: Map<string, number>;
+    try {
+      const rangeSnap = await withTimeout(fetchTxsByCoveredRange(res.from, res.to));
+      netByMed = priorReconcileByMed(rangeSnap.docs.map((d) => d.data() as Tx), res.from, res.to);
+    } catch (err) {
+      toastErr(err, 'ตรวจสถานะการตัดยอดไม่สำเร็จ — ยังไม่ได้ย้อน ลองใหม่อีกครั้ง');
+      return;
+    }
     for (const e of res.entries) {
+      // Not enough still-applied qty left for this drug+range → it has already been reversed (net ≤ 0 is dropped by priorReconcileByMed).
+      if ((netByMed.get(e.medId) ?? 0) < e.reported) { alreadyReversed++; continue; }
+      netByMed.set(e.medId, (netByMed.get(e.medId) ?? 0) - e.reported);
       try {
         await runTx(async (trx) => {
           const ref = medRef(e.medId);
@@ -7796,7 +7811,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     patch({ reconcileResult: { ...res, entries: left, undone: left.length === 0 } });
     if (ok > 0) hapticSuccess();
-    toast(left.length === 0 ? 'ย้อนการตัดยอดครบ ' + ok + ' รายการแล้ว' : 'ย้อนแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + left.length + ' รายการ — กดย้อนอีกครั้งเพื่อทำส่วนที่เหลือ');
+    const skippedNote = alreadyReversed > 0 ? ' · ข้าม ' + alreadyReversed + ' รายการที่ถูกย้อนไปแล้ว (ไม่บวกยอดคืนซ้ำ)' : '';
+    toast(left.length === 0 ? 'ย้อนการตัดยอดครบ ' + ok + ' รายการแล้ว' + skippedNote : 'ย้อนแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + left.length + ' รายการ — กดย้อนอีกครั้งเพื่อทำส่วนที่เหลือ');
     if (ok > 0) {
       void recomputeUsageStats({ silent: true })
         .then(() => analyzeWeekdayUsage({ silent: true }))

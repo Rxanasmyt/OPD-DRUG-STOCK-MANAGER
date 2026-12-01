@@ -10,7 +10,7 @@ import { useApp } from '../store/AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import Toast from '../components/Toast';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { signInAs, fireCollection, hasListener, seedDoc, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
 
 const MED = {
   id: 'm1', code: 'MED-0001', name: 'AMLODIPINE 10 mg เม็ด', unit: 'เม็ด', dosageForm: 'เม็ด',
@@ -63,6 +63,9 @@ describe('ReconcileScreen — guided flow', () => {
 
     // undo gives back exactly what was taken (100), as a reversal tx with negative reportedQty
     seedDoc('meds/m1', { floor: 0 });
+    // undo first reads the covered range's rows back from the server (to refuse a second reversal): in real Firestore the deduction just written is there
+    const forward = getLastTransactionWrites().find((w) => w.kind === 'set' && w.path.startsWith('txs/'))!.data;
+    seedCollection('txs', [forward]);
     await user.click(screen.getByRole('button', { name: /ย้อนการตัดยอดครั้งนี้/ }));
     await user.click(await screen.findByRole('button', { name: /ตกลง|ยืนยัน|ดำเนินการ|ใช่/ }));
     await waitFor(() => expect(screen.getByTestId('reconcile-result')).toHaveTextContent('ย้อนการตัดยอดแล้ว'));
