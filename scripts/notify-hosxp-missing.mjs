@@ -102,9 +102,13 @@ export async function main() {
     // How many working days are outstanding? ONE read (single-field index on coveredTo). A newest row that is a reversal is "uncertain" → say nothing about the count.
     let missing = { n: 0, first: null, last: null };
     try {
-      const latest = await db.collection('txs').orderBy('coveredTo', 'desc').limit(1).get();
-      const row = latest.docs[0]?.data();
-      if (row && typeof row.coveredTo === 'string' && !String(row.reason || '').startsWith(HOSXP_REVERSAL_PREFIX)) missing = missingWorkdays(row.coveredTo, now, holidays);
+      const latest = await db.collection('txs').orderBy('coveredTo', 'desc').limit(25).get();
+      // A deduction and its reversal share the same coveredTo, so which sorts first is arbitrary: look at every row with the newest coveredTo and treat the answer
+      // as uncertain if ANY of them is a reversal.
+      const rows = latest.docs.map((x) => x.data()).filter((x) => typeof x.coveredTo === 'string');
+      const row = rows[0];
+      const reversed = !!row && rows.some((x) => x.coveredTo === row.coveredTo && String(x.reason || '').startsWith(HOSXP_REVERSAL_PREFIX));
+      if (row && !reversed) missing = missingWorkdays(row.coveredTo, now, holidays);
     } catch (e) { console.error('could not read the last covered date:', e.message || e); }
     console.log(`Outstanding working days: ${missing.n}`);
     if (dryRun) { console.log('(--dry-run — would send reminder)'); return; }
