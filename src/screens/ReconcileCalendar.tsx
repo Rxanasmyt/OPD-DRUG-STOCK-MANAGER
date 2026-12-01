@@ -117,9 +117,9 @@ export default function ReconcileCalendar({ onFixMed }: { onFixMed: (id: MedId) 
               }}
             >
               <span>{Number(dateIso.slice(8))}</span>
-              {d && d.status === 'attached' && <span style={{ fontSize: 10 }}>✓</span>}
-              {d && d.status === 'partial' && <span style={{ fontSize: 10 }}>{d.missing.length}!</span>}
-              {d && d.status === 'missing' && <span style={{ fontSize: 10 }}>✗</span>}
+              {d && d.status === 'attached' && <span style={{ fontSize: 11 }}>✓</span>}
+              {d && d.status === 'partial' && <span style={{ fontSize: 11 }}>{d.missing.length}!</span>}
+              {d && d.status === 'missing' && <span style={{ fontSize: 11 }}>✗</span>}
             </button>
           );
         })}

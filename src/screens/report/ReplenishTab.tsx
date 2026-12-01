@@ -107,7 +107,7 @@ export function ReplenishTab({
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)', fontSize: 13 }}>{r.medName}</div>
-                  <div className="muted" style={{ fontSize: 10.5 }}>{categoryLabel(r.category)}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>{categoryLabel(r.category)}</div>
                 </span>
                 <span style={{ width: 54, textAlign: 'right', flex: 'none', fontSize: 12.5 }}>{nf(r.eventCount)}</span>
                 <span style={{ width: 70, textAlign: 'right', flex: 'none', fontSize: 12.5 }}>{nf(r.totalQty)} {r.unit}</span>

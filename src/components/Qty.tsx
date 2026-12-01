@@ -157,7 +157,7 @@ export function UsageRateBadge({ m }: { m: Med }) {
   // information this badge exists to show. One decimal place, formatted directly instead.
   const rateLabel = (Math.round(rate * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return (
-    <span title="อัตราการใช้ยาเฉลี่ยต่อวัน (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 10.5, fontWeight: 700, color: 'var(--muted)', background: 'var(--bg-subtle)', borderRadius: 20, padding: '2.5px 8px', whiteSpace: 'nowrap' }}>
+    <span title="อัตราการใช้ยาเฉลี่ยต่อวัน (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11, fontWeight: 700, color: 'var(--muted)', background: 'var(--bg-subtle)', borderRadius: 20, padding: '2.5px 8px', whiteSpace: 'nowrap' }}>
       📊 ~{rateLabel} {m.unit}/วัน
     </span>
   );

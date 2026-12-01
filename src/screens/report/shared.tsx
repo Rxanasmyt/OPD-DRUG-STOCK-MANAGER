@@ -45,7 +45,7 @@ export function ExecStat({ label, value, note, tone }: { label: string; value: s
       <div className="tile-shimmer" />
       <div style={{ fontSize: 19, fontWeight: 800, lineHeight: 1.15, color: '#fff', letterSpacing: '-.01em' }}>{value}</div>
       <div style={{ fontSize: 11, marginTop: 5, lineHeight: 1.4, color: 'rgba(255,255,255,.88)' }}>{label}</div>
-      {note && <div style={{ fontSize: 10.5, marginTop: 1, lineHeight: 1.4, color: 'rgba(255,255,255,.72)' }}>{note}</div>}
+      {note && <div style={{ fontSize: 11, marginTop: 1, lineHeight: 1.4, color: 'rgba(255,255,255,.72)' }}>{note}</div>}
     </div>
   );
 }

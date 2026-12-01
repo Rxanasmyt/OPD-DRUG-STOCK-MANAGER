@@ -176,7 +176,7 @@ export function ReturnsTab({
                 <span style={{ width: 62, flex: 'none', fontSize: 11.5, fontWeight: 600 }}>{r.hn}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{r.medName}</div>
-                  <div className="muted" style={{ fontSize: 10.5 }}>
+                  <div className="muted" style={{ fontSize: 11 }}>
                     {categoryLabel(r.category)}
                     {/* Real-world request: "ยังไม่มีข้อมูลเหตุผลในการคืนยา" — a returns doc
                         written before DrugReturnRecord.reason existed has none at runtime
@@ -239,7 +239,7 @@ function GroupedReturns({ records, by }: { records: DrugReturnRecord[]; by: 'cat
                     <span style={{ width: 52, flex: 'none', fontSize: 11 }}>{thDate(r.ts)}</span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.medName}</div>
-                      <div className="muted" style={{ fontSize: 10.5 }}>HN {r.hn}{by === 'cat' && r.reason ? ' · ' + r.reason : ''}{by === 'reason' ? ' · ' + categoryLabel(r.category) : ''}</div>
+                      <div className="muted" style={{ fontSize: 11 }}>HN {r.hn}{by === 'cat' && r.reason ? ' · ' + r.reason : ''}{by === 'reason' ? ' · ' + categoryLabel(r.category) : ''}</div>
                     </span>
                     <span style={{ textAlign: 'right', flex: 'none' }}>{nf(r.qty)} {r.unit}<div style={{ fontWeight: 600 }}>{nf(Math.round(r.value))}</div></span>
                   </div>

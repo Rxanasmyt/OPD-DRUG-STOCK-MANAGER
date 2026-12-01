@@ -777,7 +777,7 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
 .rpt-tile-ic { font-size: 20px; line-height: 1; flex: none; }
 .rpt-tile-tx { display: flex; flex-direction: column; min-width: 0; }
 .rpt-tile-tx b { font-size: 13px; font-weight: 700; line-height: 1.25; }
-.rpt-tile-tx small { font-size: 10.5px; line-height: 1.3; opacity: .72; }
+.rpt-tile-tx small { font-size: 11px; line-height: 1.3; opacity: .72; }
 .rpt-now { font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
 .rpt-now b { color: var(--ink); font-size: 14px; }
 .rpt-all-info { margin-bottom: 10px; font-size: 11px; }
@@ -792,7 +792,7 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
 .catpick-btn:active { transform: scale(.99); }
 .catpick-ic { font-size: 22px; line-height: 1; flex: none; }
 .catpick-tx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.catpick-tx small { font-size: 10.5px; color: var(--muted); line-height: 1.2; }
+.catpick-tx small { font-size: 11px; color: var(--muted); line-height: 1.2; }
 .catpick-tx b { font-size: 13.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .catpick-chev { flex: none; color: var(--muted); transition: transform .2s var(--ease-out, ease-out); }
 .catpick-chev[data-open="true"] { transform: rotate(180deg); }
@@ -825,7 +825,7 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
 .rc-dot { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; margin: 0 auto 5px; display: grid; place-items: center; font-size: 12.5px; font-weight: 800; background: var(--bg-card); border: 2px solid var(--border); color: var(--muted); transition: all var(--dur) var(--ease-out); }
 .rc-step[data-done='1'] .rc-dot { background: var(--grad-brand); border-color: transparent; color: #fff; }
 .rc-step[data-cur='1'] .rc-dot { border-color: var(--green); color: var(--green); background: var(--green-tint); animation: rcRing 1.6s ease-out infinite; }
-.rc-step-label { font-size: 10.5px; line-height: 1.25; color: var(--muted); font-weight: 500; }
+.rc-step-label { font-size: 11px; line-height: 1.25; color: var(--muted); font-weight: 500; }
 .rc-step[data-cur='1'] .rc-step-label { color: var(--green); font-weight: 800; }
 
 /* drop zone */
@@ -848,7 +848,7 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
 .rc-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-top: 12px; }
 .rc-tile { background: rgba(255,255,255,.18); border-radius: 12px; padding: 8px 10px; backdrop-filter: blur(2px); }
 .rc-tile-n { font-size: 20px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.rc-tile-l { font-size: 10.5px; opacity: .92; margin-top: 2px; line-height: 1.25; }
+.rc-tile-l { font-size: 11px; opacity: .92; margin-top: 2px; line-height: 1.25; }
 .rc-tile[data-warn='1'] { background: rgba(255,255,255,.92); color: var(--red); }
 .rc-status-link { margin-top: 8px; border: 0; background: rgba(255,255,255,.2); color: #fff; font-weight: 700; font-size: 12.5px; padding: 8px 13px; border-radius: 999px; min-height: 38px; }
 
@@ -903,7 +903,7 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
 .lg-step:not(:last-child)::before { content: ''; position: absolute; left: 14px; top: 30px; bottom: 2px; width: 2px; border-radius: 2px; background: linear-gradient(180deg, rgba(255,255,255,.45), rgba(255,255,255,.12)); }
 .lg-dot { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 800; background: #fff; color: var(--green-dark); box-shadow: 0 4px 12px -4px rgba(0,0,0,.4); }
 .lg-body { min-width: 0; }
-.lg-when { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; padding: 2px 9px; border-radius: 999px; background: rgba(var(--brand-coral-rgb), .95); color: #4a1d0d; margin-bottom: 4px; }
+.lg-when { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 2px 9px; border-radius: 999px; background: rgba(var(--brand-coral-rgb), .95); color: #4a1d0d; margin-bottom: 4px; }
 .lg-step-title { font-size: 15.5px; font-weight: 800; line-height: 1.35; }
 .lg-where { display: inline-block; margin-top: 5px; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 8px; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.22); }
 .lg-desc { font-size: 12px; line-height: 1.55; color: rgba(242,245,239,.8); margin-top: 5px; }
@@ -1059,7 +1059,7 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
 .login-brand-tag-2 { color: #fff; text-shadow: 0 2px 10px rgba(0,30,32,.9); }
 .um-h { font-size: 20px; } .um-h small { font-size: 13.5px; color: var(--ink-soft-2, var(--muted, #50605d)); }
 .um-head-title > span { font-size: 22px; letter-spacing: .01em; }
-.brand-mark-tag { font-size: 10.5px; color: #ffd0bb; text-shadow: 0 1px 6px rgba(0,40,40,.6); }
+.brand-mark-tag { font-size: 11px; color: #ffd0bb; text-shadow: 0 1px 6px rgba(0,40,40,.6); }
 /* text-shadow paints OVER a background-clip:text gradient (it turns the glyphs grey) — use filter drop-shadow only on those. */
 .login-brand-name > span:first-child, .login-brand-tag-1 { text-shadow: none; }
 .login-brand-name > span:first-child { filter: drop-shadow(0 3px 10px rgba(0,30,32,.7)); }

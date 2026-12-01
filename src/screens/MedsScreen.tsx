@@ -213,24 +213,24 @@ function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[
   const [frozenMissing] = useState(missing);
   return (
     <div style={{ marginTop: 6, padding: 9, background: 'var(--amber-bg)', borderRadius: 9, display: 'flex', flexDirection: 'column', gap: 7 }}>
-      <div style={{ fontSize: 10.5, color: 'var(--amber-ink)', fontWeight: 700 }}>
+      <div style={{ fontSize: 11, color: 'var(--amber-ink)', fontWeight: 700 }}>
         📋 ขาด: {frozenMissing.map((f) => MISSING_LABEL[f]).join(' · ')} — กรอกตรงนี้ได้เลย ไม่ต้องเปิดฟอร์มเต็ม
       </div>
       {frozenMissing.includes('bin') && (
         <label style={{ display: 'block' }}>
-          <span className="muted" style={{ display: 'block', fontSize: 10.5, marginBottom: 3 }}>ชั้นหน้างาน</span>
+          <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>ชั้นหน้างาน</span>
           <input value={med.bin} onChange={(e) => setMedBin(med.id, e.target.value)} placeholder="เช่น A1 หรือ ตู้ยา-1" style={{ ...inputStyle, textTransform: 'uppercase' as const }} />
         </label>
       )}
       {frozenMissing.includes('binSub') && (
         <label style={{ display: 'block' }}>
-          <span className="muted" style={{ display: 'block', fontSize: 10.5, marginBottom: 3 }}>ชั้น substock</span>
+          <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>ชั้น substock</span>
           <input value={med.binSub || ''} onChange={(e) => setMedBinSub(med.id, e.target.value)} placeholder="เช่น S12" style={{ ...inputStyle, textTransform: 'uppercase' as const }} />
         </label>
       )}
       {frozenMissing.includes('category') && (
         <label style={{ display: 'block' }}>
-          <span className="muted" style={{ display: 'block', fontSize: 10.5, marginBottom: 3 }}>หมวดกลุ่มยา</span>
+          <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>หมวดกลุ่มยา</span>
           <select value={med.category || ''} onChange={(e) => setMedCategory(med.id, e.target.value)} style={{ ...inputStyle, appearance: 'auto' as const }}>
             <option value="">— ยังไม่ระบุหมวด —</option>
             {DRUG_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
@@ -239,7 +239,7 @@ function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[
       )}
       {frozenMissing.includes('route') && (
         <div>
-          <span className="muted" style={{ display: 'block', fontSize: 10.5, marginBottom: 3 }}>ประเภทการให้ยา</span>
+          <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>ประเภทการให้ยา</span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {ROUTES.map((r) => (
               <button key={r.id} type="button" className="chip" style={routeChip(med.route === r.id)} onClick={() => setMedRoute(med.id, med.route === r.id ? '' : r.id)}>{r.label}</button>
@@ -706,7 +706,7 @@ export default function MedsScreen() {
                       {isOnStockHold(m) && <Badge color="var(--red)" bg="var(--red-bg)">⏸ ขาดชั่วคราว</Badge>}
                     </div>
                     {isOnStockHold(m) && (
-                      <div className="muted" style={{ fontSize: 10.5, marginTop: 3, color: 'var(--red)' }}>
+                      <div className="muted" style={{ fontSize: 11, marginTop: 3, color: 'var(--red)' }}>
                         {m.outOfStockReason} · ขาดตั้งแต่ {thDate(m.outOfStockSince as number)}
                         {m.outOfStockExpectedReturn ? ' · คาดว่าจะมีของ ' + thDate(m.outOfStockExpectedReturn) : ''}
                       </div>
@@ -1003,7 +1003,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
             become PART of the field's accessible name (getByLabelText computes a label's
             accessible name from ALL its text content, not just the leading span), silently
             breaking every test/screen-reader lookup keyed on the short label text above. */}
-        <span className="muted" style={{ display: 'block', fontSize: 10.5, marginTop: 3, lineHeight: 1.4 }}>
+        <span className="muted" style={{ display: 'block', fontSize: 11, marginTop: 3, lineHeight: 1.4 }}>
           ใช้เมื่อไฟล์ HOSxP เขียนชื่อยานี้ไม่ตรงกับชื่อในแอพแบบที่แก้ซ้ำๆ ทุกครั้ง — ยังต้องตรงกันเป๊ะ
           (ไม่สนตัวพิมพ์เล็ก/ใหญ่และช่องว่าง) ไม่ใช่การเดาแบบคลุมเครือ
         </span>
@@ -1055,12 +1055,12 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
                 <input value={v.binIpd} onChange={(e) => set('binIpd', sanitizeBin(e.target.value))} placeholder="เช่น J4 หรือ ตู้ยา-1" style={{ ...inputStyle, textTransform: 'uppercase' as const, borderColor: WARD_COLOR.ipd }} />
               )}
             </label>
-            <div style={{ fontSize: 10.5, lineHeight: 1.5, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 9, padding: '8px 10px' }}>
+            <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 9, padding: '8px 10px' }}>
               ใช้สต็อกร่วมกันทั้ง OPD และ IPD — หน้างาน/par/substock เป็นยอดเดียวกันหมด ต่างกันแค่รหัสชั้นวางที่แสดงตามฝั่งที่ดู (IPD หยิบยาจากชั้น OPD ตรง ๆ)
             </div>
           </div>
         ) : (
-          <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 7 }}>
+          <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 7 }}>
             {v.ward === 'ipd'
               ? 'สต็อกแยกต่างหาก เฉพาะฝั่ง IPD เท่านั้น (ไม่ขึ้นชั้น OPD เลย) — เหมาะกับยาฉีดส่วนใหญ่ที่เก็บในลิ้นชักล็อก IPD โดยเฉพาะ'
               : 'สต็อกแยกต่างหาก เฉพาะฝั่ง OPD เท่านั้น (ไม่ขึ้นชั้น IPD เลย)'}
@@ -1080,7 +1080,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
               placeholder="เช่น J4 หรือ ตู้ยา-1"
               style={{ ...inputStyle, textTransform: 'uppercase' as const, borderColor: WARD_COLOR[wardOf(sibling)] }}
             />
-            <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 5 }}>
+            <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 5 }}>
               บันทึกทันทีแยกจากฟอร์มนี้ (คนละรายการยาใน DB) — แก้แค่ชั้นวาง ไม่รวมสต็อก
             </div>
           </label>
@@ -1110,7 +1110,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
             style={{ ...inputStyle, textTransform: 'uppercase' as const, ...(v.noSubstock ? { background: 'var(--bg-subtle)', color: 'var(--muted)' } : {}) }}
           />
         )}
-        <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 4 }}>
+        <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>
           {v.fridge
             ? 'ตำแหน่งจัดเก็บในตู้เย็นคลังวัคซีน/คลังยา — คนละตู้กับตำแหน่งบริการด้านบน พิมพ์ฉลากตู้เย็นได้ในหน้าฉลาก QR'
             : 'รหัสชั้น/ตู้ในคลังย่อย substock — คนละรหัสกับชั้นวางหน้างานด้านบน (คนละห้อง คนละ QR) ใช้พิมพ์ฉลากชั้นวาง substock ในหน้าฉลาก QR ได้'}
@@ -1142,7 +1142,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       <label style={{ display: 'block', marginBottom: 9 }}>
         <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.min, fontWeight: 700 }}>จุดต่ำสุดต้องเติม (Min)</span>
         <input value={v.floorMin} onChange={(e) => set('floorMin', digitsOnly(e.target.value))} placeholder={'ว่างไว้ = ' + nf(floorMinOf({ parFloor: parseInt(v.parFloor, 10) || 0 } as Med)) + ' (50% ของ Max ปัดเป็นเลขลงตัว)'} inputMode="numeric" style={inputStyle} />
-        <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 4 }}>ต่ำกว่าจุดนี้คือของจริงที่ต้องเติมตอนเช้า — คนละจุดกับ Max เพราะอัตราการใช้ OPD/IPD ไม่เท่ากัน แม้ยารหัสเดียวกันก็ตั้ง Min-Max ต่างกันได้ตามชั้นวางจริง</div>
+        <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>ต่ำกว่าจุดนี้คือของจริงที่ต้องเติมตอนเช้า — คนละจุดกับ Max เพราะอัตราการใช้ OPD/IPD ไม่เท่ากัน แม้ยารหัสเดียวกันก็ตั้ง Min-Max ต่างกันได้ตามชั้นวางจริง</div>
         {minExceedsMax && (
           <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 9, padding: '8px 10px', marginTop: 6 }}>
             Min ({nf(floorMinTyped)}) สูงกว่า Max ({nf(parFloorNum)}) — ต้องตั้ง Min ไม่เกิน Max แก้ตัวเลขก่อนบันทึก
@@ -1158,7 +1158,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           inputMode="decimal"
           style={inputStyle}
         />
-        <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 4 }}>
+        <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>
           เวลากด "ใช้ค่าแนะนำ" ระบบคำนวณ Max = (การใช้เฉลี่ยต่อวัน) × (จำนวนวันสำรอง) × <b>ตัวเลขนี้</b> — ยิ่งสูง ยิ่งเผื่อของมากขึ้นสำหรับยาที่การใช้ไม่แน่นอน (ปกติ 1.00–1.40, ต่ำสุด 1.00 = ไม่เผื่อเลย)
         </div>
       </label>
@@ -1171,7 +1171,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           placeholder="เช่น 100 (เม็ด/กล่อง)"
           style={inputStyle}
         />
-        <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 4 }}>
+        <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>
           ตั้งไว้แล้วจำนวนที่ระบบแนะนำตอนเบิกเข้า substock หรือเติมหน้างานจะปัดขึ้นให้ลงตัวเป็นกล่องเสมอ (เบิกเป็นจำนวนเต็มกล่อง ไม่มีเศษ)
         </div>
       </label>

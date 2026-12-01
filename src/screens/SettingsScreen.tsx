@@ -434,7 +434,7 @@ export default function SettingsScreen() {
           const stale = daysAgo === null || daysAgo >= 2;
           const veryStale = daysAgo === null || daysAgo >= 7;
           return (
-            <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 8, color: veryStale ? 'var(--red)' : stale ? 'var(--amber-ink)' : undefined, fontWeight: stale ? 600 : undefined }}>
+            <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 8, color: veryStale ? 'var(--red)' : stale ? 'var(--amber-ink)' : undefined, fontWeight: stale ? 600 : undefined }}>
               {at
                 ? 'คำนวณสถิติการใช้ยาล่าสุด (รวมรูปแบบรายวัน/วันจ่ายสูงสุด): ' + thDate(at) + (daysAgo === 0 ? ' (วันนี้)' : ' (' + nf(daysAgo || 0) + ' วันที่แล้ว)') + (stale ? ' — นานกว่าปกติ ตรวจสอบระบบอัตโนมัติ (recompute-usage-stats.yml) หรือกด "คำนวณสถิติการใช้ใหม่" เองด้านบน' : ' — ระบบคำนวณให้อัตโนมัติทุกวันแล้ว ไม่ต้องกดเอง')
                 : 'ยังไม่เคยคำนวณสถิติการใช้ยาเลย — กด "คำนวณสถิติการใช้ใหม่จากประวัติ HOSxP" ด้านบนอย่างน้อย 1 ครั้ง ค่าแนะนำ par ทั้งหมดจะยังไม่แม่นยำจนกว่าจะทำขั้นตอนนี้'}
@@ -442,7 +442,7 @@ export default function SettingsScreen() {
             </div>
           );
         })()}
-        <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 4 }}>"วิเคราะห์รูปแบบการใช้ยารายวัน" ตรวจแยกแต่ละวันจันทร์-ศุกร์จากประวัติ HOSxP 91 วันล่าสุด (ต้องมีข้อมูลอย่างน้อย 4 ครั้งต่อวันถึงจะนับ) — ยาที่พบวันใช้มากผิดปกติชัดเจนจะได้ par หน้างานที่แนะนำสูงขึ้นเฉพาะให้พอรองรับวันนั้น โดยไม่กระทบ par substock (รอบเบิกคลังใหญ่ยาวพอที่จะเกลี่ยยอดในแต่ละวันออกไปเองอยู่แล้ว) — พร้อมกันนี้จะตรวจหาวันที่จ่ายยาสูงสุดในวันเดียวจากประวัติ 180 วันล่าสุดด้วย (เช่น เคสสั่งยา 3 เดือนครั้งเดียว) แล้วทำให้ par หน้างาน/substock ไม่ต่ำกว่าวันที่จ่ายสูงสุดนั้น ป้องกันไม่ให้ต้องเบิกฉุกเฉินซ้ำเมื่อเคสแบบเดียวกันเกิดขึ้นอีก — ตอนนี้ระบบรันวิเคราะห์นี้ให้อัตโนมัติทุกวันแล้วเช่นกัน ปุ่มด้านบนมีไว้สำหรับสั่งวิเคราะห์ทันทีเท่านั้น</div>
+        <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>"วิเคราะห์รูปแบบการใช้ยารายวัน" ตรวจแยกแต่ละวันจันทร์-ศุกร์จากประวัติ HOSxP 91 วันล่าสุด (ต้องมีข้อมูลอย่างน้อย 4 ครั้งต่อวันถึงจะนับ) — ยาที่พบวันใช้มากผิดปกติชัดเจนจะได้ par หน้างานที่แนะนำสูงขึ้นเฉพาะให้พอรองรับวันนั้น โดยไม่กระทบ par substock (รอบเบิกคลังใหญ่ยาวพอที่จะเกลี่ยยอดในแต่ละวันออกไปเองอยู่แล้ว) — พร้อมกันนี้จะตรวจหาวันที่จ่ายยาสูงสุดในวันเดียวจากประวัติ 180 วันล่าสุดด้วย (เช่น เคสสั่งยา 3 เดือนครั้งเดียว) แล้วทำให้ par หน้างาน/substock ไม่ต่ำกว่าวันที่จ่ายสูงสุดนั้น ป้องกันไม่ให้ต้องเบิกฉุกเฉินซ้ำเมื่อเคสแบบเดียวกันเกิดขึ้นอีก — ตอนนี้ระบบรันวิเคราะห์นี้ให้อัตโนมัติทุกวันแล้วเช่นกัน ปุ่มด้านบนมีไว้สำหรับสั่งวิเคราะห์ทันทีเท่านั้น</div>
       </div>
 
       {weekdayPatternMeds.length > 0 && (
@@ -467,7 +467,7 @@ export default function SettingsScreen() {
                 <div key={m.id} style={{ background: 'var(--bg-card)', borderRadius: 9, padding: '8px 10px', border: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                     <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{m.name}</span>
-                    <span style={{ flex: 'none', fontSize: 10.5, fontWeight: 700, color: 'var(--ipd)' }}>×{m.weekdayPeakFactor?.toFixed(2)}</span>
+                    <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--ipd)' }}>×{m.weekdayPeakFactor?.toFixed(2)}</span>
                   </div>
                   <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>
                     ใช้มากสุดวัน{WEEKDAY_NAME[m.weekdayPeakDay as number]}
@@ -489,7 +489,7 @@ export default function SettingsScreen() {
                       '2px 0' padding around 10.5px text) — well under the ≥44px convention. */}
                   <button
                     onClick={() => clearMedWeekdayPattern(m.id)}
-                    style={{ marginTop: 5, border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 10.5, fontWeight: 600, padding: '2px 0', minHeight: 44, minWidth: 44 }}
+                    style={{ marginTop: 5, border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 11, fontWeight: 600, padding: '2px 0', minHeight: 44, minWidth: 44 }}
                   >
                     ✕ ล้างรูปแบบนี้
                   </button>
@@ -522,7 +522,7 @@ export default function SettingsScreen() {
                 <div key={m.id} style={{ background: 'var(--bg-card)', borderRadius: 9, padding: '8px 10px', border: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                     <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{m.name}</span>
-                    <span style={{ flex: 'none', fontSize: 10.5, fontWeight: 700, color: exceedsMax ? 'var(--red)' : 'var(--amber-ink)' }}>จ่ายสูงสุด 1 วัน {nf(m.peakDayQty || 0)} {m.unit}</span>
+                    <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: exceedsMax ? 'var(--red)' : 'var(--amber-ink)' }}>จ่ายสูงสุด 1 วัน {nf(m.peakDayQty || 0)} {m.unit}</span>
                   </div>
                   <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>
                     จ่ายสูงสุดวันที่ {m.peakDayDate ? thDate(new Date(m.peakDayDate + 'T00:00:00+07:00').getTime()) : '-'}
@@ -536,7 +536,7 @@ export default function SettingsScreen() {
                   {/* Bug fix (audit finding — tap-target sweep): same gap as "✕ ล้างรูปแบบนี้" above. */}
                   <button
                     onClick={() => clearMedPeakDay(m.id)}
-                    style={{ marginTop: 5, border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 10.5, fontWeight: 600, padding: '2px 0', minHeight: 44, minWidth: 44 }}
+                    style={{ marginTop: 5, border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 11, fontWeight: 600, padding: '2px 0', minHeight: 44, minWidth: 44 }}
                   >
                     ✕ ล้างค่านี้
                   </button>
@@ -561,7 +561,7 @@ export default function SettingsScreen() {
             {anomalies.slice(0, 30).map((a, i) => (
               <div key={a.med.id + a.code + i} style={{ background: 'var(--bg-card)', borderRadius: 9, padding: '8px 10px', border: '1px solid var(--border)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                  <span style={{ fontSize: 10.5, fontWeight: 700, color: a.severity === 'error' ? 'var(--red)' : 'var(--amber-ink)' }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: a.severity === 'error' ? 'var(--red)' : 'var(--amber-ink)' }}>
                     {a.severity === 'error' ? 'ผิดพลาด' : 'ควรทบทวน'}
                   </span>
                   <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.med.name}</span>

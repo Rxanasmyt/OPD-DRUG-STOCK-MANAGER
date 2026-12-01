@@ -146,7 +146,7 @@ export default function LoginScreen() {
             <div style={{ width: 40, height: 40, borderRadius: 12, background: 'linear-gradient(140deg, var(--login-ink), #d8e6dc)', color: 'var(--green-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17, flex: 'none', boxShadow: '0 4px 14px -4px rgba(0,0,0,.35)' }}>🔒</div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 19.5, fontWeight: 700, color: 'var(--login-ink)', lineHeight: 1.25 }}>{isRegister ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}</div>
-              <div style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: '.06em', textTransform: 'uppercase', color: 'rgba(242,245,239,.5)', marginTop: 1 }}>บัญชีเจ้าหน้าที่ห้องยา</div>
+              <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: '.06em', textTransform: 'uppercase', color: 'rgba(242,245,239,.5)', marginTop: 1 }}>บัญชีเจ้าหน้าที่ห้องยา</div>
             </div>
           </div>
           <div style={{ fontSize: 12.5, color: 'rgba(242,245,239,.65)', marginTop: 10, marginBottom: 20, lineHeight: 1.55 }}>
@@ -253,7 +253,7 @@ export default function LoginScreen() {
         </aside>
       </div>
       <div style={{ position: 'relative', maxWidth: 440, margin: '0 auto', width: '100%', padding: '0 20px calc(env(safe-area-inset-bottom, 0px) + 28px)' }}>
-        <div style={{ textAlign: 'center', fontSize: 10.5, color: 'rgba(242,245,239,.4)', letterSpacing: '.04em', marginTop: 18, lineHeight: 1.8 }}>
+        <div style={{ textAlign: 'center', fontSize: 11, color: 'rgba(242,245,239,.4)', letterSpacing: '.04em', marginTop: 18, lineHeight: 1.8 }}>
           <div>© งานเภสัชกรรม โรงพยาบาลกรงปินัง · เวอร์ชัน {APP_VERSION}</div>
           <div>พัฒนาแอพโดย ภก.อนัส มะยีแต</div>
         </div>

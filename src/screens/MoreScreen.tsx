@@ -73,7 +73,7 @@ export default function MoreScreen() {
                   <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                     <span style={{ fontSize: 14, fontWeight: 600 }}>{m.label}</span>
                     {!!m.badge && (
-                      <span style={{ flex: 'none', minWidth: 17, height: 17, padding: '0 4px', borderRadius: 9, background: 'var(--amber)', color: '#1a1a1a', fontSize: 10.5, fontWeight: 800, lineHeight: '17px', textAlign: 'center' }}>{m.badge}</span>
+                      <span style={{ flex: 'none', minWidth: 17, height: 17, padding: '0 4px', borderRadius: 9, background: 'var(--amber)', color: '#1a1a1a', fontSize: 11, fontWeight: 800, lineHeight: '17px', textAlign: 'center' }}>{m.badge}</span>
                     )}
                   </span>
                   <span className="muted" style={{ display: 'block', fontSize: 11, marginTop: 1, lineHeight: 1.35 }}>{m.sub}</span>

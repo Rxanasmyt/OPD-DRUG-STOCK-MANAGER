@@ -675,7 +675,7 @@ export default function SubstockCardScreen() {
                     return (
                       <Fragment key={i}>
                         <tr title={title}>
-                          <Td num style={{ color: 'var(--muted)', fontSize: 10.5, borderLeft: `3px solid ${meta?.color || 'transparent'}` }}>{i + 1}</Td>
+                          <Td num style={{ color: 'var(--muted)', fontSize: 11, borderLeft: `3px solid ${meta?.color || 'transparent'}` }}>{i + 1}</Td>
                           <Td style={{ textAlign: 'center', fontSize: 12, padding: '5px 6px' }}>
                             <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, borderRadius: 7, background: meta?.bg || 'transparent' }}>
                               {meta ? meta.icon : ''}
@@ -684,17 +684,17 @@ export default function SubstockCardScreen() {
                           <Td>{thDate(r.ts)}</Td>
                           <Td num style={{ fontWeight: 700, fontSize: 13, color: 'var(--green)' }}>
                             {r.qty > 0 ? nf(r.qty) : ''}
-                            {r.qty > 0 && boxLine?.includes('x') && <div className="muted" style={{ fontSize: 9, fontWeight: 500 }}>{boxLine}</div>}
+                            {r.qty > 0 && boxLine?.includes('x') && <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>{boxLine}</div>}
                           </Td>
                           <Td num style={{ fontWeight: 700, fontSize: 13, color: 'var(--red)' }}>
                             {r.qty < 0 ? nf(-r.qty) : ''}
-                            {r.qty < 0 && boxLine?.includes('x') && <div className="muted" style={{ fontSize: 9, fontWeight: 500 }}>{boxLine}</div>}
+                            {r.qty < 0 && boxLine?.includes('x') && <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>{boxLine}</div>}
                           </Td>
                           <Td num style={{ fontWeight: 800, fontSize: 13.5 }}>
                             {nf(r.balance)}
-                            {balanceBoxLine?.includes('x') && <div className="muted" style={{ fontSize: 9, fontWeight: 500 }}>{balanceBoxLine}</div>}
+                            {balanceBoxLine?.includes('x') && <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>{balanceBoxLine}</div>}
                           </Td>
-                          <Td style={{ color: 'var(--muted)', fontSize: 10.5, maxWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.by}</Td>
+                          <Td style={{ color: 'var(--muted)', fontSize: 11, maxWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.by}</Td>
                         </tr>
                         {/* Real-world request: "ยังไม่มีรายละเอียดบอกว่าที่บอกเพิ่มหรือลบคือเกิดจาก
                             อะไร...ให้มีรายละเอียดที่ชัดเจนตรวจสอบย้อนหลังได้" — always visible, not
@@ -707,7 +707,7 @@ export default function SubstockCardScreen() {
                             adjust/return reason) is extra detail appended after it, not the only
                             thing worth showing. */}
                         <tr>
-                          <td colSpan={7} style={{ padding: '1px 10px 6px', fontSize: 10.5, fontWeight: 600, lineHeight: 1.4, color: 'var(--muted)', background: meta?.bg || 'var(--bg-subtle)', borderLeft: `3px solid ${meta?.color || 'transparent'}`, borderBottom: '1px solid var(--border-soft)' }}>
+                          <td colSpan={7} style={{ padding: '1px 10px 6px', fontSize: 11, fontWeight: 600, lineHeight: 1.4, color: 'var(--muted)', background: meta?.bg || 'var(--bg-subtle)', borderLeft: `3px solid ${meta?.color || 'transparent'}`, borderBottom: '1px solid var(--border-soft)' }}>
                             {label}{r.note ? ' — ' + r.note : ''}
                           </td>
                         </tr>
@@ -793,7 +793,7 @@ function BalanceTrendChart({ rows, unit, tone, periodLabel }: { rows: LedgerRow[
     <div style={{ border: '1px solid var(--border-soft)', borderRadius: 12, background: 'var(--bg-subtle)', padding: '10px 12px 8px', marginBottom: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
         <span style={{ fontSize: 11.5, fontWeight: 700 }}>แนวโน้มยอดคงเหลือ</span>
-        <span className="muted" style={{ fontSize: 10.5 }}>{periodLabel} · {nf(rows.length)} รายการ</span>
+        <span className="muted" style={{ fontSize: 11 }}>{periodLabel} · {nf(rows.length)} รายการ</span>
       </div>
       <div ref={wrapRef} style={{ position: 'relative', height: CHART_H }}>
         {hovered && (
@@ -802,7 +802,7 @@ function BalanceTrendChart({ rows, unit, tone, periodLabel }: { rows: LedgerRow[
             style={{
               position: 'absolute', left: tooltipLeftPct + '%', transform: 'translateX(-50%)', top: -2,
               background: 'var(--ink)', color: 'var(--ink-soft)', borderRadius: 8, padding: '4px 8px',
-              fontSize: 10.5, lineHeight: 1.4, whiteSpace: 'nowrap', pointerEvents: 'none', zIndex: 1, boxShadow: 'var(--shadow-sm)',
+              fontSize: 11, lineHeight: 1.4, whiteSpace: 'nowrap', pointerEvents: 'none', zIndex: 1, boxShadow: 'var(--shadow-sm)',
             }}
           >
             <div>{thDate(hovered.ts)}</div>
@@ -852,7 +852,7 @@ function Field({ label, children, full, noBorder, noBorderRight }: { label: stri
       borderBottom: noBorder ? 0 : '1px solid var(--amber-border)',
       borderRight: full || noBorderRight || noBorder ? 0 : '1px solid var(--amber-border)',
     }}>
-      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--amber-ink)', opacity: 0.75 }}>{label}</div>
+      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', opacity: 0.75 }}>{label}</div>
       <div style={{ fontSize: 13, fontWeight: 600, marginTop: 1 }}>{children}</div>
     </div>
   );
@@ -863,7 +863,7 @@ function Field({ label, children, full, noBorder, noBorderRight }: { label: stri
 function SummaryTile({ label, value, unit, color }: { label: string; value: number; unit: string; color: string }) {
   return (
     <div style={{ background: 'var(--bg-subtle)', borderRadius: 10, padding: '9px 11px' }}>
-      <div className="muted" style={{ fontSize: 10.5 }}>{label}</div>
+      <div className="muted" style={{ fontSize: 11 }}>{label}</div>
       <div style={{ fontSize: 18, fontWeight: 800, color, lineHeight: 1.2 }}>{nf(value)} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--muted)' }}>{unit}</span></div>
     </div>
   );
@@ -871,7 +871,7 @@ function SummaryTile({ label, value, unit, color }: { label: string; value: numb
 
 function Th({ children, w, num }: { children?: ReactNode; w?: number; num?: boolean }) {
   return (
-    <th style={{ width: w, textAlign: num ? 'right' : 'left', fontSize: 10, color: 'var(--muted)', fontWeight: 700, padding: '8px 10px', border: '1px solid var(--border-soft)' }}>{children}</th>
+    <th style={{ width: w, textAlign: num ? 'right' : 'left', fontSize: 11, color: 'var(--muted)', fontWeight: 700, padding: '8px 10px', border: '1px solid var(--border-soft)' }}>{children}</th>
   );
 }
 

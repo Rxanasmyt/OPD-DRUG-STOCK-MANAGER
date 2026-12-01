@@ -324,7 +324,7 @@ export default function AdminScreen() {
                         </div>
                         <div className="muted" style={{ fontSize: 11.5, marginTop: 1 }}>@{u.username} · {u.dept}</div>
                       </div>
-                      <span style={{ flex: 'none', fontSize: 10.5, color: 'var(--green)', textAlign: 'right' }}>
+                      <span style={{ flex: 'none', fontSize: 11, color: 'var(--green)', textAlign: 'right' }}>
                         {u.lastLogin ? thDate(u.lastLogin) : 'ยังไม่เคยเข้าระบบ'}
                       </span>
                     </div>

@@ -215,7 +215,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, toast, nowMs
                       ))}
                     </div>
                   )}
-                  <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.6, marginTop: 8 }}>จัดอันดับเฉพาะยาที่จ่ายตั้งแต่ {MIN_DISPENSED_QTY} หน่วยขึ้นไปและมีการคืน · ปริมาณจ่ายเป็นค่าประมาณ (แบ่งตามวันที่ไฟล์ HOSxP ครอบคลุม) · ไม่หักรายการตัดยอดที่ยกเลิก</div>
+                  <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, marginTop: 8 }}>จัดอันดับเฉพาะยาที่จ่ายตั้งแต่ {MIN_DISPENSED_QTY} หน่วยขึ้นไปและมีการคืน · ปริมาณจ่ายเป็นค่าประมาณ (แบ่งตามวันที่ไฟล์ HOSxP ครอบคลุม) · ไม่หักรายการตัดยอดที่ยกเลิก</div>
                 </>
               )}
             </div>
