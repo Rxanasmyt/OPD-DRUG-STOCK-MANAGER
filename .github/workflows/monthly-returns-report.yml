@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       target_time:
-        description: 'สำหรับตัวกระตุ้นภายนอก (cron-job.org): เวลาเป้าหมาย HH:MM เวลาไทย เช่น 08:30 — งานจะรอส่งตรงเวลา (เว้นว่าง = ส่งทันที)'
+        description: 'เวลาเป้าหมาย HH:MM เวลาไทย — เว้นว่างเพื่อส่งทันที (ช่องนี้ใช้กับ cron-job.org)'
         required: false
         default: ''
       month:
