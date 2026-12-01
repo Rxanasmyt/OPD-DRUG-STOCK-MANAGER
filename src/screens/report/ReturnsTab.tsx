@@ -9,9 +9,33 @@ import { useState } from 'react';
 import { markReturnsMonthSeen } from '../../utils/deepLink';
 import { groupReturns, monthRange, previousMonth, type ReturnGroup, type ReturnsView } from '../../utils/returnsSummary';
 
+const MONTHLY_WORKFLOW_URL = 'https://github.com/Rxanasmyt/OPD-DRUG-STOCK-MANAGER/actions/workflows/monthly-returns-report.yml';
+
+/** Admin helper: the app is a static site with no server and the MOPH Notify keys are GitHub secrets, so "send to LINE" = open the
+ * "Monthly Returns Report (LINE)" workflow page and press Run workflow there (month typed in, target_time left empty = send now). */
+export function SendToLineCard({ month }: { month: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(month); setCopied(true); window.setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked: the month is shown on screen */ }
+  };
+  return (
+    <div className="card" style={{ padding: 13, marginBottom: 14 }} data-testid="send-line-card">
+      <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 4 }}>📨 ส่งรายงานคืนยาเดือน {month} เข้ากลุ่ม LINE (Admin)</div>
+      <div className="muted" style={{ fontSize: 12, lineHeight: 1.7, marginBottom: 10 }}>
+        ระบบส่งอัตโนมัติวันทำการแรกของเดือนอยู่แล้ว — ถ้าต้องการส่งซ้ำหรือส่งเดือนอื่น: กดปุ่มด้านล่างเพื่อเปิด GitHub → กด <b>Run workflow</b> → ช่อง “เดือนที่รายงาน” พิมพ์ <b>{month}</b> →
+        ปล่อยช่อง “เวลาเป้าหมาย HH:MM” ว่างไว้ → กด <b>Run workflow</b> สีเขียว (ถ้าติ๊ก “ทดสอบ” จะไม่ส่งเข้ากลุ่ม) ต้องมีสิทธิ์ในโปรเจกต์ GitHub นี้
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <a href={MONTHLY_WORKFLOW_URL} target="_blank" rel="noopener noreferrer" className="btn-primary" data-testid="send-line-open" style={{ minHeight: 44, padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>เปิดหน้าส่งรายงาน (GitHub) ↗</a>
+        <button type="button" onClick={() => void copy()} className="btn-outline" style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 }}>{copied ? '✓ คัดลอกแล้ว' : 'คัดลอกเดือน ' + month}</button>
+      </div>
+    </div>
+  );
+}
+
 export function ReturnsTab({
   rtnFrom, setRtnFrom, rtnTo, setRtnTo, rtnRecords, rtnLoading, rtnLoaded, loadReturns,
-  rtnTotalValue, rtnTotalQty, exportDrugReturnsCsv, rtnView, setRtnView,
+  rtnTotalValue, rtnTotalQty, exportDrugReturnsCsv, rtnView, setRtnView, canSendLine = false,
 }: {
   rtnFrom: string;
   setRtnFrom: (v: string) => void;
@@ -26,7 +50,11 @@ export function ReturnsTab({
   exportDrugReturnsCsv: (records: DrugReturnRecord[]) => Promise<void>;
   rtnView: ReturnsView;
   setRtnView: (v: ReturnsView) => void;
+  /** Admin only: show the "send this month's report to the LINE group" helper (the app has no server, so it opens the GitHub workflow). */
+  canSendLine?: boolean;
 }) {
+  // The month the send card talks about: the selected range when it is exactly one calendar month, else last month (what the monthly job reports).
+  const sendMonth = rtnFrom.slice(0, 7) === rtnTo.slice(0, 7) && /^\d{4}-\d{2}$/.test(rtnFrom.slice(0, 7)) ? rtnFrom.slice(0, 7) : previousMonth();
   return (
     <>
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, padding: '0 2px', marginBottom: 11 }}>
@@ -52,6 +80,8 @@ export function ReturnsTab({
         </button>
       </div>
       {rtnFrom > rtnTo && <div style={{ fontSize: 12, color: 'var(--red)', marginBottom: 10 }}>"จากวันที่" ต้องไม่มากกว่า "ถึงวันที่"</div>}
+
+      {canSendLine && <SendToLineCard month={sendMonth} />}
 
       {rtnLoading && !rtnLoaded && <SkeletonList rows={6} />}
 

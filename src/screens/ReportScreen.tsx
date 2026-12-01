@@ -566,7 +566,7 @@ export default function ReportScreen() {
             rtnFrom={rtnFrom} setRtnFrom={setRtnFrom} rtnTo={rtnTo} setRtnTo={setRtnTo}
             rtnRecords={rtnRecords} rtnLoading={rtnLoading} rtnLoaded={rtnLoaded} loadReturns={loadReturns}
             rtnTotalValue={rtnTotalValue} rtnTotalQty={rtnTotalQty} exportDrugReturnsCsv={exportDrugReturnsCsv}
-            rtnView={rtnView} setRtnView={setRtnView}
+            rtnView={rtnView} setRtnView={setRtnView} canSendLine={state.role === 'admin'}
           />
         )}
 

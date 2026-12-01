@@ -57,3 +57,24 @@ describe('ReturnsTab — three views', () => {
     expect(arg.to.slice(0, 7)).toBe(arg.from.slice(0, 7));
   });
 });
+
+describe('ReturnsTab — send to LINE helper (admin)', () => {
+  const props = { setRtnFrom: () => {}, setRtnTo: () => {}, rtnRecords: [], rtnLoading: false, rtnLoaded: true, loadReturns: () => {}, rtnTotalValue: 0, rtnTotalQty: 0, exportDrugReturnsCsv: async () => {}, rtnView: 'all' as ReturnsView, setRtnView: () => {} };
+  it('is hidden unless the viewer is an admin', () => {
+    render(<ReturnsTab {...props} rtnFrom="2026-10-01" rtnTo="2026-10-31" />);
+    expect(screen.queryByTestId('send-line-card')).toBeNull();
+  });
+  it('admin: names the selected month and links to the monthly workflow on GitHub', () => {
+    render(<ReturnsTab {...props} canSendLine rtnFrom="2026-10-01" rtnTo="2026-10-31" />);
+    const card = screen.getByTestId('send-line-card');
+    expect(card.textContent).toContain('2026-10');
+    const a = within(card).getByTestId('send-line-open') as HTMLAnchorElement;
+    expect(a.href).toBe('https://github.com/Rxanasmyt/OPD-DRUG-STOCK-MANAGER/actions/workflows/monthly-returns-report.yml');
+    expect(a.rel).toContain('noopener');
+  });
+  it('a multi-month range falls back to last month (what the monthly job reports)', () => {
+    render(<ReturnsTab {...props} canSendLine rtnFrom="2026-01-01" rtnTo="2026-10-31" />);
+    expect(screen.getByTestId('send-line-card').textContent).toMatch(/20\d\d-\d\d/);
+    expect(screen.getByTestId('send-line-card').textContent).not.toContain('2026-01');
+  });
+});
