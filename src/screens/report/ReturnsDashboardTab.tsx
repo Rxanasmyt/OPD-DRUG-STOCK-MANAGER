@@ -13,7 +13,7 @@ import {
   type Period, type PeriodKind, type PeriodSummary,
 } from '../../utils/returnsDashboard';
 
-const KINDS: [PeriodKind, string][] = [['month', 'รายเดือน'], ['quarter', 'รายไตรมาส'], ['fy', 'รายปีงบประมาณ']];
+const KINDS: [PeriodKind, string][] = [['month', 'รายเดือน'], ['quarter', 'รายไตรมาส'], ['fy', 'ปีงบประมาณ']];
 const PALETTE = ['#02B0AE', '#7C4DFF', '#FF7043', '#FFB300', '#EC407A', '#26A69A', '#5C6BC0', '#90A4AE'];
 const cache = new Map<string, DrugReturnRecord[]>();
 /** test hook */
@@ -79,7 +79,7 @@ export function ReturnsDashboardTab({ fetchRecords, toast, nowMs = Date.now() }:
     let alive = true;
     const k = span.from + '|' + span.to;
     const hit = cache.get(k);
-    if (hit && reload === 0) { setRecords(hit); setError(false); return; }
+    if (hit) { setRecords(hit); setError(false); return; } // "โหลดใหม่" clears the cache first, so a reload always misses
     setLoading(true); setError(false);
     fetchRecords(span.from, span.to).then((rows) => { if (!alive) return; cache.set(k, rows); setRecords(rows); }).catch(() => { if (alive) { setError(true); toast('โหลดข้อมูลแดชบอร์ดไม่สำเร็จ ลองใหม่อีกครั้ง'); } }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -104,9 +104,9 @@ export function ReturnsDashboardTab({ fetchRecords, toast, nowMs = Date.now() }:
 
   return (
     <div className="dash-print-root" data-testid="returns-dash">
-      <div className="no-print" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }} role="tablist" aria-label="ช่วงเวลา">
+      <div className="no-print" style={{ display: 'flex', gap: 6, marginBottom: 10 }} role="tablist" aria-label="ช่วงเวลา">
         {KINDS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={period.kind === k} data-testid={'dash-kind-' + k} className="chip" style={chip(period.kind === k)} onClick={() => setPeriod(defaultPeriod(k, nowYm))}>{label}</button>
+          <button key={k} role="tab" aria-selected={period.kind === k} data-testid={'dash-kind-' + k} className="chip" style={{ ...chip(period.kind === k), flex: '1 1 0', minWidth: 0, padding: '9px 2px', fontSize: 12.5, whiteSpace: 'nowrap', textAlign: 'center' }} onClick={() => setPeriod(defaultPeriod(k, nowYm))}>{label}</button>
         ))}
       </div>
       <div className="no-print" style={{ marginBottom: 12 }}>
