@@ -23,7 +23,6 @@ import Toast from '../components/Toast';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { signInAs, fireCollection, hasListener, getLastTransactionWrites, seedDoc } from '../test-utils/firebaseTestDouble';
 
-const DAY = 86400000;
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 function bangkokNoon(y: number, m: number, d: number): number {
   return Date.UTC(y, m, d, 12, 0) - BANGKOK_OFFSET_MS;
@@ -38,7 +37,6 @@ const FRI = isoAt(2026, 0, 9);
 const SAT = isoAt(2026, 0, 10);
 const SUN = isoAt(2026, 0, 11);
 const MON = isoAt(2026, 0, 12);
-const TUE = isoAt(2026, 0, 13);
 
 const MED = {
   id: 'm1', code: 'MED-0001', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',

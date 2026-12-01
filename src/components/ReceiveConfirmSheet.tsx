@@ -19,7 +19,7 @@ import { LabelPhotoScan } from './LabelPhotoScan';
  * gives it the same "impossible to miss, nothing else on screen" treatment.
  */
 export default function ReceiveConfirmSheet() {
-  const { state, sub, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick } = useApp();
+  const { state, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick } = useApp();
   const recvMed = state.recvMed ? state.meds.find((m) => m.id === state.recvMed) : null;
 
   return (

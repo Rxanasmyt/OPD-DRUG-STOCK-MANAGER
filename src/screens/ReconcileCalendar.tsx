@@ -98,7 +98,7 @@ export default function ReconcileCalendar({ onFixMed }: { onFixMed: (id: MedId) 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
         {TH_WEEKDAYS.map((w) => <div key={w} className="muted" style={{ textAlign: 'center', fontSize: 11, fontWeight: 600 }}>{w}</div>)}
         {Array.from({ length: firstWd }).map((_, i) => <div key={'pad' + i} />)}
-        {(days ?? Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => null)).map((d, i) => {
+        {(days ?? Array.from({ length: new Date(y, m, 0).getDate() }, () => null)).map((d, i) => {
           const dateIso = d ? d.dateIso : monthIso + '-' + String(i + 1).padStart(2, '0');
           const st = d ? STATUS_STYLE[d.status] : STATUS_STYLE.future;
           const isSel = selected === dateIso;
