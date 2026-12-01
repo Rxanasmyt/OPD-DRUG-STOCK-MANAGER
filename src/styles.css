@@ -31,10 +31,10 @@
   --brand-coral-rgb: 247, 166, 139;
   --ink: #12211a;
   --ink-soft: #f2f5ef;
-  --muted: #6b7269;
+  --muted: #666d64;
   --border: #dfe0d9;
   --border-soft: #eeefe9;
-  --amber: #b8710f;
+  --amber: #9a5d0b;
   --amber-bg: #fdf3e2;
   --amber-border: #f0dfbc;
   --amber-ink: #8a5407;
@@ -270,7 +270,7 @@ input, button, select, textarea { font-family: inherit; font-size: inherit; colo
 input, textarea, select {
   transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
-input::placeholder, textarea::placeholder { color: #9aa199; transition: opacity var(--dur-fast); }
+input::placeholder, textarea::placeholder { color: #6f766e; transition: opacity var(--dur-fast); }
 input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: var(--green) !important;

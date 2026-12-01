@@ -94,6 +94,13 @@ export default defineConfig({
         // importScripts runs this file in the same worker. Needed so tapping the "ยาใกล้หมดอายุ"
         // notification (src/utils/notify.ts) actually opens the app instead of just dismissing.
         importScripts: ['sw-custom.js'],
+        // Fonts: Bai Jamjuree / Sora come from Google Fonts (index.html). Without a cache rule they were re-requested whenever the browser's own cache was
+        // cleared and were never available offline, so Thai text silently fell back to the system font. CSS revalidates in the background; the font files
+        // themselves are immutable URLs, so cache-first.
+        runtimeCaching: [
+          { urlPattern: /^https:\/\/fonts\.googleapis\.com\//i, handler: 'StaleWhileRevalidate', options: { cacheName: 'google-fonts-css' } },
+          { urlPattern: /^https:\/\/fonts\.gstatic\.com\//i, handler: 'CacheFirst', options: { cacheName: 'google-fonts-files', expiration: { maxEntries: 30, maxAgeSeconds: 365 * 24 * 3600 }, cacheableResponse: { statuses: [0, 200] } } },
+        ],
       },
     }),
   ],

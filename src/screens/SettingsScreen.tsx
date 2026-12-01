@@ -132,6 +132,7 @@ export default function SettingsScreen() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <input
               value={warnDraft}
+              aria-label="เกณฑ์แจ้งเตือนวันหมดอายุ (วัน)"
               onChange={(e) => setWarnDraft(digitsOnly(e.target.value))}
               inputMode="numeric"
               style={{ width: 84, border: '1px solid var(--border)', borderRadius: 10, padding: '9px 10px', fontSize: 20, fontWeight: 700, textAlign: 'center' }}
@@ -168,6 +169,7 @@ export default function SettingsScreen() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <input
               value={idleDraft}
+              aria-label="ออกจากระบบอัตโนมัติเมื่อไม่ได้ใช้งาน (นาที)"
               onChange={(e) => setIdleDraft(digitsOnly(e.target.value))}
               inputMode="numeric"
               style={{ width: 84, border: '1px solid var(--border)', borderRadius: 10, padding: '9px 10px', fontSize: 20, fontWeight: 700, textAlign: 'center' }}

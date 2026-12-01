@@ -117,6 +117,7 @@ export function NumberStepper({ value, onChange, unit, step, min = 0, max, input
       </button>
       <input
         value={boxLabel ?? value}
+        aria-label={'จำนวน' + (unit ? ' (' + unit + ')' : '')}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onChange={(e) => onChange(e.target.value)}

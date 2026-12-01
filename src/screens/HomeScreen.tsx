@@ -502,7 +502,7 @@ function HealthRing({ healthy, warn, critical, size = 76, stroke = 10 }: { healt
       </svg>
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
         <div style={{ fontSize: Math.round(size * 0.2), fontWeight: 800, lineHeight: 1, color: centerTone }}>{healthyPct}%</div>
-        <div className="muted" style={{ fontSize: Math.round(size * 0.1), marginTop: 1 }}>ปกติ</div>
+        <div className="muted" style={{ fontSize: Math.max(10, Math.round(size * 0.1)), marginTop: 1 }}>ปกติ</div>
       </div>
     </div>
   );
@@ -516,6 +516,7 @@ function HealthLegendRow({ color, label, count, onClick }: { color: string; labe
       className={onClick ? 'press-spring' : ''}
       style={{
         display: 'flex', alignItems: 'center', gap: 8, width: '100%', border: 0, background: 'transparent', padding: 0,
+        minHeight: onClick ? 32 : undefined, // tap target ≥ 24px (WCAG 2.2 · 2.5.8) — was 20px tall
         textAlign: 'left', cursor: onClick ? 'pointer' : 'default',
       }}
     >
