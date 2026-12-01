@@ -71,3 +71,18 @@ export function returnsHistory(nowMs = Date.now()) {
   }
   return out;
 }
+
+// Per-month dispensing summaries (meta/dispensed-YYYY-MM) for the return-rate card on the returns dashboard — complete for every month before now.
+export function dispensedHistory(nowMs = Date.now()) {
+  const out = {};
+  const base = new Date(nowMs + 7 * 3600000);
+  const qtyBy = { m2: 900, m3: 1100, m6: 700, m4: 1300, m5: 160 }; // m5 (OMEPRAZOLE) is dispensed little but returned a lot → flagged
+  for (let mi = 1; mi <= 20; mi++) {
+    const d0 = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() - mi, 1));
+    const month = `${d0.getUTCFullYear()}-${String(d0.getUTCMonth() + 1).padStart(2, '0')}`;
+    const meds = {};
+    for (const h of HIST) { const qty = Math.round(qtyBy[h[0]] * (0.9 + ((mi * 7) % 5) / 25)); meds[h[0]] = { name: h[1], unit: h[3], category: h[4], qty, value: Math.round(qty * h[5]) }; }
+    out['meta/dispensed-' + month] = { month, computedAt: nowMs, daysInMonth: 30, expectedDays: 30, coveredDays: 30, coverage: 1, meds };
+  }
+  return out;
+}

@@ -8,7 +8,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { meds, lots, floorLots, users, txs, returnsToday, returnsHistory } from './manual-shots/fixtures.mjs';
+import { meds, lots, floorLots, users, txs, returnsToday, returnsHistory, dispensedHistory } from './manual-shots/fixtures.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOT_W = Number(process.env.SHOT_W || 390);
@@ -66,7 +66,8 @@ await demo((d) => {
   const D = window.__demo;
   D.fireCollection('meds', d.meds); D.fireCollection('lots', d.lots); D.fireCollection('floorLots', d.floorLots);
   D.fireCollection('txs', d.txs); D.fireCollection('users', d.users); D.seedCollection('returns', d.returnsToday.concat(d.returnsHistory));
-}, { meds, lots, floorLots, txs, users, returnsToday, returnsHistory: returnsHistory() });
+  for (const [path, data] of Object.entries(d.dispensed)) D.seedDoc(path, data);
+}, { meds, lots, floorLots, txs, users, returnsToday, returnsHistory: returnsHistory(), dispensed: dispensedHistory() });
 await page.waitForTimeout(1200);
 await shot('02-home');
 
@@ -191,6 +192,7 @@ for (const [id, label] of [['11-adjust', 'ปรับยอด / คืนย�
 await more('รายงานและ Export');
 await page.getByRole('button', { name: '📊 แดชบอร์ดคืนยา (ผู้บริหาร)' }).click(); await page.waitForTimeout(1200);
 await page.evaluate(() => document.querySelector('[data-testid=returns-dash]')?.scrollIntoView({ block: 'start' })); await shot('15b-returns-dash');
+await page.evaluate(() => document.querySelector('[data-testid=dash-rate]')?.scrollIntoView({ block: 'start' })); await shot('15e-returns-dash-rate');
 await page.evaluate(() => document.querySelector('[data-testid=dash-cats]')?.scrollIntoView({ block: 'start' })); await shot('15c-returns-dash-detail');
 await page.evaluate(() => document.querySelector('[data-testid=dash-meds]')?.scrollIntoView({ block: 'start' })); await shot('15d-returns-dash-meds');
 // --- นับสต็อก: เตือนเลขผิดที่ (เลขเป็นของ substock แต่นับหน้างาน)

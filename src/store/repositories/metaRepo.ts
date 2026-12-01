@@ -48,3 +48,19 @@ export async function fetchNotifyStatus(): Promise<NotifyStatus | null> {
   }
   return out;
 }
+
+/** The per-month dispensing summaries written by scripts/compute-dispensed-monthly.mjs (`meta/dispensed-YYYY-MM`) — one small doc per month, used
+ * for the return RATE on the executive returns dashboard. A month that was never computed is simply absent. */
+export async function fetchDispensedMonths(months: string[]): Promise<import('../../utils/returnRates').DispensedMonth[]> {
+  const snaps = await Promise.all(months.map((m) => getDoc(doc(db, 'meta', 'dispensed-' + m)).catch(() => null)));
+  const out: import('../../utils/returnRates').DispensedMonth[] = [];
+  snaps.forEach((snap, i) => {
+    if (!snap || !snap.exists()) return;
+    const d = snap.data() as { coverage?: unknown; meds?: Record<string, { name?: unknown; unit?: unknown; category?: unknown; qty?: unknown; value?: unknown }> };
+    if (typeof d.coverage !== 'number' || !d.meds || typeof d.meds !== 'object') return;
+    const meds = Object.entries(d.meds).flatMap(([medId, v]) => (typeof v?.qty === 'number' && typeof v?.value === 'number'
+      ? [{ medId, name: String(v.name ?? ''), unit: String(v.unit ?? ''), category: String(v.category ?? 'other'), qty: v.qty, value: v.value }] : []));
+    out.push({ month: months[i] as string, coverage: d.coverage, meds });
+  });
+  return out;
+}
