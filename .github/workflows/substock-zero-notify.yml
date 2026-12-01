@@ -1,0 +1,36 @@
+name: Substock Zero LINE Notify
+
+# On demand only (the buttons on the app's home screen ask GitHub to run this): LINE message listing drugs whose substock is 0.
+#   mode = emergency → "ยา substock หมดแล้ว — ต้องเบิกฉุกเฉิน"      mode = cycle → "ถึงรอบเบิกแล้ว — รีบนำยาเข้า substock"
+# Needs FIREBASE_SERVICE_ACCOUNT_KEY, MOPH_NOTIFY_CLIENT_KEY, MOPH_NOTIFY_SECRET_KEY (same secrets as the other notifiers).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'ประเภทข้อความ: emergency = หมดแล้ว ต้องเบิกฉุกเฉิน · cycle = ถึงรอบเบิกแล้ว รีบนำยาเข้า substock'
+        required: false
+        default: 'emergency'
+        type: choice
+        options: [emergency, cycle]
+      dry_run:
+        description: 'ทดสอบ: พิมพ์รายการใน log แต่ไม่ส่งเข้า LINE'
+        type: boolean
+        default: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/notify-substock-zero.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          MODE: ${{ inputs.mode }}
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
+          MOPH_NOTIFY_CLIENT_KEY: ${{ secrets.MOPH_NOTIFY_CLIENT_KEY }}
+          MOPH_NOTIFY_SECRET_KEY: ${{ secrets.MOPH_NOTIFY_SECRET_KEY }}
