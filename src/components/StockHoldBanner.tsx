@@ -47,7 +47,7 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
             <div key={m.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(163,43,34,.15)' }}>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>{m.name}</div>
-                <div style={{ fontSize: 10.5, color: 'var(--red)', lineHeight: 1.5 }}>
+                <div style={{ fontSize: 11, color: 'var(--red)', lineHeight: 1.5 }}>
                   {m.outOfStockReason} · ขาดตั้งแต่ {thDate(m.outOfStockSince as number)}
                   {m.outOfStockExpectedReturn ? ' · คาดว่าจะมีของ ' + thDate(m.outOfStockExpectedReturn) : ''}
                 </div>
@@ -55,7 +55,7 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
               {canResolve && (
                 <button
                   onClick={() => endStockHold(m.id)}
-                  style={{ flex: 'none', border: '1px solid var(--red)', background: 'var(--bg-card)', color: 'var(--red)', borderRadius: 8, padding: '5px 9px', fontSize: 10.5, fontWeight: 600, minHeight: 32 }}
+                  style={{ flex: 'none', border: '1px solid var(--red)', background: 'var(--bg-card)', color: 'var(--red)', borderRadius: 8, padding: '5px 9px', fontSize: 11, fontWeight: 600, minHeight: 32 }}
                 >
                   ยกเลิกสถานะ
                 </button>

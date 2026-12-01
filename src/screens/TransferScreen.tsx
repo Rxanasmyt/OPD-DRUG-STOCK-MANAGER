@@ -338,8 +338,8 @@ export default function TransferScreen() {
                               each other — purple = where to start, green = where it ends up. Hidden
                               for a noSubstock med (nothing to pick — see commitReceive) or one with no
                               substock shelf code assigned yet. */}
-                          {!m.noSubstock && m.binSub && <span title="หยิบจาก substock" style={{ flex: 'none', fontSize: 10.5, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 6, padding: '1px 6px' }}>หยิบ {m.binSub}</span>}
-                          {binDisplayAll(m) && <span title="เติมที่ชั้นวางหน้างาน" style={{ flex: 'none', fontSize: 10.5, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binDisplayAll(m)}</span>}
+                          {!m.noSubstock && m.binSub && <span title="หยิบจาก substock" style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 6, padding: '1px 6px' }}>หยิบ {m.binSub}</span>}
+                          {binDisplayAll(m) && <span title="เติมที่ชั้นวางหน้างาน" style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binDisplayAll(m)}</span>}
                           <span>{m.name}</span>
                           {m.had && <HadTag />}
                           {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
@@ -437,7 +437,7 @@ export default function TransferScreen() {
                               right where someone's actually deciding how much to fill TODAY,
                               not just in the Admin-only SettingsScreen insight card. */}
                           {m.weekdayPeakDay === todayWeekday && (
-                            <span title="ยานี้มักใช้มากกว่าปกติในวันนี้ของสัปดาห์ จากสถิติ HOSxP ย้อนหลัง — ลองเผื่อเติมมากกว่าปกติ" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', fontSize: 10.5, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 20, padding: '2.5px 8px' }}>
+                            <span title="ยานี้มักใช้มากกว่าปกติในวันนี้ของสัปดาห์ จากสถิติ HOSxP ย้อนหลัง — ลองเผื่อเติมมากกว่าปกติ" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 20, padding: '2.5px 8px' }}>
                               📅 มักใช้มากวันนี้
                             </span>
                           )}

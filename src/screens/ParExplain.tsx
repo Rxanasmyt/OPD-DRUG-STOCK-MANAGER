@@ -72,7 +72,7 @@ export function ParExplain({ med }: { med: Med }) {
             {daysLeft !== null && nearestExpDays >= 0 && daysLeft > nearestExpDays ? <div style={{ color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 8, padding: '6px 8px', marginTop: 4 }}>⚠ ของที่มีอยู่ใช้ไม่หมดก่อนหมดอายุ — พิจารณาลดการเบิกเพิ่ม/ใช้ล็อตเก่าก่อน และอย่าตั้ง par สูงขึ้น</div> : null}</>
         )}
       </div>
-      <div className="muted" style={{ fontSize: 10.5, lineHeight: 1.5, marginTop: 8 }}>ตัวเลขนี้เป็นค่าแนะนำจากสถิติเท่านั้น — ไม่ได้รวมความจุชั้นวางและเพดานวันหมดอายุ เภสัชกรเป็นผู้ตัดสินใจ (ดูผลทดสอบย้อนหลังได้ที่ รายงาน → ทดสอบ Min/Max ย้อนหลัง)</div>
+      <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 8 }}>ตัวเลขนี้เป็นค่าแนะนำจากสถิติเท่านั้น — ไม่ได้รวมความจุชั้นวางและเพดานวันหมดอายุ เภสัชกรเป็นผู้ตัดสินใจ (ดูผลทดสอบย้อนหลังได้ที่ รายงาน → ทดสอบ Min/Max ย้อนหลัง)</div>
     </details>
   );
 }

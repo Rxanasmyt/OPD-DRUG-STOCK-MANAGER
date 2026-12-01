@@ -569,19 +569,19 @@ export default function ReconcileScreen() {
                   )}
                 </div>
                 {!r.applied && r.already > 0 && (
-                  <div style={{ fontSize: 10.5, color: 'var(--green)', fontWeight: 600, marginTop: 3 }}>
+                  <div style={{ fontSize: 11, color: 'var(--green)', fontWeight: 600, marginTop: 3 }}>
                     {r.already >= r.qty ? '✓ ช่วงวันที่นี้เคยตัดยอดยานี้ครบแล้ว (' + nf(r.already) + ') — ไม่ตัดซ้ำ' : 'เคยตัดไปแล้ว ' + nf(r.already) + ' จากไฟล์ ' + nf(r.qty) + ' — ตัดเพิ่มเฉพาะส่วนต่าง ' + nf(r.qty - r.already)}
                   </div>
                 )}
                 {!r.applied && unusualByIdx.has(i) && (() => { const u = unusualByIdx.get(i)!; return (
-                  <div data-testid="unusual-row" style={{ fontSize: 10.5, color: 'var(--amber-ink)', fontWeight: 600, marginTop: 3 }}>
+                  <div data-testid="unusual-row" style={{ fontSize: 11, color: 'var(--amber-ink)', fontWeight: 600, marginTop: 3 }}>
                     ⚠ {u.kind === 'no_history' ? 'ยานี้ไม่มีประวัติการใช้ 30 วันล่าสุด แต่ไฟล์จ่าย ' + nf(u.qty) : 'สูงกว่าปกติ ~' + Math.round(u.ratio) + ' เท่า — ไฟล์จ่าย ' + nf(u.qty) + ' แต่ปกติ ~' + nf(Math.round(u.expected)) + ' ต่อ ' + businessDays + ' วันทำการ'} — ตรวจว่าไฟล์ถูกช่วงวันที่/หน่วยถูกต้อง
                   </div>
                 ); })()}
                 {!r.applied && state.hosxpRows?.[i]?.prevMatch && (
-                  <div style={{ fontSize: 10.5, color: 'var(--green)', fontWeight: 700, marginTop: 3 }}>
+                  <div style={{ fontSize: 11, color: 'var(--green)', fontWeight: 700, marginTop: 3 }}>
                     ✎ จับคู่ด้วยมือ{' '}
-                    <button type="button" data-testid="unresolve-row" onClick={() => unresolveHosxpRow(i)} style={{ border: 0, background: 'transparent', color: 'var(--red)', fontWeight: 700, fontSize: 10.5, textDecoration: 'underline', padding: '6px 4px', minHeight: 32 }}>ยกเลิกการจับคู่</button>
+                    <button type="button" data-testid="unresolve-row" onClick={() => unresolveHosxpRow(i)} style={{ border: 0, background: 'transparent', color: 'var(--red)', fontWeight: 700, fontSize: 11, textDecoration: 'underline', padding: '6px 4px', minHeight: 32 }}>ยกเลิกการจับคู่</button>
                   </div>
                 )}
                 {!r.applied && !autoSkip.has(i) && <MatchBadge match={r.match} fileText={r.fileText} medById={medById} />}
@@ -596,7 +596,7 @@ export default function ReconcileScreen() {
                     onSkip={(sk) => setSkippedRows((prev) => { const n = new Set(prev); if (sk) n.add(i); else n.delete(i); return n; })} />
                 )}
                 {!r.applied && r.med && r.qty - r.already > r.before && (
-                  <div style={{ fontSize: 10.5, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
+                  <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
                     ⚠ ยอดหน้างานมีแค่ {nf(r.before)} {r.med.unit} แต่ไฟล์จ่าย {nf(r.qty - r.already)} — จะตัดได้เท่าที่มี (ตรวจนับ/เติมยา)
                     <button type="button" data-testid="count-shortcut" onClick={() => goCountFor(r.med!.id)} style={{ marginLeft: 8, border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36 }}>🔢 นับหน้างาน</button>
                   </div>
@@ -888,7 +888,7 @@ export default function ReconcileScreen() {
 function MatchBadge({ match, fileText, medById }: { match: HosxpMatch; fileText: string; medById: (id: string) => Med | undefined }) {
   if (match.kind === 'exact') return null; // clean match — no need to draw attention
   if (match.kind === 'fuzzy') {
-    return <div style={{ fontSize: 10.5, color: 'var(--amber-ink)', fontWeight: 600, marginTop: 3 }}>⚠ ไม่ตรงชื่อเป๊ะ — ไฟล์เขียนว่า "{fileText}"</div>;
+    return <div style={{ fontSize: 11, color: 'var(--amber-ink)', fontWeight: 600, marginTop: 3 }}>⚠ ไม่ตรงชื่อเป๊ะ — ไฟล์เขียนว่า "{fileText}"</div>;
   }
   if (match.kind === 'ambiguous') {
     const candidates = match.candidateIds.map((id) => medById(id)).filter((m): m is Med => !!m);
@@ -900,7 +900,7 @@ function MatchBadge({ match, fileText, medById }: { match: HosxpMatch; fileText:
     // case a pharmacist will hit often and should recognize immediately, not puzzle over.
     const isOpdIpdPair = candidates.length === 2 && candidates[0].name === candidates[1].name && wardOf(candidates[0]) !== wardOf(candidates[1]);
     return (
-      <div style={{ fontSize: 10.5, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
+      <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
         {isOpdIpdPair
           ? '✕ ยานี้มีทั้งชั้น OPD และ IPD ชื่อเดียวกัน — HOSxP บอกไม่ได้ว่าจ่ายจากฝั่งไหน ต้องปรับยอดด้วยมือแยกราย ward'
           : '✕ พบยาที่ชื่อใกล้เคียงกันหลายรายการ — ข้าม (' + names + ')'}
@@ -913,5 +913,5 @@ function MatchBadge({ match, fileText, medById }: { match: HosxpMatch; fileText:
 function NotFoundLabel({ fileText }: { fileText: string }) {
   const { state } = useApp();
   const off = inactiveMatchesFor(state.meds, fileText);
-  return <div style={{ fontSize: 10.5, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>{off.length ? '✕ ยานี้ “ปิดใช้งาน” อยู่ในแอพ (' + off[0].name + ') — ข้าม' : '✕ ไม่พบยานี้ในระบบ — ข้าม'}</div>;
+  return <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>{off.length ? '✕ ยานี้ “ปิดใช้งาน” อยู่ในแอพ (' + off[0].name + ') — ข้าม' : '✕ ไม่พบยานี้ในระบบ — ข้าม'}</div>;
 }

@@ -108,8 +108,8 @@ export function ParBacktestTab() {
                 <div key={r.med.id} style={{ padding: '10px 13px', borderBottom: '1px solid var(--border-soft)' }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
                     <button onClick={() => goSubstockCardFor(r.med.id)} style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 0, padding: 0, fontSize: 13, fontWeight: 600, color: 'inherit', cursor: 'pointer' }}>{r.med.name}</button>
-                    <span style={{ flex: 'none', fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, color: v.color, background: v.bg }}>{v.label}</span>
-                    {r.basis === 'in-sample' && <span className="muted" style={{ flex: 'none', fontSize: 10 }}>ช่วงเดียวกัน</span>}
+                    <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, color: v.color, background: v.bg }}>{v.label}</span>
+                    {r.basis === 'in-sample' && <span className="muted" style={{ flex: 'none', fontSize: 11 }}>ช่วงเดียวกัน</span>}
                   </div>
                   <div style={{ fontSize: 11.5, lineHeight: 1.6 }}>
                     <div><span className="muted">ตั้งอยู่ Max {nf(r.current.max)} / Min {nf(r.current.min)} →</span> {cell(r.current.result)}</div>

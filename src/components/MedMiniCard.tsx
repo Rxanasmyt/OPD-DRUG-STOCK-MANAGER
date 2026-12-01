@@ -86,7 +86,7 @@ export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true }: { med
 
   return (
     <div style={{ marginTop: 2 }}>
-      <div className="muted" style={{ fontSize: 10.5, fontWeight: 700, margin: '2px 2px 5px' }}>เคลื่อนไหวล่าสุด</div>
+      <div className="muted" style={{ fontSize: 11, fontWeight: 700, margin: '2px 2px 5px' }}>เคลื่อนไหวล่าสุด</div>
       <div style={{ border: '1px solid var(--border-soft)', borderRadius: 8, overflow: 'hidden' }}>
         {tail.map((r, i) => {
           const meta = TYPE_META[r.type];

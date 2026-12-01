@@ -110,7 +110,7 @@ export function UsageTab({
                 <span style={{ width: 28, flex: 'none', color: 'var(--muted)', fontWeight: 700 }}>{i + 1}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{r.medName}</div>
-                  <div className="muted" style={{ fontSize: 10.5 }}>{categoryLabel(r.category)}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>{categoryLabel(r.category)}</div>
                 </span>
                 <span style={{ width: 90, textAlign: 'right', flex: 'none' }}>{nf(r.qty)} {r.unit}</span>
                 <span style={{ width: 80, textAlign: 'right', flex: 'none', fontWeight: 600 }}>{nf(Math.round(r.value))}</span>

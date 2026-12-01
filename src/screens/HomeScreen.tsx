@@ -386,7 +386,7 @@ export default function HomeScreen() {
             <div key={l.id} className="row-interactive" {...rowToCard(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
               <div style={{ width: 52, flex: 'none', textAlign: 'center', background: d < 30 ? 'var(--red-bg)' : 'var(--amber-bg)', color: d < 30 ? 'var(--red)' : 'var(--amber-ink)', borderRadius: 11, padding: '6px 2px' }}>
                 <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1 }}>{d <= 0 ? Math.abs(d) : d}</div>
-                <div style={{ fontSize: 10, lineHeight: 1.3 }}>{d <= 0 ? 'วันที่เกิน' : 'วัน'}</div>
+                <div style={{ fontSize: 11, lineHeight: 1.3 }}>{d <= 0 ? 'วันที่เกิน' : 'วัน'}</div>
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
@@ -441,7 +441,7 @@ function StatTile({ icon, label, value, tone, note, onClick }: { icon?: string |
       </div>
       <div style={{ fontSize: 25, fontWeight: 800, lineHeight: 1, color: '#fff', letterSpacing: '-.01em' }}>{value.toLocaleString('en-US')}</div>
       <div style={{ fontSize: 11, marginTop: 6, lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'rgba(255,255,255,.88)' }}>{label}</div>
-      <div style={{ fontSize: 10.5, marginTop: 1, lineHeight: 1.4, color: 'rgba(255,255,255,.72)' }}>{note}</div>
+      <div style={{ fontSize: 11, marginTop: 1, lineHeight: 1.4, color: 'rgba(255,255,255,.72)' }}>{note}</div>
     </Tag>
   );
 }

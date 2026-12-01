@@ -87,7 +87,7 @@ export function StockAsOfTab({
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{r.medName}</div>
-                  <div className="muted" style={{ fontSize: 10.5 }}>{categoryLabel(r.category)}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>{categoryLabel(r.category)}</div>
                 </span>
                 <span style={{ width: 70, textAlign: 'right', flex: 'none', color: r.floor < 0 ? 'var(--red)' : 'var(--ink)' }}>{nf(r.floor)}</span>
                 <span style={{ width: 70, textAlign: 'right', flex: 'none', color: r.sub < 0 ? 'var(--red)' : 'var(--ink)' }}>{nf(r.sub)}</span>

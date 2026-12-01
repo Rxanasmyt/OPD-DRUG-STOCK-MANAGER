@@ -333,7 +333,7 @@ export default function CountScreen() {
                   <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     {/* Shown regardless of sort — useful context any time, essential while
                         walking shelf order (sort === 'bin') to confirm you're at the right spot. */}
-                    {binOf(m) && <span style={{ flex: 'none', fontSize: 10.5, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binOf(m)}</span>}
+                    {binOf(m) && <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binOf(m)}</span>}
                     <span>{m.name}</span>
                   </div>
                   <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
@@ -397,7 +397,7 @@ export default function CountScreen() {
                           style={{ width: 52, border: '1px solid var(--border)', borderRadius: 9, padding: '9px 4px', fontSize: 16, fontWeight: 600, textAlign: 'center', minHeight: 42 }}
                         />
                       </div>
-                      {has && <span className="muted" style={{ fontSize: 10 }}>= {nf(parsed)} {m.unit}</span>}
+                      {has && <span className="muted" style={{ fontSize: 11 }}>= {nf(parsed)} {m.unit}</span>}
                     </div>
                   ) : (
                     <input
