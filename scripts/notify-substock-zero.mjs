@@ -10,8 +10,8 @@ import { APP_URL, sendIfConfigured } from './moph-notify.mjs';
 import { filterMedsByCategories } from './notify-low-stock.mjs';
 
 const BKK = 7 * 3600000;
-const ROWS_PER_CARD = 12;
-const MAX_CARDS = 3;
+const ROWS_PER_CARD = 7;
+const MAX_CARDS = 5;
 
 const MODES = {
   emergency: { icon: '🚨', title: 'ยา substock หมดแล้ว — ต้องเบิกฉุกเฉิน', sub: 'ขอเบิกจากคลังใหญ่แบบฉุกเฉิน ไม่ต้องรอรอบเบิกปกติ', c1: '#FF1744', c2: '#8E0000', soft: '#FFEBEE', ink: '#B71C1C', tip: 'ขอเบิกฉุกเฉินจากคลังใหญ่ทันที เมื่อยาเข้าให้รับเข้า substock ในแอป' },
@@ -30,6 +30,7 @@ export function zeroSubstockMeds(meds, lots) {
     .sort((a, b) => (b.had ? 1 : 0) - (a.had ? 1 : 0) || a.floor - b.floor || a.name.localeCompare(b.name));
 }
 
+const pill = (text, bg) => ({ type: 'box', layout: 'vertical', flex: 0, backgroundColor: bg, cornerRadius: '20px', paddingStart: '8px', paddingEnd: '8px', paddingTop: '2px', paddingBottom: '2px', contents: [{ type: 'text', text, size: 'xxs', weight: 'bold', color: '#FFFFFF', wrap: false }] });
 const grad = (c1, c2) => ({ type: 'linearGradient', angle: '135deg', startColor: c1, endColor: c2 });
 const nf = (n) => Math.round(n).toLocaleString('en-US');
 
@@ -40,16 +41,28 @@ export function buildSubstockZeroFlex(items, mode = 'emergency', { scope = '', n
   const chunks = [];
   for (let i = 0; i < shownTotal; i += ROWS_PER_CARD) chunks.push(items.slice(i, Math.min(i + ROWS_PER_CARD, shownTotal)));
   const bubbles = chunks.map((chunk, ci) => {
-    const body = chunk.map((r) => ({ type: 'box', layout: 'vertical', margin: 'md', paddingAll: '8px', backgroundColor: t.soft, cornerRadius: '10px', spacing: 'xs', contents: [
-      { type: 'text', text: (r.had ? '⚠ ' : '') + r.name, size: 'sm', weight: 'bold', wrap: true, color: '#12211A' },
-      { type: 'text', text: `substock 0 / par ${nf(r.parSub)} · หน้างานเหลือ ${nf(r.floor)} ${r.unit}${r.bin ? ' · 📍' + r.bin : ''}`, size: 'xxs', color: t.ink, wrap: true },
-    ] }));
+    const body = chunk.map((r) => {
+      const empty = r.floor === 0; // substock 0 AND nothing on the shelf: out of stock right now
+      const pills = [...(r.bin ? [pill('📍 ' + r.bin, '#37474F')] : []), ...(r.had ? [pill('⚠ HAD', '#8E0000')] : []), ...(empty ? [pill('หน้างานหมดด้วย', t.ink)] : [])];
+      return { type: 'box', layout: 'horizontal', margin: 'md', paddingAll: '10px', backgroundColor: t.soft, cornerRadius: '12px', spacing: 'md', contents: [
+        { type: 'box', layout: 'vertical', flex: 1, spacing: 'xs', contents: [
+          { type: 'text', text: r.name, size: 'sm', weight: 'bold', wrap: true, color: '#12211A' },
+          ...(pills.length ? [{ type: 'box', layout: 'horizontal', spacing: 'xs', contents: [...pills, { type: 'filler' }] }] : []),
+          { type: 'text', text: `par ${nf(r.parSub)} · หน้างานเหลือ ${nf(r.floor)} ${r.unit}`, size: 'xxs', color: '#607D8B', wrap: true },
+        ] },
+        { type: 'box', layout: 'vertical', flex: 0, width: '52px', justifyContent: 'center', contents: [
+          { type: 'text', text: '0', size: 'xxl', weight: 'bold', color: t.ink, align: 'center' },
+          { type: 'text', text: 'substock', size: 'xxs', color: t.ink, align: 'center', weight: 'bold' },
+        ] },
+      ] };
+    });
     if (ci === chunks.length - 1 && items.length > shownTotal) body.push({ type: 'text', text: `…และอีก ${items.length - shownTotal} รายการ — ดูทั้งหมดในแอป`, size: 'xs', color: '#8A918B', margin: 'md', wrap: true });
     return {
       type: 'bubble', size: 'mega',
       header: { type: 'box', layout: 'vertical', paddingAll: '14px', background: grad(t.c1, t.c2), contents: [
         { type: 'text', text: `${t.icon} ${t.title}`, color: '#FFFFFF', weight: 'bold', size: 'md', wrap: true },
         { type: 'text', text: `${items.length} รายการ · ${t.sub}`, color: '#FFFFFFD9', size: 'xs', wrap: true, margin: 'xs' },
+        ...(items.some((x) => x.floor === 0 || x.had) ? [{ type: 'text', text: [items.some((x) => x.floor === 0) ? `🔴 หน้างานหมดด้วย ${items.filter((x) => x.floor === 0).length}` : '', items.some((x) => x.had) ? `⚠ HAD ${items.filter((x) => x.had).length}` : ''].filter(Boolean).join(' · '), color: '#FFFFFF', size: 'xs', weight: 'bold', wrap: true, margin: 'xs' }] : []),
         { type: 'text', text: `ส่งเมื่อ ${when} น.${scope ? ' · เฉพาะหมวด: ' + scope : ''}${chunks.length > 1 ? ` · การ์ด ${ci + 1}/${chunks.length}` : ''}`, color: '#FFFFFFB3', size: 'xxs', wrap: true, margin: 'xs' },
       ] },
       body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
