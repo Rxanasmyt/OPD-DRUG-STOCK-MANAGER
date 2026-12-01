@@ -106,12 +106,13 @@ export async function waitUntilBangkokTime(hhmm, { now = () => Date.now(), sleep
 }
 
 /** True when this notifier already SENT today (Bangkok date) — so a GitHub-scheduled fallback run and an external (cron-job.org) trigger never
- * both post the same message. `round` (optional) must match too (HOSxP round 1 vs 2). Reads meta/notifyStatus; never throws (false on error). */
-export async function alreadySentToday(db, kind, { now = Date.now(), round = null } = {}) {
+ * both post the same message. `round` (HOSxP round 1 vs 2) and `month` (monthly report) must match too when given. Reads meta/notifyStatus; never throws (false on error). */
+export async function alreadySentToday(db, kind, { now = Date.now(), round = null, month = null } = {}) {
   try {
     const st = (await db.doc('meta/notifyStatus').get()).data()?.[kind];
     if (!st || st.result !== 'sent' || !Number.isFinite(st.ranAt)) return false;
     if (round != null && st.round !== round) return false;
+    if (month != null && st.month !== month) return false; // the monthly report: a manual send of ANOTHER month must not suppress this month's scheduled one
     return bkkStartOfDay(st.ranAt) === bkkStartOfDay(now);
   } catch (e) { console.error('could not read notifyStatus:', e.message || e); return false; }
 }

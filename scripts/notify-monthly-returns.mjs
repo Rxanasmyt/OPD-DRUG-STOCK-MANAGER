@@ -517,7 +517,7 @@ export async function main() {
   if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   initializeApp({ credential: cert(JSON.parse(keyJson)) });
   const db = getFirestore();
-  if (process.env.TARGET_TIME_BKK && !dryRun && await alreadySentToday(db, 'monthly')) { console.log('Already sent today (another trigger ran first) — nothing to do.'); return; }
+  if (process.env.TARGET_TIME_BKK && !dryRun && await alreadySentToday(db, 'monthly', { month })) { console.log('Already sent today (another trigger ran first) — nothing to do.'); return; }
   const from = monthRange(shiftMonth(month, -12)).from; const to = monthRange(month).to; // 13 months: trend + previous month + same month last year
   try {
     // `date` is a single-field range (+ orderBy on the same field) — no composite index. ~13 months of returns, once a month.
