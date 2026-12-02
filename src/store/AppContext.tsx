@@ -1983,8 +1983,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         batch.set(usernameRef(username), { uid: cred.user.uid });
         await withTimeout(batch.commit());
       } catch (inner) {
-        // Someone else claimed this username in the split second between our
-        // check and here — undo the orphaned Auth account so they can retry.
+        // A TIMEOUT proves nothing about whether the batch landed — the SDK keeps the write queued and sends it once the connection returns. Deleting the Auth
+        // account then would leave a pending profile + a claimed username with no login behind them (and a retry would be told "username taken"). Keep the account
+        // and tell the person to sign in instead of signing up again.
+        if (inner instanceof TimeoutError) {
+          patch({ authError: 'การเชื่อมต่อช้า — บัญชีอาจถูกสร้างแล้ว ลองเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่านเดิมแทนการสมัครซ้ำ (ถ้ายังเข้าไม่ได้ ติดต่อ Admin)' });
+          return;
+        }
+        // The write was REJECTED (e.g. someone else claimed this username in the split second between our check and here) — undo the orphaned
+        // Auth account so they can retry.
         await cred.user.delete().catch(() => {});
         throw inner;
       }
