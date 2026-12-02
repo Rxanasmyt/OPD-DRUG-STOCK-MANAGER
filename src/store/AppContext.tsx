@@ -21,6 +21,7 @@ import { fetchParAdjustmentsSince, addParAdjustmentRecord, newParAdjustmentRef }
 import { fetchDrugReturnsByDateRange, newDrugReturnRef } from './repositories/returnsRepo';
 import { assessCount, assessTransfer, assessReceive, describeFindings, summarizeFlagged, type Finding } from '../utils/entryGuard';
 import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds } from '../utils/moveUndo';
+import { refillIntervalShares } from '../utils/refillIntervals';
 import { REVERSAL_PREFIX, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
 import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef } from './repositories/pendingReceivesRepo';
 import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
@@ -4800,6 +4801,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // fall on, independent of whether that med has enough regular history to trust a
       // weekday-pattern average at all (an infrequent one-off never would).
       const byKeyDay = new Map<string, Map<string, number>>();
+      // Per-CALENDAR-day shares (even split over the covered days, weekdays only) — what the day-to-day variability (usageCv) and the weekday
+      // pattern are measured on. `byKeyDay` above instead holds demand per REFILL INTERVAL (a Fri–Sun file all on Friday) for the peak / p90.
+      const byKeyDayShare = new Map<string, Map<string, number>>();
       snap.docs.forEach((d) => {
         const x = d.data() as { type?: string; name?: string; medId?: string; qty?: number; reportedQty?: number; ts?: number; coveredFrom?: string; coveredTo?: string };
         // fetchTxsAfter() no longer filters by type server-side — see this function's own
@@ -4833,14 +4837,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (wd === 0 || wd === 6) continue; // this hospital never reconciles on a weekend
           const dayKey = isoDate(dayTs);
           if (dayTs >= peakCutoff) {
-            let dayMap = byKeyDay.get(key);
-            if (!dayMap) { dayMap = new Map<string, number>(); byKeyDay.set(key, dayMap); }
-            dayMap.set(dayKey, (dayMap.get(dayKey) || 0) + perDayQty);
+            let shareMap = byKeyDayShare.get(key);
+            if (!shareMap) { shareMap = new Map<string, number>(); byKeyDayShare.set(key, shareMap); }
+            shareMap.set(dayKey, (shareMap.get(dayKey) || 0) + perDayQty);
           }
           if (dayTs < cutoff) continue;
           let buckets = byKeyWeekday.get(key);
           if (!buckets) { buckets = [0, 1, 2, 3, 4, 5, 6].map(() => new Map<string, number>()); byKeyWeekday.set(key, buckets); }
           buckets[wd].set(dayKey, (buckets[wd].get(dayKey) || 0) + perDayQty);
+        }
+        // Peak / p90 population: this file's whole quantity by REFILL INTERVAL (weekend days belong to the Friday before them) — see refillIntervalShares.
+        const totalQty = perDayQty * daysCovered;
+        for (const { iso, share } of refillIntervalShares(fromIso, toIso, now)) {
+          if (new Date(iso + 'T00:00:00+07:00').getTime() < peakCutoff) continue;
+          let dayMap = byKeyDay.get(key);
+          if (!dayMap) { dayMap = new Map<string, number>(); byKeyDay.set(key, dayMap); }
+          dayMap.set(iso, (dayMap.get(iso) || 0) + totalQty * share);
         }
       });
 
@@ -4885,8 +4897,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // normal" ceiling gets capped down to it first, so one extreme day can no longer drag
           // the whole figure up on its own, while real day-to-day variation BELOW that ceiling
           // still comes through untouched.
-          const winsorized = Array.from(dayMap.values()).map((v) => Math.min(v, p90Qty));
-          const cvVal = dayMap.size >= 2 ? Math.round(coefficientOfVariation(winsorized) * 1000) / 1000 : undefined;
+          // Measured on the per-calendar-day SHARES (not the refill-interval totals: a Friday that carries the whole weekend is structural, not
+          // randomness), capped at those shares' own p90.
+          const shareVals = Array.from(byKeyDayShare.get(key)?.values() ?? []);
+          const shareP90 = shareVals.length ? Math.round(percentile(shareVals, 0.9)) : 0;
+          const winsorized = shareVals.map((v) => Math.min(v, shareP90));
+          const cvVal = shareVals.length >= 2 ? Math.round(coefficientOfVariation(winsorized) * 1000) / 1000 : undefined;
           if (roundedPeak > 0 && (roundedPeak !== m.peakDayQty || peakDate !== m.peakDayDate || p90Qty !== m.peakDayP90Qty || cvVal !== m.usageCv)) {
             peak = { qty: roundedPeak, date: peakDate, p90: p90Qty, ...(cvVal !== undefined ? { cv: cvVal } : {}) };
             peaksFound++;
@@ -7844,16 +7860,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const x = d.data() as { type?: string; medId?: string; qty?: number; reportedQty?: number; ts?: number; coveredFrom?: string; coveredTo?: string };
       if (x.type !== 'reconcile_hosxp' || !x.medId || typeof x.qty !== 'number' || typeof x.ts !== 'number') return;
       if (x.qty >= 0 && !((x.reportedQty ?? 0) > 0) && !((x.reportedQty ?? 0) < 0)) return; // dispensed only (same test as the usage stats)
-      const fromTs = new Date((x.coveredFrom || isoDate(x.ts)) + 'T00:00:00+07:00').getTime();
-      const toTs = new Date((x.coveredTo || isoDate(x.ts)) + 'T00:00:00+07:00').getTime();
-      const daysCovered = Math.max(1, Math.round((toTs - fromTs) / DAY) + 1);
-      const perDay = ((x.reportedQty ?? 0) < 0 ? (x.reportedQty as number) : Math.abs(x.reportedQty ?? x.qty)) / daysCovered;
-      for (let i = 0; i < daysCovered; i++) {
-        const j = idx.get(isoDate(fromTs + i * DAY));
-        if (j === undefined) continue; // weekend, or outside the window
+      const qtyTotal = ((x.reportedQty ?? 0) < 0 ? (x.reportedQty as number) : Math.abs(x.reportedQty ?? x.qty));
+      // Demand per REFILL INTERVAL: a Fri–Sun file (weekend dispensing, attached on Monday) lands entirely on Friday instead of losing the weekend share.
+      for (const { iso, share } of refillIntervalShares(x.coveredFrom || isoDate(x.ts), x.coveredTo || isoDate(x.ts), now)) {
+        const j = idx.get(iso);
+        if (j === undefined) continue; // outside the window
         let arr = byMed.get(x.medId as MedId);
         if (!arr) { arr = new Array(dates.length).fill(0); byMed.set(x.medId as MedId, arr); }
-        arr[j] += perDay;
+        arr[j] += qtyTotal * share;
       }
     });
     return { dates, byMed };

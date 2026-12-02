@@ -420,8 +420,12 @@ describe('analyzeWeekdayUsage — Monday multi-day catch-up regression', () => {
     // factor here.
     expect(byPath['meds/m6']).toBeDefined();
     expect(byPath['meds/m6']!.weekdayPeakFactor).toBeUndefined();
-    // The real worst single day is ~20 (every day's true share) — not 60 (the un-spread Monday
-    // batch total), confirming the peak-day scan also spreads the same way.
-    expect(byPath['meds/m6']!.peakDayQty).toBe(20);
+    // Peak / p90 are measured per REFILL INTERVAL: the shelf is refilled on business mornings, so the Fri–Sun file (60 = what the shelf really had to
+    // carry through the weekend) belongs entirely to Friday. (Before, only a third of it landed on Friday and the weekend share was thrown away, while
+    // used30 kept all of it — the p90 cap then cut the average rate down below the truth.)
+    expect(byPath['meds/m6']!.peakDayQty).toBe(60);
+    expect(byPath['meds/m6']!.peakDayP90Qty).toBe(60);
+    // …but the day-to-day variability (usageCv) is measured on per-calendar-day shares: flat 20/day is flat — the structural Friday must not read as volatility.
+    expect(byPath['meds/m6']!.usageCv).toBe(0);
   });
 });
