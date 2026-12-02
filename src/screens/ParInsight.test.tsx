@@ -65,7 +65,7 @@ describe('ParBacktestTab', () => {
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED({ parFloor: 15, floorMin: 8 })]);
     fireCollection('lots', []);
-    // steady ~12/day on every weekday of the last 150 days
+    // steady ~12/day on EVERY calendar day of the last 150 days (weekends included — attached on Monday as one file in real life)
     const now = Date.now();
     const rows: Record<string, unknown>[] = [];
     for (let i = 1; i <= 150; i++) rows.push({ type: 'reconcile_hosxp', medId: 'm1', name: 'Paracetamol 500mg', qty: -12, unit: 'เม็ด', ts: now - i * DAY });
@@ -73,7 +73,9 @@ describe('ParBacktestTab', () => {
 
     await user.click(screen.getByRole('button', { name: 'รันการทดสอบ' }));
     expect(await screen.findByText('Paracetamol 500mg')).toBeInTheDocument();
-    expect(screen.getByText('ขาดบ่อย')).toBeInTheDocument();
+    // two matches: the always-present filter chip AND this med's verdict badge. (It used to pass on the chip alone: the weekend rows of this every-calendar-day
+    // history were thrown away, so a Max of 15 looked sufficient. Demand is now counted per refill interval — Friday carries 12 × 3 = 36 — so the badge is real.)
+    expect(screen.getAllByText('ขาดบ่อย')).toHaveLength(2);
     expect(screen.getByText(/ตั้งอยู่ Max 15 \/ Min 8/)).toBeInTheDocument();
     expect(screen.getByText(/แนะนำ Max/)).toBeInTheDocument();
   });

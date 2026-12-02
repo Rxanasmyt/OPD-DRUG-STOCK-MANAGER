@@ -226,6 +226,8 @@ export interface Med {
   // shape of risk entirely — infrequent, maybe only once a quarter, but big enough in ONE real
   // calendar day to blow straight through a par sized off the smoothed 30-day average alone.
   // peakDayQty is the single highest real one-day reconcile_hosxp total seen for this drug within
+  // ("day" = REFILL INTERVAL: the shelf is refilled on business mornings only, so a Friday carries the Saturday + Sunday that follow it — see
+  // utils/refillIntervals.ts; this hospital dispenses at weekends and attaches that data on Monday as one Fri–Sun file)
   // the lookback window (see analyzeWeekdayUsage() in AppContext.tsx — same scan, longer window).
   //
   // Real-world report (follow-up): a concrete case (METFORMIN - PL 500 mg.) where a single

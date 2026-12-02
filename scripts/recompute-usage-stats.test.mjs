@@ -92,6 +92,20 @@ describe('recompute-usage-stats.mjs — what gets written to each med', () => {
     expect(calls.updates.find((u) => u.path === 'meds/b').data.used30).toBe(4);
   });
 
+  it('weekend dispensing attached on Monday: a Fri–Sun file is the Friday refill interval (peak/p90), but usageCv is measured on per-day shares', async () => {
+    // NOW = Wed 2026-11-25. Previous week: Mon 16 … Thu 19 single-day files (20 each), Fri 20 + Sat 21 + Sun 22 attached Monday 23 as ONE file of 60.
+    const day = (iso) => Date.parse(iso + 'T09:00:00+07:00');
+    const single = (iso) => ({ type: 'reconcile_hosxp', name: med.name, medId: 'a', qty: -20, ts: day(iso), coveredFrom: iso, coveredTo: iso });
+    const calls = await run({ meds: [med], txs: [
+      single('2026-11-16'), single('2026-11-17'), single('2026-11-18'), single('2026-11-19'),
+      { type: 'reconcile_hosxp', name: med.name, medId: 'a', qty: -60, ts: day('2026-11-23'), coveredFrom: '2026-11-20', coveredTo: '2026-11-22' },
+    ] });
+    const peak = calls.updates.map((u) => u.data).find((d) => d.peakDayQty !== undefined);
+    expect(peak.peakDayQty).toBe(60);            // all of the weekend file on Friday (was 20: a third, the rest thrown away)
+    expect(peak.peakDayDate).toBe('2026-11-20');
+    expect(peak.usageCv).toBe(0);                // flat 20/day is flat — the structural Friday is not volatility
+  });
+
   it('stamps meta/settings.usageStatsRecomputedAt', async () => {
     const calls = await run({ meds: [med], txs: [] });
     expect(calls.settings.usageStatsRecomputedAt).toBe(NOW);

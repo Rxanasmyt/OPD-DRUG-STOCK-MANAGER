@@ -76,6 +76,35 @@ function coefficientOfVariation(values) {
   return Math.sqrt(variance) / mean;
 }
 
+// Hand-kept copy of src/utils/refillIntervals.ts (this script runs outside the Vite build) — src/scriptSelectorParity.test.ts keeps them identical.
+// Splits one HOSxP file's quantity over the BUSINESS days it covers by REFILL INTERVAL: the shelf is refilled on business mornings, so every weekend day belongs
+// to the weekday before it (a Fri–Sun file, attached on Monday, lands entirely on Friday). Shares add up to 1; days after `nowMs` are not counted.
+function refillIntervalShares(fromIso, toIso, nowMs) {
+  const fromTs = new Date(fromIso + 'T00:00:00+07:00').getTime();
+  const toTs = new Date(toIso + 'T00:00:00+07:00').getTime();
+  const count = Math.max(1, Math.round((toTs - fromTs) / DAY) + 1);
+  const days = [];
+  for (let i = 0; i < count; i++) {
+    const ts = fromTs + i * DAY;
+    if (ts > nowMs) continue;
+    const wd = bangkokWeekday(ts);
+    days.push({ iso: isoDate(ts), weekday: wd !== 0 && wd !== 6 });
+  }
+  if (!days.length) return [];
+  const target = (idx) => {
+    const d = days[idx];
+    if (d.weekday) return d.iso;
+    for (let j = idx - 1; j >= 0; j--) if (days[j].weekday) return days[j].iso;
+    for (let j = idx + 1; j < days.length; j++) if (days[j].weekday) return days[j].iso;
+    let ts = fromTs - DAY;
+    while (bangkokWeekday(ts) === 0 || bangkokWeekday(ts) === 6) ts -= DAY;
+    return isoDate(ts);
+  };
+  const counts = new Map();
+  days.forEach((_, i) => { const t = target(i); counts.set(t, (counts.get(t) || 0) + 1); });
+  return Array.from(counts.entries()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([iso, c]) => ({ iso, share: c / days.length }));
+}
+
 async function main() {
   const keyJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (!keyJson) {
@@ -229,6 +258,8 @@ async function main() {
   // key -> Map<isoDate, summed qty that day> over the longer PEAK_LOOKBACK_DAYS window, not split
   // by weekday — just "how much went out THIS day" per med.
   const byKeyDay = new Map();
+  // Per-CALENDAR-day shares (weekdays only) — what usageCv is measured on; byKeyDay above holds demand per REFILL INTERVAL for the peak / p90.
+  const byKeyDayShare = new Map();
   for (const d of txSnap.docs) {
     const x = d.data();
     // Same type-filter restoration as Part 1 above.
@@ -257,14 +288,22 @@ async function main() {
       if (wd === 0 || wd === 6) continue; // this hospital never reconciles on a weekend
       const dayKey = isoDate(dayTs);
       if (dayTs >= peakCutoff) {
-        let dayMap = byKeyDay.get(key);
-        if (!dayMap) { dayMap = new Map(); byKeyDay.set(key, dayMap); }
-        dayMap.set(dayKey, (dayMap.get(dayKey) || 0) + perDayQty);
+        let shareMap = byKeyDayShare.get(key);
+        if (!shareMap) { shareMap = new Map(); byKeyDayShare.set(key, shareMap); }
+        shareMap.set(dayKey, (shareMap.get(dayKey) || 0) + perDayQty);
       }
       if (dayTs < cutoff) continue;
       let buckets = byKeyWeekday.get(key);
       if (!buckets) { buckets = [0, 1, 2, 3, 4, 5, 6].map(() => new Map()); byKeyWeekday.set(key, buckets); }
       buckets[wd].set(dayKey, (buckets[wd].get(dayKey) || 0) + perDayQty);
+    }
+    // Peak / p90 population: this file's whole quantity by REFILL INTERVAL (weekend days belong to the Friday before them).
+    const totalQty = perDayQty * daysCovered;
+    for (const { iso, share } of refillIntervalShares(fromIso, toIso, now)) {
+      if (new Date(iso + 'T00:00:00+07:00').getTime() < peakCutoff) continue;
+      let dayMap = byKeyDay.get(key);
+      if (!dayMap) { dayMap = new Map(); byKeyDay.set(key, dayMap); }
+      dayMap.set(iso, (dayMap.get(iso) || 0) + totalQty * share);
     }
   }
 
@@ -290,8 +329,11 @@ async function main() {
       // real-world report follow-up: a single outlier day used to inflate usageCv itself, which
       // then inflated suggestPar()'s effectiveVolatility on top of the same outlier already
       // inflating used30/avgFloor separately). Needs ≥2 real days to mean anything.
-      const winsorized = Array.from(dayMap.values()).map((v) => Math.min(v, p90Qty));
-      const cvVal = dayMap.size >= 2 ? Math.round(coefficientOfVariation(winsorized) * 1000) / 1000 : undefined;
+      // Measured on the per-calendar-day SHARES (a Friday that carries the whole weekend is structural, not randomness), capped at those shares' own p90.
+      const shareVals = Array.from(byKeyDayShare.get(key)?.values() ?? []);
+      const shareP90 = shareVals.length ? Math.round(percentile(shareVals, 0.9)) : 0;
+      const winsorized = shareVals.map((v) => Math.min(v, shareP90));
+      const cvVal = shareVals.length >= 2 ? Math.round(coefficientOfVariation(winsorized) * 1000) / 1000 : undefined;
       if (roundedPeak > 0 && (roundedPeak !== m.peakDayQty || peakDate !== m.peakDayDate || p90Qty !== m.peakDayP90Qty || cvVal !== m.usageCv)) {
         peak = { qty: roundedPeak, date: peakDate, p90: p90Qty, cv: cvVal };
         peaksFound++;
