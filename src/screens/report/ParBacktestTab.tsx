@@ -55,12 +55,14 @@ export function ParBacktestTab() {
   const sum = (f: (r: BacktestRow) => number) => rows.reduce((s, r) => s + f(r), 0);
   const curOut = sum((r) => r.current.result.stockoutDays);
   const sugOut = sum((r) => r.suggested ? r.suggested.result.stockoutDays : r.current.result.stockoutDays);
+  const empOut = sum((r) => r.empirical ? r.empirical.result.stockoutDays : r.current.result.stockoutDays);
   const inSample = rows.filter((r) => r.basis === 'in-sample').length;
 
   const exportCsv = async () => {
-    const header = ['ชื่อยา', 'ผล(ปัจจุบัน)', 'Max ปัจจุบัน', 'Min ปัจจุบัน', 'ขาด(วัน) ปัจจุบัน', 'ขาด(หน่วย) ปัจจุบัน', 'วันครอบคลุมเฉลี่ย ปัจจุบัน', 'Max แนะนำ', 'Min แนะนำ', 'ขาด(วัน) แนะนำ', 'วันครอบคลุมเฉลี่ย แนะนำ', 'ฐานข้อมูล', 'วันที่ทดสอบ'];
+    const header = ['ชื่อยา', 'ผล(ปัจจุบัน)', 'Max ปัจจุบัน', 'Min ปัจจุบัน', 'ขาด(วัน) ปัจจุบัน', 'ขาด(หน่วย) ปัจจุบัน', 'วันครอบคลุมเฉลี่ย ปัจจุบัน', 'Max แนะนำ', 'Min แนะนำ', 'ขาด(วัน) แนะนำ', 'วันครอบคลุมเฉลี่ย แนะนำ', 'Max อิงข้อมูลรายวัน', 'Min อิงข้อมูลรายวัน', 'ขาด(วัน) อิงข้อมูลรายวัน', 'วันครอบคลุมเฉลี่ย อิงข้อมูลรายวัน', 'ฐานข้อมูล', 'วันที่ทดสอบ'];
     const body = rows.map((r) => [r.med.name, VERDICT[r.verdict].label, r.current.max, r.current.min, r.current.result.stockoutDays, Math.round(r.current.result.shortageUnits), Math.round(r.current.result.daysOfCover * 10) / 10,
-      r.suggested?.max ?? '', r.suggested?.min ?? '', r.suggested?.result.stockoutDays ?? '', r.suggested ? Math.round(r.suggested.result.daysOfCover * 10) / 10 : '', r.basis === 'out-of-sample' ? 'ทดสอบนอกช่วงข้อมูลสอน' : 'ในช่วงเดียวกัน', r.testDays]);
+      r.suggested?.max ?? '', r.suggested?.min ?? '', r.suggested?.result.stockoutDays ?? '', r.suggested ? Math.round(r.suggested.result.daysOfCover * 10) / 10 : '',
+      r.empirical?.max ?? '', r.empirical?.min ?? '', r.empirical?.result.stockoutDays ?? '', r.empirical ? Math.round(r.empirical.result.daysOfCover * 10) / 10 : '', r.basis === 'out-of-sample' ? 'ทดสอบนอกช่วงข้อมูลสอน' : 'ในช่วงเดียวกัน', r.testDays]);
     await downloadCsv([header, ...body], 'ทดสอบ_MinMax_ย้อนหลัง.csv');
   };
 
@@ -88,6 +90,7 @@ export function ParBacktestTab() {
             <ExecStat label="ยาที่ทดสอบ" value={nf(rows.length)} note={'ข้าม ' + nf(skipped) + ' (ไม่มี substock/ข้อมูลน้อย)'} />
             <ExecStat label="ขาดชั้น รวม (วัน) — ตั้งอยู่" value={nf(curOut)} tone={curOut > 0 ? 'var(--red)' : undefined} note={nf(rows.filter((r) => r.verdict === 'short').length) + ' รายการขาดบ่อย'} />
             <ExecStat label="ขาดชั้น รวม (วัน) — แอพแนะนำ" value={nf(sugOut)} tone={sugOut > curOut ? 'var(--amber)' : undefined} note={sugOut < curOut ? 'ดีกว่าที่ตั้งอยู่' : sugOut > curOut ? 'ค่าแนะนำขาดมากกว่า — อย่าใช้ทั้งหมดโดยไม่ดู' : 'เท่ากัน'} />
+            <ExecStat label="ขาดชั้น รวม (วัน) — อิงข้อมูลรายวัน" value={nf(empOut)} tone={empOut > curOut ? 'var(--amber)' : undefined} note="ทดลอง: Max จากยอดรวมจริงต่อช่วงเติม (ไม่ใช่ค่าที่ใช้งาน)" />
             <ExecStat label="ค้างเกิน (ตั้งอยู่)" value={nf(rows.filter((r) => r.verdict === 'excess').length)} tone={undefined} note="Max สูงกว่าการใช้มาก" />
           </div>
           {inSample > 0 && (
@@ -116,6 +119,7 @@ export function ParBacktestTab() {
                     {r.suggested
                       ? <div><span className="muted">แนะนำ Max {nf(r.suggested.max)} / Min {nf(r.suggested.min)} →</span> {cell(r.suggested.result)}</div>
                       : <div className="muted">ยังไม่มีค่าแนะนำ (ไม่มียอดใช้ในช่วงข้อมูลสอน)</div>}
+                    {r.empirical && <div><span className="muted">อิงข้อมูลรายวัน Max {nf(r.empirical.max)} / Min {nf(r.empirical.min)} →</span> {cell(r.empirical.result)}</div>}
                   </div>
                 </div>
               );

@@ -1,6 +1,6 @@
 // Back-test replay: stockouts, refill timing, and the out-of-sample split.
 import { describe, it, expect } from 'vitest';
-import { simulateFloorPolicy, backtestMed } from './parBacktest';
+import { simulateFloorPolicy, backtestMed, empiricalPar } from './parBacktest';
 import type { Med } from '../types';
 
 const mk = (over: Record<string, unknown> = {}) => ({
@@ -68,5 +68,52 @@ describe('backtestMed', () => {
   it('a well-sized suggestion on steady demand has no stockouts', () => {
     const row = backtestMed(mk({ parFloor: 12, floorMin: 6 }), steady, { testDays: 30, floorCoverDays: 4, subCoverDays: 28 })!;
     expect(row.suggested!.result.stockoutDays).toBe(0);
+  });
+});
+
+
+describe('empiricalPar — data-driven candidate', () => {
+  it('returns null without ≥ 20 business days of history or without any demand', () => {
+    expect(empiricalPar(Array(19).fill(10), 4)).toBeNull();
+    expect(empiricalPar(Array(60).fill(0), 4)).toBeNull();
+  });
+
+  it('flat demand: Max is exactly the cover-window need, Min stays below Max', () => {
+    const r = empiricalPar(Array(60).fill(10), 4)!;
+    expect(r.max).toBe(40);
+    expect(r.min).toBe(20);
+    expect(r.min).toBeLessThan(r.max);
+  });
+
+  it('prices in a real spike: one 100-unit day inside the window lifts Max above the spike', () => {
+    const d = Array(90).fill(5); d[40] = 100;
+    const r = empiricalPar(d, 4)!;
+    expect(r.max).toBeGreaterThanOrEqual(100);
+  });
+
+  it('counts zero days: an intermittent drug (1 day in 5, 50 units) is sized for its bursts, not for its average', () => {
+    const d = Array.from({ length: 100 }, (_, i) => (i % 5 === 0 ? 50 : 0));
+    const r = empiricalPar(d, 4)!;
+    expect(r.max).toBeGreaterThanOrEqual(50); // a 4-day window always holds one burst
+    // the plain average need would be only 4 × 10 = 40
+    expect(r.max).toBeGreaterThan(40);
+  });
+
+  it('never goes below the plain average need over the cover window', () => {
+    const d = Array.from({ length: 90 }, (_, i) => 10 + (i % 3)); // mean 11
+    expect(empiricalPar(d, 4)!.max).toBeGreaterThanOrEqual(44);
+  });
+
+  it('only looks at the most recent window (old history does not drag it)', () => {
+    const d = [...Array(200).fill(100), ...Array(90).fill(1)];
+    expect(empiricalPar(d, 4, { window: 90 })!.max).toBe(4);
+  });
+
+  it('is replayed by backtestMed on the same test days and exposed as `empirical`', () => {
+    const demand = Array.from({ length: 160 }, (_, i) => (i % 5 === 0 ? 30 : 0));
+    const row = backtestMed(mk({ parFloor: 20 }), demand, { testDays: 40, floorCoverDays: 4, subCoverDays: 28 })!;
+    expect(row.empirical).not.toBeNull();
+    expect(row.empirical!.max).toBeGreaterThanOrEqual(30);
+    expect(row.empirical!.result.stockoutDays).toBe(0);
   });
 });
