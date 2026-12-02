@@ -62,7 +62,7 @@ async function setup(user: ReturnType<typeof userEvent.setup>, txTs: string, las
   fireCollection('meds', [MED]);
   await waitFor(() => expect(hasListener('txs')).toBe(true));
   fireCollection('txs', [{
-    id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: new Date(txTs + 'T09:00:00').getTime(),
+    id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: new Date(txTs + 'T09:00:00+07:00').getTime(), // Bangkok time, not the machine's
     coveredFrom: lastCoveredFrom, coveredTo: lastCoveredTo,
   }]);
   await user.click(screen.getByRole('button', { name: 'process' }));
