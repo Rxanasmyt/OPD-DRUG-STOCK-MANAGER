@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField, query, limit } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -133,4 +133,135 @@ test('username claims: single get allowed, listing blocked, no overwrite', async
 
 test('dailyMetrics are read-only for every client, even admin', async () => {
   await assertFails(setDoc(doc(as('admin1'), 'dailyMetrics/2026-11-20'), { a: 1 }));
+});
+
+// ---- Round 2: collections / paths that had no coverage (role matrix) ----
+
+test('users: an active user can read only their own profile; listing and cross-reads are admin-only', async () => {
+  await assertSucceeds(getDoc(doc(as('tech1'), 'users/tech1')));
+  await assertFails(getDoc(doc(as('tech1'), 'users/admin1')));
+  await assertFails(getDocs(query(collection(as('tech1'), 'users'), limit(5))));
+  await assertSucceeds(getDocs(query(collection(as('admin1'), 'users'), limit(5))));
+  await assertSucceeds(getDoc(doc(as('admin1'), 'users/tech1')));
+});
+
+test('users: a profile can never be deleted; a user may only stamp their own lastLogin', async () => {
+  await assertFails(deleteDoc(doc(as('admin1'), 'users/tech1')));
+  await assertFails(deleteDoc(doc(as('tech1'), 'users/tech1')));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'users/tech1'), { lastLogin: 5 }));
+  await assertFails(updateDoc(doc(as('tech1'), 'users/tech1'), { lastLogin: 5, name: 'Someone Else' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'users/pharm1'), { lastLogin: 5 })); // not their own doc
+});
+
+test('users: pharm and tech cannot change anyone\'s role or active flag', async () => {
+  await assertFails(updateDoc(doc(as('pharm1'), 'users/tech1'), { role: 'pharm' }));
+  await assertFails(updateDoc(doc(as('pharm1'), 'users/pending1'), { active: true }));
+  await assertFails(updateDoc(doc(as('pharm1'), 'users/pharm1'), { role: 'admin' }));
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'users/tech1'), { role: 'pharm' }));
+});
+
+test('users: an inactive (pending) account cannot activate itself or change its role', async () => {
+  await assertFails(updateDoc(doc(as('pending1'), 'users/pending1'), { active: true }));
+  await assertFails(updateDoc(doc(as('pending1'), 'users/pending1'), { role: 'admin' }));
+});
+
+test('lots: create needs the exact field set; only an admin deletes', async () => {
+  const lot = { code: 'MED-1', medId: 'm1', lotNo: 'B', qty: 4, exp: 9, loc: 'sub' };
+  await assertSucceeds(setDoc(doc(as('tech1'), 'lots/l2'), lot));
+  await assertFails(setDoc(doc(as('tech1'), 'lots/l3'), { ...lot, extra: 1 }));
+  await assertFails(setDoc(doc(as('tech1'), 'lots/l4'), { ...lot, qty: -1 }));
+  await assertFails(setDoc(doc(as('tech1'), 'lots/l5'), { ...lot, qty: Infinity }));
+  await assertFails(setDoc(doc(anon(), 'lots/l6'), lot));
+  await assertFails(deleteDoc(doc(as('tech1'), 'lots/l1')));
+  await assertFails(deleteDoc(doc(as('pharm1'), 'lots/l1')));
+  await assertSucceeds(deleteDoc(doc(as('admin1'), 'lots/l1')));
+});
+
+test('floorLots: same shape rules as lots (qty only, immutable lotNo/exp), admin-only delete', async () => {
+  const fl = { medId: 'm1', lotNo: 'A', qty: 3, exp: 5 };
+  await assertSucceeds(setDoc(doc(as('tech1'), 'floorLots/f1'), fl));
+  await assertFails(setDoc(doc(as('tech1'), 'floorLots/f2'), { ...fl, extra: true }));
+  await assertFails(setDoc(doc(as('tech1'), 'floorLots/f3'), { ...fl, qty: -5 }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'floorLots/f1'), { qty: 1 }));
+  await assertFails(updateDoc(doc(as('tech1'), 'floorLots/f1'), { lotNo: 'ZZ' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'floorLots/f1'), { exp: 99 }));
+  await assertFails(deleteDoc(doc(as('tech1'), 'floorLots/f1')));
+  await assertSucceeds(deleteDoc(doc(as('admin1'), 'floorLots/f1')));
+  await assertFails(getDoc(doc(anon(), 'floorLots/f1')));
+});
+
+test('pendingReceives: a tech can only file a request as themself, status pending, and cannot resolve any request', async () => {
+  const base = { recvNo: 'R9', medId: 'm1', name: 'x', unit: 'u', qty: 5, requestedBy: 'Tech', requestedByUid: 'tech1', status: 'pending', ts: 1 };
+  await assertSucceeds(setDoc(doc(as('tech1'), 'pendingReceives/a'), base));
+  await assertFails(setDoc(doc(as('tech1'), 'pendingReceives/b'), { ...base, requestedBy: 'Pharm' }));       // as someone else
+  await assertFails(setDoc(doc(as('tech1'), 'pendingReceives/c'), { ...base, requestedByUid: 'pharm1' }));    // on someone else's behalf
+  await assertFails(setDoc(doc(as('tech1'), 'pendingReceives/d'), { ...base, status: 'approved' }));         // pre-approved
+  await assertFails(setDoc(doc(as('tech1'), 'pendingReceives/e'), { ...base, qty: -1 }));
+  await assertFails(updateDoc(doc(as('tech1'), 'pendingReceives/a'), { status: 'approved', resolvedBy: 'Tech', resolvedTs: 2 })); // tech never resolves
+  await assertFails(updateDoc(doc(as('pharm1'), 'pendingReceives/a'), { status: 'approved', resolvedBy: 'Pharm', resolvedTs: 2, qty: 6 })); // qty frozen
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'pendingReceives/a'), { status: 'rejected', resolvedBy: 'Pharm', resolvedTs: 2, rejectReason: 'x' }));
+  await assertFails(updateDoc(doc(as('pharm2'), 'pendingReceives/a'), { status: 'approved', resolvedBy: 'Pharm2', resolvedTs: 3 })); // already resolved
+  await assertFails(deleteDoc(doc(as('admin1'), 'pendingReceives/a')));
+});
+
+test('passwordResets: only an admin reads or deletes; nobody writes from a client', async () => {
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'passwordResets/tech1'), { tempPassword: 'x', createdAt: 1 }));
+  await assertFails(getDoc(doc(as('tech1'), 'passwordResets/tech1')));
+  await assertFails(getDoc(doc(as('pharm1'), 'passwordResets/tech1')));
+  await assertSucceeds(getDoc(doc(as('admin1'), 'passwordResets/tech1')));
+  await assertFails(setDoc(doc(as('admin1'), 'passwordResets/tech1'), { tempPassword: 'y', createdAt: 2 }));
+  await assertFails(deleteDoc(doc(as('pharm1'), 'passwordResets/tech1')));
+  await assertSucceeds(deleteDoc(doc(as('admin1'), 'passwordResets/tech1')));
+});
+
+test('whRequestRounds: any active user may overwrite a round; shape enforced; only admin deletes', async () => {
+  const round = { printedAt: 1, printedBy: 'Tech', lines: { m1: 3 } };
+  await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), round));
+  await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { ...round, printedAt: 2 }));
+  await assertFails(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { ...round, extra: 1 }));
+  await assertFails(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { ...round, lines: 'x' }));
+  await assertFails(setDoc(doc(anon(), 'whRequestRounds/tab'), round));
+  await assertFails(deleteDoc(doc(as('tech1'), 'whRequestRounds/tab')));
+  await assertSucceeds(deleteDoc(doc(as('admin1'), 'whRequestRounds/tab')));
+});
+
+test('usageHistory: admin-only create with exact shape; append-only', async () => {
+  const row = { medId: 'm1', medName: 'x', unit: 'u', category: 'c', qty: 1, value: 1, periodFrom: '2026-10-01', periodTo: '2026-10-31', periodDays: 31, importedAt: 1, monthKey: '2026-10' };
+  await assertFails(setDoc(doc(as('pharm1'), 'usageHistory/u1'), row));
+  await assertFails(setDoc(doc(as('tech1'), 'usageHistory/u1'), row));
+  await assertSucceeds(setDoc(doc(as('admin1'), 'usageHistory/u1'), row));
+  await assertFails(setDoc(doc(as('admin1'), 'usageHistory/u2'), { ...row, qty: -1 }));
+  await assertFails(setDoc(doc(as('admin1'), 'usageHistory/u3'), { ...row, extra: 1 }));
+  await assertFails(updateDoc(doc(as('admin1'), 'usageHistory/u1'), { qty: 2 }));
+  await assertFails(deleteDoc(doc(as('admin1'), 'usageHistory/u1')));
+  await assertSucceeds(getDoc(doc(as('tech1'), 'usageHistory/u1')));
+});
+
+test('parAdjustments: admin-only, attributed to the writer, append-only', async () => {
+  const row = { medId: 'm1', medName: 'x', category: 'c', beforeFloor: 1, beforeSub: 1, afterFloor: 2, afterSub: 2, used30AtAdjust: 1, usedPrev30AtAdjust: 1, adjustedAt: 1, adjustedBy: 'Admin' };
+  await assertFails(setDoc(doc(as('pharm1'), 'parAdjustments/a1'), { ...row, adjustedBy: 'Pharm' }));
+  await assertFails(setDoc(doc(as('admin1'), 'parAdjustments/a2'), { ...row, adjustedBy: 'Someone Else' })); // forged attribution
+  await assertFails(setDoc(doc(as('admin1'), 'parAdjustments/a3'), { ...row, afterFloor: -1 }));
+  await assertSucceeds(setDoc(doc(as('admin1'), 'parAdjustments/a4'), row));
+  await assertFails(updateDoc(doc(as('admin1'), 'parAdjustments/a4'), { afterFloor: 9 }));
+  await assertFails(deleteDoc(doc(as('admin1'), 'parAdjustments/a4')));
+});
+
+test('_preResetSnapshots: admin-only, read and write', async () => {
+  await assertFails(setDoc(doc(as('pharm1'), '_preResetSnapshots/s1'), { a: 1 }));
+  await assertFails(getDoc(doc(as('tech1'), '_preResetSnapshots/s1')));
+  await assertSucceeds(setDoc(doc(as('admin1'), '_preResetSnapshots/s1'), { a: 1 }));
+  await assertSucceeds(getDoc(doc(as('admin1'), '_preResetSnapshots/s1')));
+});
+
+test('anything not listed in the rules is denied by default (e.g. a new collection or the drift-snapshot scratch doc)', async () => {
+  await assertFails(setDoc(doc(as('admin1'), 'madeUpCollection/x'), { a: 1 }));
+  await assertFails(getDoc(doc(as('admin1'), '_stockDriftSnapshots/latest')));
+  await assertFails(setDoc(doc(as('admin1'), '_stockDriftSnapshots/latest'), { a: 1 }));
+});
+
+test('txs and returns: reads need an ACTIVE profile (pending/anonymous denied)', async () => {
+  await assertFails(getDoc(doc(anon(), 'returns/r1')));
+  await assertFails(getDoc(doc(as('pending1'), 'returns/r1')));
+  await assertSucceeds(getDoc(doc(as('tech1'), 'returns/r1')));
 });
