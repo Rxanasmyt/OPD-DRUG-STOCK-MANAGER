@@ -38,6 +38,39 @@ export function simulateFloorPolicy(demands: readonly number[], min: number, max
   return { stockoutDays, shortageUnits, avgStock, daysOfCover: mean > 0 ? avgStock / mean : 0, refills };
 }
 
+/** Linear-interpolated quantile (q in 0..1) of a numeric sample. */
+function quantileOf(values: readonly number[], q: number): number {
+  const s = [...values].sort((x, y) => x - y);
+  if (!s.length) return 0;
+  const k = (s.length - 1) * Math.min(1, Math.max(0, q));
+  const f = Math.floor(k);
+  return s[f]! + ((s[Math.min(s.length - 1, f + 1)]! - s[f]!) * (k - f));
+}
+function rollingSums(d: readonly number[], len: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i + len <= d.length; i++) { let t = 0; for (let j = i; j < i + len; j++) t += Math.max(0, d[j]!); out.push(t); }
+  return out;
+}
+
+/** "Data-driven" Min/Max straight from the real per-business-day demand history — no multiplier stack:
+ *  Max = the `quantile` (default 98th) of EVERY rolling `coverDays`-business-day total in the last `window` days
+ *        (zero days included, so lumpy / intermittent drugs and weekday spikes are priced in by what actually happened);
+ *        never below the plain average need over the cover window.
+ *  Min = the 95th percentile of a 2-day total (today + the overnight refill gap), kept strictly below Max.
+ * Returns null without enough history (< 20 business days) or without any demand. Used here as a CANDIDATE to compare
+ * against suggestPar() on real history (see the back-test tab) — it does not feed the live suggestions. */
+export function empiricalPar(train: readonly number[], coverDays: number, opts: { quantile?: number; window?: number } = {}): { min: number; max: number } | null {
+  const q = opts.quantile ?? 0.98;
+  const h = train.slice(-(opts.window ?? 90));
+  if (h.length < 20) return null;
+  const mean = h.reduce((a, b) => a + Math.max(0, b), 0) / h.length;
+  if (!(mean > 0)) return null;
+  const len = Math.max(1, Math.round(coverDays));
+  const max = Math.max(1, Math.ceil(Math.max(quantileOf(rollingSums(h, len), q), mean * len)));
+  const min = Math.min(max - 1, Math.ceil(quantileOf(rollingSums(h, 2), 0.95)));
+  return { min: Math.max(0, min), max };
+}
+
 export type BacktestVerdict = 'short' | 'excess' | 'ok';
 
 export interface BacktestRow {
@@ -48,6 +81,8 @@ export interface BacktestRow {
   demandDays: number;
   current: { min: number; max: number; result: PolicyResult };
   suggested: { min: number; max: number; result: PolicyResult } | null;
+  /** the data-driven candidate (empiricalPar) replayed on the same test days — null without enough history */
+  empirical: { min: number; max: number; result: PolicyResult } | null;
   verdict: BacktestVerdict;
 }
 
@@ -88,10 +123,12 @@ export function backtestMed(
   const curMin = floorMinOf(med);
   const current = { min: curMin, max: med.parFloor, result: simulateFloorPolicy(test, curMin, med.parFloor, lead) };
   const suggested = sug ? { min: sug.min, max: sug.floor, result: simulateFloorPolicy(test, sug.min, sug.floor, lead) } : null;
+  const emp = empiricalPar(train, opts.floorCoverDays);
+  const empirical = emp ? { min: emp.min, max: emp.max, result: simulateFloorPolicy(test, emp.min, emp.max, lead) } : null;
   const meanDemand = test.reduce((a, b) => a + Math.max(0, b), 0) / test.length;
   const r = current.result;
   const shortPct = meanDemand > 0 ? r.shortageUnits / (meanDemand * test.length) : 0;
   const verdict: BacktestVerdict = r.stockoutDays >= 2 || shortPct >= 0.02 ? 'short'
     : r.daysOfCover > 2.5 * opts.floorCoverDays && meanDemand > 0 ? 'excess' : 'ok';
-  return { med, basis: outOfSample ? 'out-of-sample' : 'in-sample', testDays: test.length, meanDemand, demandDays: test.filter((v) => v > 0).length, current, suggested, verdict };
+  return { med, basis: outOfSample ? 'out-of-sample' : 'in-sample', testDays: test.length, meanDemand, demandDays: test.filter((v) => v > 0).length, current, suggested, empirical, verdict };
 }
