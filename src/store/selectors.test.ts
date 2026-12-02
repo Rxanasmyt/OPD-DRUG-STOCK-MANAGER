@@ -814,7 +814,7 @@ describe('lastReconcileDateIso', () => {
     expect(lastReconcileDateIso(txs)).toBeNull();
   });
 
-  const day = (iso: string) => new Date(iso + 'T10:00:00').getTime();
+  const day = (iso: string) => new Date(iso + 'T10:00:00+07:00').getTime(); // Bangkok time, not the machine's
   it('ignores a reconcile that was undone (reversal row: positive qty + negative reportedQty) — falls back to the previous live one', () => {
     const txs = [
       { type: 'reconcile_hosxp', medId: 'a', qty: 5, reportedQty: -5, reason: 'ย้อนการตัดยอด HOSxP', coveredFrom: '2026-09-10', coveredTo: '2026-09-10', ts: day('2026-09-10') },

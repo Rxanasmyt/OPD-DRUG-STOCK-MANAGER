@@ -117,5 +117,5 @@ export default defineConfig({
   // matchers (toBeInTheDocument() etc.) globally so individual test files don't each need to
   // import it themselves.
   // rules-tests/ run under node:test against the Firestore emulator (npm run test:rules), not vitest.
-  test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'], exclude: ['**/node_modules/**', '**/dist/**', 'rules-tests/**'] },
+  test: { environment: 'jsdom', globalSetup: ['./src/test-global-setup.ts'], setupFiles: ['./src/test-setup.ts'], exclude: ['**/node_modules/**', '**/dist/**', 'rules-tests/**'] },
 });
