@@ -4,7 +4,7 @@ import { asMedId } from '../types';
 import {
   wardOf, matchesWard, binFor, binDisplayAll, floorMinOf, isUrgentLow, needsWarehouseRequest,
   lastReconcileDateIso, subQty, usageAnomalies, dailyUsageRate,
-  daysOfStockLeft, fefoLot, toneFor, subTone, roundStep, suggestTransferQty, matchHosxpMed, suggestPar,
+  daysOfStockLeft, fefoLot, toneFor, subTone, roundStep, suggestTransferQty, matchHosxpMed, suggestPar, parBreakdown,
   categoryOf, categoryStats, parAnomaliesFor, packStep, isOnStockHold, routeOf, effectiveRouteOf,
   topUsageByMed, usageByCategory, usageByMonth, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes,
   discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed,
@@ -995,7 +995,8 @@ describe('suggestPar', () => {
     const dailyCal = 30 / 30;
     const flat = suggestPar(med({ used30: 30, volatility: 1 }), 3, 21);
     const withPattern = suggestPar(med({ used30: 30, volatility: 1, weekdayPeakFactor: 2 }), 3, 21);
-    expect(withPattern).toEqual({ floor: roundStep(daily * 3 * 2), sub: roundStep(dailyCal * 21), min: roundStep(daily * (3 / 2) * 2) });
+    // the busiest weekday counts ONCE per cover window: 3 days → 1 + (2 − 1)/3, Min's 1.5-day window → 1 + (2 − 1)/1.5
+    expect(withPattern).toEqual({ floor: roundStep(daily * 3 * (1 + 1 / 3)), sub: roundStep(dailyCal * 21), min: roundStep(daily * (3 / 2) * (1 + 1 / 1.5)) });
     expect(withPattern!.sub).toBe(flat!.sub); // substock par completely unaffected
     expect(withPattern!.floor).toBeGreaterThan(flat!.floor); // floor par scaled up
   });
@@ -1043,10 +1044,10 @@ describe('suggestPar', () => {
       expect(out!.min).toBeLessThan(out!.floor);
     });
 
-    it('scales min by weekdayPeakFactor too, same as floor', () => {
+    it('scales min by weekdayPeakFactor too, same one-peak-day rule as floor', () => {
       const daily = 30 / WEEKDAYS_PER_30_DAYS;
       const withPattern = suggestPar(med({ used30: 30, volatility: 1, weekdayPeakFactor: 2 }), 3, 21);
-      expect(withPattern!.min).toBe(roundStep(daily * (3 / 2) * 2));
+      expect(withPattern!.min).toBe(roundStep(daily * (3 / 2) * (1 + 1 / 1.5)));
     });
   });
 
@@ -1991,5 +1992,33 @@ describe('hosxpDateCheck — is the attached file provably the right day?', () =
     expect(hosxpDateCheck(null, '2026-11-19', '2026-11-19', '2026-11-19', '2026-11-19')).toBe('unreadable');
     expect(hosxpDateCheck({ from: '2026-11-18', to: '2026-11-18' }, '2026-11-19', '2026-11-19', '2026-11-19', '2026-11-19')).toBe('mismatch');
     expect(hosxpDateCheck({ from: '2026-11-18', to: '2026-11-18' }, '2026-11-18', '2026-11-18', '2026-11-19', '2026-11-19')).toBe('off_schedule'); // already reconciled day
+  });
+});
+
+
+describe('suggestPar — the busiest weekday counts once per cover window (not on every day)', () => {
+  const m = (over: Record<string, unknown>) => ({ id: 'm', name: 'x', unit: 'u', active: true, parFloor: 100, parSub: 400, floor: 0, used30: 600, usedPrev30: 0, volatility: 1, ...over }) as unknown as Parameters<typeof suggestPar>[0];
+
+  it('Max = daily × (N − 1 + f): N = 4 days, f = 2 → ×1.25, not ×2', () => {
+    const base = parBreakdown(m({}), 4, 28)!, withF = parBreakdown(m({ weekdayPeakFactor: 2 }), 4, 28)!;
+    expect(withF.weekdayEffective).toBeCloseTo(1.25, 10);
+    expect(withF.avgFloor).toBe(roundStep(base.daily * 4 * 1.25));
+    expect(withF.avgFloor).toBeLessThan(roundStep(base.daily * 4 * 2)); // the old whole-window multiplier
+  });
+
+  it('a 1-day cover window keeps the full factor (the whole window IS the peak day)', () => {
+    expect(parBreakdown(m({ weekdayPeakFactor: 2 }), 1, 28)!.weekdayEffective).toBe(2);
+  });
+
+  it('no weekday pattern → factor 1, and the raw ratio is still reported for display', () => {
+    const b = parBreakdown(m({}), 4, 28)!;
+    expect(b.weekdayEffective).toBe(1);
+    expect(parBreakdown(m({ weekdayPeakFactor: 1.6 }), 4, 28)!.weekdayFactor).toBe(1.6);
+  });
+
+  it('never ends up below the plain no-pattern par', () => {
+    for (const f of [1, 1.2, 1.5, 3]) for (const days of [1, 2, 4, 7]) {
+      expect(suggestPar(m({ weekdayPeakFactor: f }), days, 28)!.floor).toBeGreaterThanOrEqual(suggestPar(m({}), days, 28)!.floor);
+    }
   });
 });

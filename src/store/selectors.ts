@@ -1464,7 +1464,11 @@ export interface ParBreakdown {
   rawDaily: number; daily: number; cappedByP90: boolean; p90: number | null;
   floorDays: number; subDays: number; hasSubstock: boolean;
   volatility: { manual: number; auto: number | null; effective: number };
-  weekdayFactor: number; criticalityFactor: number; stockoutBoost: number;
+  /** the busiest weekday ÷ the average (stored, from the weekday analysis) — what the settings/pattern screens show */
+  weekdayFactor: number;
+  /** what the shelf par actually applies: the busiest weekday counts ONCE per cover window (see suggestPar) */
+  weekdayEffective: number;
+  criticalityFactor: number; stockoutBoost: number;
   avgFloor: number; avgSub: number; peakFloor: number;
   floorDrivenBy: 'average' | 'peak'; subDrivenBy: 'average' | 'peak' | 'floor';
   rawMin: number; minBy: 'usage' | 'half-of-max';
@@ -1514,6 +1518,11 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // single weekday's spike on its own — see Med.weekdayPeakFactor again). Defaults to 1 (no
   // change at all) for every med this analysis hasn't run for yet.
   const weekdayFactor = m.weekdayPeakFactor || 1;
+  // The shelf only has to survive ONE busiest weekday per cover window — a window of N days holds that weekday once (the week repeats it, a window of
+  // ≤ 5 days cannot hold it twice), so scale just that one day: daily × (N − 1 + f) = daily × N × (1 + (f − 1) / N). The old code multiplied the WHOLE
+  // window by f, as if every one of the N days were the peak day: on synthetic history (Monday-heavy / weekend-heavy clinics, refilled each business
+  // morning) it held 30–40% more stock than the 1-peak-day rule and had the same 0% stockouts (and 0.2% for the weekend-heavy case it was supposed to protect).
+  const peakOnce = (windowDays: number) => 1 + (weekdayFactor - 1) / Math.max(1, windowDays);
   // Real-world request: "วิเคราะห์ Min Max...ให้เหมาะกับการใช้งานหน้างานจริง" — a HIGH ALERT drug
   // (Med.had) running out on the floor is a worse failure than a non-HAD one (it's already flagged
   // this way everywhere else — printed labels, the TransferScreen "High alert" filter chip — this
@@ -1558,7 +1567,8 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // no longer gets dictated by one single anomalous day. Falls back to the raw peakDayQty only
   // when p90 hasn't been computed yet for this med (same self-healing transition every field like
   // this uses elsewhere in this app).
-  const avgFloor = roundStep(daily * floorDays * effectiveVolatility * weekdayFactor * criticalityFactor * stockoutBoost);
+  const weekdayEffective = peakOnce(floorDays);
+  const avgFloor = roundStep(daily * floorDays * effectiveVolatility * weekdayEffective * criticalityFactor * stockoutBoost);
   // Real-world report (METFORMIN - PL 500 mg., AGAIN): "par substock ดูเยอะเกินความจำเป็นมั้ยครับ
   // อัตราการใช้เฉลี่ย 994.9เม็ด/วัน ถ้า25วัน ก็ 24872.5 เองครับ รู้สึกว่าเลขไม่สมเหตุสมผล" — confirmed
   // the live SUGGESTED sub par (not just a stale stored one) really did land near 2.3x that naive
@@ -1614,7 +1624,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // could otherwise coincidentally round both to the same number for a low-use boxed drug) — falls
   // back to the same halfOfMaxRounded() default the rest of the app already uses in that case,
   // which is always strictly below a positive Max.
-  const rawMin = roundStep(daily * (floorDays / 2) * effectiveVolatility * weekdayFactor * criticalityFactor);
+  const rawMin = roundStep(daily * (floorDays / 2) * effectiveVolatility * peakOnce(floorDays / 2) * criticalityFactor);
   const minBasis = peakFloor > avgFloor ? halfOfMaxRounded(floor) : rawMin;
   const min = minBasis < floor ? minBasis : halfOfMaxRounded(floor);
   return {
@@ -1624,7 +1634,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
     rawDaily, daily, cappedByP90: m.peakDayP90Qty != null && rawDaily > m.peakDayP90Qty, p90: m.peakDayP90Qty ?? null,
     floorDays, subDays: subCoverDays, hasSubstock: usesSubstock(m),
     volatility: { manual: Number.isFinite(m.volatility) ? m.volatility : 1, auto: m.usageCv != null ? autoVolatilityFloor : null, effective: effectiveVolatility },
-    weekdayFactor, criticalityFactor, stockoutBoost,
+    weekdayFactor, weekdayEffective, criticalityFactor, stockoutBoost,
     avgFloor, avgSub, peakFloor,
     floorDrivenBy: peakFloor > avgFloor ? 'peak' : 'average',
     subDrivenBy: !usesSubstock(m) ? 'average' : sub === floor && floor > Math.max(avgSub, peakFloor) ? 'floor' : peakFloor > avgSub ? 'peak' : 'average',
