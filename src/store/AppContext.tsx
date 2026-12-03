@@ -3877,12 +3877,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!(await confirmAsync('ตัด lot ' + lotLabel(l.lotNo) + ' (' + m.name + ') จำนวน ' + nf(l.qty) + ' หน่วย ออกจากข้อมูล lot บนชั้นยา?\n(ไม่กระทบยอดคงเหลือบนชั้น ถ้ายามีจริง ให้บันทึก "ยาเสีย/หมดอายุ" แยกอีกครั้ง)\nกู้คืนไม่ได้'))) return;
     try {
       let realQty = l.qty;
+      let alreadyEmpty = false;
       await runTx(async (trx) => {
         const ref = floorLotRef(lotId);
         const snap = await trx.get(ref);
         realQty = (snap.data() as { qty?: number } | undefined)?.qty ?? l.qty;
+        // Same guard as scrapLot: another device already emptied (or deleted) this lot while the confirm was open — writing again would
+        // either do nothing useful or throw "not found" on a deleted doc and show a misleading "ลองใหม่" error.
+        alreadyEmpty = !(realQty > 0);
+        if (alreadyEmpty) return;
         trx.update(ref, { qty: 0 });
       });
+      if (alreadyEmpty) { toast('lot ' + lotLabel(l.lotNo) + ' มียอด 0 อยู่แล้ว (มีคนตัดออกไปก่อนหน้านี้) — ไม่ได้บันทึกซ้ำ'); return; }
       hapticSuccess();
       toast('ตัดข้อมูล lot ' + lotLabel(l.lotNo) + ' บนชั้นยาแล้ว (' + nf(realQty) + ' หน่วย)');
     } catch (e) {
