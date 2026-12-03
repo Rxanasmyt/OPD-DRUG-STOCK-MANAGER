@@ -461,4 +461,20 @@ describe('scrapFloorLot — data-integrity regression', () => {
     expect(writes.find((w) => w.path === 'floorLots/flKnown')?.data).toEqual({ qty: 0 });
     expect(writes.some((w) => w.path === 'meds/m1')).toBe(false);
   });
+
+  it('writes nothing when another device already emptied the lot (live qty 0)', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<><ScrapFloorLotHarness /><AutoConfirmYes /><Toast /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    await waitFor(() => expect(hasListener('floorLots')).toBe(true));
+    fireCollection('floorLots', [{ id: 'flKnown', medId: MED.id, qty: 10, lotNo: 'FK', exp: Date.now() + 86400000 }]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'scrap-flKnown' })).not.toBeDisabled());
+    seedDoc('floorLots/flKnown', { qty: 0, medId: MED.id, lotNo: 'FK' });
+
+    await user.click(screen.getByRole('button', { name: 'scrap-flKnown' }));
+    expect(await screen.findByText(/มียอด 0 อยู่แล้ว/)).toBeInTheDocument();
+    expect(getLastTransactionWrites().some((w) => w.path === 'floorLots/flKnown')).toBe(false);
+  });
 });
