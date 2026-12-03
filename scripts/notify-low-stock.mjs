@@ -68,6 +68,7 @@ async function lineBroadcast(token, text) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ messages: [{ type: 'text', text }] }),
+    signal: AbortSignal.timeout(30000), // same reason as moph-notify.mjs: fail fast instead of hanging until the job timeout
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');

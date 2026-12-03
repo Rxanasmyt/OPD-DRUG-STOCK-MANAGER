@@ -8,6 +8,9 @@ export async function mophNotify(clientKey, secretKey, messages) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'client-key': clientKey, 'secret-key': secretKey },
     body: JSON.stringify({ messages }),
+    // A hung connection must fail the run (red, stamped "failed") instead of sitting until the job's own 60-minute timeout — by then a
+    // time-boxed report is long past its useful window and the fallback trigger may already have sent it.
+    signal: AbortSignal.timeout(30000),
   });
   const raw = await res.text().catch(() => '');
   let code;
