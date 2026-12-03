@@ -67,18 +67,48 @@ function roundStep(v) {
 // Mirrors selectors.ts's own WEEKDAYS_PER_30_DAYS exactly — see its doc comment for the
 // Thai-public-holiday real-world request this accounts for.
 const WEEKDAYS_PER_30_DAYS = 30 * (5 / 7) * (1 - 18 / (365 * (5 / 7)));
+// ---- Hand-kept copy of selectors.ts's par suggestion (suggestPar / parBreakdown). It used to be a naive `daily × days × volatility`, so the daily
+// "par to review" KPI disagreed with what the app itself suggests (no prior-month blend, p90 cap, weekday-peak, usageCv, stockout boost, sub scaling…).
+// src/scriptSelectorParity.test.ts sweeps thousands of random meds against the real selector — a drift now fails there instead of silently skewing the KPI. ----
+function clampVolatility(v) {
+  if (!isFinite(v) || v <= 0) return 1;
+  return Math.round(Math.min(3, Math.max(1, v)) * 100) / 100;
+}
+const STOCKOUT_FEEDBACK_MIN_DAYS = 3;
+const STOCKOUT_FEEDBACK_FACTOR = 1.3;
+function parSuggestionDailyRate(m) {
+  if (!(m.usedPrev30 > 0)) return m.used30 / WEEKDAYS_PER_30_DAYS;
+  const blended = m.used30 * 0.7 + m.usedPrev30 * 0.3;
+  const average = (m.used30 + m.usedPrev30) / 2;
+  return Math.max(blended, average) / WEEKDAYS_PER_30_DAYS;
+}
 function suggestPar(m, floorCoverDays, subCoverDays) {
   if (!(m.used30 > 0)) return null;
-  const daily = m.used30 / WEEKDAYS_PER_30_DAYS;
+  const rawDaily = parSuggestionDailyRate(m);
+  const daily = m.peakDayP90Qty != null ? Math.min(rawDaily, m.peakDayP90Qty) : rawDaily;
   const floorDays = usesSubstock(m) ? floorCoverDays : subCoverDays;
-  return { floor: roundStep(daily * floorDays * m.volatility), sub: roundStep(daily * subCoverDays * m.volatility) };
+  const weekdayFactor = m.weekdayPeakFactor || 1;
+  const peakOnce = (windowDays) => 1 + (weekdayFactor - 1) / Math.max(1, windowDays);
+  const criticalityFactor = m.had ? 1.5 : 1;
+  const autoVolatilityFloor = m.usageCv != null ? clampVolatility(1 + m.usageCv) : 1;
+  const effectiveVolatility = Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, autoVolatilityFloor);
+  const stockoutBoost = (m.recentStockoutDays30 ?? 0) >= STOCKOUT_FEEDBACK_MIN_DAYS ? STOCKOUT_FEEDBACK_FACTOR : 1;
+  const avgFloor = roundStep(daily * floorDays * effectiveVolatility * peakOnce(floorDays) * criticalityFactor * stockoutBoost);
+  const dailyCalendar = daily * (WEEKDAYS_PER_30_DAYS / 30);
+  const subVolatility = 1 + (effectiveVolatility - 1) * Math.sqrt(Math.min(1, floorDays / Math.max(1, subCoverDays)));
+  const avgSub = roundStep(dailyCalendar * subCoverDays * subVolatility * stockoutBoost);
+  const peakBasis = m.peakDayP90Qty ?? m.peakDayQty;
+  const peakFloor = peakBasis ? roundStep(peakBasis) : 0;
+  const floor = Math.max(avgFloor, peakFloor);
+  const sub = usesSubstock(m) ? Math.max(avgSub, peakFloor, floor) : Math.max(avgSub, peakFloor);
+  return { floor, sub };
 }
 function parAnomalyCounts(meds, floorCoverDays, subCoverDays) {
   let errors = 0, reviews = 0;
   for (const m of meds) {
     if (!m.active) continue;
-    const min = floorMinOf(m);
-    if (m.parFloor > 0 && min >= m.parFloor) errors++;
+    // RAW stored Min on purpose (selectors.ts parAnomaliesFor): floorMinOf() hides a Min >= Max, and surfacing that bad data is this check's whole job.
+    if (m.parFloor > 0 && typeof m.floorMin === 'number' && m.floorMin >= m.parFloor) errors++;
     if (usesSubstock(m) && m.parFloor > 0 && m.parSub > 0 && m.parSub < m.parFloor) errors++;
     if (m.used30 > 0 && m.parFloor === 0) errors++;
     if (usesSubstock(m) && m.used30 > 0 && m.parSub === 0) errors++;

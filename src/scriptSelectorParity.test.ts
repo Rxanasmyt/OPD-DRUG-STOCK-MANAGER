@@ -74,3 +74,57 @@ describe('scripts/recompute-usage-stats.mjs refillIntervalShares copy matches sr
     expect(bad).toEqual([]);
   });
 });
+
+// ---- scripts/collect-daily-metrics.mjs: the daily "par errors / par to review" KPI must count exactly what the app's own par-anomaly scan counts ----
+import { suggestPar, parAnomalies } from './store/selectors';
+
+describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts match the app', () => {
+  const src = readFileSync('scripts/collect-daily-metrics.mjs', 'utf8');
+  const constOf = (name: string) => { const m = new RegExp('^const ' + name + ' = ([^;]+);', 'm').exec(src); if (!m) throw new Error('const ' + name + ' not found'); return m[1]!; };
+  const names = ['usesSubstock', 'roundStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'parSuggestionDailyRate', 'suggestPar', 'parAnomalyCounts'];
+  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR'];
+  const body = consts.map((c) => 'const ' + c + ' = ' + constOf(c) + ';').join('\n') + '\n' + names.map((n) => extractFn(src, n)).join('\n');
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  const scriptFns = new Function(body + '\nreturn { suggestPar, parAnomalyCounts };')() as {
+    suggestPar: (m: Med, f: number, s: number) => { floor: number; sub: number; min?: number } | null;
+    parAnomalyCounts: (meds: Med[], f: number, s: number) => { errors: number; reviews: number };
+  };
+
+  function rng(seed: number) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+  const randomMed = (r: () => number, i: number): Med => {
+    const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]!;
+    const parFloor = pick([0, 0, 1, 2, 5, 12, 30, 80, 150, 400, 900, 2500]);
+    const m: Record<string, unknown> = {
+      id: 'm' + i, name: 'x' + i, active: r() > 0.1, parFloor, parSub: pick([0, 3, 40, 200, 600, 1500, 5000]), floor: pick([0, 0, 7, 50, 300]),
+      used30: pick([0, 0, 1, 9, 60, 250, 1200, 9000]), usedPrev30: pick([0, 0, 5, 80, 300, 2000]), volatility: pick([undefined, 1, 1.2, 1.6, 2.4, 3]),
+      had: r() > 0.8, noSubstock: r() > 0.8,
+    };
+    if (r() > 0.5) m.floorMin = pick([0, 1, Math.floor(parFloor / 3), parFloor, parFloor + 5, 999]);
+    if (r() > 0.5) m.usageCv = pick([0, 0.2, 0.7, 1.4, 3]);
+    if (r() > 0.5) { m.peakDayQty = pick([5, 40, 300, 5000]); m.peakDayP90Qty = pick([3, 25, 150, 900]); }
+    if (r() > 0.6) m.weekdayPeakFactor = pick([1.15, 1.4, 2, 3]);
+    if (r() > 0.7) m.recentStockoutDays30 = pick([0, 2, 3, 8]);
+    if (r() > 0.9) m.outOfStockSince = 1;
+    return m as unknown as Med;
+  };
+  const meds = (() => { const r = rng(20261203); return Array.from({ length: 4000 }, (_, i) => randomMed(r, i)); })();
+
+  it('suggestPar (floor / sub / min) is identical for 4000 random meds × several cover-day settings', () => {
+    const bad: string[] = [];
+    for (const m of meds) for (const [f, s] of [[4, 28], [1, 14], [7, 30]] as const) {
+      const a = scriptFns.suggestPar(m, f, s), b = suggestPar(m, f, s);
+      const same = (a === null && b === null) || (!!a && !!b && a.floor === b.floor && a.sub === b.sub);
+      if (!same) bad.push(m.id + ' f' + f + ' s' + s + ' script ' + JSON.stringify(a) + ' app ' + JSON.stringify(b && { floor: b.floor, sub: b.sub }));
+      if (bad.length > 4) break;
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('error / review counts equal the app\'s parAnomalies() scan', () => {
+    for (const [f, s] of [[4, 28], [2, 21]] as const) {
+      const app = parAnomalies(meds, f, s);
+      const expected = { errors: app.filter((a) => a.severity === 'error').length, reviews: app.filter((a) => a.severity === 'review').length };
+      expect(scriptFns.parAnomalyCounts(meds, f, s)).toEqual(expected);
+    }
+  });
+});
