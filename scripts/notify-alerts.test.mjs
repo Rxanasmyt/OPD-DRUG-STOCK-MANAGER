@@ -76,6 +76,16 @@ describe('shared MOPH helper', () => {
   });
 });
 
+describe('MOPH request timeout', () => {
+  it('passes an abort signal so a hung connection fails the run instead of waiting for the job timeout', async () => {
+    const f = vi.fn(async () => ({ ok: true, status: 200, text: async () => '{"message_code":200}' }));
+    vi.stubGlobal('fetch', f);
+    await mophNotify('a', 'b', [alertFlex({ icon: 'x', title: 't', lines: ['l'] })]);
+    expect(f.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('required keys (a scheduled report that silently sends nothing must fail the run)', () => {
   it('sendIfConfigured({required}) throws without keys, but stays optional for failure alerts', async () => {
     const { sendIfConfigured } = await import('./moph-notify.mjs');
