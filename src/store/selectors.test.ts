@@ -1370,6 +1370,13 @@ describe('suggestPar — recentStockoutDays30 ground-truth feedback boost', () =
     expect(boosted!.sub).toBeGreaterThan(base!.sub);
   });
 
+  it('also lifts Min (the reorder trigger), still strictly below Max', () => {
+    const base = suggestPar(med({ used30: 3000, volatility: 1 }), 4, 28)!;
+    const boosted = suggestPar(med({ used30: 3000, volatility: 1, recentStockoutDays30: 4 }), 4, 28)!;
+    expect(boosted.min).toBeGreaterThan(base.min);
+    expect(boosted.min).toBeLessThan(boosted.floor);
+  });
+
   it('does not boost below the threshold (1-2 real stockout days)', () => {
     const base = suggestPar(med({ used30: 300, volatility: 1 }), 3, 21);
     const notYet = suggestPar(med({ used30: 300, volatility: 1, recentStockoutDays30: 2 }), 3, 21);
