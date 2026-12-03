@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { analyzeTrend, columnChart, stackStrip, buildMonthlyReport, buildMonthlyFlex, groupReturns as scriptGroup, monthLabel, shiftMonth, previousMonthOf, monthRange, CATEGORY_LABELS, REVERSAL_PREFIX } from './notify-monthly-returns.mjs';
+import { analyzeTrend, columnChart, stackStrip, buildMonthlyReport, buildMonthlyFlex, groupReturns as scriptGroup, monthLabel, shiftMonth, previousMonthOf, monthRange, CATEGORY_LABELS, REVERSAL_PREFIX, buildMonthlyDetailFlex } from './notify-monthly-returns.mjs';
 import { groupReturns as appGroup } from '../src/utils/returnsSummary';
 import { RETURN_REASON_GROUPS, REVERSAL_PREFIX as APP_REVERSAL } from '../src/utils/returnReasons';
 import { DRUG_CATEGORIES } from '../src/data/categories';
@@ -271,5 +271,18 @@ describe('unknown / retired category ids share ONE "ยังไม่ระบ�
     const g = groupReturns([r({ category: 'pain' }), r({ category: 'old-cat-1', value: 50 }), r({ category: 'old-cat-2', value: 30 })], 'cat');
     expect(g.filter((x) => x.label.includes('ยังไม่ระบุ'))).toHaveLength(1);
     expect(g.find((x) => x.label.includes('ยังไม่ระบุ'))?.value).toBe(80);
+  });
+});
+
+// LINE rejects a whole message when any text node is empty/undefined — a legacy return row without a drug name/unit must not
+// make the monthly report fail to send.
+describe('monthly returns report — rows with missing fields still render valid LINE text', () => {
+  const textsOf = (o, out = []) => { if (Array.isArray(o)) o.forEach((x) => textsOf(x, out)); else if (o && typeof o === 'object') { if (o.type === 'text') out.push(o.text); for (const k in o) textsOf(o[k], out); } return out; };
+  it('has no empty/undefined text node', () => {
+    const rows = [rec({ id: 'x1', medName: undefined, medId: 'm9', unit: undefined, value: 90, qty: 3 }), rec({ id: 'x2', medName: undefined, medId: undefined, value: 10, qty: 1 }), ...data];
+    const rep = buildMonthlyReport({ records: rows, month: '2026-10' });
+    const texts = [...textsOf(buildMonthlyFlex(rep)), ...buildMonthlyDetailFlex(rep).messages.flatMap((m) => textsOf(m))];
+    expect(texts.length).toBeGreaterThan(10);
+    for (const t of texts) { expect(typeof t).toBe('string'); expect(t.trim()).not.toBe(''); expect(t).not.toMatch(/undefined|NaN/); }
   });
 });

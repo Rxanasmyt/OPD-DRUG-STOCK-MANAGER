@@ -98,7 +98,10 @@ const WEEKDAYS = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
 const dowOf = (iso) => (new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7; // Monday = 0
 const daysIn = (ym) => Number(monthRange(ym).to.slice(8, 10));
 
-export function buildMonthlyReport({ records, month, monthsBack = 13 }) {
+export function buildMonthlyReport({ records: rawRecords, month, monthsBack = 13 }) {
+  // A legacy/hand-edited return row can lack its drug name or unit; LINE rejects a WHOLE message that holds one text node that is
+  // empty/undefined, so the monthly report would silently never be sent. Fill the gaps before anything is grouped or rendered.
+  const records = rawRecords.map((r) => (r.medName && r.unit != null && r.medId != null ? r : { ...r, medName: r.medName || r.medId || 'ไม่ระบุชื่อยา', unit: r.unit ?? '', medId: r.medId ?? r.medName ?? 'unknown' }));
   const months = Array.from({ length: monthsBack }, (_, i) => shiftMonth(month, i - (monthsBack - 1)));
   const byMonth = new Map(months.map((m) => [m, []]));
   for (const r of records) { const m = (r.date || '').slice(0, 7); if (byMonth.has(m)) byMonth.get(m).push(r); }
