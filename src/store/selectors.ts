@@ -1624,7 +1624,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // could otherwise coincidentally round both to the same number for a low-use boxed drug) — falls
   // back to the same halfOfMaxRounded() default the rest of the app already uses in that case,
   // which is always strictly below a positive Max.
-  const rawMin = roundStep(daily * (floorDays / 2) * effectiveVolatility * peakOnce(floorDays / 2) * criticalityFactor);
+  const rawMin = roundStep(daily * (floorDays / 2) * effectiveVolatility * peakOnce(floorDays / 2) * criticalityFactor * stockoutBoost);
   const minBasis = peakFloor > avgFloor ? halfOfMaxRounded(floor) : rawMin;
   const min = minBasis < floor ? minBasis : halfOfMaxRounded(floor);
   return {
