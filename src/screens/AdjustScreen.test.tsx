@@ -62,7 +62,7 @@ describe('AdjustScreen — ปรับยอด delta-vs-absolute warning', () 
     await user.type(await screen.findByPlaceholderText('เช่น 1234567'), '1234567');
     await pickMed(user);
     expect(screen.queryByText(/ช่องนี้คือ/)).not.toBeInTheDocument();
-    expect(screen.getByText(/จำนวนที่คืน \(จะเพิ่มเข้ายอด\)/)).toBeInTheDocument();
+    expect(screen.getByText(/จำนวนที่คืน \(เพิ่มเข้ายอดหน้างาน\)/)).toBeInTheDocument();
   });
 
   it('the warning box links to the นับสต็อก screen for entering an absolute count', async () => {

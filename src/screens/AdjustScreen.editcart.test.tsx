@@ -84,3 +84,23 @@ describe('ตะกร้าคืนยา — edit a line before saving', () =
     expect(screen.queryByRole('button', { name: /^บันทึกรับคืนทั้งหมด/ })).not.toBeInTheDocument();
   });
 });
+
+describe('คืนยา — เหตุผลที่ใช้บ่อยวันนี้', () => {
+  it('offers the reasons already used this shift as one-tap chips for the next drug', async () => {
+    const user = await open();
+    // nothing used yet → no quick row
+    await user.type(await screen.findByPlaceholderText('ค้นหาชื่อยา'), MED.name);
+    await user.click(await screen.findByText(MED.name));
+    expect(screen.queryByTestId('quick-reasons')).not.toBeInTheDocument();
+    const qtyLabel = screen.getByText(/จำนวนที่คืน/).closest('label') as HTMLElement;
+    await user.type(within(qtyLabel).getByRole('textbox'), '5');
+    await user.click(screen.getByRole('button', { name: 'Non-compliance' }));
+    await user.click(screen.getByRole('button', { name: '+ เพิ่มลงตะกร้า' }));
+    // next drug: the used reason is offered on top
+    await user.type(await screen.findByPlaceholderText('ค้นหาชื่อยา'), MED2.name);
+    await user.click(await screen.findByText(MED2.name));
+    const quick = await screen.findByTestId('quick-reasons');
+    await user.click(within(quick).getByRole('button', { name: 'ใช้บ่อย: Non-compliance' }));
+    expect(within(quick).getByRole('button', { name: 'ใช้บ่อย: Non-compliance' })).toHaveAttribute('data-active', '1');
+  });
+});
