@@ -39,3 +39,15 @@ describe('SearchInput — drug-name typing', () => {
     expect(f).toHaveAttribute('autocomplete', 'off');
   });
 });
+
+describe('NumberStepper — keyboard finish', () => {
+  it('Enter calls onEnter (and focuses on mount with autoFocus)', async () => {
+    const user = userEvent.setup();
+    let hits = 0;
+    render(<NumberStepper value="5" onChange={() => {}} unit="เม็ด" autoFocus onEnter={() => { hits++; }} />);
+    const f = screen.getByRole('textbox', { name: 'จำนวน (เม็ด)' });
+    expect(document.activeElement).toBe(f);
+    await user.keyboard('{Enter}');
+    expect(hits).toBe(1);
+  });
+});

@@ -15,7 +15,7 @@ function hapticTick(): void {
  * is an addition for fast one-handed adjustment at the counter, not a replacement for typing an
  * exact number someone already knows.
  */
-export function NumberStepper({ value, onChange, unit, step, min = 0, max, inputStyle, packSize }: {
+export function NumberStepper({ value, onChange, unit, step, min = 0, max, inputStyle, packSize, onEnter, autoFocus }: {
   /** Current value as the same raw string the rest of the app's qty fields already use
    * (digitsOnly-filtered by the caller's own setter — see setAdjQty/setRecvQty). */
   value: string;
@@ -31,6 +31,10 @@ export function NumberStepper({ value, onChange, unit, step, min = 0, max, input
    * since most returns aren't by the box). Typing an exact remainder by hand still works: the
    * field falls back to the plain digit value as soon as it's focused. */
   packSize?: number | undefined;
+  /** Enter key on the field (e.g. the receive sheet's "เพิ่มลงใบรับ") — lets a keyboard/scanner user finish without reaching for the button. */
+  onEnter?: (() => void) | undefined;
+  /** Focus (and select) the number as soon as the field appears — for sheets whose main job is typing this one quantity. */
+  autoFocus?: boolean | undefined;
 }) {
   const [focused, setFocused] = useState(false);
   const boxed = !!packSize && packSize > 1;
@@ -128,6 +132,8 @@ export function NumberStepper({ value, onChange, unit, step, min = 0, max, input
         }}
         onBlur={() => setFocused(false)}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onEnter ? (e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } } : undefined}
+        autoFocus={autoFocus}
         inputMode="numeric"
         enterKeyHint="done"
         autoComplete="off"

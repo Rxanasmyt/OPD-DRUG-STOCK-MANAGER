@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
 import { subQty, daysUntil, toneFor, subTone } from '../store/selectors';
 import { nf, lotLabel, expLabel } from '../utils/format';
@@ -55,6 +56,9 @@ export default function AdjustScreen() {
     state, pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, commitReturnCart, scrapLot, scrapFloorLot, go,
     goSubstockCardFor,
   } = useApp();
+  // After a drug is added to the return list / committed, the cursor returns to this search box for the next drug (see useRefocusSearch).
+  const adjSearchRef = useRef<HTMLDivElement>(null);
+  useRefocusSearch(adjSearchRef, !!state.adjMed);
   const meds = state.meds.filter((m) => m.active);
   const adjMed = state.adjMed ? meds.find((m) => m.id === state.adjMed) : null;
   // OPD/IPD ward tabs removed — one combined picker across the whole formulary.
@@ -291,6 +295,7 @@ export default function AdjustScreen() {
               <span aria-hidden="true">💊</span> เลือกยาที่จะคืน
             </div>
           )}
+          <div ref={adjSearchRef}>
           <SearchInput
             value={state.adjSearch}
             onChange={setAdjSearch}
@@ -298,6 +303,7 @@ export default function AdjustScreen() {
             style={{ marginBottom: 9 }}
             onEnter={options.length === 1 ? () => pickAdjMed(options[0].id) : undefined}
           />
+          </div>
 
           {options.length > 0 && (
             <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 158, overflowY: 'auto', marginBottom: 9 }}>
