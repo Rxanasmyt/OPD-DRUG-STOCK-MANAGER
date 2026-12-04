@@ -201,6 +201,13 @@ await page.locator('label:has-text("จำนวนที่คืน") input').
 await page.waitForTimeout(300); await scrollMain(380); await shot('11c-return-reasons');
 await page.getByRole('button', { name: 'ไม่ประสงค์รับยา' }).click(); await page.waitForTimeout(500);
 await scrollMain(760); await shot('11d-return-bar');
+// --- ตะกร้าคืนยา: เพิ่มรายการ แล้วกด "แก้ไข" เพื่อแก้ก่อนบันทึก (ถ่ายแล้วยกเลิก/ลบเพื่อไม่กระทบภาพถัดไป)
+await page.getByRole('button', { name: 'ทีละหลายตัว' }).click(); await page.waitForTimeout(300);
+await page.getByRole('button', { name: '+ เพิ่มลงตะกร้า' }).click(); await page.waitForTimeout(500);
+await page.getByRole('button', { name: /^แก้ไข / }).first().click(); await page.waitForTimeout(500);
+await page.evaluate(() => document.querySelector('[data-testid=return-edit-banner]')?.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300); await shot('11f-return-cart-edit');
+await page.getByRole('button', { name: 'ยกเลิกแก้ไข' }).click(); await page.waitForTimeout(300);
+await page.locator('[data-editing], div:has(> button:has-text("ลบ"))').getByRole('button', { name: 'ลบ' }).first().click().catch(() => {}); await page.waitForTimeout(300);
 await page.evaluate(() => document.querySelector('[data-testid=today-returns]')?.scrollIntoView({ block: 'start' }));
 await page.locator('[data-testid=today-returns] button:has-text("รายการคืนวันนี้")').click(); await page.waitForTimeout(500);
 await page.evaluate(() => document.querySelector('[data-testid=today-returns]')?.scrollIntoView({ block: 'start' }));

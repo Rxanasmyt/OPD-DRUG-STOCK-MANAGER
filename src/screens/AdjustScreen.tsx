@@ -53,7 +53,7 @@ const QTY_LABEL: Record<Exclude<AdjType, 'expired'>, string> = {
 
 export default function AdjustScreen() {
   const {
-    state, pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, commitReturnCart, scrapLot, scrapFloorLot, go,
+    state, pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, scrapLot, scrapFloorLot, go,
     goSubstockCardFor,
   } = useApp();
   // After a drug is added to the return list / committed, the cursor returns to this search box for the next drug (see useRefocusSearch).
@@ -72,6 +72,11 @@ export default function AdjustScreen() {
   // Local, not global AppContext state: purely a "which input is showing" UI toggle — picking any
   // preset chip switches it back off, same as it switching on is a plain click handler.
   const [customReasonOpen, setCustomReasonOpen] = useState(false);
+  // Loading a cart line into the form for editing: a reason typed by hand ("อื่นๆ") isn't one of the chips, so open the free-text box for it.
+  useEffect(() => {
+    if (state.returnCartEdit != null) setCustomReasonOpen(!RETURN_REASONS.includes(state.adjReason));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when an edit STARTS/changes line, not on every keystroke in the reason box
+  }, [state.returnCartEdit]);
 
   // Real-world request: "อยากให้เลือกคืนยาได้ทั้งแบบทีละตัวยา หรือทีละหลายๆตัวยา" — which
   // submit flow (direct commitSingleReturn vs queue-then-batch addToReturnCart/commitReturnCart)
@@ -270,7 +275,7 @@ export default function AdjustScreen() {
               </div>
               <div className="stagger">
                 {state.returnCart.map((it, i) => (
-                  <div key={i} style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 9, alignItems: 'flex-start' }}>
+                  <div key={i} data-editing={state.returnCartEdit === i ? '1' : undefined} style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 9, alignItems: 'flex-start', ...(state.returnCartEdit === i ? { background: 'var(--amber-bg)', boxShadow: 'inset 3px 0 0 var(--amber)' } : {}) }}>
                     <span style={{ marginTop: 5 }}><MedDot code={it.medCode} /></span>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontSize: 13.5, fontWeight: 600 }}>{it.medName}</div>
@@ -281,6 +286,15 @@ export default function AdjustScreen() {
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 20, padding: '2.5px 8px', flex: 'none', marginTop: 1, whiteSpace: 'nowrap' }}>
                       {nf(it.qty * it.unitPrice)} บาท
                     </span>
+                    <button
+                      type="button"
+                      aria-label={'แก้ไข ' + it.medName}
+                      aria-pressed={state.returnCartEdit === i}
+                      onClick={() => void editReturnCartItem(i)}
+                      style={{ border: 0, background: 'transparent', color: 'var(--green)', fontSize: 12.5, fontWeight: 600, flex: 'none', minHeight: 44, minWidth: 44 }}
+                    >
+                      แก้ไข
+                    </button>
                     <button onClick={() => removeReturnCartItem(i)} style={{ border: 0, background: 'transparent', color: 'var(--red)', fontSize: 12.5, flex: 'none', minHeight: 44, minWidth: 44 }}>ลบ</button>
                   </div>
                 ))}
@@ -290,6 +304,12 @@ export default function AdjustScreen() {
 
           {(state.adjType !== 'return' || !!state.adjHn.trim()) && (
           <>
+          {state.adjType === 'return' && state.returnCartEdit != null && (
+            <div role="status" data-testid="return-edit-banner" style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--amber-bg)', border: '1px solid var(--amber)', color: 'var(--amber-ink)', borderRadius: 10, padding: '8px 10px', fontSize: 12.5, fontWeight: 600, marginBottom: 9 }}>
+              <span style={{ flex: 1 }}>✏️ กำลังแก้ไขรายการที่ {state.returnCartEdit + 1} ในตะกร้า — แก้แล้วกด “บันทึกการแก้ไข”</span>
+              <button type="button" onClick={() => { setCustomReasonOpen(false); cancelReturnCartEdit(); }} style={{ border: '1px solid var(--amber)', background: 'transparent', color: 'inherit', borderRadius: 8, padding: '6px 10px', fontSize: 12, fontWeight: 700, minHeight: 36 }}>ยกเลิกแก้ไข</button>
+            </div>
+          )}
           {state.adjType === 'return' && !adjMed && (
             <div className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
               <span aria-hidden="true">💊</span> เลือกยาที่จะคืน
@@ -428,7 +448,8 @@ export default function AdjustScreen() {
           {state.adjType === 'return' && !!state.adjHn.trim() && (!!adjMed || state.returnCart.length > 0) && (() => {
             // Sticky save bar: always visible while entering a return (count + มูลค่า + the buttons), so the phone keyboard /
             // long reason list never hides the one action that matters.
-            const single = returnMode === 'single';
+            const editing = state.returnCartEdit != null;
+            const single = returnMode === 'single' && !editing;
             const canAdd = !!adjMed && !!state.adjReason && !!state.adjQty;
             const pendingValue = adjMed && state.adjQty ? (parseInt(state.adjQty, 10) || 0) * adjMed.price : 0;
             return (
@@ -445,11 +466,11 @@ export default function AdjustScreen() {
                       disabled={!canAdd || (single && !!state.busy['returnSingle'])}
                       className={single ? 'btn-primary rt-bar-main' : 'rt-bar-main rt-bar-alt'}
                     >
-                      {single ? (state.busy['returnSingle'] ? 'กำลังบันทึก…' : 'บันทึกรับคืน') : '+ เพิ่มลงตะกร้า'}
+                      {single ? (state.busy['returnSingle'] ? 'กำลังบันทึก…' : 'บันทึกรับคืน') : editing ? '✓ บันทึกการแก้ไข' : '+ เพิ่มลงตะกร้า'}
                     </button>
                   )}
                   {state.returnCart.length > 0 && (
-                    <button type="button" onClick={commitReturnCart} disabled={!state.adjHn.trim() || !!state.busy['returnCart']} className="btn-primary rt-bar-main">
+                    <button type="button" onClick={commitReturnCart} disabled={!state.adjHn.trim() || !!state.busy['returnCart'] || editing} className="btn-primary rt-bar-main">
                       {state.busy['returnCart'] ? 'กำลังบันทึก…' : 'บันทึกรับคืนทั้งหมด (' + state.returnCart.length + ' รายการ)'}
                     </button>
                   )}
