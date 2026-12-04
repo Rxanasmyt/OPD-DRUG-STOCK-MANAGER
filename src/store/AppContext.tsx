@@ -368,7 +368,7 @@ function freshState(): AppState {
     recvNo: genDefaultRecvNo(), recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
     pendingReceives: [],
 
-    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], todayReturns: [], lastReconcileFetched: null,
+    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, todayReturns: [], lastReconcileFetched: null,
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
@@ -565,6 +565,9 @@ export interface AppCtx {
   commitSingleReturn: () => void;
   addToReturnCart: () => Promise<void>;
   removeReturnCartItem: (i: number) => void;
+  /** Loads cart line `i` back into the return form to edit it (qty / reason / note / drug); saved with addToReturnCart (replaces the line in place). */
+  editReturnCartItem: (i: number) => Promise<void>;
+  cancelReturnCartEdit: () => void;
   commitReturnCart: () => void;
   /** Cancels one of the caller's recent stock COUNTS (floor: lossless; substock: only when the count had ADDED stock). Appends a reversal tx — nothing is edited or deleted. */
   reverseCount: (tx: import('../types').Tx) => Promise<void>;
@@ -2020,7 +2023,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       search: '', filter: 'low', wardFilter: 'all',
       wmFromSearch: '', wmFromMed: null, wmToSearch: '', wmToMed: null, wmQty: '', wmReason: '',
       recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], todayReturns: [], lastReconcileFetched: null,
+      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, todayReturns: [], lastReconcileFetched: null,
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
@@ -3355,7 +3358,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // is still selected) used to wipe out adjMed/adjReason too, even though nothing about the
   // workflow actually changed — only switching to a genuinely DIFFERENT type needs to clear
   // those, since the reason list and qty-field meaning differ by type.
-  const pickAdjType = useCallback((t: AdjType) => patch((st) => (t === st.adjType ? {} : { adjType: t, adjMed: null, adjReason: '', adjHn: '' })), [patch]);
+  const pickAdjType = useCallback((t: AdjType) => patch((st) => (t === st.adjType ? {} : { adjType: t, adjMed: null, adjReason: '', adjHn: '', returnCartEdit: null })), [patch]);
   // Editing the search box after a med is already picked needs to re-open the dropdown, or
   // there's no way to fix a wrong selection short of switching the adjustment type away and
   // back — this used to just patch adjSearch with nothing clearing adjMed, so options (which
@@ -3690,17 +3693,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       + m.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
     ))) return;
     const dupToday = returnedTodayFor(state.adjHn.trim(), m.id);
-    const dupInCart = state.returnCart.some((it) => it.medId === m.id);
+    const editIdx = state.returnCartEdit != null && state.returnCartEdit < state.returnCart.length ? state.returnCartEdit : null;
+    const dupInCart = state.returnCart.some((it, j) => it.medId === m.id && j !== editIdx);
     if ((dupToday || dupInCart) && !(await confirmAsync(
       dupInCart ? m.name + ' อยู่ในตะกร้าคืนยาของ HN นี้แล้ว — เพิ่มซ้ำอีกรายการใช่ไหม?'
         : 'HN ' + state.adjHn.trim() + ' เพิ่งคืน ' + m.name + ' ไปแล้ววันนี้ (' + nf(dupToday!.qty) + ' ' + m.unit + ') — คืนซ้ำอีกครั้งใช่ไหม?\n(ถ้าเป็นการกดซ้ำ ให้ยกเลิกรายการที่ซ้ำจากรายการคืนวันนี้)'
     ))) return;
     const item: ReturnCartItem = { medId: m.id, medName: m.name, medCode: m.code, unit: m.unit, qty: q, reason: state.adjReason, note: state.adjNote || '—', category: categoryOf(m), unitPrice: m.price };
-    patch((st) => ({ returnCart: [...st.returnCart, item], adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '' }));
+    // Editing a line: replace it where it was (keeps the cart order the person is used to) instead of appending a duplicate.
+    patch((st) => ({
+      returnCart: editIdx != null ? st.returnCart.map((it, j) => (j === editIdx ? item : it)) : [...st.returnCart, item],
+      returnCartEdit: null, adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '',
+    }));
     hapticSuccess();
-  }, [state.meds, state.adjMed, state.adjQty, state.adjReason, state.adjNote, state.adjHn, state.returnCart, toast, patch, confirmAsync, returnedTodayFor]);
+  }, [state.meds, state.adjMed, state.adjQty, state.adjReason, state.adjNote, state.adjHn, state.returnCart, state.returnCartEdit, toast, patch, confirmAsync, returnedTodayFor]);
 
-  const removeReturnCartItem = useCallback((i: number) => patch((st) => ({ returnCart: st.returnCart.filter((_, j) => j !== i) })), [patch]);
+  const removeReturnCartItem = useCallback((i: number) => patch((st) => {
+    const e = st.returnCartEdit;
+    const base = { returnCart: st.returnCart.filter((_, j) => j !== i) };
+    if (e == null) return base;
+    // Removing the line being edited abandons the edit (form cleared); removing one above it shifts the edit index down.
+    if (e === i) return { ...base, returnCartEdit: null, adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '' };
+    return { ...base, returnCartEdit: i < e ? e - 1 : e };
+  }), [patch]);
+
+  const editReturnCartItem = useCallback(async (i: number) => {
+    const it = state.returnCart[i];
+    if (!it) return;
+    if (!state.meds.find((x) => x.id === it.medId)) { toast('ยานี้ถูกลบออกจากระบบแล้ว — แก้ไขไม่ได้ ให้ลบรายการนี้แล้วเพิ่มใหม่'); return; }
+    // A half-filled form (a different drug typed but not yet added) would be overwritten — ask first.
+    if (state.returnCartEdit == null && state.adjMed && (state.adjQty || state.adjReason) && !(await confirmAsync('ข้อมูลที่กรอกค้างอยู่ในฟอร์มจะถูกแทนที่ด้วยรายการที่เลือกแก้ไข — ดำเนินการต่อ?'))) return;
+    patch({ adjMed: it.medId as MedId, adjSearch: it.medName, adjQty: String(it.qty), adjReason: it.reason, adjNote: it.note === '—' ? '' : it.note, returnCartEdit: i });
+  }, [state.returnCart, state.meds, state.returnCartEdit, state.adjMed, state.adjQty, state.adjReason, patch, toast, confirmAsync]);
+
+  const cancelReturnCartEdit = useCallback(() => patch({ returnCartEdit: null, adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '' }), [patch]);
 
   // One transaction for the WHOLE batch (one item or many — the caller decides), not a loop of
   // separate commitAdjust-style calls — a dropped connection partway through a loop would leave
@@ -3798,6 +3824,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const items = state.returnCart;
     if (!items.length) return;
     if (!state.adjHn.trim()) { toast('ต้องกรอก HN ผู้ป่วยสำหรับการคืนยา'); return; }
+    // A line is loaded in the form for editing: saving the whole cart now would silently keep its OLD values.
+    if (state.returnCartEdit != null) { toast('กำลังแก้ไขรายการในตะกร้าอยู่ — กด “บันทึกการแก้ไข” หรือ “ยกเลิกแก้ไข” ก่อน'); return; }
     // Bug fix (data integrity): same class of gap commitReceive's own missingMed check closes —
     // the cart is purely local state, never reflected in Firestore until this commit, so nothing
     // stops a med in it from being deleted (another device, another tab) in the gap between
@@ -3808,7 +3836,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await writeReturnBatch(items, hn);
       void refreshTodayReturns();
-      patch({ returnCart: [], adjHn: '' });
+      patch({ returnCart: [], returnCartEdit: null, adjHn: '' });
       hapticSuccess();
       toast('บันทึกรับคืนแล้ว · HN ' + hn + ' · ' + items.length + ' รายการ');
     } catch (e) {
@@ -3819,7 +3847,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // already got this session.
       toastErr(e, 'บันทึกไม่สำเร็จ (รายการ: ' + items.map((i) => i.medName).join(', ') + ') ลองใหม่อีกครั้ง');
     }
-  }), [state.returnCart, state.adjHn, state.meds, writeReturnBatch, toast, toastErr, patch, guardOnce, refreshTodayReturns]);
+  }), [state.returnCart, state.returnCartEdit, state.adjHn, state.meds, writeReturnBatch, toast, toastErr, patch, guardOnce, refreshTodayReturns]);
 
   const scrapLot = useCallback(guardOnce('scrapLot', async (lotId: LotId) => {
     const l = state.lots.find((x) => x.id === lotId);
@@ -7999,7 +8027,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
     setWmFromSearch, pickWmFromMed, setWmToSearch, pickWmToMed, setWmQty, setWmReason, commitWardMove,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
