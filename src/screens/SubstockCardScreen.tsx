@@ -453,7 +453,7 @@ export default function SubstockCardScreen() {
                   // auto-zoom-on-focus as a text input — tapping this year picker zoomed the
                   // whole page in. Padding trimmed slightly to keep the pill's proportions
                   // close to before now that the text itself is bigger.
-                  style={{ border: '1px solid rgba(42,31,10,.35)', background: 'rgba(255,255,255,.6)', color: '#2a1f0a', padding: '4px 6px', borderRadius: 8, fontSize: 16, fontWeight: 700 }}
+                  style={{ border: '1px solid rgba(42,31,10,.35)', background: 'rgba(255,255,255,.6)', color: '#2a1f0a', padding: '4px 6px', borderRadius: 8, fontSize: 16, fontWeight: 700, maxWidth: 116, minWidth: 0 }}
                 >
                   {years.length === 0 && <option value={fiscalYear()}>ปีงบประมาณ {fiscalYear()}</option>}
                   {years.map((y) => <option key={y} value={y}>ปีงบ {y}</option>)}
@@ -462,68 +462,17 @@ export default function SubstockCardScreen() {
                 <button onClick={() => { setMedId(null); setSearch(''); setRows(null); }} style={{ border: '1px solid rgba(42,31,10,.35)', background: 'rgba(255,255,255,.4)', color: '#2a1f0a', padding: '5px 10px', borderRadius: 8, fontSize: 11.5, fontWeight: 600 }}>เปลี่ยนยา</button>
               </div>
             </div>
-            {/* Jump straight to the next job for THIS drug — no searching for it again on another screen. */}
-            <div data-testid="card-actions" style={{ display: 'flex', gap: 7, flexWrap: 'wrap', padding: '10px 12px', background: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-soft)' }}>
-              {([
-                ['🔢 นับหน้างาน', () => goCountFor(med.id), true],
-                ['📦 นับ substock', () => goCountFor(med.id, 'sub'), usesSubstock(med)],
-                ['🔄 เติมหน้างาน', () => { setAppSearch(med.name); go('transfer'); }, usesSubstock(med)],
-                ['📦 รับเข้า', () => goReceiveFor(med.id), true],
-                ['⚖️ ปรับยอด/คืนยา', () => { pickAdjType('adjust'); pickAdjMed(med.id); go('adjust'); }, true],
-              ] as const).filter(([, , show]) => show).map(([label, fn]) => (
-                <button key={label} type="button" onClick={fn} className="btn-outline press-spring" style={{ padding: '8px 12px', borderRadius: 10, fontSize: 12.5, fontWeight: 700, minHeight: 40, border: '1px solid var(--green)', color: 'var(--green)', background: 'var(--bg-card)' }}>{label}</button>
-              ))}
-            </div>
-            {/* Real-world request: "ยาหน้างาน ไม่มีประวัติว่าแต่ละวันถูกตัดยอดไปเท่าไร คงเหลือ
-                เท่าไร" — a med with a substock stage used to only ever show its substock
-                ledger here, with no way to also see the SAME picture for its หน้างาน side
-                (daily deduction/balance, รับจาก substock, ปรับยอด, ฯลฯ) — fetchFloorLedger
-                already computed this correctly, it just was never wired up for one. Only
-                rendered when there's actually a second side to switch to (canToggle). */}
-            {canToggle && (
-              <div style={{ display: 'flex', gap: 6, padding: '8px 14px', background: 'var(--amber-bg)', borderTop: '1px solid var(--amber-border)' }}>
-                <button
-                  onClick={() => switchSide('sub')}
-                  className="press-spring"
-                  style={{ flex: 1, border: '1px solid ' + (hasSub ? 'var(--amber-ink)' : 'rgba(42,31,10,.3)'), background: hasSub ? 'rgba(255,255,255,.6)' : 'transparent', color: '#2a1f0a', fontWeight: hasSub ? 800 : 600, padding: '7px 10px', borderRadius: 9, fontSize: 12.5 }}
-                >
-                  substock
-                </button>
-                <button
-                  onClick={() => switchSide('floor')}
-                  className="press-spring"
-                  style={{ flex: 1, border: '1px solid ' + (!hasSub ? 'var(--amber-ink)' : 'rgba(42,31,10,.3)'), background: !hasSub ? 'rgba(255,255,255,.6)' : 'transparent', color: '#2a1f0a', fontWeight: !hasSub ? 800 : 600, padding: '7px 10px', borderRadius: 9, fontSize: 12.5 }}
-                >
-                  หน้างาน
-                </button>
+            {/* Who this card is for — one compact block (name · badges · code · unit · par) instead of a boxed 4-cell form: the live balance
+                right below is the thing people open this screen for, so nothing bulky sits above it. */}
+            <div data-testid="card-identity" style={{ background: 'var(--amber-bg)', padding: '11px 14px', borderBottom: '1px solid var(--amber-border)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 15, fontWeight: 800 }}>
+                <MedDot code={med.code} size={9} />{med.name} <WardBadge med={med} size="md" /><UsageRateBadge m={med} />
               </div>
-            )}
-            {/* Bug fix (Firestore quota incident — see AppContext.tsx's LEDGER_RECENT_DAYS
-                comment): the card now loads only ~13 months of history by default, not this
-                med's entire past — this row makes that scope visible and offers the explicit
-                opt-in to see further back (also the only thing that re-enables the มียอดไม่ตรง
-                mismatch check below, since that needs the full history to mean anything). */}
-            {ledgerMode === 'recent' && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 14px', background: 'var(--amber-bg)', borderTop: '1px solid var(--amber-border)' }}>
-                <span style={{ fontSize: 11.5, color: '#6b4e0a' }}>แสดงประวัติย้อนหลัง ~13 เดือนล่าสุด</span>
-                <button
-                  onClick={loadFullHistory}
-                  disabled={loading}
-                  className="press-spring"
-                  style={{ border: '1px solid rgba(42,31,10,.3)', background: 'rgba(255,255,255,.5)', color: '#2a1f0a', padding: '4px 9px', borderRadius: 8, fontSize: 11.5, fontWeight: 700, opacity: loading ? 0.6 : 1 }}
-                >
-                  โหลดประวัติทั้งหมด
-                </button>
+              <div className="muted" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 12, marginTop: 4 }}>
+                <span>{med.code}</span>
+                <span>หน่วย {med.unit}</span>
+                <span style={{ color: hasSub ? PAR_LABEL_COLOR.sub : PAR_LABEL_COLOR.max, fontWeight: 700 }}>{hasSub ? 'par substock' : 'par หน้างาน (Max)'} {nf(hasSub ? med.parSub : med.parFloor)} {med.unit}</span>
               </div>
-            )}
-            <div style={{ background: 'var(--amber-bg)', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
-              {/* Bug fix (real-device report, mobile overlap): a marginLeft:auto badge in a
-                  non-wrapping flex span can overflow past the card's own edge on a narrow phone
-                  for a long drug name — flexWrap lets it drop to its own line instead. */}
-              <Field label="ชื่อยา" full><span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}><MedDot code={med.code} size={9} />{med.name} <WardBadge med={med} size="md" /><UsageRateBadge m={med} /></span></Field>
-              <Field label="รหัสยา">{med.code}</Field>
-              <Field label="หน่วยนับ" noBorderRight>{med.unit}</Field>
-              <Field label={hasSub ? 'par substock' : 'par หน้างาน (Max)'} noBorder><span style={{ color: hasSub ? PAR_LABEL_COLOR.sub : PAR_LABEL_COLOR.max, fontWeight: 700 }}>{nf(hasSub ? med.parSub : med.parFloor)} {med.unit}</span></Field>
             </div>
             <div style={{ padding: '12px 14px', background: 'var(--bg-card)', display: 'flex', gap: 10 }}>
               {/* The one number everyone actually walks up to this screen for — sized to read
@@ -585,6 +534,60 @@ export default function SubstockCardScreen() {
                 {yearTotals.counted !== 0 && <SummaryTile label="ปรับยอดจากนับสต็อก" value={yearTotals.counted} unit={med.unit} color={yearTotals.counted > 0 ? 'var(--green)' : 'var(--red)'} />}
               </div>
             )}
+            {/* Real-world request: "ยาหน้างาน ไม่มีประวัติว่าแต่ละวันถูกตัดยอดไปเท่าไร คงเหลือ
+                เท่าไร" — a med with a substock stage used to only ever show its substock
+                ledger here, with no way to also see the SAME picture for its หน้างาน side
+                (daily deduction/balance, รับจาก substock, ปรับยอด, ฯลฯ) — fetchFloorLedger
+                already computed this correctly, it just was never wired up for one. Only
+                rendered when there's actually a second side to switch to (canToggle). */}
+            {canToggle && (
+              <div style={{ display: 'flex', gap: 6, padding: '8px 14px', background: 'var(--amber-bg)', borderTop: '1px solid var(--amber-border)' }}>
+                <button
+                  onClick={() => switchSide('sub')}
+                  className="press-spring"
+                  style={{ flex: 1, border: '1px solid ' + (hasSub ? 'var(--amber-ink)' : 'rgba(42,31,10,.3)'), background: hasSub ? 'rgba(255,255,255,.6)' : 'transparent', color: '#2a1f0a', fontWeight: hasSub ? 800 : 600, padding: '7px 10px', borderRadius: 9, fontSize: 12.5 }}
+                >
+                  substock
+                </button>
+                <button
+                  onClick={() => switchSide('floor')}
+                  className="press-spring"
+                  style={{ flex: 1, border: '1px solid ' + (!hasSub ? 'var(--amber-ink)' : 'rgba(42,31,10,.3)'), background: !hasSub ? 'rgba(255,255,255,.6)' : 'transparent', color: '#2a1f0a', fontWeight: !hasSub ? 800 : 600, padding: '7px 10px', borderRadius: 9, fontSize: 12.5 }}
+                >
+                  หน้างาน
+                </button>
+              </div>
+            )}
+            {/* Bug fix (Firestore quota incident — see AppContext.tsx's LEDGER_RECENT_DAYS
+                comment): the card now loads only ~13 months of history by default, not this
+                med's entire past — this row makes that scope visible and offers the explicit
+                opt-in to see further back (also the only thing that re-enables the มียอดไม่ตรง
+                mismatch check below, since that needs the full history to mean anything). */}
+            {ledgerMode === 'recent' && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 14px', background: 'var(--amber-bg)', borderTop: '1px solid var(--amber-border)' }}>
+                <span style={{ fontSize: 11.5, color: '#6b4e0a' }}>แสดงประวัติย้อนหลัง ~13 เดือนล่าสุด</span>
+                <button
+                  onClick={loadFullHistory}
+                  disabled={loading}
+                  className="press-spring"
+                  style={{ border: '1px solid rgba(42,31,10,.3)', background: 'rgba(255,255,255,.5)', color: '#2a1f0a', padding: '4px 9px', borderRadius: 8, fontSize: 11.5, fontWeight: 700, opacity: loading ? 0.6 : 1 }}
+                >
+                  โหลดประวัติทั้งหมด
+                </button>
+              </div>
+            )}
+            {/* Jump straight to the next job for THIS drug — no searching for it again on another screen. */}
+            <div data-testid="card-actions" className="card-actions-row" style={{ display: 'flex', gap: 7, flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', padding: '10px 12px', background: 'var(--bg-subtle)', borderTop: '1px solid var(--border-soft)', borderBottom: '1px solid var(--border-soft)' }}>
+              {([
+                ['🔢 นับหน้างาน', () => goCountFor(med.id), true],
+                ['📦 นับ substock', () => goCountFor(med.id, 'sub'), usesSubstock(med)],
+                ['🔄 เติมหน้างาน', () => { setAppSearch(med.name); go('transfer'); }, usesSubstock(med)],
+                ['📦 รับเข้า', () => goReceiveFor(med.id), true],
+                ['⚖️ ปรับยอด/คืนยา', () => { pickAdjType('adjust'); pickAdjMed(med.id); go('adjust'); }, true],
+              ] as const).filter(([, , show]) => show).map(([label, fn]) => (
+                <button key={label} type="button" onClick={fn} className="btn-outline press-spring" style={{ flex: 'none', whiteSpace: 'nowrap', padding: '8px 12px', borderRadius: 10, fontSize: 12.5, fontWeight: 700, minHeight: 40, border: '1px solid var(--green)', color: 'var(--green)', background: 'var(--bg-card)' }}>{label}</button>
+              ))}
+            </div>
             {mismatch && (
               <div style={{ fontSize: 11, color: 'var(--amber-ink)', background: 'var(--amber-bg)', padding: '9px 14px', lineHeight: 1.5, borderTop: '1px solid var(--amber-border)', display: 'flex', alignItems: 'flex-end', gap: 10 }}>
                 <span style={{ flex: 1 }}>
@@ -838,22 +841,6 @@ function BalanceTrendChart({ rows, unit, tone, periodLabel }: { rows: LedgerRow[
           </svg>
         )}
       </div>
-    </div>
-  );
-}
-
-/** One labeled cell in the header's field grid — mirrors the paper card's ruled ชื่อยา/รหัส/
- * หน่วยนับ boxes: a small caption above the value, boxed in on the right/bottom by default. */
-function Field({ label, children, full, noBorder, noBorderRight }: { label: string; children: ReactNode; full?: boolean; noBorder?: boolean; noBorderRight?: boolean }) {
-  return (
-    <div style={{
-      gridColumn: full ? '1 / -1' : undefined,
-      padding: '7px 14px',
-      borderBottom: noBorder ? 0 : '1px solid var(--amber-border)',
-      borderRight: full || noBorderRight || noBorder ? 0 : '1px solid var(--amber-border)',
-    }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', opacity: 0.75 }}>{label}</div>
-      <div style={{ fontSize: 13, fontWeight: 600, marginTop: 1 }}>{children}</div>
     </div>
   );
 }
