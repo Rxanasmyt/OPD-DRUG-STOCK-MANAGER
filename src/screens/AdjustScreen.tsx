@@ -47,7 +47,7 @@ const REASONS: Record<AdjType, string[]> = {
 // so this entry was dead and risked masking a real future typo the same way an unused import would.
 const QTY_LABEL: Record<Exclude<AdjType, 'expired'>, string> = {
   adjust: 'ส่วนต่างที่จะลบออกจากยอดระบบ',
-  return: 'จำนวนที่คืน (จะเพิ่มเข้ายอด)',
+  return: 'จำนวนที่คืน (เพิ่มเข้ายอดหน้างาน)',
   damaged: 'จำนวนที่เสีย/ชำรุด (จะลบออกจากยอด)',
 };
 
@@ -112,6 +112,15 @@ export default function AdjustScreen() {
   // even though every item already carries its own unitPrice (captured at add-time — see
   // ReturnCartItem's own doc comment, types.ts). Reinforces the "ประหยัดมูลค่า" framing this
   // whole feature exists for, right at the point of entry instead of only in a report tab.
+  // The reasons this shift has actually used most (today's saved returns + what is in the cart now), at most 4: a pharmacist returning
+  // many drugs gives the same few reasons again and again, so they get a one-tap row above the 15-chip list.
+  const quickReasons = (() => {
+    const count = new Map<string, number>();
+    for (const r of [...state.todayReturns.map((x) => x.reason), ...state.returnCart.map((x) => x.reason)]) {
+      if (RETURN_REASONS.includes(r)) count.set(r, (count.get(r) ?? 0) + 1);
+    }
+    return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([r]) => r);
+  })();
   const cartTotalValue = state.returnCart.reduce((s, it) => s + it.qty * it.unitPrice, 0);
   // UI polish ("animation css"): same scale-pop-on-real-change pattern Qty.tsx already uses for
   // a live stock figure — never on first mount, only on an actual value change — so adding/
@@ -371,6 +380,17 @@ export default function AdjustScreen() {
               <div className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
                 {state.adjType === 'return' && <span aria-hidden="true">📝</span>} เหตุผล (บังคับ)
               </div>
+              {state.adjType === 'return' && quickReasons.length > 0 && (
+                <div data-testid="quick-reasons" role="group" aria-label="เหตุผลที่ใช้บ่อยวันนี้" style={{ marginBottom: 10 }}>
+                  <div className="rt-rg-h"><span aria-hidden="true">⚡</span> ใช้บ่อยวันนี้ — แตะเลือกได้เลย</div>
+                  <div className="rt-rg-chips">
+                    {quickReasons.map((r) => {
+                      const active = !customReasonOpen && state.adjReason === r;
+                      return <button key={'q-' + r} type="button" aria-label={'ใช้บ่อย: ' + r} onClick={() => { setCustomReasonOpen(false); setAdjReason(r); }} className="rt-chip" data-active={active ? '1' : '0'}>{r}</button>;
+                    })}
+                  </div>
+                </div>
+              )}
               {state.adjType === 'return' ? (
                 <div className="rt-reasons" role="group" aria-label="เหตุผลการคืนยา">
                   {RETURN_REASON_GROUPS.map((g) => (

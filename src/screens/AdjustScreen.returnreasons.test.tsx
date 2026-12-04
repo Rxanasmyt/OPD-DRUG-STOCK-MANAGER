@@ -59,7 +59,7 @@ describe('AdjustScreen — คืนยา reason chips regression', () => {
     // −/input/+ as a group (all three are "labelable" HTML elements), so getByLabelText alone
     // could grab a button instead of the actual input — narrow to the one real textbox inside
     // that specific label.
-    const qtyLabel = screen.getByText('จำนวนที่คืน (จะเพิ่มเข้ายอด) (เม็ด)').closest('label') as HTMLElement;
+    const qtyLabel = screen.getByText('จำนวนที่คืน (เพิ่มเข้ายอดหน้างาน) (เม็ด)').closest('label') as HTMLElement;
     await user.type(within(qtyLabel).getByRole('textbox'), '5');
     await waitFor(() => expect(screen.getByRole('button', { name: 'บันทึกรับคืน' })).not.toBeDisabled());
   });
