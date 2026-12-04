@@ -226,6 +226,8 @@ export default function AdjustScreen() {
                   onBlur={() => { if (state.adjHn.trim()) setHnEditing(false); }}
                   placeholder="เช่น 1234567"
                   inputMode="numeric"
+                  autoComplete="off"
+                  enterKeyHint="done"
                   className="rt-hn-input"
                   style={{ width: '100%', border: '1px solid var(--border)', background: 'var(--bg-card)', borderRadius: 10, padding: '11px 12px', fontSize: 16, minHeight: 44 }}
                 />
