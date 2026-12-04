@@ -118,10 +118,19 @@ export function NumberStepper({ value, onChange, unit, step, min = 0, max, input
       <input
         value={boxLabel ?? value}
         aria-label={'จำนวน' + (unit ? ' (' + unit + ')' : '')}
-        onFocus={() => setFocused(true)}
+        onFocus={(e) => {
+          setFocused(true);
+          // Select the existing number so the next keypress REPLACES it — otherwise tapping a field that already shows "10" and typing "5"
+          // gave "105" and the user had to delete first (the single most repeated action on the count/receive/adjust screens). Deferred one
+          // tick: a boxed field swaps its "1x60" label for the plain digits on focus, and select() must run on the final text.
+          const el = e.currentTarget;
+          window.setTimeout(() => { if (document.activeElement === el) el.select(); }, 0);
+        }}
         onBlur={() => setFocused(false)}
         onChange={(e) => onChange(e.target.value)}
         inputMode="numeric"
+        enterKeyHint="done"
+        autoComplete="off"
         style={{ flex: 1, minWidth: 0, textAlign: 'center', border: '1px solid var(--border)', borderRadius: 10, padding: 12, fontSize: boxed ? 15 : 17, fontWeight: 600, minHeight: 48, ...inputStyle }}
       />
       <button

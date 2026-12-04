@@ -34,6 +34,9 @@ export function SearchInput({
         onKeyDown={onEnter ? (e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } } : undefined}
         placeholder={placeholder}
         autoFocus={autoFocus}
+        // Drug names are not dictionary words: phone autocorrect/auto-capitalise/predictive text rewrites "amlodipine" or splits Thai brand
+        // names and a red spell-check squiggle appears under every result. Enter key shows "search" instead of a generic return arrow.
+        autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search"
         style={{
           width: '100%', border: '1px solid var(--border)', background: 'var(--bg-card)', borderRadius: 10,
           // Bug fix (mobile fit): iOS Safari auto-zooms the whole page in on focus for any text
