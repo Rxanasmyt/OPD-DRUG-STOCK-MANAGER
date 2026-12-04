@@ -1,5 +1,6 @@
 import RecentMoves from './RecentMoves';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
+import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
 import { usesSubstock, needsWarehouseRequest, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
@@ -46,6 +47,9 @@ export default function ReceiveScreen() {
     removeRecvItem, commitReceive, approvePendingReceive, rejectPendingReceive, openScanSearch,
     printWarehouseRequestList, printWarehouseRequestByCategory, promptAsync, goSubstockCardFor,
   } = useApp();
+  // Receiving a delivery is a run of drugs: cursor goes back to the search box when a drug is added / its sheet closes (see useRefocusSearch).
+  const searchRowRef = useRef<HTMLDivElement>(null);
+  useRefocusSearch(searchRowRef, !!state.recvMed);
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — every med
   // row on this screen used to be action-only (pick it to receive / remove it / approve/reject
   // it), with zero way to peek at that drug's real substock history BEFORE committing to a
@@ -255,7 +259,7 @@ export default function ReceiveScreen() {
       <div className="card" style={{ padding: 12, marginBottom: 12 }}>
         <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 2 }}>เพิ่มรายการ</div>
         <div className="muted" style={{ fontSize: 11.5, marginBottom: 9 }}>สแกน QR ที่ติดหน้ายาใน substock เพื่อระบุตัวยาอัตโนมัติ หรือค้นหาด้วยชื่อ</div>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+        <div ref={searchRowRef} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
           <SearchInput
             value={state.recvSearch}
             onChange={setRecvSearch}
