@@ -22,6 +22,7 @@ import { fetchDrugReturnsByDateRange, newDrugReturnRef } from './repositories/re
 import { assessCount, assessTransfer, assessReceive, describeFindings, summarizeFlagged, type Finding } from '../utils/entryGuard';
 import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds } from '../utils/moveUndo';
 import { refillIntervalShares } from '../utils/refillIntervals';
+import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 import { REVERSAL_PREFIX, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
 import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef } from './repositories/pendingReceivesRepo';
 import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
@@ -3457,7 +3458,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // closed-union TxType) was AdjustScreen.tsx's render condition gating which button calls
     // this at all, a cross-file invariant non-null assertions don't actually check at runtime.
     if (!m || !q || !state.adjReason || !state.adjType) { toast('ต้องเลือกยา จำนวน และเหตุผลให้ครบ'); return; }
-    const t = state.adjType;
+    // reasons that are corrections / internal use, not breakage, are filed as 'adjust' (see utils/adjustReasons.ts)
+    const t = state.adjType === 'damaged' && ADJUST_STYLE_REASONS.includes(state.adjReason) ? 'adjust' : state.adjType;
     // Bug fix (typo safety net, found auditing "หน้างานจริง" use): every other manually-typed-
     // quantity floor-deducting action (commitCount/commitAllCounts/commitAllSubCounts, addRecv)
     // flags a quantity implausible relative to the med's own par level before committing —

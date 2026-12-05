@@ -42,16 +42,23 @@ async function setup() {
   fireCollection('meds', [MED]);
   // adjType starts null (no type picked yet) — the whole form, including the search box, is
   // gated on having one, same as a real user tapping "ปรับยอด" first.
-  await user.click(await screen.findByRole('button', { name: /^ปรับยอด/ }));
+  await user.click(await screen.findByRole('button', { name: /^ยาเสีย/ }));
   await pickMed(user);
   return user;
 }
 
 describe('AdjustScreen — ปรับยอด delta-vs-absolute warning', () => {
-  it('shows the delta warning and the delta-worded label for "ปรับยอด" (default type)', async () => {
+  it('"ปรับยอด" is no longer a tile; ยาเสีย / ตัดออก shows the delta-worded label and offers the absolute-count page instead of the old amber warning', async () => {
     await setup();
-    expect(screen.getByText(/ช่องนี้คือ/)).toBeInTheDocument();
-    expect(screen.getByText(/ส่วนต่างที่จะลบออกจากยอดระบบ/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^ปรับยอด/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/ช่องนี้คือ/)).not.toBeInTheDocument();
+    expect(screen.getByText(/จำนวนที่ตัดออก/)).toBeInTheDocument();
+    expect(screen.getByTestId('count-hint')).toHaveTextContent('ทั้งเพิ่มและลด');
+  });
+  it('keeps the two removal-only reasons (เบิกใช้ในหน่วยงาน / บันทึกจ่ายผิดรายการ) under ยาเสีย / ตัดออก', async () => {
+    await setup();
+    expect(screen.getByRole('button', { name: 'เบิกใช้ในหน่วยงาน' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'บันทึกจ่ายผิดรายการ' })).toBeInTheDocument();
   });
 
   it('hides the delta warning and shows the addition-worded label for "คืนยา"', async () => {
@@ -65,8 +72,8 @@ describe('AdjustScreen — ปรับยอด delta-vs-absolute warning', () 
     expect(screen.getByText(/จำนวนที่คืน \(เพิ่มเข้ายอดหน้างาน\)/)).toBeInTheDocument();
   });
 
-  it('the warning box links to the นับสต็อก screen for entering an absolute count', async () => {
+  it('the hint links to the นับสต็อก screen for entering an absolute count', async () => {
     await setup();
-    expect(screen.getByRole('button', { name: /หน้า "นับสต็อก" แทน/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /หน้า "นับสต็อก"/ })).toBeInTheDocument();
   });
 });

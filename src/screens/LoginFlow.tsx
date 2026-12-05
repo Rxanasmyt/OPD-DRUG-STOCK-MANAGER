@@ -47,7 +47,7 @@ export default function LoginFlow({ onOpen }: { onOpen: (section: string) => voi
       </div>
       <button type="button" className="lf-return" data-testid="flow-return" onClick={() => onOpen('adjust')}>
         <span aria-hidden="true">↩️</span>
-        <span className="lf-return-txt"><b>ยาที่ผู้ป่วยคืน</b> กลับเข้าชั้นวาง — เวรบ่าย ลงใน <b>เพิ่มเติม → ปรับยอด / คืนยา</b></span>
+        <span className="lf-return-txt"><b>ยาที่ผู้ป่วยคืน</b> กลับเข้าชั้นวาง — เวรบ่าย ลงใน <b>เพิ่มเติม → คืนยา / ยาเสีย / ยาหมดอายุ</b></span>
         <span className="lf-go" aria-hidden="true">›</span>
       </button>
       <div className="lf-audit"><span aria-hidden="true">📜</span> ทุกขั้นตอนบันทึกลง Audit log — ตรวจย้อนหลังได้ว่าใครทำอะไรเมื่อไร</div>

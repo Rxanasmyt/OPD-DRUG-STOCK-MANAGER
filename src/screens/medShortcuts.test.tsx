@@ -29,7 +29,7 @@ async function boot(ui: React.ReactElement, meds: Record<string, unknown>[]) {
 }
 
 describe('stock-card action bar', () => {
-  it('offers นับ / เติม / รับเข้า / ปรับยอด for a substock med, and jumps to the count screen for that med', async () => {
+  it('offers นับ / เติม / รับเข้า / คืนยา for a substock med, and jumps to the count screen for that med', async () => {
     const user = userEvent.setup();
     await boot(<Screens />, [A, B]);
     await screen.findByText(A.name);
@@ -40,7 +40,7 @@ describe('stock-card action bar', () => {
     const bar = await screen.findByTestId('card-actions');
     expect(bar.textContent).toContain('เติมหน้างาน');
     expect(bar.textContent).toContain('รับเข้า');
-    expect(bar.textContent).toContain('ปรับยอด');
+    expect(bar.textContent).toContain('คืนยา');
     await user.click(screen.getByRole('button', { name: /นับหน้างาน/ }));
     await waitFor(() => expect(screen.getByTestId('screen').textContent).toBe('count'));
   });

@@ -12,11 +12,11 @@ import { NumberStepper } from '../components/NumberStepper';
 import type { AdjType, MedId } from '../types';
 import { RETURN_REASONS, RETURN_REASON_GROUPS } from '../utils/returnReasons';
 import TodayReturns from './TodayReturns';
+import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 
 const TYPES: [AdjType, string, string][] = [
-  ['adjust', 'ปรับยอด', 'นับได้ต่างจากระบบ'],
   ['return', 'คืนยา', 'ผู้ป่วยคืน / เหลือจากหน่วยงาน'],
-  ['damaged', 'ยาเสีย / ชำรุด', 'แตก หก ฉลากหลุด'],
+  ['damaged', 'ยาเสีย / ตัดออก', 'แตก หก ฉลากหลุด · ใช้ในหน่วยงาน'],
   ['expired', 'ยาหมดอายุ', 'ตัดออกจาก substock'],
 ];
 
@@ -29,7 +29,7 @@ const TYPES: [AdjType, string, string][] = [
 const REASONS: Record<AdjType, string[]> = {
   adjust: ['นับได้ต่างจากระบบ', 'บันทึกจ่ายผิดรายการ', 'เบิกใช้ในหน่วยงาน'],
   return: RETURN_REASONS, // grouped for display — see RETURN_REASON_GROUPS (utils/returnReasons.ts)
-  damaged: ['ภาชนะแตก/หก', 'ฉลากหลุด ระบุไม่ได้', 'เก็บผิดอุณหภูมิ'],
+  damaged: ['ภาชนะแตก/หก', 'ฉลากหลุด ระบุไม่ได้', 'เก็บผิดอุณหภูมิ', ...ADJUST_STYLE_REASONS],
   expired: [],
 };
 
@@ -48,7 +48,7 @@ const REASONS: Record<AdjType, string[]> = {
 const QTY_LABEL: Record<Exclude<AdjType, 'expired'>, string> = {
   adjust: 'ส่วนต่างที่จะลบออกจากยอดระบบ',
   return: 'จำนวนที่คืน (เพิ่มเข้ายอดหน้างาน)',
-  damaged: 'จำนวนที่เสีย/ชำรุด (จะลบออกจากยอด)',
+  damaged: 'จำนวนที่ตัดออก (จะลบออกจากยอด)',
 };
 
 export default function AdjustScreen() {
@@ -138,13 +138,13 @@ export default function AdjustScreen() {
   return (
     <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
       <div className="grid-2" style={{ marginBottom: 13 }}>
-        {TYPES.map(([t, label, sub]) => {
+        {TYPES.map(([t, label, sub], idx) => {
           const active = state.adjType === t;
           return (
             <button
               key={t}
               onClick={() => { setCustomReasonOpen(false); pickAdjType(t); }}
-              style={{ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)', padding: '13px 12px', borderRadius: 12, textAlign: 'left', minHeight: 64 }}
+              style={{ ...(idx === TYPES.length - 1 && TYPES.length % 2 === 1 ? { gridColumn: '1 / -1' } : {}), border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)', padding: '13px 12px', borderRadius: 12, textAlign: 'left', minHeight: 64 }}
             >
               <div style={{ fontSize: 14.5, fontWeight: 600 }}>{label}</div>
               <div style={{ fontSize: 11.5, opacity: 0.72, lineHeight: 1.35 }}>{sub}</div>
@@ -200,7 +200,7 @@ export default function AdjustScreen() {
         <div className="card" style={{ padding: 12, marginBottom: 13 }}>
           <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 9, display: 'flex', alignItems: 'center', gap: 6 }}>
             <span aria-hidden="true">{state.adjType === 'adjust' ? '🔢' : state.adjType === 'return' ? '↩️' : '🗑'}</span>
-            {state.adjType === 'adjust' ? 'ปรับยอดตามที่นับได้' : state.adjType === 'return' ? 'รับคืนยาเข้าหน้างาน' : 'ตัดยาเสีย / ชำรุด'}
+            {state.adjType === 'adjust' ? 'ปรับยอดตามที่นับได้' : state.adjType === 'return' ? 'รับคืนยาเข้าหน้างาน' : 'ตัดยาเสีย / ตัดออก'}
           </div>
 
           {state.adjType === 'return' && (
@@ -358,6 +358,15 @@ export default function AdjustScreen() {
                 <span style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={adjMed.code} /> {adjMed.name} <WardBadge med={adjMed} size="md" /></span>
                 <span className="muted" style={{ display: 'block', fontSize: 11.5, fontWeight: 400 }}>หน้างาน <Qty value={adjMed.floor} tone={toneFor(adjMed)} size={11.5} /> · substock <Qty value={subQty(state, adjMed.id)} tone={subTone(subQty(state, adjMed.id), adjMed.parSub)} unit={adjMed.unit} size={11.5} /></span>
               </div>
+              {state.adjType === 'damaged' && (
+                <div className="muted" data-testid="count-hint" style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 9 }}>
+                  นับของแล้วยอดไม่ตรงกับระบบ? ใช้{' '}
+                  <button type="button" onClick={() => go('count')} style={{ border: 0, background: 'transparent', color: 'var(--green)', textDecoration: 'underline', fontWeight: 700, padding: 0, fontSize: 12, minHeight: 32 }}>
+                    หน้า "นับสต็อก" →
+                  </button>{' '}
+                  (กรอกยอดที่นับได้จริง ระบบคำนวณส่วนต่างให้ ทั้งเพิ่มและลด)
+                </div>
+              )}
               {state.adjType === 'adjust' && (
                 <div style={{ background: 'var(--amber-bg)', border: '1px solid var(--amber)', borderRadius: 10, padding: '10px 12px', fontSize: 12, lineHeight: 1.55, color: 'var(--amber-ink)', marginBottom: 9 }}>
                   ⚠️ ช่องนี้คือ<b>ส่วนต่าง</b>ที่จะถูกลบออก ไม่ใช่ยอดที่นับได้ทั้งหมด — เช่น ระบบบอก 8 นับได้จริง 5
@@ -471,7 +480,7 @@ export default function AdjustScreen() {
                   >
                     {isReturn
                       ? (isSingleReturn ? (state.busy['returnSingle'] ? 'กำลังบันทึก…' : 'บันทึกรับคืน') : '+ เพิ่มลงตะกร้า')
-                      : (state.busy['adjust'] ? 'กำลังบันทึก…' : 'บันทึกปรับยอด')}
+                      : (state.busy['adjust'] ? 'กำลังบันทึก…' : 'บันทึกตัดออก')}
                   </button>
                 );
               })()}

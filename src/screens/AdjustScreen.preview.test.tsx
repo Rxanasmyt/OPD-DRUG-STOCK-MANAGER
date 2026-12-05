@@ -23,18 +23,14 @@ async function open(type: RegExp) {
 const qtyBox = () => screen.getAllByRole('textbox').find((e) => (e as HTMLInputElement).inputMode === 'numeric' && !(e as HTMLInputElement).placeholder) as HTMLInputElement;
 
 describe('AdjustScreen — result preview', () => {
-  it('ปรับยอด shows before → after and flags a quantity larger than the shelf', async () => {
-    const user = await open(/^ปรับยอด/);
+  it('ยาเสีย / ตัดออก shows before → after and flags a quantity larger than the shelf', async () => {
+    const user = await open(/^ยาเสีย/);
     expect(screen.queryByTestId('adj-preview')).not.toBeInTheDocument();
     await user.type(qtyBox(), '5');
     expect(screen.getByTestId('adj-preview')).toHaveTextContent('40 → 35');
     await user.clear(qtyBox()); await user.type(qtyBox(), '90');
     expect(screen.getByTestId('adj-preview')).toHaveTextContent('40 → 0');
     expect(screen.getByTestId('adj-preview')).toHaveTextContent('เกินยอดในระบบ');
-  });
-  it('the amber note says this page can only reduce stock', async () => {
-    await open(/^ปรับยอด/);
-    expect(screen.getByText(/ลดยอดได้อย่างเดียว/)).toBeInTheDocument();
   });
   it('คืนยา adds to the shelf in the preview', async () => {
     const user = await open(/^คืนยา/);

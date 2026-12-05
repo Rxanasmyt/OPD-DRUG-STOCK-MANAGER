@@ -14,8 +14,8 @@ export const TAB = {
 } as const;
 
 export const MENU = {
-  adjust: 'ปรับยอด / คืนยา / ยาหมดอายุ',
-  count: 'นับสต็อกหน้างาน',
+  adjust: 'คืนยา / ยาเสีย / ยาหมดอายุ',
+  count: 'นับสต็อกหน้างาน และ substock',
   meds: 'จัดการรายการยา',
   wardmove: 'ย้ายยาระหว่างชั้นวาง',
   par: 'par อัตโนมัติ & เกณฑ์แจ้งเตือน',
