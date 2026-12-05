@@ -5677,12 +5677,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const m = state.meds.find((x) => x.id === medId);
     if (!m) return;
     const next = !m.active;
+    // Bug fix (hidden stock): "ปิดใช้งาน" sits right next to "แก้ไขข้อมูล" and used to fire on one tap with no question — a med that still has stock
+    // then vanishes from the transfer/receive/count lists (its remaining units can no longer be dispensed from the app) until someone notices.
+    if (!next && (m.floor > 0 || subQty(state, medId) > 0) && !(await confirmAsync(
+      'ปิดใช้งาน "' + m.name + '"?\n\nยานี้ยังมียอดคงเหลือ (หน้างาน ' + nf(m.floor) + ' · substock ' + nf(subQty(state, medId)) + ' ' + m.unit + ') '
+      + 'ถ้าปิดใช้งาน จะไม่ขึ้นในหน้าเติมหน้างาน/รับเข้า/นับสต็อกอีก (ยอดยังอยู่ ไม่หาย) — ควรปรับยอดให้เป็น 0 ก่อนถ้าเลิกใช้จริง เปิดกลับได้ภายหลัง',
+    ))) return;
     try {
       await withTimeout(updateDoc(medRef(medId), { active: next }));
       logAudit({ type: 'med_status_changed', note: (next ? 'เปิดใช้งานยา ' : 'ปิดใช้งานยา (ตัดออกจากบัญชี) ') + m.name });
       toast((next ? 'เปิดใช้งาน ' : 'ปิดใช้งาน ') + m.name + ' แล้ว');
     } catch (e) { toastErr(e, 'เปลี่ยนสถานะไม่สำเร็จ'); }
-  }, [canEditMeds, state.meds, logAudit, toast, toastErr]);
+  }, [canEditMeds, state, confirmAsync, logAudit, toast, toastErr]);
 
   // Real-world request: "บริษัทยาไม่มาส่งยา ล่าช้า หรือเลิกผลิต อยู่ระหว่างสั่งยาบริษัทอื่น คลังปิด
   // ช่วงปลาย/ต้นปีงบประมาณ" — flags a med's supply chain as temporarily broken (see
