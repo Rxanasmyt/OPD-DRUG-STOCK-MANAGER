@@ -7,7 +7,9 @@
 //   • Bemiparin 7,500 IU (ยาฉีด)                — the app only has the 5,000 IU syringe (added by the 2026-10 script)
 //   • Human Rabies Immunoglobulin (HRIG) 400 U/2 ml (ยาฉีด) — the app has HRIG 150 iu/ml (strength as written on the sheet is used here; the sheet
 //     row carries the same 400 U/2 ml as the ERIG row, so confirm it with the warehouse)
-// None of the 4 rows has a warehouse code on the sheet, so no whCode is written.
+//   • Povidine 30 ml 10% (ยาใช้ภายนอก, code 1300398) — the app only has Betadine 15 ml and a 450 ml bottle
+//   • ยาหอมนวโกฐ ตราโพธิ์ทอง 200 mg. (ยาเม็ด, code 1600310) — the app only has the ธงทอง / ธนัทเฮิร์บ brands
+// The first 4 rows (Levetiracetam, Cefalexin, Bemiparin, HRIG) carry no warehouse code on the sheet, so none is written; the last 2 have one.
 //
 // Same approach as add-missing-meds-2026-10.mjs: the new meds get their known fields (name/unit/dosageForm/route/reqCategory/had) and PLACEHOLDER
 // operational fields (price 0, bin '', par 0) — a pharmacist fills price/shelf/par in via MedsScreen. par 0 is safe: it never raises a false
@@ -32,6 +34,10 @@ export const NEW_MEDS = [
   { name: 'Cefalexin syrup 125 mg/5 ml', unit: 'ขวด', dosageForm: 'Syrup', route: 'oral', reqCategory: 'liquid', had: false },
   { name: 'Bemiparin 7,500 IU', unit: 'Syringe', dosageForm: 'Injection', route: 'injection', reqCategory: 'injection', had: true },
   { name: 'Human Rabies Immunoglobulin (HRIG) 400 U/2 ml', unit: 'Vial', dosageForm: 'Injection', route: 'injection', reqCategory: 'injection', had: false },
+  // These two sheet rows DO carry a warehouse code. Povidine: the sheet's name says 30 ml but its unit column says "Amphule (10 ml.)" (looks copied from
+  // another row) — the 30 ml bottle named on the row is used.
+  { name: 'Povidone Iodine 10% 30 ml (Povidine)', unit: 'ขวด (30 ml.)', dosageForm: 'Solution', route: 'topical', reqCategory: 'external', had: false, whCode: '1300398' },
+  { name: 'ยาหอมนวโกฐ ตราโพธิ์ทอง 200 mg.', unit: 'เม็ด', dosageForm: 'Tablet', route: 'oral', reqCategory: 'tab', had: false, whCode: '1600310' },
 ];
 
 // Added by add-missing-meds-2026-10.mjs with floorMin: 0 (see the header).
@@ -67,9 +73,9 @@ async function main() {
   for (const m of NEW_MEDS) {
     const dup = meds.find((x) => nameKey(x.name) === nameKey(m.name));
     if (dup) { console.log(`  already exists (${dup.code}${dup.active === false ? ', inactive' : ''}) — skipped: ${m.name}`); continue; }
-    console.log(`  + ${m.name}  (${m.unit}, route "${m.route}", reqCategory "${m.reqCategory}"${m.had ? ', HAD' : ''})`);
+    console.log(`  + ${m.name}  (${m.unit}, route "${m.route}", reqCategory "${m.reqCategory}"${m.had ? ', HAD' : ''}${m.whCode ? `, whCode "${m.whCode}"` : ''})`);
     // Show same-drug neighbours already in the app (active or not) so a duplicate / "just reactivate it" case is seen BEFORE --confirm.
-    const similar = meds.filter((x) => keyWords(m.name).some((w) => nameKey(x.name).includes(w)));
+    const similar = meds.filter((x) => (m.whCode && x.whCode === m.whCode) || keyWords(m.name).some((w) => nameKey(x.name).includes(w)));
     for (const x of similar.slice(0, 5)) console.log(`      already in app: ${x.code}  ${x.name}  [${x.active === false ? 'ปิดใช้งาน' : 'ใช้งาน'}]`);
     toAdd.push(m);
   }
@@ -110,6 +116,7 @@ async function main() {
         used30: 0, usedPrev30: 0, volatility: 1.1, lastCountTs: Date.now(),
         ward: 'opd', noSubstock: false,
         route: m.route, reqCategory: m.reqCategory,
+        ...(m.whCode ? { whCode: m.whCode } : {}),
       });
       return c;
     });
