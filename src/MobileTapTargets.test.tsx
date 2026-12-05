@@ -44,12 +44,12 @@ describe('Mobile tap-target-size regression (real-device UX audit)', () => {
     fireCollection('lots', []);
 
     await screen.findByRole('navigation');
-    // Navigate to "more" then into "ย้ายยาระหว่างชั้นวาง" (wardmove, a CAN_BACK screen) so the
+    // Navigate to "more" then into "par อัตโนมัติ & เกณฑ์แจ้งเตือน" (settings, a CAN_BACK screen) so the
     // header renders the back button instead of the hospital crest.
     const moreBtn = await screen.findByRole('button', { name: /เพิ่มเติม/ });
     await user.click(moreBtn);
-    const wardMoveBtn = await screen.findByText('ย้ายยาระหว่างชั้นวาง');
-    await user.click(wardMoveBtn);
+    const parBtn = await screen.findByText('par อัตโนมัติ & เกณฑ์แจ้งเตือน');
+    await user.click(parBtn);
 
     const backBtn = await screen.findByText('←');
     // Without the fix, this was 32x32.

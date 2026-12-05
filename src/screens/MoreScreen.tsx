@@ -42,7 +42,6 @@ export default function MoreScreen() {
       title: 'จัดการยาและชั้นวาง',
       items: [
         ...(canEditMeds ? [{ icon: '💊', label: MENU.meds, sub: 'ชื่อ ขนาด หน่วย ราคา par ชั้นวาง — แก้ทุกอย่างของยาที่นี่', screen: 'meds' as Screen }] : []),
-        { icon: '↔️', label: MENU.wardmove, sub: 'เช่น แบ่งยาฉีดจากลิ้นชักล็อก IPD มาวาง stat OPD', screen: 'wardmove' },
         { icon: '📈', label: MENU.par, sub: 'คำนวณ par แนะนำจากสถิติการใช้ · ตั้งวันแจ้งเตือนหมดอายุ', screen: 'settings' },
       ],
     },

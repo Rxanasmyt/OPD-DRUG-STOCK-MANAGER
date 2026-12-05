@@ -14,7 +14,7 @@ const FLOOR: Zone = { key: 'floor', label: 'หน้างาน (ชั้น�
 function zoneFor(screen: Screen, adjType: AdjType | null, doneKind: 'transfer' | 'receive' | 'recvPending' | null): Zone | null {
   switch (screen) {
     case 'receive': case 'substockcard': return SUBSTOCK;
-    case 'tconfirm': case 'wardmove': case 'count': return FLOOR;
+    case 'tconfirm': case 'count': return FLOOR;
     case 'adjust': return adjType === 'expired' ? SUBSTOCK : FLOOR;
     case 'done': return doneKind === 'transfer' ? FLOOR : SUBSTOCK;
     default: return null;
@@ -26,7 +26,7 @@ const WARD_TONE: Record<Ward, { label: string; color: string; bg: string }> = {
   ipd: { label: 'IPD', color: 'var(--ipd)', bg: 'var(--ipd-bg)' },
 };
 // Only the screens that actually scope their list by state.wardFilter — showing a ward pill
-// anywhere else (wardmove moves freely between wards; count/substockcard work per-med, not
+// anywhere else (count/substockcard work per-med, not
 // per-ward) would claim a scoping that isn't real and could read as "only OPD is affected"
 // when it isn't.
 const SHOWS_WARD_PILL: Screen[] = ['receive', 'transfer', 'adjust'];

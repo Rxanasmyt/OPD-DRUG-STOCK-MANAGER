@@ -1300,56 +1300,6 @@ const MED_BOTTLE = {
   used30: 0, usedPrev30: 0, volatility: 0,
 };
 
-function WardMoveHarness() {
-  const { pickWmFromMed, pickWmToMed, setWmQty, setWmReason, commitWardMove } = useApp();
-  return (
-    <div>
-      <button onClick={() => pickWmFromMed(asMedId('m1'))}>pick-from</button>
-      <button onClick={() => pickWmToMed(asMedId('m2'))}>pick-to</button>
-      <button onClick={() => { setWmQty('5'); setWmReason('เติม stat drawer'); }}>fill-form</button>
-      <button onClick={commitWardMove}>commit-wardmove</button>
-    </div>
-  );
-}
-
-describe('commitWardMove — unit-mismatch regression', () => {
-  it('blocks a move between two meds with different dispensing units', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<><WardMoveHarness /><Toast /></>);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    // MED is dispensed in เม็ด (tablets), MED_BOTTLE in ขวด (bottles) — moving "5" between them
-    // has no valid meaning without a conversion the app can't compute.
-    fireCollection('meds', [MED, MED_BOTTLE]);
-
-    await user.click(screen.getByRole('button', { name: 'pick-from' }));
-    await user.click(screen.getByRole('button', { name: 'pick-to' }));
-    await user.click(screen.getByRole('button', { name: 'fill-form' }));
-    await user.click(screen.getByRole('button', { name: 'commit-wardmove' }));
-
-    await screen.findByText(/หน่วยยาไม่ตรงกัน/);
-    expect(getLastTransactionWrites().length).toBe(0);
-  });
-
-  it('allows a move between two meds sharing the same unit', async () => {
-    const user = userEvent.setup();
-    const MED2 = { ...MED, id: 'm2', code: 'MED-0002', name: 'Amoxicillin 250mg' };
-    renderWithApp(<><WardMoveHarness /><Toast /></>);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED, MED2]);
-    seedDoc('meds/m1', { floor: MED.floor });
-
-    await user.click(screen.getByRole('button', { name: 'pick-from' }));
-    await user.click(screen.getByRole('button', { name: 'pick-to' }));
-    await user.click(screen.getByRole('button', { name: 'fill-form' }));
-    await user.click(screen.getByRole('button', { name: 'commit-wardmove' }));
-
-    await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
-    expect(screen.queryByText(/หน่วยยาไม่ตรงกัน/)).not.toBeInTheDocument();
-  });
-});
-
 function SettingsHarness() {
   const { updateGlobalSettings } = useApp();
   return <button onClick={() => updateGlobalSettings({ parFloorCoverDays: 0, parSubCoverDays: 0 })}>save-zero</button>;

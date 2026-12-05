@@ -40,7 +40,6 @@ const CountScreen = lazy(() => import('./screens/CountScreen'));
 const ReconcileScreen = lazy(() => import('./screens/ReconcileScreen'));
 const AdminScreen = lazy(() => import('./screens/AdminScreen'));
 const MedsScreen = lazy(() => import('./screens/MedsScreen'));
-const WardMoveScreen = lazy(() => import('./screens/WardMoveScreen'));
 const SubstockCardScreen = lazy(() => import('./screens/SubstockCardScreen'));
 // jsqr (camera decode) only matters once someone actually opens the scanner
 const QrModal = lazy(() => import('./components/QrModal'));
@@ -63,16 +62,15 @@ const TITLES: Record<Screen, [string, string]> = {
   reconcile: ['นำเข้าจาก HOSxP', 'ตัดยอดตามที่จ่ายจริง'],
   admin: ['จัดการผู้ใช้งาน', 'Audit log ทั้งระบบ'],
   meds: ['จัดการรายการยา', 'เพิ่ม / ปิดใช้งาน / ลบ'],
-  wardmove: ['ย้ายยาระหว่างชั้นวาง', 'เช่น ลิ้นชักฉีดยา IPD → stat OPD'],
   substockcard: ['บัตรคุมยา', 'รับ-จ่าย-คงเหลือ real-time'],
 };
 
 // Screens that already put .work-screen / .home-screen on their own root.
 const OWN_STYLE: Screen[] = ['home', 'transfer', 'reconcile'];
 // Few-card screens where frosted glass is cheap.
-const GLASS_SCREENS: Screen[] = ['more', 'adjust', 'settings', 'admin', 'labels', 'wardmove', 'tconfirm', 'done'];
+const GLASS_SCREENS: Screen[] = ['more', 'adjust', 'settings', 'admin', 'labels', 'tconfirm', 'done'];
 
-const CAN_BACK: Screen[] = ['tconfirm', 'adjust', 'report', 'labels', 'settings', 'count', 'reconcile', 'admin', 'meds', 'wardmove', 'substockcard'];
+const CAN_BACK: Screen[] = ['tconfirm', 'adjust', 'report', 'labels', 'settings', 'count', 'reconcile', 'admin', 'meds', 'substockcard'];
 // Bug fix (real-world request, screenshotted from a real device: "อยากให้ดูดีกว่านี้มากๆๆ") —
 // these five used to be plain Unicode geometric/arrow symbols (▤ ⇄ ⇩ ⬓ ≡), each from a
 // different Unicode symbol block with its own stroke weight/style — on an actual phone this
@@ -377,7 +375,6 @@ function Screens({ screen }: { screen: Screen }) {
     case 'reconcile': return <ReconcileScreen />;
     case 'admin': return <AdminScreen />;
     case 'meds': return <MedsScreen />;
-    case 'wardmove': return <WardMoveScreen />;
     case 'substockcard': return <SubstockCardScreen />;
     case 'more': return <MoreScreen />;
     default: return null;

@@ -1,5 +1,5 @@
 // Regression tests for 4 bugs found auditing "หน้างานจริง" (real ward/field use): QR scanning,
-// bulk counting, and the typo-safety-net gap in commitWardMove/commitAdjust.
+// bulk counting, and the typo-safety-net gap in commitAdjust.
 import { describe, it, expect } from 'vitest';
 import { useEffect } from 'react';
 import { screen, waitFor } from '@testing-library/react';
@@ -83,65 +83,6 @@ describe('commitAllCounts — bulk failure diagnosability regression', () => {
     await screen.findByText(
       'บันทึกแล้ว 0 รายการ · ไม่สำเร็จ 1 รายการ: ' + MED.name + ' (permission-denied) (ยังค้างอยู่ในหน้าจอ ลองกดบันทึกอีกครั้ง)'
     );
-  });
-});
-
-// ---------- 3. commitWardMove typo-safety-net ----------
-
-const MED_TO = { ...MED, id: asMedId('m2'), code: 'MED-0002', name: 'Amoxicillin 250mg', floor: 0 };
-
-function WardMoveHarness() {
-  const { pickWmFromMed, pickWmToMed, setWmQty, setWmReason, commitWardMove } = useApp();
-  return (
-    <>
-      <button onClick={() => pickWmFromMed(MED.id)}>pick-from</button>
-      <button onClick={() => pickWmToMed(MED_TO.id)}>pick-to</button>
-      {/* 900 > Math.max(parFloor=100, 20) * 8 = 800 — implausible relative to par, but still well
-          within MED's floor (1000), so it would never hit the existing "insufficient" guard. */}
-      <button onClick={() => { setWmQty('900'); setWmReason('เติม stat drawer'); }}>fill-form</button>
-      <button onClick={commitWardMove}>commit-wardmove</button>
-    </>
-  );
-}
-
-describe('commitWardMove — typo-safety-net regression', () => {
-  it('asks for confirmation before moving an implausibly large quantity relative to par', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<><WardMoveHarness /><Toast /><ConfirmDialog /></>);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED, MED_TO]);
-    seedDoc('meds/m1', { floor: MED.floor });
-
-    await user.click(screen.getByRole('button', { name: 'pick-from' }));
-    await user.click(screen.getByRole('button', { name: 'pick-to' }));
-    await user.click(screen.getByRole('button', { name: 'fill-form' }));
-    await user.click(screen.getByRole('button', { name: 'commit-wardmove' }));
-
-    // Without the fix, this would commit immediately with zero confirmation.
-    await screen.findByText(/มากผิดปกติเมื่อเทียบกับ par/);
-    expect(getLastTransactionWrites().length).toBe(0);
-
-    await user.click(await screen.findByRole('button', { name: 'ยกเลิก' }));
-    expect(getLastTransactionWrites().length).toBe(0);
-  });
-
-  it('still commits once the implausible-quantity confirm is accepted', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<><WardMoveHarness /><Toast /><ConfirmDialog /></>);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED, MED_TO]);
-    seedDoc('meds/m1', { floor: MED.floor });
-
-    await user.click(screen.getByRole('button', { name: 'pick-from' }));
-    await user.click(screen.getByRole('button', { name: 'pick-to' }));
-    await user.click(screen.getByRole('button', { name: 'fill-form' }));
-    await user.click(screen.getByRole('button', { name: 'commit-wardmove' }));
-    await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
-
-    await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
-    expect(getLastTransactionWrites().find((w) => w.path === 'meds/m1')?.data).toEqual({ floor: 100 });
   });
 });
 
