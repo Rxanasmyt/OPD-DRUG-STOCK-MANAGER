@@ -217,6 +217,23 @@ await nav('เพิ่มเติม'); await shot('10-more');
 for (const [id, label] of [['11-adjust', 'ปรับยอด / คืนยา'], ['12-count', 'นับสต็อกหน้างาน'], ['13-wardmove', 'ย้ายยาระหว่างชั้นวาง'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
   await more(label); await shot(id);
 }
+// --- บัตรคุมยาแบบบัตรกระดาษ: ยาตัวอย่างที่มีประวัติรับ-จ่าย (ใส่ประวัติสมมติชั่วคราว แล้วคืนค่าเดิม)
+{
+  const DAYm = 86400000, nowm = Date.now(); const cardRows = []; let ck = 0;
+  const mkc = (type, qty, daysAgo, note, extra = {}) => cardRows.push({ id: 'pc' + (ck++), type, name: 'AMLODIPINE 10 mg เม็ด', medId: 'm1', qty, unit: 'เม็ด', by: 'ภก.ตัวอย่าง ใจดี', ts: nowm - daysAgo * DAYm, note, from: type === 'receive_from_central' ? 'คลังยาใหญ่' : 'substock', to: type === 'receive_from_central' ? 'substock' : 'floor', ...extra });
+  // receipts 1,500 + 2,000 − issues 2,200 = 1,300 = the demo drug's live substock, so every running balance on the card is a sane positive number
+  mkc('receive_from_central', 1500, 60, 'ใบเบิก REQ-6910-01 · lot O2608 exp 22 ส.ค. 70');
+  for (const [dd, qq] of [[55, 300], [50, 400], [44, 300]]) mkc('transfer_to_floor', qq, dd, 'FEFO lot O2608 (' + qq + ')');
+  mkc('receive_from_central', 2000, 40, 'ใบเบิก REQ-6911-02 · lot O2701 exp 10 ก.ย. 70');
+  for (const [dd, qq] of [[38, 500], [31, 300], [24, 400]]) mkc('transfer_to_floor', qq, dd, 'FEFO lot ' + (dd > 35 ? 'O2608' : 'O2701') + ' (' + qq + ')');
+  await demo((rows) => { window.__demo.seedCollection('txs', rows); window.__demo.fireCollection('txs', rows); }, cardRows);
+  await more('บัตรคุมยา');
+  await page.fill('input[placeholder="ค้นหาชื่อยา"]', 'Amlodipine'); await page.waitForTimeout(400);
+  await page.locator('main').getByText('AMLODIPINE', { exact: false }).first().click(); await page.waitForTimeout(1500);
+  await page.evaluate(() => document.querySelector('[data-testid=paper-ledger]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(900);
+  await shot('16b-substockcard-paper');
+  await demo((rows) => window.__demo.fireCollection('txs', rows), txs);
+}
 // --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
 await more('รายงานและ Export');
 await page.getByRole('button', { name: '📊 แดชบอร์ดคืนยา (ผู้บริหาร)' }).click(); await page.waitForTimeout(1200);

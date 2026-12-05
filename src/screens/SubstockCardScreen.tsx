@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, Fragment, type ReactNode, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
-import type { MedId } from '../types';
+import type { Med, MedId } from '../types';
 import { subQty, wardOf, subTone, usesSubstock, toneFor, boxBreakdownLabel } from '../store/selectors';
 import { nf, thDate, fiscalYear } from '../utils/format';
 import { printSubstockCardSheet } from '../utils/print';
@@ -78,6 +78,9 @@ const FLOOR_LEDGER_TYPES = new Set(['receive_from_central', 'transfer_to_floor',
  * live, or print an A4 sheet in the same shape as the card for anyone who still wants a
  * physical printout on file. */
 export default function SubstockCardScreen() {
+  // Ledger look: the familiar yellow paper card ("บัตรกระดาษ", default) or the plain list. Per-device convenience only (never needed to render).
+  const [cardView, setCardViewState] = useState<'paper' | 'list'>(() => { try { return localStorage.getItem('opd-card-view') === 'list' ? 'list' : 'paper'; } catch { return 'paper'; } });
+  const setCardView = (v: 'paper' | 'list') => { setCardViewState(v); try { localStorage.setItem('opd-card-view', v); } catch { /* private mode etc. — just not remembered */ } };
   const { state, fetchSubstockLedger, fetchFloorLedger, toast, setSubstockFocusId, go, setAdminTab, setAuditFilter, userName, goCountFor, goReceiveFor, setSearch: setAppSearch, pickAdjType, pickAdjMed } = useApp();
   const [search, setSearch] = useState('');
   const [medId, setMedId] = useState<MedId | null>(null);
@@ -650,10 +653,18 @@ export default function SubstockCardScreen() {
               anywhere, there's no way to tell "is that the whole history or is there more
               below?" without scrolling to find out. One line settles it up front. */}
           {viewRows && !loading && viewRows.length > 0 && (
-            <div className="muted" style={{ fontSize: 11.5, marginBottom: 7 }}>ประวัติทั้งหมด {nf(viewRows.length)} รายการ</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 7 }}>
+              <span className="muted" style={{ fontSize: 11.5 }}>ประวัติทั้งหมด {nf(viewRows.length)} รายการ</span>
+              <span role="group" aria-label="รูปแบบบัตร" className="pcard-toggle">
+                <button type="button" aria-pressed={cardView === 'paper'} data-testid="view-paper" onClick={() => setCardView('paper')}>📄 บัตรกระดาษ</button>
+                <button type="button" aria-pressed={cardView === 'list'} data-testid="view-list" onClick={() => setCardView('list')}>📋 รายการ</button>
+              </span>
+            </div>
           )}
 
-          {viewRows && !loading && (
+          {viewRows && !loading && cardView === 'paper' && viewRows.length > 0 && <PaperLedger rows={viewRows} med={med} hasSub={hasSub} />}
+
+          {viewRows && !loading && (cardView === 'list' || viewRows.length === 0) && (
             <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }} className="stagger">
               {/* A real ruled grid (vertical + horizontal cell borders), not just underlines —
                   same shape as the physical card: ลำดับ / วันที่ / รับ / จ่าย / คงเหลือ / โดย,
@@ -730,6 +741,49 @@ export default function SubstockCardScreen() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** The ledger drawn like the yellow paper stock card people already know ("บัตรคุมสต็อกยา"): ruled yellow sheet, printed column heads
+ * (วัน/เดือน/ปี · รายการ · รับ · จ่าย · คงเหลือ), one entry per line with the receipt in blue ink, the issue in red ink and the running balance in
+ * black — same data, same numbers and same "1x60" box breakdown as the list view, only the dress is different. The newest line is the last one,
+ * like the paper (oldest first), and gets a short "written in" highlight. Screen only; the printed card (printSubstockCardSheet) is unchanged. */
+function PaperLedger({ rows, med, hasSub }: { rows: LedgerRow[]; med: Med; hasSub: boolean }) {
+  return (
+    <div className="pcard" data-testid="paper-ledger">
+      <table className="pcard-table">
+        <thead>
+          <tr>
+            <th className="pc-date" scope="col">วัน/เดือน/ปี</th>
+            <th className="pc-desc" scope="col">รายการ <small>({hasSub ? 'รับจาก / จ่ายให้' : 'รับ / จ่าย / ปรับ'})</small></th>
+            <th className="pc-num" scope="col">รับ</th>
+            <th className="pc-num" scope="col">จ่าย</th>
+            <th className="pc-num pc-bal" scope="col">คงเหลือ</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const meta = TYPE_META[r.type];
+            const label = labelFor(r.type, hasSub, r.note);
+            const boxLine = boxBreakdownLabel(med, Math.abs(r.qty), true);
+            const balanceBoxLine = boxBreakdownLabel(med, Math.abs(r.balance), true);
+            return (
+              <tr key={i} title={label + (r.note ? ' — ' + r.note : '')} className={i === rows.length - 1 ? 'pc-row pc-last' : 'pc-row'} data-type={r.type} style={{ ['--pc-tick' as string]: meta?.color || 'transparent', ['--pc-i' as string]: Math.min(i, 14) }}>
+                <td className="pc-date"><span className="pc-no">{i + 1}</span>{thDate(r.ts)}</td>
+                <td className="pc-desc">
+                  {/* label + note stay ONE text run ("label — note"), exactly what the list view and the printed card say */}
+                  <span className="pc-label">{meta ? <span aria-hidden="true">{meta.icon} </span> : null}{label}{r.note ? ' — ' + r.note : ''}</span>
+                  <span className="pc-by">โดย {r.by}</span>
+                </td>
+                <td className="pc-num pc-in">{r.qty > 0 ? nf(r.qty) : ''}{r.qty > 0 && boxLine?.includes('x') ? <small>{boxLine}</small> : null}</td>
+                <td className="pc-num pc-out">{r.qty < 0 ? nf(-r.qty) : ''}{r.qty < 0 && boxLine?.includes('x') ? <small>{boxLine}</small> : null}</td>
+                <td className="pc-num pc-bal">{nf(r.balance)}{balanceBoxLine?.includes('x') ? <small>{balanceBoxLine}</small> : null}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

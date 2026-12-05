@@ -3,7 +3,7 @@
 // TYPE_META's own "Real-world request" comment, SubstockCardScreen.tsx), on top of the always-
 // visible note line (SubstockCardScreen.notedetail.test.tsx). Locks in that two different types
 // actually get two different colors, not a single color applied everywhere by accident.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect , beforeEach, afterEach} from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import SubstockCardScreen from './SubstockCardScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -22,6 +22,9 @@ const TXS = [
 ];
 
 describe('SubstockCardScreen — per-type row color regression', () => {
+  // this test inspects the plain LIST view's cells; the paper view has its own test (SubstockCardScreen.paper.test.tsx)
+  beforeEach(() => localStorage.setItem('opd-card-view', 'list'));
+  afterEach(() => localStorage.removeItem('opd-card-view'));
   it('gives รับจากคลังใหญ่ and เติมหน้างาน rows two visibly different accent colors', async () => {
     const user = userEvent.setup();
     renderWithApp(<SubstockCardScreen />);
