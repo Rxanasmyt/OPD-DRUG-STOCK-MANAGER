@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { subMinOf, isBelowSubMin, isAwaitingDelivery, isAwaitingRequest, isDeliveryOverdue, whOutstanding, WH_LEAD_DAYS } from './selectors';
+import { subMinOf, isBelowSubMin, isAwaitingDelivery, isAwaitingRequest, isDeliveryOverdue, whOutstanding, whLeadStatsOf, whLeadDaysOf, recommendedSubCoverDays, WH_LEAD_DAYS } from './selectors';
 import type { Med } from '../types';
 
 const med = (o: Partial<Med>): Med => ({
@@ -66,5 +66,30 @@ describe('requisition vs receipt (ขอ / รับ / ค้างส่ง)', 
     // received in full: neither awaited nor overdue
     expect(isAwaitingRequest(line(3, 500, 500), NOW)).toBe(false);
     expect(isDeliveryOverdue(line(12, 500, 500), NOW)).toBe(false);
+  });
+});
+
+describe('measured warehouse lead time', () => {
+  it('stats ignore junk, need ≥ 3 samples to override the told 7 days, and use p90', () => {
+    expect(whLeadStatsOf([])).toBeNull();
+    expect(whLeadStatsOf([0, -1, NaN, 99])).toBeNull();
+    expect(whLeadDaysOf(whLeadStatsOf([5, 6]))).toBe(WH_LEAD_DAYS); // too few → the told 7
+    const st = whLeadStatsOf([6, 7, 7, 8, 9, 10, 7, 6, 8, 14])!;
+    expect(st.n).toBe(10);
+    expect(st.max).toBe(14);
+    expect(st.p90).toBe(10); // 9th of 10 sorted values
+    expect(whLeadDaysOf(st)).toBe(10);
+  });
+  it('the awaiting / overdue window follows the measured lead (+2 days slack)', () => {
+    const NOW = Date.UTC(2026, 11, 5); const D = 86400000;
+    const r = { printedAt: NOW - 11 * D, qty: 100, received: 0 };
+    expect(isDeliveryOverdue(r, NOW)).toBe(true);        // with the told 7 → 9-day window: overdue
+    expect(isDeliveryOverdue(r, NOW, 10)).toBe(false);   // this warehouse really takes ~10 days → 12-day window
+    expect(isAwaitingRequest(r, NOW, 10)).toBe(true);
+    expect(isDeliveryOverdue({ ...r, printedAt: NOW - 13 * D }, NOW, 10)).toBe(true);
+  });
+  it('recommended par cover = review period + the slow delivery (p90)', () => {
+    expect(recommendedSubCoverDays(14, null)).toBe(21);
+    expect(recommendedSubCoverDays(14, whLeadStatsOf([6, 7, 7, 8, 9, 10, 7, 6, 8, 14]))).toBe(24);
   });
 });

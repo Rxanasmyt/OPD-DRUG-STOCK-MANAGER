@@ -2,7 +2,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { usesSubstock, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -50,7 +50,9 @@ export default function ReceiveScreen() {
   } = useApp();
   // Which drugs are already on the last printed requisition (so a below-Min drug awaiting delivery is not shown as an emergency).
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
-  const isEmergency = (m: Med) => isBelowSubMin(m, sub(m.id)) && !isAwaitingRequest(state.whRequested[m.id], Date.now());
+  // The delivery window follows the warehouse's MEASURED lead time (p90 of the last rounds) once known, else the told 7 days.
+  const leadDays = whLeadDaysOf(state.whLeadStats);
+  const isEmergency = (m: Med) => isBelowSubMin(m, sub(m.id)) && !isAwaitingRequest(state.whRequested[m.id], Date.now(), leadDays);
   // Receiving a delivery is a run of drugs: cursor goes back to the search box when a drug is added / its sheet closes (see useRefocusSearch).
   const searchRowRef = useRef<HTMLDivElement>(null);
   useRefocusSearch(searchRowRef, !!state.recvMed);
@@ -110,13 +112,13 @@ export default function ReceiveScreen() {
     ? state.meds
         .filter((m) => m.active && needsWarehouseRequest(m, sub(m.id)))
         // below-Min (emergency) rows first, then the most depleted
-        .sort((a, b) => (Number(isBelowSubMin(b, sub(b.id)) && !isAwaitingRequest(state.whRequested[b.id], Date.now())) - Number(isBelowSubMin(a, sub(a.id)) && !isAwaitingRequest(state.whRequested[a.id], Date.now()))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
+        .sort((a, b) => (Number(isBelowSubMin(b, sub(b.id)) && !isAwaitingRequest(state.whRequested[b.id], Date.now(), leadDays)) - Number(isBelowSubMin(a, sub(a.id)) && !isAwaitingRequest(state.whRequested[a.id], Date.now(), leadDays))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
     : [];
   const needsReceive = needsReceiveAll.slice(0, 20);
   // Asked for, still owed, and past the normal delivery window — oldest request first (the ones to chase first).
   const overdueDeliveries = useMemo(
-    () => state.meds.filter((m) => m.active && isDeliveryOverdue(state.whRequested[m.id], Date.now())).sort((a, b) => (state.whRequested[a.id]?.printedAt ?? 0) - (state.whRequested[b.id]?.printedAt ?? 0)),
-    [state.meds, state.whRequested],
+    () => state.meds.filter((m) => m.active && isDeliveryOverdue(state.whRequested[m.id], Date.now(), leadDays)).sort((a, b) => (state.whRequested[a.id]?.printedAt ?? 0) - (state.whRequested[b.id]?.printedAt ?? 0)),
+    [state.meds, state.whRequested, leadDays],
   );
   // "ล่าสุด" quick-pick chips — same idea as TransferScreen's (see its own doc comment): the
   // handful of drugs actually received most delivery days shouldn't need typing their name
@@ -349,6 +351,11 @@ export default function ReceiveScreen() {
           </div>
         )}
 
+        {state.whLeadStats && (
+          <div data-testid="lead-time-line" className="muted" style={{ fontSize: 11.5, margin: '0 2px 8px' }}>
+            ⏱ ของจากคลังมาส่งจริง: เฉลี่ย <b>{state.whLeadStats.avg}</b> วัน · ช้าสุด <b>{state.whLeadStats.max}</b> วัน (จาก {state.whLeadStats.n} รอบล่าสุด) — ถือว่ารอปกติถึง {leadDays + 2} วันหลังพิมพ์ใบขอ
+          </div>
+        )}
         {overdueDeliveries.length > 0 && (
           <details data-testid="overdue-deliveries" open style={{ marginBottom: 9, border: '1px solid var(--red)', background: 'var(--red-bg)', borderRadius: 10, padding: '8px 10px' }}>
             <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--red)' }}>📭 ค้างส่งจากคลังเกินกำหนด ({overdueDeliveries.length}) — ควรตามคลัง</summary>
@@ -356,7 +363,7 @@ export default function ReceiveScreen() {
               {overdueDeliveries.slice(0, 15).map((m) => (
                 <div key={m.id} style={{ fontSize: 12.5 }}>
                   <div style={{ fontWeight: 600 }}>{m.name}{m.whCode ? <span className="muted" style={{ fontWeight: 400 }}> · รหัสคลัง {m.whCode}</span> : null}</div>
-                  <WhRequestStatus req={state.whRequested[m.id]} unit={m.unit} />
+                  <WhRequestStatus req={state.whRequested[m.id]} unit={m.unit} leadDays={leadDays} />
                 </div>
               ))}
               {overdueDeliveries.length > 15 && <div className="muted" style={{ fontSize: 11 }}>และอีก {overdueDeliveries.length - 15} รายการ</div>}
@@ -384,7 +391,7 @@ export default function ReceiveScreen() {
                         </span>
                       )}
                       {isBelowSubMin(m, sub(m.id)) && !isEmergency(m) && (
-                        <span data-testid="awaiting-delivery" title="อยู่ในใบขอเบิกรอบล่าสุดแล้ว — ถ้าเกิน 9 วันแล้วของยังไม่มา จะกลับเป็น 🚨" style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
+                        <span data-testid="awaiting-delivery" title={'อยู่ในใบขอเบิกรอบล่าสุดแล้ว — ถ้าเกิน ' + (leadDays + 2) + ' วันแล้วของยังไม่มา จะกลับเป็น 🚨'} style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
                           ⏳ ขอเบิกแล้ว รอของ
                         </span>
                       )}
@@ -408,7 +415,7 @@ export default function ReceiveScreen() {
                       <DaysLeftBadge days={daysOfStockLeft(state, m)} />
                       <PackSizeBadge packSize={m.packSize} unit={m.unit} />
                     </div>
-                    {state.whRequested[m.id] && <div style={{ marginTop: 4 }}><WhRequestStatus req={state.whRequested[m.id]} unit={m.unit} /></div>}
+                    {state.whRequested[m.id] && <div style={{ marginTop: 4 }}><WhRequestStatus req={state.whRequested[m.id]} unit={m.unit} leadDays={leadDays} /></div>}
                   </div>
                   <CardPeekButton medId={m.id} name={m.name} onOpen={goSubstockCardFor} />
                 </div>

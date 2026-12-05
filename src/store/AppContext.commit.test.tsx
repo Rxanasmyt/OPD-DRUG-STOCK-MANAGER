@@ -2192,6 +2192,24 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     expect(savedRound?.lines[WH_CAT_TAB_MED.id]?.qty).toBe(row?.qty);
   });
 
+  it('carries the finished previous round\'s measured delivery lead time into leadHistory when the next round is printed', async () => {
+    const user = userEvent.setup();
+    const printed = Date.now() - 20 * 86400000;
+    seedDoc('whRequestRounds/tab', { printedAt: printed, firstReceivedAt: printed + 8 * 86400000, leadHistory: [6.5, 7], printedBy: 'คนก่อน', lines: { [WH_CAT_TAB_MED.id]: { qty: 100, curBalanceAtPrint: 0, receivedQty: 100 } } });
+    renderWithApp(<PrintWarehouseRequestByCategoryHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [WH_CAT_TAB_MED]);
+    await waitFor(() => expect(hasListener('lots')).toBe(true));
+    fireCollection('lots', [{ id: 'l1', medId: WH_CAT_TAB_MED.id, qty: 30, loc: WH_CAT_TAB_MED.binSub }]);
+    const before = vi.mocked(setDoc).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'print-wh-tab' }));
+    await waitFor(() => expect(vi.mocked(setDoc).mock.calls.length).toBeGreaterThan(before));
+    const call = vi.mocked(setDoc).mock.calls.slice(before).find((c) => (c[0] as { path?: string }).path === 'whRequestRounds/tab');
+    expect((call![1] as unknown as { leadHistory?: number[] }).leadHistory).toEqual([6.5, 7, 8]);
+    expect((call![1] as unknown as Record<string, unknown>).firstReceivedAt).toBeUndefined(); // the new round starts clean
+  });
+
   it('uses the EXACT received qty recorded on the previous round for ยาที่ค้าง (not the balance-rise estimate)', async () => {
     const user = userEvent.setup();
     // Asked 100, the receive commit recorded 80 received → 20 still owed. The balance estimate would say max(0, 100 − (30 − 0)) = 70, so
@@ -2448,6 +2466,41 @@ describe('commitReceive — records the receipt against the latest requisition',
     const user = userEvent.setup();
     ['tab', 'liquid', 'injection', 'external'].forEach((c) => seedDoc('whRequestRounds/' + c, round));
     seedDoc('meds/m1', { floor: MED.floor }); // the live re-fetch commitReceive does before booking
+    vi.mocked(updateDoc).mockClear();
+    renderWithApp(<ReceiveHarness />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, reqCategory: 'tab' }]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: 'commit-receive' }));
+    await waitFor(() => {
+      const hit = vi.mocked(updateDoc).mock.calls.find(([ref]) => String((ref as { path?: string }).path).startsWith('whRequestRounds/'));
+      expect(hit).toBeTruthy();
+      // first receipt of this round also stamps firstReceivedAt (asserted in its own test below)
+      expect(hit![1]).toEqual({ 'lines.m1.receivedQty': 10, firstReceivedAt: expect.any(Number) });
+    });
+  });
+  it('stamps firstReceivedAt on the FIRST receipt of a round (delivery lead time), and never overwrites it', async () => {
+    const user = userEvent.setup();
+    ['tab', 'liquid', 'injection', 'external'].forEach((c) => seedDoc('whRequestRounds/' + c, { printedAt: Date.now() - 6 * 86400000, printedBy: 'x', lines: { m1: { qty: 100, curBalanceAtPrint: 5 } } }));
+    seedDoc('meds/m1', { floor: MED.floor });
+    vi.mocked(updateDoc).mockClear();
+    renderWithApp(<ReceiveHarness />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, reqCategory: 'tab' }]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: 'commit-receive' }));
+    await waitFor(() => {
+      const hit = vi.mocked(updateDoc).mock.calls.find(([ref]) => String((ref as { path?: string }).path).startsWith('whRequestRounds/'));
+      expect(hit).toBeTruthy();
+      expect(typeof (hit![1] as unknown as Record<string, unknown>).firstReceivedAt).toBe('number');
+    });
+  });
+  it('does not re-stamp firstReceivedAt once the round already has one', async () => {
+    const user = userEvent.setup();
+    ['tab', 'liquid', 'injection', 'external'].forEach((c) => seedDoc('whRequestRounds/' + c, { printedAt: Date.now() - 6 * 86400000, firstReceivedAt: Date.now() - 3 * 86400000, printedBy: 'x', lines: { m1: { qty: 100, curBalanceAtPrint: 5 } } }));
+    seedDoc('meds/m1', { floor: MED.floor });
     vi.mocked(updateDoc).mockClear();
     renderWithApp(<ReceiveHarness />);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });

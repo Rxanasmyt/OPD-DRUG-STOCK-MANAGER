@@ -193,20 +193,39 @@ export function isBelowSubMin(m: Med, curSub: number): boolean {
 /** The drug was on the last printed requisition (qty > 0) less than WH_LEAD_DAYS (+2 days of slack) ago — the delivery is still expected, so
  * "below Min" is the NORMAL state of waiting for it, not a reason to prepare an emergency requisition. After that window it is overdue →
  * back to 🚨. */
-export function isAwaitingDelivery(requestedAt: number | undefined, now: number): boolean {
-  return typeof requestedAt === 'number' && now - requestedAt >= 0 && now - requestedAt < (WH_LEAD_DAYS + 2) * DAY;
+export function isAwaitingDelivery(requestedAt: number | undefined, now: number, leadDays: number = WH_LEAD_DAYS): boolean {
+  return typeof requestedAt === 'number' && now - requestedAt >= 0 && now - requestedAt < (leadDays + 2) * DAY;
+}
+
+/** Measured warehouse delivery lead time (days from printing the requisition to the first receipt), from the last ≤ 12 rounds. */
+export interface WhLeadStats { n: number; avg: number; p90: number; max: number }
+export function whLeadStatsOf(samples: number[]): WhLeadStats | null {
+  const xs = samples.filter((x) => Number.isFinite(x) && x > 0 && x <= 60).sort((a, b) => a - b);
+  if (!xs.length) return null;
+  const avg = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const p90 = xs[Math.max(0, Math.ceil(0.9 * xs.length) - 1)]!;
+  return { n: xs.length, avg: Math.round(avg * 10) / 10, p90, max: xs[xs.length - 1]! };
+}
+/** The delivery window the app should use: the measured p90 once there are ≥ 3 samples (a slow delivery must not be called "overdue" while it is
+ * normal for this warehouse), otherwise the told-by-the-owner 7 days. */
+export function whLeadDaysOf(stats: WhLeadStats | null): number {
+  return stats && stats.n >= 3 ? Math.max(1, Math.ceil(stats.p90)) : WH_LEAD_DAYS;
+}
+/** What "par covers N days" should be for this rhythm: one full review period + the slow-delivery lead (p90), so a late truck does not empty the shelf. */
+export function recommendedSubCoverDays(roundDays: number, stats: WhLeadStats | null): number {
+  return roundDays + whLeadDaysOf(stats);
 }
 
 /** One drug's line on the latest printed requisition: asked, received since, still owed by the warehouse. */
 export interface WhRequestLine { printedAt: number; qty: number; received: number }
 export const whOutstanding = (r: WhRequestLine | undefined): number => (r ? Math.max(0, r.qty - r.received) : 0);
 /** Still owed AND the delivery window (WH_LEAD_DAYS + 2) has passed → time to chase the warehouse. */
-export function isDeliveryOverdue(r: WhRequestLine | undefined, now: number): boolean {
-  return !!r && whOutstanding(r) > 0 && now - r.printedAt >= (WH_LEAD_DAYS + 2) * DAY;
+export function isDeliveryOverdue(r: WhRequestLine | undefined, now: number, leadDays: number = WH_LEAD_DAYS): boolean {
+  return !!r && whOutstanding(r) > 0 && now - r.printedAt >= (leadDays + 2) * DAY;
 }
 /** Waiting for a delivery that is not yet due: something is still owed and we are inside the window. A fully received request is NOT awaited. */
-export function isAwaitingRequest(r: WhRequestLine | undefined, now: number): boolean {
-  return !!r && whOutstanding(r) > 0 && isAwaitingDelivery(r.printedAt, now);
+export function isAwaitingRequest(r: WhRequestLine | undefined, now: number, leadDays: number = WH_LEAD_DAYS): boolean {
+  return !!r && whOutstanding(r) > 0 && isAwaitingDelivery(r.printedAt, now, leadDays);
 }
 
 /** A shelf already at/below half of its own reorder point (Min) — not just "below Min" in

@@ -3,7 +3,7 @@
 // reverse). This pulls the copies' source straight out of the scripts and sweeps a wide range of Max / Min values against the real selector.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { floorMinOf, subMinOf, isAwaitingDelivery, halfOfMaxRounded, isOnStockHold, usesSubstock } from './store/selectors';
+import { floorMinOf, subMinOf, isAwaitingDelivery, whLeadStatsOf, whLeadDaysOf, halfOfMaxRounded, isOnStockHold, usesSubstock } from './store/selectors';
 import type { Med } from './types';
 import { refillIntervalShares } from './utils/refillIntervals';
 import { bangkokWeekday, isoDate } from './utils/format';
@@ -130,7 +130,7 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
 });
 
 describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () => {
-  const { subMinOf: scriptSubMin, isAwaitingDelivery: scriptAwaiting } = load('scripts/notify-low-stock.mjs', ['subMinOf', 'isAwaitingDelivery']) as { subMinOf: (m: Med) => number; isAwaitingDelivery: (t: number | undefined, now: number) => boolean };
+  const { subMinOf: scriptSubMin, isAwaitingDelivery: scriptAwaiting, whLeadDaysFromSamples: scriptLead } = load('scripts/notify-low-stock.mjs', ['subMinOf', 'isAwaitingDelivery', 'whLeadDaysFromSamples']) as { subMinOf: (m: Med) => number; isAwaitingDelivery: (t: number | undefined, now: number, lead?: number) => boolean; whLeadDaysFromSamples: (xs: number[]) => number };
   it('agrees for every par substock 0…1200 (+ larger) × unset / valid / too-high / zero / negative stored Min', () => {
     const bad: string[] = [];
     for (const par of MAXES) {
@@ -148,6 +148,15 @@ describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () =
     for (const ago of [undefined, -86400000, 0, 1, 3 * 86400000, 8.99 * 86400000, 9 * 86400000, 9.01 * 86400000, 30 * 86400000]) {
       const t = ago === undefined ? undefined : NOW - ago;
       expect(scriptAwaiting(t, NOW)).toBe(isAwaitingDelivery(t, NOW));
+    }
+  });
+  it('measured lead days (p90, ≥ 3 samples, else 7) agree, and the window honours it', () => {
+    const NOW = 1_800_000_000_000;
+    const cases: number[][] = [[], [5], [5, 6], [5, 6, 7], [7, 7, 7, 7], [6, 7, 8, 12], [3, 4, 5, 6, 7, 8, 9, 10, 11, 30], [0, -2, 100, 8, 9, 10], [6.5, 7.2, 8.8, 14.4, 9.1, 7.7, 6.9, 7.1, 8.0, 13.3, 7.4, 7.0]];
+    for (const xs of cases) expect(scriptLead(xs)).toBe(whLeadDaysOf(whLeadStatsOf(xs)));
+    for (const lead of [7, 10, 14]) for (const ago of [1, 8.9, 9, 11.9, 12, 16]) {
+      const t = NOW - ago * 86400000;
+      expect(scriptAwaiting(t, NOW, lead)).toBe(isAwaitingDelivery(t, NOW, lead));
     }
   });
 });
