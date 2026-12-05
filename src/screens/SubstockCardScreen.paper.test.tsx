@@ -82,3 +82,26 @@ describe('SubstockCardScreen — paper card view', () => {
     expect(sheet.querySelector('.pc-open .pc-bal')).toHaveTextContent('-500');
   });
 });
+
+describe('SubstockCardScreen — ตรวจสอบยอดย้อนหลัง', () => {
+  it('offers to load the whole history; once loaded, says the summed history matches the live stock and lists each fiscal year', async () => {
+    const user = await open(800);
+    const box = await screen.findByTestId('card-audit');
+    expect(box).toHaveTextContent('~13 เดือน');
+    await user.click(within(box).getByTestId('audit-run'));
+    const verdict = await screen.findByTestId('audit-verdict');
+    expect(verdict).toHaveTextContent('ตรงกับยอดจริงทุกหน่วย');
+    expect(verdict).toHaveTextContent('2 รายการ');
+    const years = screen.getByTestId('audit-years');
+    expect(within(years).getAllByRole('row').length).toBeGreaterThanOrEqual(2); // header + ≥ 1 fiscal year
+    expect(years).toHaveTextContent('800'); // closing balance
+  });
+
+  it('flags a difference (log vs live) with the amount and where the balance first went negative', async () => {
+    const user = await open(300); // log says 800, the shelf says 300
+    await user.click(await screen.findByTestId('audit-run'));
+    const verdict = await screen.findByTestId('audit-verdict');
+    expect(verdict).toHaveTextContent('⚠');
+    expect(verdict).toHaveTextContent('ต่างกัน −500');
+  });
+});

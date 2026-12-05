@@ -3,6 +3,7 @@ import { useApp } from '../store/AppContext';
 import type { Med, MedId } from '../types';
 import { subQty, wardOf, subTone, usesSubstock, toneFor, boxBreakdownLabel } from '../store/selectors';
 import { nf, thDate, thShortDate, fiscalYear } from '../utils/format';
+import { totalsOf, auditCard } from '../utils/cardAudit';
 import { printSubstockCardSheet } from '../utils/print';
 import { downloadCsv } from '../utils/csv';
 import { MedDot } from '../components/MedDot';
@@ -228,25 +229,12 @@ export default function SubstockCardScreen() {
     return year === 'all' ? rows : rows.filter((r) => fiscalYear(r.ts) === year);
   }, [rows, year]);
 
+  // totals use the shared classifier so a CANCELLED receipt/refill nets against what it cancelled instead of being filed as a count adjustment
   const yearTotals = useMemo(() => {
     if (!viewRows) return null;
-    let received = 0, dispensed = 0, expired = 0, counted = 0;
-    for (const r of viewRows) {
-      // Bug fix: a substock count adjustment (type:'count', either sign — commitSubCount) used
-      // to fall through into "received" (any positive qty) or "dispensed" (any non-'expired'
-      // negative qty) here, mislabeling a shrinkage found during a cycle count as if it had
-      // really been transferred out to the floor, or a surplus found as if it had really come
-      // from the central warehouse — neither happened. Give it its own bucket instead.
-      if (r.type === 'count') counted += r.qty;
-      else if (r.qty > 0) received += r.qty;
-      else if (r.type === 'expired') expired += -r.qty;
-      else dispensed += -r.qty;
-    }
-    return { received, dispensed, expired, counted, net: received - dispensed - expired + counted };
-  }, [viewRows]);
+    return totalsOf(viewRows, med ? usesSubstock(med) && viewSide === 'sub' : true);
+  }, [viewRows, med, viewSide]);
 
-  // Arrived here from DoneScreen's "ดูบัตรสต็อก" right after a receive/transfer — open that
-  // med's card immediately instead of landing on an empty search box.
   useEffect(() => {
     if (!state.substockFocusId) return;
     const id = state.substockFocusId;
@@ -355,6 +343,7 @@ export default function SubstockCardScreen() {
   // this one skips the warning; any other inactive same-name med still triggers it, same as an
   // active twin would. Must match AppContext.tsx's fetchFloorLedger/fetchSubstockLedger — same
   // check, same reasoning.
+  const audit = useMemo(() => (ledgerMode === 'full' && rows ? auditCard(rows, liveBalance, hasSub) : null), [ledgerMode, rows, liveBalance, hasSub]);
   const hasNameTwin = med ? state.meds.some((x) => x.id !== med.id && x.name === med.name && (x.active || x.mergedInto !== med.id)) : false;
 
   const printCard = () => {
@@ -390,10 +379,12 @@ export default function SubstockCardScreen() {
   const exportCard = async () => {
     if (!med || !viewRows) return;
     const header = ['วันที่', 'ประเภท', 'รับ', 'จ่าย', 'คงเหลือ', 'โดย', 'หมายเหตุ'];
-    const body = viewRows.map((r) => [
+    // like the paper card, the sheet starts with the opening balance (the balance before the first line shown)
+    const opening = viewRows.length ? [['ยอดยกมา', '', '', '', viewRows[0]!.balance - viewRows[0]!.qty, '', '']] : [];
+    const body = [...opening, ...viewRows.map((r) => [
       thDate(r.ts), labelFor(r.type, hasSub, r.note),
       r.qty > 0 ? r.qty : '', r.qty < 0 ? -r.qty : '', r.balance, r.by, r.note,
-    ]);
+    ])];
     const fname = (hasSub ? 'substock_card_' : 'floor_card_') + med.code + '_' + (year === 'all' ? 'ทุกปี' : 'FY' + year) + '.csv';
     const outcome = await downloadCsv([header, ...body], fname);
     toast(outcome === 'saved' ? 'ดาวน์โหลด CSV แล้ว' : outcome === 'declined' ? 'ยกเลิกการบันทึกไฟล์' : 'ดาวน์โหลดไม่สำเร็จ — เบราว์เซอร์นี้ไม่รองรับ');
@@ -620,6 +611,59 @@ export default function SubstockCardScreen() {
               untouched). A quick visual read of the trend that the flat ledger table doesn't
               give at a glance, using the SAME viewRows/fiscal-year filter as everything else on
               this screen so it never disagrees with the totals right above it. */}
+          {rows && !loading && med && (
+            <div data-testid="card-audit" style={{ border: '1px solid var(--border)', borderRadius: 12, background: 'var(--bg-card)', padding: '11px 13px', marginBottom: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>🔎 ตรวจสอบยอดย้อนหลัง</div>
+              {!audit ? (
+                <>
+                  <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 8 }}>
+                    ตอนนี้แสดงประวัติ ~13 เดือนล่าสุด (ยอดคงเหลือแต่ละบรรทัดคำนวณย้อนจากยอดจริงปัจจุบัน) — กดเพื่อโหลดประวัติ<b>ตั้งแต่เริ่มใช้</b> รวมยอดไปข้างหน้าทุกรายการ แล้วเทียบกับยอดจริง พร้อมสรุปรายปีงบ
+                  </div>
+                  <button type="button" data-testid="audit-run" onClick={loadFullHistory} disabled={loading} className="btn-outline press-spring" style={{ padding: '9px 14px', borderRadius: 10, fontSize: 13, fontWeight: 700, minHeight: 42 }}>ตรวจยอดตั้งแต่ต้น (โหลดประวัติทั้งหมด)</button>
+                </>
+              ) : (
+                <>
+                  <div role="status" data-testid="audit-verdict" style={{ fontSize: 12.5, lineHeight: 1.6, fontWeight: 700, color: audit.ok ? 'var(--green)' : 'var(--red)', background: audit.ok ? 'var(--green-tint)' : 'var(--red-bg)', borderRadius: 9, padding: '8px 10px', marginBottom: 8 }}>
+                    {audit.rows === 0 ? 'ยังไม่มีประวัติให้ตรวจ'
+                      : audit.ok ? '✓ ตรวจแล้ว ' + nf(audit.rows) + ' รายการ (' + thDate(audit.firstTs!) + ' → ' + thDate(audit.lastTs!) + ') รวมยอดได้ ' + nf(audit.computed) + ' ' + med.unit + ' ตรงกับยอดจริงทุกหน่วย'
+                      : '⚠ รวมจากประวัติทั้งหมดได้ ' + nf(audit.computed) + ' แต่ยอดจริง ' + nf(audit.live) + ' ' + med.unit + ' — ต่างกัน ' + (audit.diff > 0 ? '+' : '−') + nf(Math.abs(audit.diff)) + ' (มีการเปลี่ยนยอดที่ไม่ได้บันทึกในบัตร)'}
+                  </div>
+                  {!audit.ok && audit.firstNegative && (
+                    <div style={{ fontSize: 11.5, lineHeight: 1.6, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 9, padding: '7px 10px', marginBottom: 8 }}>
+                      ยอดจากประวัติเริ่มติดลบครั้งแรกเมื่อ <b>{thDate(audit.firstNegative.ts)}</b> (รายการที่ {nf(audit.firstNegative.index + 1)} เหลือ {nf(audit.firstNegative.balance)}) — น่าจะมียอดยกมา/การรับเข้าก่อนหน้านั้นที่ไม่ได้บันทึกในแอป
+                    </div>
+                  )}
+                  {audit.years.length > 0 && (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table data-testid="audit-years" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}>
+                        <thead>
+                          <tr style={{ color: 'var(--muted)' }}>
+                            <th style={{ textAlign: 'left', padding: '4px 4px' }}>ปีงบ</th><th style={{ textAlign: 'right' }}>ยอดยกมา</th><th style={{ textAlign: 'right' }}>รับ</th><th style={{ textAlign: 'right' }}>จ่าย</th>
+                            <th style={{ textAlign: 'right' }}>หมดอายุ</th><th style={{ textAlign: 'right' }}>ปรับ</th><th style={{ textAlign: 'right' }}>ยกไป</th><th aria-label="ต่อเนื่อง" />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {audit.years.map((y) => (
+                            <tr key={y.fy} data-fy={y.fy} style={{ borderTop: '1px solid var(--border-soft)' }}>
+                              <td style={{ padding: '5px 4px', fontWeight: 700 }}><button type="button" onClick={() => setYear(y.fy)} style={{ border: 0, background: 'transparent', color: 'var(--green)', fontWeight: 800, padding: 0, textDecoration: 'underline', fontSize: 11.5 }}>{y.fy}</button> <span className="muted">({nf(y.count)})</span></td>
+                              <td style={{ textAlign: 'right' }}>{nf(y.opening)}</td>
+                              <td style={{ textAlign: 'right', color: 'var(--green)' }}>{nf(y.totals.received)}</td>
+                              <td style={{ textAlign: 'right', color: 'var(--red)' }}>{nf(y.totals.dispensed)}</td>
+                              <td style={{ textAlign: 'right' }}>{nf(y.totals.expired)}</td>
+                              <td style={{ textAlign: 'right' }}>{y.totals.counted > 0 ? '+' : ''}{nf(y.totals.counted)}</td>
+                              <td style={{ textAlign: 'right', fontWeight: 800 }}>{nf(y.closing)}</td>
+                              <td title={y.continuesFromPrev === false ? 'ยอดยกมาไม่ตรงกับยอดยกไปของปีก่อน' : 'ต่อเนื่องจากปีก่อน'} style={{ textAlign: 'center' }}>{y.continuesFromPrev === null ? '' : y.continuesFromPrev ? '✓' : '⚠'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
           {viewRows && viewRows.length >= 2 && (
             <BalanceTrendChart rows={viewRows} unit={med.unit} tone={balanceTone} periodLabel={year === 'all' ? 'ทุกปี' : 'ปีงบ ' + year} />
           )}

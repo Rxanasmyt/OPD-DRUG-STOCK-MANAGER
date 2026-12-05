@@ -5982,15 +5982,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toastErr(e, 'ยกเลิก — สำรองข้อมูลก่อนลบไม่สำเร็จ (อาจยังไม่ได้ publish กฎ Firestore ล่าสุด) ยังไม่มีอะไรถูกเปลี่ยน');
         return;
       }
-      const ops: { ref: DocumentReference; kind: 'update' | 'delete' }[] = [
+      // The stock card is a running ledger: wiping quantities WITHOUT a matching entry left every card's history disagreeing with the live stock
+      // forever ("ยอดไม่ตรง") and made the daily drift check cry wolf. So each drug that actually held stock gets one 'count' row per stage
+      // (หน้างาน / substock) taking it to 0, written in the same batches — the card then reads "…, รีเซ็ตจำนวนทั้งหมด −N → 0".
+      const nowReset = Date.now();
+      const lotSumByMed = new Map<string, number>();
+      lotSnap.docs.forEach((d) => { const x = d.data() as { medId?: string; qty?: number }; if (x.medId && (x.qty ?? 0) > 0) lotSumByMed.set(x.medId, (lotSumByMed.get(x.medId) ?? 0) + (x.qty ?? 0)); });
+      const resetTxs: Record<string, unknown>[] = [];
+      medSnap.docs.forEach((d) => {
+        const x = d.data() as { name?: string; unit?: string; floor?: number };
+        if (!x.name) return;
+        const fl = x.floor ?? 0; const sb = lotSumByMed.get(d.id) ?? 0;
+        const mk = (loc: 'floor' | 'substock', q: number) => resetTxs.push({ type: 'count', name: x.name, medId: d.id, qty: -q, unit: x.unit || 'หน่วย', reason: 'รีเซ็ตจำนวนทั้งหมด (Admin)', note: 'รีเซ็ตจำนวนยาทุกตัวเป็น 0 — ' + (loc === 'floor' ? 'หน้างาน ' : 'substock ') + q, loc, by: userName(), ts: nowReset });
+        if (fl > 0) mk('floor', fl);
+        if (sb > 0) mk('substock', sb);
+      });
+      const ops: { ref: DocumentReference; kind: 'update' | 'delete' | 'set'; data?: Record<string, unknown> }[] = [
         ...medSnap.docs.map((d) => ({ ref: d.ref, kind: 'update' as const })),
         ...lotSnap.docs.map((d) => ({ ref: d.ref, kind: 'delete' as const })),
         ...floorLotSnap.docs.map((d) => ({ ref: d.ref, kind: 'delete' as const })),
+        ...resetTxs.map((data) => ({ ref: newTxRef(), kind: 'set' as const, data })),
       ];
       for (let i = 0; i < ops.length; i += 450) {
         const batch = writeBatch(db);
         ops.slice(i, i + 450).forEach((op) => {
           if (op.kind === 'update') batch.update(op.ref, { floor: 0, lastCountTs: deleteField(), lastSubCountTs: deleteField() });
+          else if (op.kind === 'set') batch.set(op.ref, op.data!);
           else batch.delete(op.ref);
         });
         await withTimeout(batch.commit());
