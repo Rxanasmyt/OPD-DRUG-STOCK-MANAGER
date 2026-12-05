@@ -40,16 +40,41 @@ function ScrapLotHarness() {
 describe('toggleMedActive — toastErr regression (plain updateDoc write)', () => {
   it('shows the connection-specific message on a timeout, not a flat generic failure', async () => {
     const user = userEvent.setup();
-    renderWithApp(<><ToggleMedActiveHarness /><Toast /></>);
+    renderWithApp(<><ToggleMedActiveHarness /><Toast /><ConfirmDialog /></>);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
 
     vi.mocked(updateDoc).mockRejectedValueOnce(new TimeoutError());
     await user.click(await screen.findByText('toggle-active'));
+    await user.click(await screen.findByRole('button', { name: 'ยืนยัน' })); // MED still has floor stock → asks first
 
     await screen.findByText(/การเชื่อมต่อช้าเกินไปหรือขาดหาย/);
     expect(screen.queryByText('เปลี่ยนสถานะไม่สำเร็จ')).not.toBeInTheDocument();
+  });
+
+  it('asks before deactivating a med that still has stock, and does nothing if declined', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<><ToggleMedActiveHarness /><Toast /><ConfirmDialog /></>);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    vi.mocked(updateDoc).mockClear();
+    await user.click(await screen.findByText('toggle-active'));
+    await screen.findByText(/ยานี้ยังมียอดคงเหลือ/);
+    await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    expect(vi.mocked(updateDoc)).not.toHaveBeenCalled();
+  });
+
+  it('deactivates an empty med without asking', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<><ToggleMedActiveHarness /><Toast /><ConfirmDialog /></>);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, floor: 0 }]);
+    vi.mocked(updateDoc).mockClear();
+    await user.click(await screen.findByText('toggle-active'));
+    await waitFor(() => expect(vi.mocked(updateDoc)).toHaveBeenCalled());
   });
 });
 

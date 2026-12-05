@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf, digitsOnly, thDate } from '../utils/format';
 import { wardOf, floorMinOf, subMinOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
@@ -252,6 +252,104 @@ function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[
   );
 }
 
+/** One row of the formulary list. Memoised: opening/closing the edit sheet, typing in search or a toast used to re-render all (up to 150) heavy rows; now only rows
+ * whose own med / stock / editing flag changed re-render (measured with 600 meds: edit-open 600 ms → see CHANGELOG). All callbacks come from one stable `actions` object. */
+interface MedRowActions { ref: (id: string, el: HTMLDivElement | null) => void; hold: (id: MedId) => void; edit: (id: MedId) => void; toggle: (id: MedId) => void; del: (id: MedId) => void }
+const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, incompleteOnly, actions }: {
+  m: Med; header: { label: string; items: Med[] } | null; subQ: number; isEditing: boolean; parOneOnly: boolean; incompleteOnly: boolean; actions: MedRowActions;
+}) {
+  const stockLeft = m.floor > 0 || subQ > 0;
+  return (
+  <div ref={(el) => actions.ref(m.id, el)} style={{ borderBottom: '1px solid var(--border-soft)' }}>
+    {header && (
+      <div style={{ padding: '9px 13px', background: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-soft)', fontSize: 11.5, fontWeight: 700, color: 'var(--muted)' }}>
+        {header.label} · {header.items.length} รายการ
+      </div>
+    )}
+    <div style={{ padding: '11px 13px', background: isEditing ? 'var(--green-tint)' : undefined }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+            <MedDot code={m.code} />
+            <span>{m.name}</span>
+            {m.had && <HadTag />}
+            {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
+          </div>
+          <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+            {m.code}{m.whCode ? ' · รหัสคลัง ' + m.whCode : ''} · ชั้น {isSharedMed(m) ? ('OPD ' + (m.bin || '—') + ' / IPD ' + (m.binIpd || '—')) : (m.bin || '—')}{!m.noSubstock && m.binSub ? ' · substock ' + m.binSub : ''} · {m.unit} · {nf(m.price)} บาท
+          </div>
+          {m.active && (
+            <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+              หน้างาน <Qty value={m.floor} tone={toneFor(m)} size={11} /> · substock <Qty value={subQ} tone={subTone(subQ, m.parSub)} unit={m.unit} size={11} />
+              {/* Only surfaced under the Max=Min=1 diagnostic filter above — showing
+                  the actual numbers right on the row is the whole point of that
+                  filter (spot them without opening each edit form one by one). */}
+              {parOneOnly && <span> · <span style={{ color: PAR_LABEL_COLOR.max, fontWeight: 700 }}>Max {nf(m.parFloor)}</span> / <span style={{ color: PAR_LABEL_COLOR.min, fontWeight: 700 }}>Min {nf(floorMinOf(m))}</span> {m.unit}</span>}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 5, marginTop: 5, flexWrap: 'wrap' }}>
+            {/* Bug fix (real-device report, mobile overlap): UsageRateBadge used to sit
+                in the title line above via marginLeft:auto — on a real phone a long
+                drug name already fills that non-wrapping row, so the badge overflowed
+                sideways. Moved into this already-wrapping badge row instead. */}
+            <UsageRateBadge m={m} />
+            {isSharedMed(m) ? (
+              <Badge color="var(--green)" bg="var(--green-tint)">OPD+IPD ร่วมกัน</Badge>
+            ) : (
+              <Badge color={WARD_COLOR[wardOf(m)]} bg={WARD_BG[wardOf(m)]}>{wardOf(m) === 'opd' ? 'OPD' : 'IPD'}</Badge>
+            )}
+            {m.noSubstock && <Badge color="var(--amber-ink)" bg="var(--amber-bg)">ไม่มี substock</Badge>}
+            {!!m.packSize && m.packSize > 1 && <Badge color="var(--ink)" bg="var(--bg-subtle)">เบิกเป็นกล่อง ×{nf(m.packSize)}</Badge>}
+            {isOnStockHold(m) && <Badge color="var(--red)" bg="var(--red-bg)">⏸ ขาดชั่วคราว</Badge>}
+          </div>
+          {isOnStockHold(m) && (
+            <div className="muted" style={{ fontSize: 11, marginTop: 3, color: 'var(--red)' }}>
+              {m.outOfStockReason} · ขาดตั้งแต่ {thDate(m.outOfStockSince as number)}
+              {m.outOfStockExpectedReturn ? ' · คาดว่าจะมีของ ' + thDate(m.outOfStockExpectedReturn) : ''}
+            </div>
+          )}
+          {/* Only surfaced under the "ข้อมูลยังไม่ครบ" diagnostic filter above — same
+              reasoning as parOneOnly's own inline detail: spot exactly what's missing
+              without opening each med's edit form one by one. */}
+          {incompleteOnly && m.active && missingFields(m).length > 0 && (
+            <IncompleteQuickFix med={m} missing={missingFields(m)} />
+          )}
+        </div>
+        <Badge flexNone size={10.5} padding="4px 8px" color={m.active ? 'var(--green)' : 'var(--muted)'} bg={m.active ? 'var(--green-tint)' : 'var(--bg-subtle)'}>{m.active ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}</Badge>
+      </div>
+      <div style={{ display: 'flex', gap: 7, marginBottom: 7 }}>
+        <button
+          onClick={() => actions.hold(m.id)}
+          style={{ flex: 1, border: isOnStockHold(m) ? '1px solid var(--red)' : '1px solid var(--border)', background: isOnStockHold(m) ? 'var(--red-bg)' : 'var(--bg-card)', color: isOnStockHold(m) ? 'var(--red)' : 'var(--ink)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}
+        >
+          {isOnStockHold(m) ? '⏸ ยกเลิกขาดชั่วคราว' : '⏸ ทำเครื่องหมายขาดชั่วคราว'}
+        </button>
+      </div>
+      <div style={{ display: 'flex', gap: 7 }}>
+        <button
+          onClick={() => actions.edit(m.id)}
+          style={{ flex: 1, border: '1px solid var(--green)', background: isEditing ? 'var(--green)' : 'var(--bg-card)', color: isEditing ? 'var(--ink-soft)' : 'var(--green)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}
+        >
+          {isEditing ? 'ปิดฟอร์มแก้ไข' : 'แก้ไขข้อมูล'}
+        </button>
+        <button onClick={() => actions.toggle(m.id)} style={{ flex: 1, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}>
+          {m.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
+        </button>
+        <button
+          onClick={() => actions.del(m.id)}
+          disabled={stockLeft}
+          title={stockLeft ? 'ยังมียอดคงเหลือ ต้องปรับยอดให้เป็น 0 ก่อน' : 'ลบถาวร'}
+          className={stockLeft ? undefined : 'btn-danger'}
+          style={{ flex: 'none', border: stockLeft ? '1px solid var(--border)' : undefined, background: stockLeft ? 'var(--bg-card)' : undefined, color: stockLeft ? 'var(--muted)' : undefined, padding: '8px 11px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, whiteSpace: 'nowrap' }}
+        >
+          ลบถาวร
+        </button>
+      </div>
+    </div>
+  </div>
+  );
+});
+
 export default function MedsScreen() {
   const { state, sub, addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, setMedBin, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, setMedsFocusId, openScanSearch, confirmLeaveIfDirty } = useApp();
   // Real-world request: editing the master drug record is Admin-only now (was pharm+admin).
@@ -380,6 +478,26 @@ export default function MedsScreen() {
   // branch below (same for onHold/parOne) — this count is what the chip itself shows, so a
   // mismatch there would make the chip's own number lie about what tapping it actually lists.
   const incompleteOnly = filter === 'incomplete';
+  // Stable callbacks for the memoised <MedRow>s: the latest closures live in a ref, the object handed to rows never changes identity.
+  const rowActionsRef = useRef<{ edit: (id: MedId) => void; toggle: (id: MedId) => void; del: (id: MedId) => void }>({ edit: () => {}, toggle: () => {}, del: () => {} });
+  rowActionsRef.current = {
+    edit: async (id) => {
+      // Bug fix: switching straight from editing med A to editing med B used to skip confirmLeaveIfDirty entirely (every other close path in this
+      // file — BottomSheet's own onClose, "+เพิ่มยาใหม่" — already goes through it) and silently discard A's unsaved edits. Only the "switch to a
+      // different, already-open row" case needs the check — toggling the same row open/closed keeps its original no-confirm behavior.
+      if (editingId && editingId !== id && !(await confirmLeaveIfDirty())) return;
+      setEditingId(editingId === id ? null : id); setAddOpen(false);
+    },
+    toggle: (id) => { void toggleMedActive(id); },
+    del: (id) => { void deleteMed(id); },
+  };
+  const rowActions = useMemo<MedRowActions>(() => ({
+    ref: (id, el) => { rowRefs.current[id] = el; },
+    hold: (id) => setHoldMedId(id),
+    edit: (id) => rowActionsRef.current.edit(id),
+    toggle: (id) => rowActionsRef.current.toggle(id),
+    del: (id) => rowActionsRef.current.del(id),
+  }), []);
   const incompleteCount = useMemo(
     () => state.meds.filter((m) => m.active && missingFields(m).length > 0).length,
     [state.meds],
@@ -661,106 +779,7 @@ export default function MedsScreen() {
         {(groups ? groups.flatMap((g) => g.items.map((m, i) => ({ m, header: i === 0 ? g : null }))) : meds.map((m) => ({ m, header: null })))
           .slice(0, 150)
           .map(({ m, header }) => {
-          const stockLeft = m.floor > 0 || sub(m.id) > 0;
-          const isEditing = editingId === m.id;
-          return (
-            <div key={m.id} ref={(el) => { rowRefs.current[m.id] = el; }} style={{ borderBottom: '1px solid var(--border-soft)' }}>
-              {header && (
-                <div style={{ padding: '9px 13px', background: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-soft)', fontSize: 11.5, fontWeight: 700, color: 'var(--muted)' }}>
-                  {header.label} · {header.items.length} รายการ
-                </div>
-              )}
-              <div style={{ padding: '11px 13px', background: isEditing ? 'var(--green-tint)' : undefined }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                      <MedDot code={m.code} />
-                      <span>{m.name}</span>
-                      {m.had && <HadTag />}
-                      {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
-                    </div>
-                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                      {m.code}{m.whCode ? ' · รหัสคลัง ' + m.whCode : ''} · ชั้น {isSharedMed(m) ? ('OPD ' + (m.bin || '—') + ' / IPD ' + (m.binIpd || '—')) : (m.bin || '—')}{!m.noSubstock && m.binSub ? ' · substock ' + m.binSub : ''} · {m.unit} · {nf(m.price)} บาท
-                    </div>
-                    {m.active && (
-                      <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                        หน้างาน <Qty value={m.floor} tone={toneFor(m)} size={11} /> · substock <Qty value={sub(m.id)} tone={subTone(sub(m.id), m.parSub)} unit={m.unit} size={11} />
-                        {/* Only surfaced under the Max=Min=1 diagnostic filter above — showing
-                            the actual numbers right on the row is the whole point of that
-                            filter (spot them without opening each edit form one by one). */}
-                        {parOneOnly && <span> · <span style={{ color: PAR_LABEL_COLOR.max, fontWeight: 700 }}>Max {nf(m.parFloor)}</span> / <span style={{ color: PAR_LABEL_COLOR.min, fontWeight: 700 }}>Min {nf(floorMinOf(m))}</span> {m.unit}</span>}
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', gap: 5, marginTop: 5, flexWrap: 'wrap' }}>
-                      {/* Bug fix (real-device report, mobile overlap): UsageRateBadge used to sit
-                          in the title line above via marginLeft:auto — on a real phone a long
-                          drug name already fills that non-wrapping row, so the badge overflowed
-                          sideways. Moved into this already-wrapping badge row instead. */}
-                      <UsageRateBadge m={m} />
-                      {isSharedMed(m) ? (
-                        <Badge color="var(--green)" bg="var(--green-tint)">OPD+IPD ร่วมกัน</Badge>
-                      ) : (
-                        <Badge color={WARD_COLOR[wardOf(m)]} bg={WARD_BG[wardOf(m)]}>{wardOf(m) === 'opd' ? 'OPD' : 'IPD'}</Badge>
-                      )}
-                      {m.noSubstock && <Badge color="var(--amber-ink)" bg="var(--amber-bg)">ไม่มี substock</Badge>}
-                      {!!m.packSize && m.packSize > 1 && <Badge color="var(--ink)" bg="var(--bg-subtle)">เบิกเป็นกล่อง ×{nf(m.packSize)}</Badge>}
-                      {isOnStockHold(m) && <Badge color="var(--red)" bg="var(--red-bg)">⏸ ขาดชั่วคราว</Badge>}
-                    </div>
-                    {isOnStockHold(m) && (
-                      <div className="muted" style={{ fontSize: 11, marginTop: 3, color: 'var(--red)' }}>
-                        {m.outOfStockReason} · ขาดตั้งแต่ {thDate(m.outOfStockSince as number)}
-                        {m.outOfStockExpectedReturn ? ' · คาดว่าจะมีของ ' + thDate(m.outOfStockExpectedReturn) : ''}
-                      </div>
-                    )}
-                    {/* Only surfaced under the "ข้อมูลยังไม่ครบ" diagnostic filter above — same
-                        reasoning as parOneOnly's own inline detail: spot exactly what's missing
-                        without opening each med's edit form one by one. */}
-                    {incompleteOnly && m.active && missingFields(m).length > 0 && (
-                      <IncompleteQuickFix med={m} missing={missingFields(m)} />
-                    )}
-                  </div>
-                  <Badge flexNone size={10.5} padding="4px 8px" color={m.active ? 'var(--green)' : 'var(--muted)'} bg={m.active ? 'var(--green-tint)' : 'var(--bg-subtle)'}>{m.active ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}</Badge>
-                </div>
-                <div style={{ display: 'flex', gap: 7, marginBottom: 7 }}>
-                  <button
-                    onClick={() => setHoldMedId(m.id)}
-                    style={{ flex: 1, border: isOnStockHold(m) ? '1px solid var(--red)' : '1px solid var(--border)', background: isOnStockHold(m) ? 'var(--red-bg)' : 'var(--bg-card)', color: isOnStockHold(m) ? 'var(--red)' : 'var(--ink)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}
-                  >
-                    {isOnStockHold(m) ? '⏸ ยกเลิกขาดชั่วคราว' : '⏸ ทำเครื่องหมายขาดชั่วคราว'}
-                  </button>
-                </div>
-                <div style={{ display: 'flex', gap: 7 }}>
-                  <button
-                    onClick={async () => {
-                      // Bug fix: switching straight from editing med A to editing med B used
-                      // to skip confirmLeaveIfDirty entirely (every other close path in this
-                      // file — BottomSheet's own onClose, "+เพิ่มยาใหม่" — already goes through
-                      // it) and silently discard A's unsaved edits. Only the "switch to a
-                      // different, already-open row" case needs the check — toggling the same
-                      // row open/closed keeps its original no-confirm behavior.
-                      if (editingId && editingId !== m.id && !(await confirmLeaveIfDirty())) return;
-                      setEditingId(isEditing ? null : m.id); setAddOpen(false);
-                    }}
-                    style={{ flex: 1, border: '1px solid var(--green)', background: isEditing ? 'var(--green)' : 'var(--bg-card)', color: isEditing ? 'var(--ink-soft)' : 'var(--green)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}
-                  >
-                    {isEditing ? 'ปิดฟอร์มแก้ไข' : 'แก้ไขข้อมูล'}
-                  </button>
-                  <button onClick={() => toggleMedActive(m.id)} style={{ flex: 1, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}>
-                    {m.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
-                  </button>
-                  <button
-                    onClick={() => deleteMed(m.id)}
-                    disabled={stockLeft}
-                    title={stockLeft ? 'ยังมียอดคงเหลือ ต้องปรับยอดให้เป็น 0 ก่อน' : 'ลบถาวร'}
-                    className={stockLeft ? undefined : 'btn-danger'}
-                    style={{ flex: 'none', border: stockLeft ? '1px solid var(--border)' : undefined, background: stockLeft ? 'var(--bg-card)' : undefined, color: stockLeft ? 'var(--muted)' : undefined, padding: '8px 11px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, whiteSpace: 'nowrap' }}
-                  >
-                    ลบถาวร
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
+          return <MedRow key={m.id} m={m} header={header} subQ={sub(m.id)} isEditing={editingId === m.id} parOneOnly={parOneOnly} incompleteOnly={incompleteOnly} actions={rowActions} />;
         })}
         {meds.length === 0 && <EmptyState icon="💊" title="ไม่พบยาที่ค้นหา" sub="ลองเปลี่ยนคำค้นหา หรือสลับตัวกรองสถานะ/หอผู้ป่วยด้านบน" />}
       </div>
