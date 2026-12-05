@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
-import { usesSubstock } from '../store/selectors';
+import { usesSubstock, whOutstanding } from '../store/selectors';
+import { nf } from '../utils/format';
+import { WhRequestStatus } from './WhRequestStatus';
 import { BottomSheet } from './BottomSheet';
 import { NumberStepper } from './NumberStepper';
 import { MedDot } from './MedDot';
@@ -21,6 +23,15 @@ import { LabelPhotoScan } from './LabelPhotoScan';
 export default function ReceiveConfirmSheet() {
   const { state, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick } = useApp();
   const recvMed = state.recvMed ? state.meds.find((m) => m.id === state.recvMed) : null;
+  // The latest printed requisition for this drug vs what is typed now: catches a short or over delivery while entering it.
+  const req = recvMed ? state.whRequested[recvMed.id] : undefined;
+  const typed = parseInt(state.recvQty, 10) || 0;
+  const out = whOutstanding(req);
+  const reqHint = !req || typed <= 0 ? null
+    : out === 0 ? { tone: 'var(--amber-ink)', text: 'ใบขอเบิกล่าสุดรับครบแล้ว — ' + nf(typed) + ' นี้เป็นของเพิ่มนอกใบขอ' }
+    : typed === out ? { tone: 'var(--green)', text: '✓ ตรงกับที่ค้างส่ง (' + nf(out) + ') — รับครบ' }
+    : typed < out ? { tone: 'var(--amber-ink)', text: 'น้อยกว่าที่ค้างส่ง ' + nf(out - typed) + ' ' + recvMed!.unit + ' — จะยังค้างส่งอยู่ ' + nf(out - typed) }
+    : { tone: 'var(--red)', text: 'มากกว่าที่ค้างส่ง ' + nf(typed - out) + ' ' + recvMed!.unit + ' — ตรวจจำนวนในใบส่งของอีกครั้ง' };
 
   return (
     <BottomSheet open={!!recvMed} onClose={cancelReceivePick} title={recvMed ? recvMed.name : undefined}>
@@ -43,6 +54,12 @@ export default function ReceiveConfirmSheet() {
               เป็นยาใช้น้อย เนื่องจากตอนนี้ภาระหน้างานหนัก...หากในอนาคตคงที่แล้วค่อยใส่ lot และ exp
               แบบเต็มรูปแบบ" — both fields below are optional now (only "ถ้ามี" labels below
               changed; nothing here blocks "เพิ่มลงใบรับ" when they're left blank). */}
+          {req && (
+            <div data-testid="recv-request-hint" style={{ marginBottom: 9 }}>
+              <WhRequestStatus req={req} unit={recvMed!.unit} />
+              {reqHint && <div style={{ marginTop: 4, fontSize: 12, fontWeight: 700, color: reqHint.tone }}>{reqHint.text}</div>}
+            </div>
+          )}
           <LabelPhotoScan onLot={setRecvLot} onExp={setRecvExp} currentLot={state.recvLot} currentExp={state.recvExp} />
           <div className="grid-2" style={{ marginBottom: 9 }}>
             <label>

@@ -2,7 +2,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, needsWarehouseRequest, isBelowSubMin, isAwaitingDelivery, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { usesSubstock, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -10,6 +10,7 @@ import { WardBadge } from '../components/WardBadge';
 import { StepIndicator, RECEIVE_STEPS } from '../components/StepIndicator';
 import { SearchInput } from '../components/SearchInput';
 import StockHoldBanner from '../components/StockHoldBanner';
+import { WhRequestStatus } from '../components/WhRequestStatus';
 import type { Med, MedId } from '../types';
 import { asMedId } from '../types';
 import { REQ_CATEGORIES } from '../data/reqCategories';
@@ -49,7 +50,7 @@ export default function ReceiveScreen() {
   } = useApp();
   // Which drugs are already on the last printed requisition (so a below-Min drug awaiting delivery is not shown as an emergency).
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
-  const isEmergency = (m: Med) => isBelowSubMin(m, sub(m.id)) && !isAwaitingDelivery(state.whRequested[m.id], Date.now());
+  const isEmergency = (m: Med) => isBelowSubMin(m, sub(m.id)) && !isAwaitingRequest(state.whRequested[m.id], Date.now());
   // Receiving a delivery is a run of drugs: cursor goes back to the search box when a drug is added / its sheet closes (see useRefocusSearch).
   const searchRowRef = useRef<HTMLDivElement>(null);
   useRefocusSearch(searchRowRef, !!state.recvMed);
@@ -109,9 +110,14 @@ export default function ReceiveScreen() {
     ? state.meds
         .filter((m) => m.active && needsWarehouseRequest(m, sub(m.id)))
         // below-Min (emergency) rows first, then the most depleted
-        .sort((a, b) => (Number(isBelowSubMin(b, sub(b.id)) && !isAwaitingDelivery(state.whRequested[b.id], Date.now())) - Number(isBelowSubMin(a, sub(a.id)) && !isAwaitingDelivery(state.whRequested[a.id], Date.now()))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
+        .sort((a, b) => (Number(isBelowSubMin(b, sub(b.id)) && !isAwaitingRequest(state.whRequested[b.id], Date.now())) - Number(isBelowSubMin(a, sub(a.id)) && !isAwaitingRequest(state.whRequested[a.id], Date.now()))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
     : [];
   const needsReceive = needsReceiveAll.slice(0, 20);
+  // Asked for, still owed, and past the normal delivery window — oldest request first (the ones to chase first).
+  const overdueDeliveries = useMemo(
+    () => state.meds.filter((m) => m.active && isDeliveryOverdue(state.whRequested[m.id], Date.now())).sort((a, b) => (state.whRequested[a.id]?.printedAt ?? 0) - (state.whRequested[b.id]?.printedAt ?? 0)),
+    [state.meds, state.whRequested],
+  );
   // "ล่าสุด" quick-pick chips — same idea as TransferScreen's (see its own doc comment): the
   // handful of drugs actually received most delivery days shouldn't need typing their name
   // every time. Still can't skip the lot/exp/qty entry itself (nothing on a shelf label can
@@ -343,6 +349,21 @@ export default function ReceiveScreen() {
           </div>
         )}
 
+        {overdueDeliveries.length > 0 && (
+          <details data-testid="overdue-deliveries" open style={{ marginBottom: 9, border: '1px solid var(--red)', background: 'var(--red-bg)', borderRadius: 10, padding: '8px 10px' }}>
+            <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--red)' }}>📭 ค้างส่งจากคลังเกินกำหนด ({overdueDeliveries.length}) — ควรตามคลัง</summary>
+            <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {overdueDeliveries.slice(0, 15).map((m) => (
+                <div key={m.id} style={{ fontSize: 12.5 }}>
+                  <div style={{ fontWeight: 600 }}>{m.name}{m.whCode ? <span className="muted" style={{ fontWeight: 400 }}> · รหัสคลัง {m.whCode}</span> : null}</div>
+                  <WhRequestStatus req={state.whRequested[m.id]} unit={m.unit} />
+                </div>
+              ))}
+              {overdueDeliveries.length > 15 && <div className="muted" style={{ fontSize: 11 }}>และอีก {overdueDeliveries.length - 15} รายการ</div>}
+            </div>
+          </details>
+        )}
+
         {needsReceiveAll.length > 0 && (
           <div style={{ marginBottom: 9 }}>
             <div className="muted" style={{ fontSize: 11.5, fontWeight: 600, margin: '2px 2px 6px' }}>ควรเบิกจากคลังใหญ่ ({needsReceiveAll.length})</div>
@@ -387,6 +408,7 @@ export default function ReceiveScreen() {
                       <DaysLeftBadge days={daysOfStockLeft(state, m)} />
                       <PackSizeBadge packSize={m.packSize} unit={m.unit} />
                     </div>
+                    {state.whRequested[m.id] && <div style={{ marginTop: 4 }}><WhRequestStatus req={state.whRequested[m.id]} unit={m.unit} /></div>}
                   </div>
                   <CardPeekButton medId={m.id} name={m.name} onOpen={goSubstockCardFor} />
                 </div>

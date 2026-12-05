@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { subMinOf, isBelowSubMin, isAwaitingDelivery, WH_LEAD_DAYS } from './selectors';
+import { subMinOf, isBelowSubMin, isAwaitingDelivery, isAwaitingRequest, isDeliveryOverdue, whOutstanding, WH_LEAD_DAYS } from './selectors';
 import type { Med } from '../types';
 
 const med = (o: Partial<Med>): Med => ({
@@ -45,5 +45,26 @@ describe('awaiting delivery (par 21 d · round every 14 d · delivery ≈ 7 d af
   it('is not awaiting when the drug was never requested (or a clock-skewed future stamp)', () => {
     expect(isAwaitingDelivery(undefined, NOW)).toBe(false);
     expect(isAwaitingDelivery(NOW + D, NOW)).toBe(false);
+  });
+});
+
+describe('requisition vs receipt (ขอ / รับ / ค้างส่ง)', () => {
+  const NOW = Date.UTC(2026, 11, 5);
+  const D = 86400000;
+  const line = (daysAgo: number, qty: number, received: number) => ({ printedAt: NOW - daysAgo * D, qty, received });
+  it('outstanding = asked − received, never negative', () => {
+    expect(whOutstanding(line(1, 500, 300))).toBe(200);
+    expect(whOutstanding(line(1, 500, 500))).toBe(0);
+    expect(whOutstanding(line(1, 500, 700))).toBe(0);
+    expect(whOutstanding(undefined)).toBe(0);
+  });
+  it('awaiting only while something is owed AND inside the 9-day window; overdue after it', () => {
+    expect(isAwaitingRequest(line(3, 500, 300), NOW)).toBe(true);
+    expect(isDeliveryOverdue(line(3, 500, 300), NOW)).toBe(false);
+    expect(isAwaitingRequest(line(12, 500, 300), NOW)).toBe(false);
+    expect(isDeliveryOverdue(line(12, 500, 300), NOW)).toBe(true);
+    // received in full: neither awaited nor overdue
+    expect(isAwaitingRequest(line(3, 500, 500), NOW)).toBe(false);
+    expect(isDeliveryOverdue(line(12, 500, 500), NOW)).toBe(false);
   });
 });

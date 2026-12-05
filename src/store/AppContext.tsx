@@ -2616,7 +2616,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     rows.forEach((r, i) => {
       const prev = prevLines[items[i].id];
       if (!prev) return;
-      const received = Math.max(0, (r.curBalance ?? 0) - prev.curBalanceAtPrint);
+      // Exact receipts recorded by the receive commit when present; otherwise the old estimate from the balance rise.
+      const received = typeof prev.receivedQty === 'number' ? prev.receivedQty : Math.max(0, (r.curBalance ?? 0) - prev.curBalanceAtPrint);
       const carry = Math.max(0, prev.qty - received);
       if (carry > 0) r.carryOver = carry;
     });
@@ -2951,6 +2952,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const removeRecvItem = useCallback((i: number) => patch((st) => ({ recvItems: st.recvItems.filter((_, j) => j !== i) })), [patch]);
 
+  // Records what was just RECEIVED against the latest printed requisition (whRequestRounds/{category}.lines.<med>.receivedQty += qty) so
+  // "ขอ 500 · รับ 300 · ค้าง 200" is exact. Only drugs that are on that round (qty > 0) are touched; a receive that has nothing to do with a
+  // requisition, or any failure here, never blocks or fails the receive itself (the stock is already booked).
+  const noteReceiptsAgainstRounds = useCallback(async (items: { medId: string; qty: number }[]) => {
+    try {
+      const byCat = new Map<ReqCategory, Map<string, number>>();
+      for (const it of items) {
+        const m = state.meds.find((x) => x.id === it.medId);
+        if (!m || !(it.qty > 0) || !/^[A-Za-z0-9]+$/.test(it.medId)) continue;
+        const cat = reqCategoryOf(m);
+        if (!cat) continue; // a drug with no requisition category is never on a printed round
+        const mm = byCat.get(cat) ?? new Map<string, number>();
+        mm.set(it.medId, (mm.get(it.medId) ?? 0) + it.qty);
+        byCat.set(cat, mm);
+      }
+      for (const [cat, qtys] of byCat) {
+        const snap = await withTimeout(getDoc(whRequestRoundRef(cat)));
+        if (!snap.exists()) continue;
+        const r = snap.data() as WhRequestRound;
+        const upd: Record<string, unknown> = {};
+        for (const [medId, q] of qtys) {
+          const line = r.lines?.[medId];
+          if (line && line.qty > 0) upd['lines.' + medId + '.receivedQty'] = increment(q);
+        }
+        if (Object.keys(upd).length) await withTimeout(updateDoc(whRequestRoundRef(cat), upd));
+      }
+      patch({ whRequestedFetchedAt: null }); // next Home/Receive visit re-reads the rounds
+    } catch { /* non-critical */ }
+  }, [state.meds, patch]);
+
   const commitReceive = useCallback(guardOnce('receive', async () => {
     // Real-world request: every role (including tech) now receives from the central
     // warehouse directly — short-staffed right now, no one to wait on for approval. The
@@ -3153,6 +3184,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const firstFailure = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
         if (firstFailure) throw firstFailure.reason;
       }
+      void noteReceiptsAgainstRounds(committedItems.map((it) => ({ medId: it.medId, qty: it.qty })));
       hapticSuccess();
       setState((st) => ({
         ...st, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'receive',
@@ -3164,10 +3196,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // same partial-progress behavior commitReconcile's own catch block already surfaces this
       // way (see its own comment). `committed` counts cart ROWS (items), not groups, so this
       // matches what the person actually typed in, not an internal implementation detail.
-      if (committedItems.length) setState((st) => ({ ...st, recvItems: st.recvItems.filter((it) => !committedItems.includes(it)) }));
+      if (committedItems.length) { void noteReceiptsAgainstRounds(committedItems.map((it) => ({ medId: it.medId, qty: it.qty }))); setState((st) => ({ ...st, recvItems: st.recvItems.filter((it) => !committedItems.includes(it)) })); }
       toastErr(e, 'บันทึกใบรับไม่สำเร็จ' + (failedMedName ? ' (ยา: ' + failedMedName + ')' : '') + (committed > 0 ? ' — รับเข้าไปแล้ว ' + committed + ' รายการ (ตัดออกจากรายการนี้ให้แล้ว กดบันทึกซ้ำจะส่งเฉพาะรายการที่เหลือ) ตรวจสอบก่อนลองใหม่' : ' ลองใหม่อีกครั้ง'));
     }
-  }), [state.recvItems, state.recvNo, state.myUid, state.meds, userName, toastErr, logAudit, guardOnce, runTx]);
+  }), [state.recvItems, state.recvNo, state.myUid, state.meds, userName, toastErr, logAudit, guardOnce, runTx, noteReceiptsAgainstRounds]);
 
   // Approve a pending receive — creates the real lot + receive_from_central tx, exactly
   // what the immediate (pharm/admin) receive path does. Wrapped in a transaction so two
@@ -3725,12 +3757,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch({ whRequestedFetchedAt: Date.now() }); // set first: concurrent mounts / a failing read must not hammer the 4 docs
     try {
       const snaps = await withTimeout(Promise.all(REQ_CATEGORIES.map((c) => getDoc(whRequestRoundRef(c.id)))));
-      const out: Record<string, number> = {};
+      const out: Record<string, { printedAt: number; qty: number; received: number }> = {};
       for (const sn of snaps) {
         if (!sn.exists()) continue;
         const r = sn.data() as WhRequestRound;
         for (const [medId, line] of Object.entries(r.lines || {})) {
-          if (line && line.qty > 0 && typeof r.printedAt === 'number') out[medId] = Math.max(out[medId] ?? 0, r.printedAt);
+          if (!line || !(line.qty > 0) || typeof r.printedAt !== 'number') continue;
+          if (!out[medId] || r.printedAt > out[medId].printedAt) out[medId] = { printedAt: r.printedAt, qty: line.qty, received: Math.max(0, line.receivedQty ?? 0) };
         }
       }
       patch({ whRequested: out });

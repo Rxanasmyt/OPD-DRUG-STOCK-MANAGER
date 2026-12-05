@@ -197,6 +197,18 @@ export function isAwaitingDelivery(requestedAt: number | undefined, now: number)
   return typeof requestedAt === 'number' && now - requestedAt >= 0 && now - requestedAt < (WH_LEAD_DAYS + 2) * DAY;
 }
 
+/** One drug's line on the latest printed requisition: asked, received since, still owed by the warehouse. */
+export interface WhRequestLine { printedAt: number; qty: number; received: number }
+export const whOutstanding = (r: WhRequestLine | undefined): number => (r ? Math.max(0, r.qty - r.received) : 0);
+/** Still owed AND the delivery window (WH_LEAD_DAYS + 2) has passed → time to chase the warehouse. */
+export function isDeliveryOverdue(r: WhRequestLine | undefined, now: number): boolean {
+  return !!r && whOutstanding(r) > 0 && now - r.printedAt >= (WH_LEAD_DAYS + 2) * DAY;
+}
+/** Waiting for a delivery that is not yet due: something is still owed and we are inside the window. A fully received request is NOT awaited. */
+export function isAwaitingRequest(r: WhRequestLine | undefined, now: number): boolean {
+  return !!r && whOutstanding(r) > 0 && isAwaitingDelivery(r.printedAt, now);
+}
+
 /** A shelf already at/below half of its own reorder point (Min) — not just "below Min" in
  * general, but genuinely close to running out. Used to split "ต่ำกว่า Min" (needs refilling
  * at some point today/this week) from "เร่งด่วนวันนี้" (needs refilling before anything else) on
