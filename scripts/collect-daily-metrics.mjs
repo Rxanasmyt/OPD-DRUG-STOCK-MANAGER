@@ -97,7 +97,8 @@ function suggestPar(m, floorCoverDays, subCoverDays) {
   // shelf buffer with a substock behind it: the bigger of (typed volatility, auto volatility capped at 1.5) and the weekday peak — not their product (selectors.ts)
   const shelfVolatility = usesSubstock(m) ? Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, Math.min(autoVolatilityFloor, SHELF_AUTO_VOLATILITY_CAP)) : effectiveVolatility;
   const shelfBuffer = usesSubstock(m) ? Math.max(shelfVolatility, peakOnce(floorDays)) : shelfVolatility * peakOnce(floorDays);
-  const avgFloor = roundStep(daily * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
+  const floorRate = usesSubstock(m) ? daily : daily * (WEEKDAYS_PER_30_DAYS / 30); // a shelf with no substock is sized on calendar days (selectors.ts)
+  const avgFloor = roundStep(floorRate * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
   const dailyCalendar = daily * (WEEKDAYS_PER_30_DAYS / 30);
   const subVolatility = 1 + (effectiveVolatility - 1) * Math.sqrt(Math.min(1, floorDays / Math.max(1, subCoverDays)));
   const avgSub = roundStep(dailyCalendar * subCoverDays * subVolatility * stockoutBoost);
@@ -114,6 +115,7 @@ function parAnomalyCounts(meds, floorCoverDays, subCoverDays) {
     // RAW stored Min on purpose (selectors.ts parAnomaliesFor): floorMinOf() hides a Min >= Max, and surfacing that bad data is this check's whole job.
     if (m.parFloor > 0 && typeof m.floorMin === 'number' && m.floorMin >= m.parFloor) errors++;
     if (usesSubstock(m) && m.parFloor > 0 && m.parSub > 0 && m.parSub < m.parFloor) errors++;
+    if (usesSubstock(m) && m.parSub > 0 && typeof m.subMin === 'number' && m.subMin >= m.parSub) errors++;
     if (m.used30 > 0 && m.parFloor === 0) errors++;
     if (usesSubstock(m) && m.used30 > 0 && m.parSub === 0) errors++;
     // Kept in sync with selectors.ts's parAnomaliesFor 'floor_zero_no_par' check — a med at

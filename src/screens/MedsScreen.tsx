@@ -168,7 +168,8 @@ function blankForm(): MedFormValues {
 function formFromMed(m: Med): MedFormValues {
   return {
     name: m.name, dosageForm: m.dosageForm, unit: m.unit, price: m.price ? String(m.price) : '',
-    had: m.had, fridge: !!m.fridge, bin: m.bin, parSub: String(m.parSub), parFloor: String(m.parFloor), floorMin: String(floorMinOf(m)), subMin: typeof m.subMin === 'number' ? String(m.subMin) : '',
+    // Min: blank = still automatic (a pre-filled DEFAULT used to be saved as an explicit Min by any unrelated edit, then went stale when Max changed)
+    had: m.had, fridge: !!m.fridge, bin: m.bin, parSub: String(m.parSub), parFloor: String(m.parFloor), floorMin: typeof m.floorMin === 'number' && m.floorMin <= m.parFloor ? String(m.floorMin) : '', subMin: typeof m.subMin === 'number' ? String(m.subMin) : '',
     ward: wardOf(m), noSubstock: !!m.noSubstock, volatility: m.volatility.toFixed(2),
     shared: isSharedMed(m), binIpd: m.binIpd || '', binSub: m.binSub || '', category: m.category || '',
     packSize: m.packSize ? String(m.packSize) : '', route: m.route || '',

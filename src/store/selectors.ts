@@ -127,6 +127,13 @@ export function halfOfMaxRounded(parFloor: number): number {
   return Math.min(rounded, parFloor - 1);
 }
 
+/** The automatic shelf Min for a Max: 50% rounded, but never 0 for a Max ≥ 1 (a stored 0 means "never flag low", so an empty shelf of a Max-1 drug must stay flagged).
+ * ONE place for this rule — floorMinOf(), the bulk "Min = 50% of Max" button and the apply-suggestion fallbacks all use it. */
+export function defaultFloorMin(parFloor: number): number {
+  const half = halfOfMaxRounded(parFloor);
+  return parFloor >= 1 ? Math.max(1, half) : half;
+}
+
 /** Real min-max par: `parFloor` is the shelf's capacity ("Max" — fill up TO this), `floorMin`
  * is the separate reorder point ("Min" — BELOW this is when it actually needs refilling).
  * Every med added before Min-Max existed has no floorMin — default it to 50% of Max (real-
@@ -159,8 +166,7 @@ export function floorMinOf(m: Med): number {
   // AppContext addMed/updateMedFull), so this default applies. The default on a Max of 1 is floored at 1:
   // halfOfMaxRounded(1) is 0 (strictly below Max) and would never flag an empty shelf.
   if (typeof m.floorMin === 'number' && m.floorMin <= m.parFloor) return m.floorMin;
-  const half = halfOfMaxRounded(m.parFloor);
-  return m.parFloor >= 1 ? Math.max(1, half) : half;
+  return defaultFloorMin(m.parFloor);
 }
 
 /** Hospital requisition rhythm (told by the owner, 2026-12): a normal round every 14 days, and the central warehouse delivers about 7 days
@@ -752,6 +758,11 @@ export function parAnomaliesFor(m: Med, floorCoverDays: number, subCoverDays: nu
   // means the two fields got mixed up when they were typed in.
   if (usesSubstock(m) && m.parFloor > 0 && m.parSub > 0 && m.parSub < m.parFloor) {
     out.push({ med: m, code: 'sub_lt_floor', severity: 'error', note: 'par substock (' + nf(m.parSub) + ') < par หน้างาน (' + nf(m.parFloor) + ') — substock เติมชั้นให้เต็ม Max ไม่ได้แม้แต่ครั้งเดียว' });
+  }
+  // The substock twin of min_ge_max: a stored Min substock at/above par is ignored (subMinOf falls back to the 40% default) or reads "below Min" the moment
+  // substock is not exactly full — either way not what whoever typed it meant.
+  if (usesSubstock(m) && m.parSub > 0 && typeof m.subMin === 'number' && m.subMin >= m.parSub) {
+    out.push({ med: m, code: 'submin_ge_par', severity: 'error', note: 'Min substock (' + nf(m.subMin) + ') ≥ par substock (' + nf(m.parSub) + ') — ตั้ง Min ต่ำกว่า par (หรือเว้นว่างให้ใช้ค่าอัตโนมัติ 40% ของ par)' });
   }
   // Actively dispensed (real usage on record) but Max was never set at all — every stock-level
   // check this app makes (isUrgentLow, needsWarehouseRequest, transfer suggestions) silently
@@ -1663,7 +1674,11 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   const shelfVolatility = usesSubstock(m) && !opts.legacyShelfBuffer ? Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, Math.min(autoVolatilityFloor, SHELF_AUTO_VOLATILITY_CAP)) : effectiveVolatility;
   const shelfBufferFor = (windowDays: number) => (usesSubstock(m) && !opts.legacyShelfBuffer ? Math.max(shelfVolatility, peakOnce(windowDays)) : shelfVolatility * peakOnce(windowDays));
   const shelfBuffer = shelfBufferFor(floorDays);
-  const avgFloor = roundStep(daily * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
+  // A shelf with NO substock behind it lives off the warehouse cycle: its cover (subCoverDays) is CALENDAR days, and weekends/holidays consume almost nothing — so it is
+  // sized off the calendar-day rate, exactly like the substock par below. The weekday-only rate over 21+ days overstated that need by ~30/19.95 ≈ 1.5x (the same
+  // day-unit mix-up the METFORMIN fix removed from the substock par). A shelf WITH a substock keeps the weekday rate over its few weekday-refill days.
+  const floorRate = usesSubstock(m) ? daily : daily * (WEEKDAYS_PER_30_DAYS / 30);
+  const avgFloor = roundStep(floorRate * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
   // Real-world report (METFORMIN - PL 500 mg., AGAIN): "par substock ดูเยอะเกินความจำเป็นมั้ยครับ
   // อัตราการใช้เฉลี่ย 994.9เม็ด/วัน ถ้า25วัน ก็ 24872.5 เองครับ รู้สึกว่าเลขไม่สมเหตุสมผล" — confirmed
   // the live SUGGESTED sub par (not just a stale stored one) really did land near 2.3x that naive
@@ -1719,9 +1734,11 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // could otherwise coincidentally round both to the same number for a low-use boxed drug) — falls
   // back to the same halfOfMaxRounded() default the rest of the app already uses in that case,
   // which is always strictly below a positive Max.
-  const rawMin = roundStep(daily * (floorDays / 2) * shelfBufferFor(floorDays / 2) * criticalityFactor * stockoutBoost);
+  const rawMin = roundStep(floorRate * (floorDays / 2) * shelfBufferFor(floorDays / 2) * criticalityFactor * stockoutBoost);
   const minBasis = peakFloor > avgFloor ? halfOfMaxRounded(floor) : rawMin;
-  const min = minBasis < floor ? minBasis : halfOfMaxRounded(floor);
+  // A Max of 1 has no "below half": Min 1 (= flag when the shelf is empty). It used to come out 0 here — and 0 is an explicit "never flag low", so the bulk
+  // "ตั้ง Min ตามอัตราการใช้จริง" / "ใช้ค่าแนะนำ" wrote Min 0 on every rarely-used drug with Max 1 and its empty shelf never alerted.
+  const min = floor <= 1 ? floor : minBasis < floor ? minBasis : halfOfMaxRounded(floor);
   return {
     floor, sub, min,
     used30: m.used30, usedPrev30: m.usedPrev30 > 0 ? m.usedPrev30 : 0,

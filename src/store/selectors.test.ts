@@ -8,7 +8,7 @@ import {
   categoryOf, categoryStats, parAnomaliesFor, packStep, isOnStockHold, routeOf, effectiveRouteOf,
   topUsageByMed, usageByCategory, usageByMonth, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes,
   discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed,
-  monthlyDaySplits, boxBreakdownLabel, halfOfMaxRounded, isNewerVersionAvailable, hosxpMissReasons,
+  monthlyDaySplits, boxBreakdownLabel, halfOfMaxRounded, defaultFloorMin, isNewerVersionAvailable, hosxpMissReasons,
   isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays,
   buildReconcileMonth, parseHosxpDayReport,
 } from './selectors';
@@ -981,9 +981,10 @@ describe('suggestPar', () => {
     const withSubstock = suggestPar(med({ used30: 30, volatility: 1, noSubstock: false }), 3, 21);
     const noSubstock = suggestPar(med({ used30: 30, volatility: 1, noSubstock: true }), 3, 21);
     expect(withSubstock).toEqual({ floor: roundStep(daily * 3), sub: roundStep(dailyCal * 21), min: roundStep(daily * (3 / 2)) });
-    // Floor still uses the weekday-only rate even in the no-substock case (it's still a shelf
-    // refilled directly, same floor-par reasoning as always) — only sub converts to calendar.
-    expect(noSubstock).toEqual({ floor: roundStep(daily * 21), sub: roundStep(dailyCal * 21), min: roundStep(daily * (21 / 2)) });
+    // A shelf with no substock carries a 21 CALENDAR-day cover, so it is sized on the calendar-day rate like the substock par (a 21-day span can never use more than
+    // 21/30 of a 30-day total — the weekday rate × 21 gave 105% of a whole month). The shelf's Max therefore equals what a substock par would be for the same cover.
+    expect(noSubstock).toEqual({ floor: roundStep(dailyCal * 21), sub: roundStep(dailyCal * 21), min: roundStep(dailyCal * (21 / 2)) });
+    expect(noSubstock!.floor).toBeLessThan(roundStep(daily * 21));
   });
 
   // Regression for a real request: "การใช้ยาแต่ละวันในคลินิกที่แตกต่างกัน ยาที่ใช้ในแต่ละวันก็จะ
@@ -1040,8 +1041,20 @@ describe('suggestPar', () => {
       // A very low-use med: both the half-days min and the full floor round UP to the same
       // minimum step (1), which would otherwise make min === floor (a useless reorder point
       // that triggers the instant the shelf isn't 100% full).
+      // For a Max of 1 there is no "below half": Min 1 = flag when the shelf is EMPTY. Min 0 would be an explicit "never flag low" (the bug this replaced).
       const out = suggestPar(med({ used30: 1, volatility: 1 }), 3, 21);
-      expect(out!.min).toBeLessThan(out!.floor);
+      expect(out!.floor).toBe(1);
+      expect(out!.min).toBe(1);
+      const bigger = suggestPar(med({ used30: 60, volatility: 1 }), 3, 21);
+      expect(bigger!.floor).toBeGreaterThan(1);
+      expect(bigger!.min).toBeLessThan(bigger!.floor);
+    });
+
+    it('never suggests Min 0 (an explicit "never flag low") for any Max ≥ 1', () => {
+      for (const used30 of [1, 2, 3, 5, 9, 20, 150, 4000]) for (const had of [false, true]) {
+        const o = suggestPar(med({ used30, volatility: 1, had }), 3, 21)!;
+        expect(o.min).toBeGreaterThanOrEqual(1);
+      }
     });
 
     it('scales min by weekdayPeakFactor too, same one-peak-day rule as floor', () => {
@@ -2027,5 +2040,22 @@ describe('suggestPar — the busiest weekday counts once per cover window (not o
     for (const f of [1, 1.2, 1.5, 3]) for (const days of [1, 2, 4, 7]) {
       expect(suggestPar(m({ weekdayPeakFactor: f }), days, 28)!.floor).toBeGreaterThanOrEqual(suggestPar(m({}), days, 28)!.floor);
     }
+  });
+});
+
+describe('defaultFloorMin / bulk "Min = 50% of Max" — never 0 for a Max ≥ 1', () => {
+  it('matches floorMinOf for an unset Min, including the Max-1 case', () => {
+    for (const parFloor of [0, 1, 2, 3, 10, 55, 400]) {
+      expect(defaultFloorMin(parFloor)).toBe(floorMinOf({ parFloor } as Med));
+    }
+    expect(defaultFloorMin(1)).toBe(1);
+  });
+});
+
+describe('subMin ≥ par is flagged', () => {
+  it('reports submin_ge_par as an error for a stored Min substock at/above par', () => {
+    const m = { id: 'm', code: 'c', name: 'n', unit: 'u', active: true, used30: 0, usedPrev30: 0, parFloor: 100, parSub: 500, subMin: 500, floor: 50 } as unknown as Med;
+    expect(parAnomaliesFor(m, 4, 21).map((a) => a.code)).toContain('submin_ge_par');
+    expect(parAnomaliesFor({ ...m, subMin: 200 } as Med, 4, 21).map((a) => a.code)).not.toContain('submin_ge_par');
   });
 });
