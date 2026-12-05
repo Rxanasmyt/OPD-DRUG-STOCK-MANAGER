@@ -2,7 +2,7 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, isAwaitingDelivery, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { Qty, DeficitBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -98,7 +98,9 @@ export default function HomeScreen() {
   const zeroFloor = useMemo(() => meds.filter((m) => needsZeroFloorCheck(m)), [meds]);
   const needsWarehouse = useMemo(() => meds.filter((m) => needsWarehouseRequest(m, sub(m.id))), [meds, sub]);
   // Substock below its Min (default 50% of par): prepare an EMERGENCY requisition instead of waiting for the normal round.
-  const belowSubMin = useMemo(() => meds.filter((m) => m.active && isBelowSubMin(m, sub(m.id)) && !isAwaitingDelivery(state.whRequested[m.id], Date.now())), [meds, sub, state.whRequested]);
+  const belowSubMin = useMemo(() => meds.filter((m) => m.active && isBelowSubMin(m, sub(m.id)) && !isAwaitingRequest(state.whRequested[m.id], Date.now())), [meds, sub, state.whRequested]);
+  // Requested from the warehouse, still owed, and past the normal delivery window → someone should chase it.
+  const overdueDeliveries = useMemo(() => meds.filter((m) => m.active && isDeliveryOverdue(state.whRequested[m.id], Date.now())), [meds, state.whRequested]);
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
   const W = warn();
   const medIds = useMemo(() => new Set(meds.map((m) => m.id)), [meds]);
@@ -218,6 +220,12 @@ export default function HomeScreen() {
             icon="📦" label="ควรเบิกจากคลังใหญ่" value={needsWarehouse.length ? needsWarehouse.length + ' รายการ' : 'ไม่มี'}
             tone={needsWarehouse.length ? 'var(--amber)' : 'var(--green)'} onClick={() => go('receive')}
           />
+          {overdueDeliveries.length > 0 && (
+            <ChecklistRow
+              icon="📭" label="ค้างส่งจากคลังเกินกำหนด (ควรตามคลัง)" value={overdueDeliveries.length + ' รายการ'}
+              tone="var(--amber)" onClick={() => go('receive')}
+            />
+          )}
           {belowSubMin.length > 0 && (
             <ChecklistRow
               icon="🚨" label="เตรียมเบิกฉุกเฉิน (substock ต่ำกว่า Min)" value={belowSubMin.length + ' รายการ'}

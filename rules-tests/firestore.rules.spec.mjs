@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField, query, limit } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField, increment, query, limit } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -221,6 +221,17 @@ test('passwordResets: only an admin reads or deletes; nobody writes from a clien
   await assertFails(setDoc(doc(as('admin1'), 'passwordResets/tech1'), { tempPassword: 'y', createdAt: 2 }));
   await assertFails(deleteDoc(doc(as('pharm1'), 'passwordResets/tech1')));
   await assertSucceeds(deleteDoc(doc(as('admin1'), 'passwordResets/tech1')));
+});
+
+test('whRequestRounds: the receive commit may increment lines.<med>.receivedQty with a dotted-path update (what noteReceiptsAgainstRounds sends)', async () => {
+  const round = { printedAt: 1, printedBy: 'x', lines: { m1: { qty: 100, curBalanceAtPrint: 5 } } };
+  await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), round));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'whRequestRounds/tab'), { 'lines.m1.receivedQty': increment(30) }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'whRequestRounds/tab'), { 'lines.m1.receivedQty': increment(20) }));
+  const snap = await getDoc(doc(as('tech1'), 'whRequestRounds/tab'));
+  if (snap.data().lines.m1.receivedQty !== 50) throw new Error('receivedQty should accumulate to 50, got ' + snap.data().lines.m1.receivedQty);
+  await assertFails(updateDoc(doc(as('pending1'), 'whRequestRounds/tab'), { 'lines.m1.receivedQty': increment(1) })); // inactive user
+  await assertFails(updateDoc(doc(as('tech1'), 'whRequestRounds/tab'), { somethingElse: 1 })); // shape still enforced
 });
 
 test('whRequestRounds: any active user may overwrite a round; shape enforced; only admin deletes', async () => {

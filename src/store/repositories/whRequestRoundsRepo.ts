@@ -17,6 +17,9 @@ export interface WhRequestRoundLine {
    * instead of a tx-history scan (state.txs is capped to the 300 most-recent rows app-wide,
    * not reliably deep enough to cover a ~2-week requisition cycle). */
   curBalanceAtPrint: number;
+  /** Units of this drug actually RECEIVED (รับเข้า) since the round was printed — incremented by the receive commit, so "ขอ 500 รับ 300 ค้างส่ง 200"
+   * is exact instead of inferred from the balance. Absent on rounds printed before this existed (the carry-over then falls back to the estimate). */
+  receivedQty?: number;
 }
 
 export interface WhRequestRound {

@@ -507,7 +507,7 @@ export async function main() {
       const rs = await db.collection('whRequestRounds').get();
       for (const d of rs.docs) {
         const r = d.data() || {};
-        for (const [medId, line] of Object.entries(r.lines || {})) if (line && line.qty > 0 && typeof r.printedAt === 'number') requestedAt[medId] = Math.max(requestedAt[medId] || 0, r.printedAt);
+        for (const [medId, line] of Object.entries(r.lines || {})) if (line && line.qty > (line.receivedQty || 0) && typeof r.printedAt === 'number') requestedAt[medId] = Math.max(requestedAt[medId] || 0, r.printedAt); // still owed (not fully received)
       }
     } catch (e) { console.error('could not read whRequestRounds (🚨 shown without the awaiting-delivery check):', e.message || e); }
     const report = buildReport({ meds, lots, scope, expiryWarnDays, horizonDays, requestedAt, usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });

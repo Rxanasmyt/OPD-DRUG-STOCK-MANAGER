@@ -2192,6 +2192,24 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     expect(savedRound?.lines[WH_CAT_TAB_MED.id]?.qty).toBe(row?.qty);
   });
 
+  it('uses the EXACT received qty recorded on the previous round for ยาที่ค้าง (not the balance-rise estimate)', async () => {
+    const user = userEvent.setup();
+    // Asked 100, the receive commit recorded 80 received → 20 still owed. The balance estimate would say max(0, 100 − (30 − 0)) = 70, so
+    // 20 can only come from the recorded receipts.
+    seedDoc('whRequestRounds/tab', { printedAt: Date.now() - 7 * 86400000, printedBy: 'คนก่อน', lines: { [WH_CAT_TAB_MED.id]: { qty: 100, curBalanceAtPrint: 0, receivedQty: 80 } } });
+    renderWithApp(<PrintWarehouseRequestByCategoryHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [WH_CAT_TAB_MED]);
+    await waitFor(() => expect(hasListener('lots')).toBe(true));
+    fireCollection('lots', [{ id: 'l1', medId: WH_CAT_TAB_MED.id, qty: 30, loc: WH_CAT_TAB_MED.binSub }]);
+    const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'print-wh-tab' }));
+    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
+    const row = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0].find((r) => r.name === WH_CAT_TAB_MED.name);
+    expect(row?.carryOver).toBe(20);
+  });
+
   it('attaches the original Google-Sheet row order (by whCode) to each row, and clears route so a per-category sheet is never re-grouped', async () => {
     const user = userEvent.setup();
     // printPickListSheet is mocked in this file (its own sort logic is covered separately in
@@ -2419,5 +2437,43 @@ describe('fillAll / fillUrgent — stock-hold exclusion regression', () => {
     await user.click(screen.getByRole('button', { name: 'fill-urgent' }));
     await waitFor(() => expect(screen.getByTestId('cart-normal').textContent).not.toBe(''));
     expect(screen.getByTestId('cart-held').textContent).toBe('');
+  });
+});
+
+// Requisition ↔ receipt: receiving a drug that is on the latest printed requisition adds the received qty to that round's line
+// (whRequestRounds/{category}.lines.<med>.receivedQty), so "ขอ / รับ / ค้างส่ง" is exact. A drug not on the round is left alone.
+describe('commitReceive — records the receipt against the latest requisition', () => {
+  const round = { printedAt: Date.now() - 2 * 86400000, printedBy: 'x', lines: { m1: { qty: 100, curBalanceAtPrint: 5 } } };
+  it('increments receivedQty for a drug that is on the round', async () => {
+    const user = userEvent.setup();
+    ['tab', 'liquid', 'injection', 'external'].forEach((c) => seedDoc('whRequestRounds/' + c, round));
+    seedDoc('meds/m1', { floor: MED.floor }); // the live re-fetch commitReceive does before booking
+    vi.mocked(updateDoc).mockClear();
+    renderWithApp(<ReceiveHarness />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, reqCategory: 'tab' }]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: 'commit-receive' }));
+    await waitFor(() => {
+      const hit = vi.mocked(updateDoc).mock.calls.find(([ref]) => String((ref as { path?: string }).path).startsWith('whRequestRounds/'));
+      expect(hit).toBeTruthy();
+      expect(hit![1]).toEqual({ 'lines.m1.receivedQty': 10 });
+    });
+  });
+  it('does not touch the round for a drug that is not on it', async () => {
+    const user = userEvent.setup();
+    ['tab', 'liquid', 'injection', 'external'].forEach((c) => seedDoc('whRequestRounds/' + c, { ...round, lines: { other: { qty: 5, curBalanceAtPrint: 0 } } }));
+    seedDoc('meds/m1', { floor: MED.floor }); // the live re-fetch commitReceive does before booking
+    vi.mocked(updateDoc).mockClear();
+    renderWithApp(<ReceiveHarness />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, reqCategory: 'tab' }]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: 'commit-receive' }));
+    await screen.findByTestId('recvNo').catch(() => null);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(vi.mocked(updateDoc).mock.calls.some(([ref]) => String((ref as { path?: string }).path).startsWith('whRequestRounds/'))).toBe(false);
   });
 });
