@@ -40,6 +40,9 @@ export const OCT_MEDS = [
 ];
 
 /** Compare names ignoring case, spacing and punctuation, so "Levetiracetam 500 mg" matches "Levetiracetam 500 mg." */
+/** Distinguishing words of a drug name (first two Latin/Thai words ≥ 4 chars, minus generic form words) for the "already in app" hint. */
+export const keyWords = (name) => (String(name).match(/[A-Za-z]{4,}|[ก-๙]{3,}/g) || [])
+  .filter((w) => !['syrup', 'injection', 'tablet', 'human', 'immunoglobulin'].includes(w.toLowerCase())).slice(0, 2).map((w) => w.toLowerCase());
 export const nameKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9ก-๙]+/g, '');
 
 async function main() {
@@ -65,6 +68,9 @@ async function main() {
     const dup = meds.find((x) => nameKey(x.name) === nameKey(m.name));
     if (dup) { console.log(`  already exists (${dup.code}${dup.active === false ? ', inactive' : ''}) — skipped: ${m.name}`); continue; }
     console.log(`  + ${m.name}  (${m.unit}, route "${m.route}", reqCategory "${m.reqCategory}"${m.had ? ', HAD' : ''})`);
+    // Show same-drug neighbours already in the app (active or not) so a duplicate / "just reactivate it" case is seen BEFORE --confirm.
+    const similar = meds.filter((x) => keyWords(m.name).some((w) => nameKey(x.name).includes(w)));
+    for (const x of similar.slice(0, 5)) console.log(`      already in app: ${x.code}  ${x.name}  [${x.active === false ? 'ปิดใช้งาน' : 'ใช้งาน'}]`);
     toAdd.push(m);
   }
 

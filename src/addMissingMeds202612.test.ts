@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { REQ_CATEGORIES } from './data/reqCategories';
 import { ROUTES } from './data/routes';
 // @ts-expect-error — plain .mjs script, no type declarations
-import { NEW_MEDS, OCT_MEDS, nameKey } from '../scripts/add-missing-meds-2026-12.mjs';
+import { NEW_MEDS, OCT_MEDS, nameKey, keyWords } from '../scripts/add-missing-meds-2026-12.mjs';
 
 describe('add-missing-meds-2026-12 data', () => {
   it('uses only valid request categories and routes, and has the 4 requested meds', () => {
@@ -20,5 +20,9 @@ describe('add-missing-meds-2026-12 data', () => {
   it('matches names ignoring case, spacing and punctuation, and lists the five 2026-10 meds', () => {
     expect(nameKey('Levetiracetam 500 mg')).toBe(nameKey('LEVETIRACETAM  500 mg.'));
     expect(OCT_MEDS).toHaveLength(5);
+  });
+  it('hints at same-drug neighbours by their distinguishing words', () => {
+    expect(keyWords('Human Rabies Immunoglobulin (HRIG) 400 U/2 ml')).toEqual(['rabies', 'hrig']);
+    expect(keyWords('Cefalexin syrup 125 mg/5 ml')).toEqual(['cefalexin']);
   });
 });
