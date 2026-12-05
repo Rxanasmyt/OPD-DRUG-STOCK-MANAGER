@@ -214,7 +214,7 @@ await page.evaluate(() => document.querySelector('[data-testid=today-returns]')?
 await shot('11e-return-today');
 // --- เพิ่มเติม และหน้าย่อย
 await nav('เพิ่มเติม'); await shot('10-more');
-for (const [id, label] of [['11-adjust', 'คืนยา / ยาเสีย'], ['12-count', 'นับสต็อกหน้างาน และ substock'], ['13-wardmove', 'ย้ายยาระหว่างชั้นวาง'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
+for (const [id, label] of [['11-adjust', 'คืนยา / ยาเสีย'], ['12-count', 'นับสต็อกหน้างาน และ substock'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
   await more(label); await shot(id);
 }
 // --- บัตรคุมยาแบบบัตรกระดาษ: ยาตัวอย่างที่มีประวัติรับ-จ่าย (ใส่ประวัติสมมติชั่วคราว แล้วคืนค่าเดิม)

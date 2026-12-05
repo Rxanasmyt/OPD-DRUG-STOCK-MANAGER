@@ -83,12 +83,11 @@ function recvStorageKey(uid: string): string { return 'opd-recv-' + uid; }
 function returnCartStorageKey(uid: string): string { return 'opd-returncart-' + uid; }
 // Bug fix (stability audit finding): cart/recvItems/returnCart got crash recovery above, but
 // four other in-progress forms that also cost real staff time to rebuild — adjust/คืนยา,
-// ย้ายยาระหว่างชั้นวาง, the pasted/parsed HOSxP reconciliation text, and a parsed usage-import
+// the pasted/parsed HOSxP reconciliation text, and a parsed usage-import
 // file — stayed purely in-memory, same gap the comment above this block already describes for
 // cart/recvItems ("a crashed tab, an accidental swipe-back/refresh, or the tablet's own hourly
 // SW-update check landing badly"). Same key-per-uid pattern, same 8-hour staleness window.
 function adjStorageKey(uid: string): string { return 'opd-adj-' + uid; }
-function wmStorageKey(uid: string): string { return 'opd-wm-' + uid; }
 function hosxpStorageKey(uid: string): string { return 'opd-hosxp-' + uid; }
 // The last reconcile's result card + undo data must survive the auto-update reload that can follow right after a commit.
 function reconcileResultStorageKey(uid: string): string { return 'opd-hosxp-result-' + uid; }
@@ -124,7 +123,6 @@ export function smartHosxpCoveredFrom(txs: Tx[], yesterdayIso: string): string {
 // both already hard-stop with a toast if it's still empty, so this can't silently commit
 // without one.
 type AdjPersisted = { adjType: AppState['adjType']; adjSearch: string; adjMed: string | null; adjQty: string; adjReason: string; adjNote: string };
-type WmPersisted = { wmFromSearch: string; wmFromMed: string | null; wmToSearch: string; wmToMed: string | null; wmQty: string; wmReason: string };
 type HosxpPersisted = {
   hosxpText: string; hosxpRows: AppState['hosxpRows']; hosxpConfirmFuzzy: boolean; hosxpCoveredFrom: string; hosxpCoveredTo: string;
   hosxpAppliedRowIndexes: number[];
@@ -364,7 +362,6 @@ function freshState(): AppState {
 
     cart: {}, search: '', filter: 'low', wardFilter: 'all',
 
-    wmFromSearch: '', wmFromMed: null, wmToSearch: '', wmToMed: null, wmQty: '', wmReason: '',
 
     recvNo: genDefaultRecvNo(), recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
     pendingReceives: [],
@@ -548,13 +545,6 @@ export interface AppCtx {
   goReceiveFor: (medId: MedId) => void;
 
   // ward move
-  setWmFromSearch: (v: string) => void;
-  pickWmFromMed: (medId: MedId) => void;
-  setWmToSearch: (v: string) => void;
-  pickWmToMed: (medId: MedId) => void;
-  setWmQty: (v: string) => void;
-  setWmReason: (v: string) => void;
-  commitWardMove: () => void;
 
   // adjust
   pickAdjType: (t: AdjType) => void;
@@ -1189,7 +1179,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const recvItems = readPersisted<RecvItem[]>(recvStorageKey(state.myUid));
     const returnCart = readPersisted<ReturnCartItem[]>(returnCartStorageKey(state.myUid));
     const adj = readPersisted<AdjPersisted>(adjStorageKey(state.myUid));
-    const wm = readPersisted<WmPersisted>(wmStorageKey(state.myUid));
     const hosxp = readPersisted<HosxpPersisted>(hosxpStorageKey(state.myUid));
     const usageImport = readPersisted<UsageImportPersisted>(usageImportStorageKey(state.myUid));
     const savedResult = readPersisted<import('../types').ReconcileResult>(reconcileResultStorageKey(state.myUid));
@@ -1198,13 +1187,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const hasRecv = recvItems && recvItems.length > 0;
     const hasReturnCart = returnCart && returnCart.length > 0;
     const hasAdj = !!adj?.adjMed;
-    const hasWm = !!(wm?.wmFromMed || wm?.wmToMed);
     const hasHosxp = !!(hosxp && ((hosxp.hosxpRows && hosxp.hosxpRows.length > 0) || hosxp.hosxpText.trim()));
     const hasUsageImport = !!(usageImport && ((usageImport.usageRows && usageImport.usageRows.length > 0) || usageImport.usageFileName));
-    if (!hasCart && !hasRecv && !hasReturnCart && !hasAdj && !hasWm && !hasHosxp && !hasUsageImport) return;
+    if (!hasCart && !hasRecv && !hasReturnCart && !hasAdj && !hasHosxp && !hasUsageImport) return;
     patch({
       ...(hasCart ? { cart: cart! } : {}), ...(hasRecv ? { recvItems: recvItems! } : {}), ...(hasReturnCart ? { returnCart: returnCart! } : {}),
-      ...(hasAdj ? adj! : {}), ...(hasWm ? wm! : {}),
+      ...(hasAdj ? adj! : {}),
       // Bug fix (self-healing field transition): a blob persisted before hosxpAppliedRowIndexes
       // existed has no such key at all — `undefined` here (not `[]`) would make commitReconcile's
       // own retry-skip check silently never match anything, which is harmless (worst case: one
@@ -1215,7 +1203,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     const parts = [
       hasCart && 'ตะกร้าเติมหน้างาน', hasRecv && 'รายการรับเข้า', hasReturnCart && 'ตะกร้าคืนยา',
-      hasAdj && 'แบบฟอร์มปรับยอด/คืนยา', hasWm && 'แบบฟอร์มย้ายยาระหว่างชั้นวาง',
+      hasAdj && 'แบบฟอร์มปรับยอด/คืนยา',
       hasHosxp && 'ข้อมูลนำเข้า HOSxP', hasUsageImport && 'ข้อมูลนำเข้าสถิติการใช้ยา',
     ].filter((x): x is string => !!x);
     const joined = parts.length <= 1 ? (parts[0] || '') : parts.slice(0, -1).join(', ') + 'และ' + parts[parts.length - 1];
@@ -1242,11 +1230,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const v: AdjPersisted = { adjType: state.adjType, adjSearch: state.adjSearch, adjMed: state.adjMed, adjQty: state.adjQty, adjReason: state.adjReason, adjNote: state.adjNote };
     writePersisted(adjStorageKey(state.myUid), v);
   }, [state.myUid, state.adjType, state.adjSearch, state.adjMed, state.adjQty, state.adjReason, state.adjNote]);
-  useEffect(() => {
-    if (!state.myUid) return;
-    const v: WmPersisted = { wmFromSearch: state.wmFromSearch, wmFromMed: state.wmFromMed, wmToSearch: state.wmToSearch, wmToMed: state.wmToMed, wmQty: state.wmQty, wmReason: state.wmReason };
-    writePersisted(wmStorageKey(state.myUid), v);
-  }, [state.myUid, state.wmFromSearch, state.wmFromMed, state.wmToSearch, state.wmToMed, state.wmQty, state.wmReason]);
   useEffect(() => {
     if (!state.myUid) return;
     const v: HosxpPersisted = {
@@ -2026,8 +2009,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch({
       cart: {}, authUsername: '', authPassword: '',
       search: '', filter: 'low', wardFilter: 'all',
-      wmFromSearch: '', wmFromMed: null, wmToSearch: '', wmToMed: null, wmQty: '', wmReason: '',
-      recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
+        recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
       adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
@@ -3329,98 +3311,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastErr(e, 'ปฏิเสธไม่สำเร็จ ลองใหม่อีกครั้ง');
     }
   }), [canApproveReceive, state.pendingReceives, userName, toast, toastErr, logAudit, guardOnce]);
-
-  // ---------- ward move (shelf-to-shelf, e.g. IPD injectable locked drawer -> OPD stat
-  // drawer subset) — since OPD and IPD versions of the same drug are separate med records
-  // (separate QR/bin/par each), physically moving units from one shelf to the other means
-  // decrementing one med's floor and incrementing another's. Not a receive (nothing new
-  // entered the hospital) and not a substock transfer (neither side is substock) — its own
-  // small flow, logged as a linked pair of tx entries so the audit trail shows both sides. ----
-  // Search box is only ever shown while nothing's picked yet, and the only other caller
-  // ("เปลี่ยน") clears the selection first — so unconditionally clearing wmFromMed here (not
-  // the pointless `v ? null : null` this used to read) matches every actual call site.
-  const setWmFromSearch = useCallback((v: string) => patch({ wmFromSearch: v, wmFromMed: null }), [patch]);
-  const pickWmFromMed = useCallback((medId: MedId) => {
-    const m = state.meds.find((x) => x.id === medId);
-    if (!m) return;
-    patch({ wmFromMed: medId, wmFromSearch: m.name });
-  }, [patch, state.meds]);
-  const setWmToSearch = useCallback((v: string) => patch({ wmToSearch: v, wmToMed: null }), [patch]);
-  const pickWmToMed = useCallback((medId: MedId) => {
-    const m = state.meds.find((x) => x.id === medId);
-    if (!m) return;
-    patch({ wmToMed: medId, wmToSearch: m.name });
-  }, [patch, state.meds]);
-  const setWmQty = useCallback((v: string) => patch({ wmQty: digitsOnly(v) }), [patch]);
-  const setWmReason = useCallback((v: string) => patch({ wmReason: v }), [patch]);
-
-  const commitWardMove = useCallback(guardOnce('wardMove', async () => {
-    const from = state.meds.find((x) => x.id === state.wmFromMed);
-    const to = state.meds.find((x) => x.id === state.wmToMed);
-    const q = parseIntSafe(state.wmQty);
-    if (!from || !to || !q) { toast('เลือกยาต้นทาง ปลายทาง และจำนวนให้ครบ'); return; }
-    if (from.id === to.id) { toast('ต้นทางและปลายทางต้องเป็นคนละรายการ'); return; }
-    // Bug fix (data integrity): this screen (see its own doc comment) deliberately allows
-    // moving between ANY two active meds, not just an OPD/IPD ward pair of the same drug — but
-    // nothing checked that the two meds share the same dispensing unit before applying the same
-    // raw integer `q` to both sides. Moving "50" from a med tracked in เม็ด (tablets) into one
-    // tracked in ขวด (bottles) would silently add 50 BOTTLES to the destination's floor for 50
-    // TABLETS actually removed from the source — a real on-hand-count corruption with no
-    // conversion the app has any way to compute, and nothing in the confirm UI ever shows the
-    // destination's unit to catch it by eye (only fromMed.unit is displayed).
-    if (from.unit !== to.unit) { toast('หน่วยยาไม่ตรงกัน (' + from.unit + ' ≠ ' + to.unit + ') — ย้ายข้ามหน่วยไม่ได้'); return; }
-    if (!state.wmReason.trim()) { toast('กรอกเหตุผลก่อนบันทึก'); return; }
-    // Bug fix (typo safety net, found auditing "หน้างานจริง" use): every other manually-typed-
-    // quantity floor-mutating action in this app (commitCount/commitAllCounts/commitAllSubCounts,
-    // addRecv) flags a quantity implausible relative to the med's own par level before committing
-    // — this one never did, despite moving real floor stock between two wards exactly like those
-    // do. The only existing guard is "can't move more than what's actually there" (the
-    // `insufficient` check below), which a fat-fingered extra digit can easily still clear (e.g.
-    // typing "500" instead of "50" when the source floor happens to hold 600) — silently moving
-    // the wrong amount with zero warning.
-    if (q > Math.max(from.parFloor, 20) * 8 && !(await confirmAsync(
-      'จำนวนที่กรอก (' + nf(q) + ' ' + from.unit + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(from.parFloor) + ') ของ '
-      + from.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
-    ))) return;
-    // Escapes the transaction closure below so the "ไม่พอ" error message can report the
-    // real just-read floor instead of the stale value from before the transaction ran —
-    // matters when someone else's transfer/adjust landed on this same med in between.
-    let latestFloor = from.floor;
-    try {
-      await runTx(async (trx) => {
-        const fromRef = medRef(from.id);
-        const toRef = medRef(to.id);
-        const fromSnap = await trx.get(fromRef);
-        const curFloor = (fromSnap.data() as { floor?: number } | undefined)?.floor ?? from.floor;
-        latestFloor = curFloor;
-        if (curFloor < q) throw new Error('insufficient');
-        trx.update(fromRef, { floor: curFloor - q });
-        trx.update(toRef, { floor: increment(q) });
-        trx.set(newTxRef(), {
-          type: 'ward_move_out' as TxType, name: from.name, medId: from.id, qty: -q, unit: from.unit, to: to.name,
-          reason: state.wmReason.trim(), note: 'ย้ายไป ' + to.name + ' — ' + state.wmReason.trim(), by: userName(), ts: Date.now(), loc: 'floor',
-        });
-        trx.set(newTxRef(), {
-          type: 'ward_move_in' as TxType, name: to.name, medId: to.id, qty: q, unit: to.unit, from: from.name,
-          reason: state.wmReason.trim(), note: 'ย้ายมาจาก ' + from.name + ' — ' + state.wmReason.trim(), by: userName(), ts: Date.now(), loc: 'floor',
-        });
-      });
-      hapticSuccess();
-      toast('ย้าย ' + nf(q) + ' ' + from.unit + ' จาก ' + from.name + ' ไป ' + to.name + ' แล้ว');
-      // Bug fix (flow friction): this used to also clear wmReason — but the real use case this
-      // screen's own doc comment describes is a RECURRING move (e.g. the same weekly "เติม stat
-      // drawer OPD ประจำสัปดาห์" reason, logged repeatedly for the same from→to pair), so
-      // clearing it forced retyping the same text from scratch every single time. Same fix
-      // shape as commitAdjust's own flow-friction fix (only clears what actually needs
-      // clearing between actions, not the med selected) — only med/qty need resetting for a
-      // genuinely new move; the reason is very likely the same one again.
-      patch({ wmFromMed: null, wmFromSearch: '', wmToMed: null, wmToSearch: '', wmQty: '' });
-    } catch (e) {
-      if ((e as Error)?.message === 'insufficient') { toast('ต้นทางมีไม่พอ — เหลือ ' + nf(latestFloor) + ' ' + from.unit); return; }
-      toastErr(e, 'ย้ายไม่สำเร็จ ลองใหม่อีกครั้ง');
-    }
-  }), [state.meds, state.wmFromMed, state.wmToMed, state.wmQty, state.wmReason, userName, toast, toastErr, patch, guardOnce, confirmAsync]);
-
   // ---------- adjust ----------
   // Bug fix (flow friction): re-tapping the already-active type chip (e.g. confirming "ปรับยอด"
   // is still selected) used to wipe out adjMed/adjReason too, even though nothing about the
@@ -8175,7 +8065,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    setWmFromSearch, pickWmFromMed, setWmToSearch, pickWmToMed, setWmQty, setWmReason, commitWardMove,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

@@ -14,7 +14,7 @@ describe('manual ↔ app consistency', () => {
     const app = src('./App.tsx');
     for (const k of Object.keys(TAB)) expect(app).toContain('TAB.' + k);
     const more = src('./screens/MoreScreen.tsx');
-    for (const k of ['adjust', 'count', 'meds', 'wardmove', 'par', 'report', 'substockcard', 'labels', 'admin']) expect(more).toContain('MENU.' + k);
+    for (const k of ['adjust', 'count', 'meds', 'par', 'report', 'substockcard', 'labels', 'admin']) expect(more).toContain('MENU.' + k);
   });
 
   it('every screen points at a manual section that exists', () => {

@@ -3,7 +3,7 @@
 // commit actions never called hapticSuccess() even though sibling actions in the exact same
 // category (commitTransfer, commitReceive, commitAdjust, commitReturnCart/commitSingleReturn,
 // scrapLot/scrapFloorLot) already do. Fixed in AppContext.tsx: commitCount, commitAllCounts,
-// commitSubCount, commitAllSubCounts, commitWardMove, commitReconcile, and approvePendingReceive
+// commitSubCount, commitAllSubCounts, commitReconcile, and approvePendingReceive
 // now all fire it on a real success, matching the app's own existing convention (hapticSuccess
 // right before the success toast, never on an error path — see any of the sibling functions'
 // own call sites). This file locks that in; nothing elsewhere in the app previously asserted on
@@ -28,11 +28,6 @@ beforeEach(() => { vi.mocked(hapticSuccess).mockClear(); });
 const MED = {
   id: asMedId('m1'), code: 'MED-0001', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 40, bin: 'A1',
-  used30: 0, usedPrev30: 0, volatility: 0,
-};
-const MED2 = {
-  id: asMedId('m2'), code: 'MED-0002', name: 'Amoxicillin 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
-  price: 2, had: false, active: true, parSub: 500, parFloor: 100, floor: 20, bin: 'A2',
   used30: 0, usedPrev30: 0, volatility: 0,
 };
 
@@ -119,30 +114,6 @@ describe('commitAllSubCounts — hapticSuccess regression', () => {
     seedDoc('lots/lot1', lot);
 
     await user.click(screen.getByRole('button', { name: 'commit-all-subcounts' }));
-    await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
-    expect(hapticSuccess).toHaveBeenCalled();
-  });
-});
-
-function WardMoveHarness() {
-  const { state, pickWmFromMed, pickWmToMed, setWmQty, setWmReason, commitWardMove } = useApp();
-  useEffect(() => { if (!state.wmFromMed) pickWmFromMed(MED.id); }, [state.wmFromMed, pickWmFromMed]);
-  useEffect(() => { if (!state.wmToMed) pickWmToMed(MED2.id); }, [state.wmToMed, pickWmToMed]);
-  useEffect(() => { if (!state.wmQty) setWmQty('5'); }, [state.wmQty, setWmQty]);
-  useEffect(() => { if (!state.wmReason) setWmReason('เติม stat drawer'); }, [state.wmReason, setWmReason]);
-  return <button onClick={commitWardMove}>commit-wardmove</button>;
-}
-
-describe('commitWardMove — hapticSuccess regression', () => {
-  it('fires hapticSuccess on a successful move between two meds sharing the same unit', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<WardMoveHarness />);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED, MED2]);
-
-    await waitFor(() => expect(screen.getByRole('button', { name: 'commit-wardmove' })).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: 'commit-wardmove' }));
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
     expect(hapticSuccess).toHaveBeenCalled();
   });

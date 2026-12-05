@@ -1,10 +1,9 @@
 // Regression test for a real stability-audit finding: cart/recvItems/returnCart already had
-// crash recovery (see AppContext.crashRecovery.test.tsx), but the ปรับยอด/คืนยา form, the
-// ย้ายยาระหว่างชั้นวาง form, and the pasted HOSxP reconciliation text stayed purely in-memory —
+// crash recovery (see AppContext.crashRecovery.test.tsx), but the ปรับยอด/คืนยา form and the pasted HOSxP reconciliation text stayed purely in-memory —
 // the same "a crashed tab, an accidental swipe-back/refresh, or the tablet's own hourly
 // SW-update check landing badly" risk AppContext.tsx's own crash-recovery comment describes,
-// just for three forms that hadn't caught up to the fix yet. See AppContext.tsx's
-// adjStorageKey/wmStorageKey/hosxpStorageKey.
+// just for two forms that hadn't caught up to the fix yet. See AppContext.tsx's
+// adjStorageKey/hosxpStorageKey.
 import { describe, it, expect } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -31,19 +30,6 @@ function AdjustHarness() {
       <div data-testid="adjMed">{state.adjMed ?? ''}</div>
       <div data-testid="adjQty">{state.adjQty}</div>
       <div data-testid="adjReason">{state.adjReason}</div>
-    </div>
-  );
-}
-
-function WardMoveHarness() {
-  const { state, pickWmFromMed, setWmQty, setWmReason } = useApp();
-  return (
-    <div>
-      <button onClick={() => pickWmFromMed(MED.id)}>pick-from-med</button>
-      <button onClick={() => setWmQty('4')}>set-qty-4</button>
-      <button onClick={() => setWmReason('แบ่งไปลิ้นชัก stat')}>set-reason</button>
-      <div data-testid="wmFromMed">{state.wmFromMed ?? ''}</div>
-      <div data-testid="wmQty">{state.wmQty}</div>
     </div>
   );
 }
@@ -85,34 +71,6 @@ describe('adjust form — crash recovery regression', () => {
     expect(screen.getByTestId('adjQty').textContent).toBe('3');
     expect(screen.getByTestId('adjReason').textContent).toBe('ขวดแตก');
     await screen.findByText(/กู้แบบฟอร์มปรับยอด\/คืนยา.*คืนแล้ว/);
-    second.unmount();
-  });
-});
-
-describe('ward-move form — crash recovery regression', () => {
-  it('restores an in-progress ward-move entry after a simulated crash/reload for the SAME uid', async () => {
-    const user = userEvent.setup();
-    const first = renderWithApp(<WardMoveHarness />);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED]);
-
-    await user.click(screen.getByRole('button', { name: 'pick-from-med' }));
-    await user.click(screen.getByRole('button', { name: 'set-qty-4' }));
-    await user.click(screen.getByRole('button', { name: 'set-reason' }));
-    await waitFor(() => expect(screen.getByTestId('wmFromMed').textContent).toBe(MED.id));
-
-    first.unmount();
-
-    const second = renderWithApp(<><WardMoveHarness /><Toast /></>);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED]);
-
-    // Without the fix, these would come back empty.
-    await waitFor(() => expect(screen.getByTestId('wmFromMed').textContent).toBe(MED.id));
-    expect(screen.getByTestId('wmQty').textContent).toBe('4');
-    await screen.findByText(/กู้แบบฟอร์มย้ายยาระหว่างชั้นวาง.*คืนแล้ว/);
     second.unmount();
   });
 });

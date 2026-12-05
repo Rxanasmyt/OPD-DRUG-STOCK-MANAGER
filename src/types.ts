@@ -610,7 +610,7 @@ export interface PendingReceive {
 
 export type Screen =
   | 'login' | 'home' | 'transfer' | 'tconfirm' | 'done' | 'receive' | 'adjust'
-  | 'report' | 'labels' | 'settings' | 'more' | 'count' | 'reconcile' | 'admin' | 'meds' | 'wardmove' | 'substockcard';
+  | 'report' | 'labels' | 'settings' | 'more' | 'count' | 'reconcile' | 'admin' | 'meds' | 'substockcard';
 
 export type AdjType = 'adjust' | 'return' | 'damaged' | 'expired';
 export type ReportTab = 'aging' | 'turn' | 'disc' | 'insights' | 'category' | 'exec' | 'kpi' | 'usage' | 'stockasof' | 'returns' | 'rdash' | 'replenish' | 'parsim';
@@ -936,13 +936,6 @@ export interface AppState {
   search: string;
   filter: TransferFilter;
   wardFilter: 'all' | Ward;
-
-  wmFromSearch: string;
-  wmFromMed: string | null;
-  wmToSearch: string;
-  wmToMed: string | null;
-  wmQty: string;
-  wmReason: string;
 
   recvNo: string;
   recvSearch: string;

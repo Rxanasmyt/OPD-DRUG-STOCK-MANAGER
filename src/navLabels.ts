@@ -17,7 +17,6 @@ export const MENU = {
   adjust: 'คืนยา / ยาเสีย / ยาหมดอายุ',
   count: 'นับสต็อกหน้างาน และ substock',
   meds: 'จัดการรายการยา',
-  wardmove: 'ย้ายยาระหว่างชั้นวาง',
   par: 'par อัตโนมัติ & เกณฑ์แจ้งเตือน',
   report: 'รายงานและ Export CSV',
   substockcard: 'บัตรคุมยา',
@@ -29,5 +28,5 @@ export const MENU = {
 export const SCREEN_MANUAL: Record<Screen, string | null> = {
   login: 'start', home: 'map', transfer: 'transfer', tconfirm: 'transfer', done: null, receive: 'receive', adjust: 'adjust',
   report: 'cards', labels: 'cards', settings: 'settings', more: 'map', count: 'count', reconcile: 'hosxp', admin: 'admin',
-  meds: 'admin', wardmove: 'wardmove', substockcard: 'cards',
+  meds: 'admin', substockcard: 'cards',
 };
