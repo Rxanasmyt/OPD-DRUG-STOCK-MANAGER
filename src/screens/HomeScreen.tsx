@@ -467,7 +467,7 @@ function SectionHeader({ title, actionLabel, onAction, accent }: { title: string
         <span aria-hidden="true" style={{ width: 4, height: 14, borderRadius: 2, background: accent || 'var(--green)', flex: 'none' }} />
         <span style={{ fontSize: 14.5, fontWeight: 700 }}>{title}</span>
       </div>
-      <button onClick={onAction} className="press-spring" style={{ display: 'flex', alignItems: 'center', gap: 3, border: 0, background: 'transparent', color: 'var(--green)', fontSize: 12.5, fontWeight: 700, padding: '4px 2px' }}>
+      <button onClick={onAction} className="press-spring" style={{ display: 'flex', alignItems: 'center', gap: 3, border: 0, background: 'transparent', color: 'var(--green)', fontSize: 12.5, fontWeight: 700, padding: '12px 6px', margin: '-12px -6px', minHeight: 44 }}>
         {actionLabel} <span aria-hidden="true" style={{ fontSize: 11 }}>→</span>
       </button>
     </div>
