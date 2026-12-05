@@ -3,10 +3,10 @@ import { describe, it, expect } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc } from '../test-utils/firebaseTestDouble';
 
 const base = { unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 10, bin: 'A1', used30: 0, usedPrev30: 0, volatility: 0 };
-const LOW = { ...base, id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg' };   // substock 100  → below Min (250)
+const LOW = { ...base, id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg' };   // substock 100  → below Min (200 = 40%)
 const MID = { ...base, id: 'm2', code: 'MED-0002', name: 'Cefalexin 500mg' };     // substock 400  → below par, above Min
 const lot = (id: string, medId: string, qty: number) => ({ id, medId, qty, lotNo: 'L' + id, exp: Date.now() + 400 * 86400000 });
 
@@ -25,5 +25,23 @@ describe('Receive — substock Min', () => {
     expect(within(lowRow).getByText(/Amoxicillin/)).toBeInTheDocument();
     const rows = screen.getAllByRole('button').filter((b) => b.classList.contains('row-interactive'));
     expect(rows[0]).toBe(lowRow);
+  });
+
+  it('a below-Min drug already on the last printed requisition shows ⏳ รอของ instead of 🚨 — until the delivery is overdue', async () => {
+    const run = async (printedDaysAgo: number) => {
+      seedDoc('whRequestRounds/tab', { printedAt: Date.now() - printedDaysAgo * 86400000, printedBy: 'x', lines: { m1: { qty: 400, curBalanceAtPrint: 150 } } });
+      const { unmount } = renderWithApp(<ReceiveScreen />);
+      await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+      await waitFor(() => expect(hasListener('meds')).toBe(true));
+      fireCollection('meds', [LOW]); fireCollection('lots', [lot('a', 'm1', 100)]); fireCollection('pendingReceives', []);
+      return unmount;
+    };
+    const un1 = await run(3);
+    expect(await screen.findByTestId('awaiting-delivery')).toBeInTheDocument();
+    expect(screen.queryByTestId('below-submin')).not.toBeInTheDocument();
+    un1();
+    const un2 = await run(10); // 10 days > 7 + 2 → overdue → emergency again
+    expect(await screen.findByTestId('below-submin')).toBeInTheDocument();
+    un2();
   });
 });
