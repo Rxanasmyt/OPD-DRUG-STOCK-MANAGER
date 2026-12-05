@@ -199,7 +199,7 @@ await page.getByText('PARACETAMOL 500 mg เม็ด').first().click(); await p
 await page.evaluate(() => { const e = Array.from(document.querySelectorAll('input')).filter((i) => i.type !== 'hidden'); });
 await page.locator('label:has-text("จำนวนที่คืน") input').first().fill('20');
 await page.waitForTimeout(300); await scrollMain(380); await shot('11c-return-reasons');
-await page.getByRole('button', { name: 'ไม่ประสงค์รับยา' }).click(); await page.waitForTimeout(500);
+await page.getByRole('button', { name: 'ไม่ประสงค์รับยา', exact: true }).click(); await page.waitForTimeout(500);
 await scrollMain(760); await shot('11d-return-bar');
 // --- ตะกร้าคืนยา: เพิ่มรายการ แล้วกด "แก้ไข" เพื่อแก้ก่อนบันทึก (ถ่ายแล้วยกเลิก/ลบเพื่อไม่กระทบภาพถัดไป)
 await page.getByRole('button', { name: 'ทีละหลายตัว' }).click(); await page.waitForTimeout(300);
