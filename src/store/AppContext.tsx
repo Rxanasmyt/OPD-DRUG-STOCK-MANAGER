@@ -32,7 +32,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { whLeadStatsOf, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, halfOfMaxRounded, isUrgentLow, lastReconcileDateIso, liveReconcileRows, lastReconcileCoveredToIso, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, halfOfMaxRounded, isUrgentLow, lastReconcileDateIso, liveReconcileRows, lastReconcileCoveredToIso, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { encodeQr, parseQr } from '../utils/qr';
@@ -516,6 +516,8 @@ export interface AppCtx {
   setCartQty: (id: MedId, raw: string) => void;
   fillAll: () => void;
   fillUrgent: () => void;
+  /** "เติมก่อนหยุด": queue every shelf under the pre-gap level (85% of Max) up to par — see needsPreGapTopUp() in selectors.ts. */
+  fillPreGap: () => void;
   printPickList: () => void;
   printTodayReplenishList: () => void;
   printWarehouseRequestList: () => void;
@@ -2320,6 +2322,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ...st, cart, filter: 'urgent' };
     });
     toast('ใส่จำนวนตาม par ให้เฉพาะรายการเร่งด่วน (ต่ำกว่าครึ่งหนึ่งของ Min) แล้ว — ที่เหลือยังรอได้');
+  }, [toast]);
+
+  const fillPreGap = useCallback(() => {
+    setState((st) => {
+      const cart = { ...st.cart };
+      st.meds.forEach((m) => {
+        if (!matchesWard(m, st.wardFilter)) return;
+        if (needsPreGapTopUp(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
+      });
+      return { ...st, cart, filter: 'pregap' };
+    });
+    toast('ใส่จำนวนเติมให้ถึง par ทุกรายการที่ชั้นวางต่ำกว่า 85% ของ Max แล้ว (เติมก่อนหยุด) — ปรับได้ก่อนยืนยัน');
   }, [toast]);
 
   // "Auto Pick-List" — a printable, sorted-by-bin checklist of exactly what's in the current
@@ -8095,7 +8109,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify, go, back, setFormDirty, confirmLeaveIfDirty,
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
-    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer,
+    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer,
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,

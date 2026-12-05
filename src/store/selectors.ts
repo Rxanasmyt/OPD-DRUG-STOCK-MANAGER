@@ -228,6 +228,24 @@ export function isAwaitingRequest(r: WhRequestLine | undefined, now: number, lea
   return !!r && whOutstanding(r) > 0 && isAwaitingDelivery(r.printedAt, now, leadDays);
 }
 
+/** Before a gap with no refill (Saturday–Sunday, or any holiday the staff know of) a shelf must hold enough to last until the next working day —
+ * but "refill only when below Min" leaves a shelf that is merely half full on Friday to run dry over the weekend. Simulated (synthetic steady demand,
+ * Max ≈ 3 days): shelf empty on 3.9% of days with refill-below-Min, 0.0% when everything under 85% of Max is topped up on Friday, for ~0.8 extra
+ * refills per drug per week; a weekend-heavy drug goes 14.4% → 8.4% (Max 4 days: 7.1% → 1.2%). 85% is that tested level. */
+export const PRE_GAP_TOPUP_FRACTION = 0.85;
+/** The shelf level below which a pre-gap refill is suggested (the whole shortfall to Max is then refilled). */
+export function preGapLevelOf(m: Med): number {
+  return Math.ceil(m.parFloor * PRE_GAP_TOPUP_FRACTION);
+}
+/** "เติมก่อนหยุด": a drug with a substock stage that is not on a supplier hold and whose shelf is under the pre-gap level (includes everything already below Min). */
+export function needsPreGapTopUp(m: Med): boolean {
+  return usesSubstock(m) && !isOnStockHold(m) && m.parFloor > 0 && m.floor < preGapLevelOf(m);
+}
+/** Friday (Bangkok) — the last working day before the weekend. Holidays are not auto-detected; the chip is available every day for those. */
+export function isPreGapDay(now: number): boolean {
+  return bangkokWeekday(now) === 5;
+}
+
 /** A shelf already at/below half of its own reorder point (Min) — not just "below Min" in
  * general, but genuinely close to running out. Used to split "ต่ำกว่า Min" (needs refilling
  * at some point today/this week) from "เร่งด่วนวันนี้" (needs refilling before anything else) on

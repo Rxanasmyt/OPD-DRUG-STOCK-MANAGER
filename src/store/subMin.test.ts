@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { subMinOf, isBelowSubMin, isAwaitingDelivery, isAwaitingRequest, isDeliveryOverdue, whOutstanding, whLeadStatsOf, whLeadDaysOf, recommendedSubCoverDays, WH_LEAD_DAYS } from './selectors';
+import { subMinOf, isBelowSubMin, isAwaitingDelivery, isAwaitingRequest, isDeliveryOverdue, whOutstanding, whLeadStatsOf, whLeadDaysOf, recommendedSubCoverDays, preGapLevelOf, needsPreGapTopUp, isPreGapDay, WH_LEAD_DAYS } from './selectors';
 import type { Med } from '../types';
 
 const med = (o: Partial<Med>): Med => ({
@@ -91,5 +91,27 @@ describe('measured warehouse lead time', () => {
   it('recommended par cover = review period + the slow delivery (p90)', () => {
     expect(recommendedSubCoverDays(14, null)).toBe(21);
     expect(recommendedSubCoverDays(14, whLeadStatsOf([6, 7, 7, 8, 9, 10, 7, 6, 8, 14]))).toBe(24);
+  });
+});
+
+describe('เติมก่อนหยุด (pre-gap top-up)', () => {
+  const m = (parFloor: number, floor: number, extra: Record<string, unknown> = {}) => ({ ...med({}), parFloor, floor, ...extra }) as Med;
+  it('level is 85% of Max rounded up; a shelf under it needs top-up', () => {
+    expect(preGapLevelOf(m(100, 0))).toBe(85);
+    expect(preGapLevelOf(m(3, 0))).toBe(3);
+    expect(needsPreGapTopUp(m(100, 84))).toBe(true);
+    expect(needsPreGapTopUp(m(100, 85))).toBe(false);
+    expect(needsPreGapTopUp(m(100, 0))).toBe(true);
+  });
+  it('never for a med with no substock stage, on supplier hold, or without a Max', () => {
+    expect(needsPreGapTopUp(m(100, 10, { noSubstock: true }))).toBe(false);
+    expect(needsPreGapTopUp(m(100, 10, { outOfStockSince: Date.now() }))).toBe(false);
+    expect(needsPreGapTopUp(m(0, 0))).toBe(false);
+  });
+  it('Friday in Bangkok (even late evening UTC-wise) is the pre-gap day; other days are not', () => {
+    expect(isPreGapDay(Date.UTC(2026, 11, 4, 2))).toBe(true);   // Fri 09:00 Bangkok
+    expect(isPreGapDay(Date.UTC(2026, 11, 4, 17))).toBe(false); // Sat 00:00 Bangkok (Fri 17:00 UTC) → already Saturday there
+    expect(isPreGapDay(Date.UTC(2026, 11, 3, 18))).toBe(true);  // Fri 01:00 Bangkok (Thu 18:00 UTC)
+    expect(isPreGapDay(Date.UTC(2026, 11, 2, 2))).toBe(false);  // Wed
   });
 });

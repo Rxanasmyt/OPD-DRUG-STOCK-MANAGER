@@ -890,7 +890,7 @@ export interface MedCountTsIssue {
 
 export type AdminTab = 'users' | 'audit';
 export type AuditFilter = 'all' | 'users' | 'stock';
-export type TransferFilter = 'low' | 'all' | 'had' | 'urgent' | 'fridge';
+export type TransferFilter = 'low' | 'all' | 'had' | 'urgent' | 'fridge' | 'pregap';
 
 export interface AppState {
   meds: Med[];
