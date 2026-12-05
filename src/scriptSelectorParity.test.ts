@@ -100,6 +100,7 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
       had: r() > 0.8, noSubstock: r() > 0.8,
     };
     if (r() > 0.5) m.floorMin = pick([0, 1, Math.floor(parFloor / 3), parFloor, parFloor + 5, 999]);
+    if (r() > 0.6) m.subMin = pick([0, 5, 100, 600, 5000]);
     if (r() > 0.5) m.usageCv = pick([0, 0.2, 0.7, 1.4, 3]);
     if (r() > 0.5) { m.peakDayQty = pick([5, 40, 300, 5000]); m.peakDayP90Qty = pick([3, 25, 150, 900]); }
     if (r() > 0.6) m.weekdayPeakFactor = pick([1.15, 1.4, 2, 3]);

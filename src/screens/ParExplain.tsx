@@ -37,7 +37,7 @@ export function ParExplain({ med }: { med: Med }) {
           {row('2) อัตราใช้ต่อวัน', `${f1(b.daily)} ${med.unit}/วันทำการ`,
             <>หารยอดด้วย ~19.95 วันทำการใน 30 วัน (หักวันหยุดราชการ){b.cappedByP90 ? <> · <span style={{ color: 'var(--amber-ink)' }}>ถูกตัดที่ค่าวันใช้สูงสุดแบบตัดค่าผิดปกติ (P90 = {nf(b.p90 ?? 0)}) เพราะยอดเฉลี่ยมีวันผิดปกติปนอยู่</span></> : null}</>)}
           {row('3) วันที่ต้องครอบคลุม', `ชั้นหน้างาน ${b.floorDays} วัน · substock ${b.subDays} วัน`,
-            b.hasSubstock ? 'ชั้นหน้างานเติมจาก substock ได้เร็ว จึงใช้รอบสั้น' : 'ยานี้ไม่มี substock — ชั้นหน้างานต้องรอด จนกว่าของจากคลังใหญ่จะเข้า จึงใช้รอบยาว')}
+            b.hasSubstock ? 'ชั้นหน้างานเติมจาก substock ได้เร็ว จึงใช้รอบสั้น' : 'ยานี้ไม่มี substock — ชั้นหน้างานต้องรอด จนกว่าของจากคลังใหญ่จะเข้า จึงใช้รอบยาว (นับเป็นวันปฏิทิน คิดอัตราใช้เฉลี่ยรวมเสาร์-อาทิตย์ เหมือน par substock)')}
           {row('4) ตัวคูณความเสี่ยง', b.hasSubstock
             ? `ชั้นหน้างานเผื่อ ×${f1(b.shelfBuffer)} (ผันผวน ×${f1(b.volatility.effective)} / วันในสัปดาห์ ×${f1(b.weekdayEffective)} เลือกตัวที่ใหญ่กว่า) · high alert ×${f1(b.criticalityFactor)} · เคยขาดบ่อย ×${f1(b.stockoutBoost)}`
             : `ผันผวน ×${f1(b.volatility.effective)} · วันในสัปดาห์ ×${f1(b.weekdayEffective)} · high alert ×${f1(b.criticalityFactor)} · เคยขาดบ่อย ×${f1(b.stockoutBoost)}`,

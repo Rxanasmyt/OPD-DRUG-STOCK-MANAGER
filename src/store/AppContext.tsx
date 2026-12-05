@@ -33,7 +33,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, halfOfMaxRounded, isUrgentLow, lastReconcileDateIso, liveReconcileRows, lastReconcileCoveredToIso, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, liveReconcileRows, lastReconcileCoveredToIso, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { encodeQr, parseQr } from '../utils/qr';
@@ -4437,7 +4437,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // own explicit, confirmed action rather than happening silently as a side effect.
   const setAllMinHalfOfMax = useCallback(guardOnce('setAllMinHalfOfMax', async () => {
     if (!canEditMeds) return;
-    const targets = state.meds.filter((m) => m.active && halfOfMaxRounded(m.parFloor) !== floorMinOf(m));
+    const targets = state.meds.filter((m) => m.active && defaultFloorMin(m.parFloor) !== floorMinOf(m));
     if (!targets.length) { toast('ยาทุกตัวมี Min = 50% ของ Max อยู่แล้ว ไม่มีอะไรต้องเปลี่ยน'); return; }
     if (!(await confirmAsync(
       'ตั้งค่า Min ของยาทุกตัวเป็น 50% ของ Max?\n\n'
@@ -4449,7 +4449,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       for (let i = 0; i < targets.length; i += 400) {
         const batch = writeBatch(db);
         targets.slice(i, i + 400).forEach((m) => {
-          batch.update(medRef(m.id), { floorMin: halfOfMaxRounded(m.parFloor) });
+          batch.update(medRef(m.id), { floorMin: defaultFloorMin(m.parFloor) });
         });
         await withTimeout(batch.commit());
       }
@@ -4469,7 +4469,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // suggestPar()'s Min is sized against the SUGGESTED Max; applied on its own it can land at/above the med's
   // CURRENT Max (then floorMinOf() ignores it and falls back — the toast said "set" but the effective Min was a
   // different number, and the same rows were re-listed every run). Keep it strictly below the current Max.
-  const minFromSuggestion = (m: Med, sugMin: number): number => (sugMin < m.parFloor ? sugMin : halfOfMaxRounded(m.parFloor));
+  const minFromSuggestion = (m: Med, sugMin: number): number => (sugMin < m.parFloor || m.parFloor <= 1 ? sugMin : defaultFloorMin(m.parFloor));
   const setAllMinSuggested = useCallback(guardOnce('setAllMinSuggested', async () => {
     if (!canEditMeds) return;
     const effSub = effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays);

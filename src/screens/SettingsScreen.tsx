@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { suggestPar, halfOfMaxRounded, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
+import { suggestPar, defaultFloorMin, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
 import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
@@ -80,7 +80,7 @@ export default function SettingsScreen() {
     const suggestDiffIds = new Set(suggestDiff.map((m) => m.id));
     return usageAnomalies(meds).filter((a) => suggestDiffIds.has(a.med.id));
   }, [meds, suggestDiff]);
-  const minHalfDiffCount = useMemo(() => meds.filter((m) => halfOfMaxRounded(m.parFloor) !== floorMinOf(m)).length, [meds]);
+  const minHalfDiffCount = useMemo(() => meds.filter((m) => defaultFloorMin(m.parFloor) !== floorMinOf(m)).length, [meds]);
   // Real-world request: "วิเคราะห์ Min Max...ให้เหมาะกับการใช้งานหน้างานจริง" — same diff-count
   // pattern as minHalfDiffCount above, but against suggestPar()'s own data-driven Min (real usage
   // rate × half the cover-days Max represents) instead of a flat 50%-of-Max ratio.

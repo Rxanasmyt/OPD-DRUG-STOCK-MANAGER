@@ -17,7 +17,7 @@ describe('substock par volatility buffer', () => {
   });
   it('a med with no substock stage keeps its full buffer (floorDays === subDays)', () => {
     const b = parBreakdown({ ...base, usageCv: 1, noSubstock: true } as Med, 4, 28)!;
-    expect(b.floor).toBe(1700); // 28d x 2.0, same as before
+    expect(b.floor).toBe(1200); // 28 CALENDAR days (600/30 × 28 = 560) × 2.0 full buffer; was 1700 when the weekday rate (×1.5) was applied to the calendar span
   });
 });
 
