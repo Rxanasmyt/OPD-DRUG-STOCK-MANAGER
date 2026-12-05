@@ -2,7 +2,7 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { Qty, DeficitBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -43,7 +43,7 @@ function toneGradient(tone?: string): string {
 const surface: React.CSSProperties = { background: 'var(--bg-card)', borderRadius: 18, boxShadow: 'var(--shadow-xs)' };
 
 export default function HomeScreen() {
-  const { state, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested } = useApp();
+  const { state, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested, setFilter } = useApp();
   // Bug fix (flow clarity): every med row in the three lists below (ต้องเติมหน้างาน/ควรเบิกจาก
   // คลังยาใหญ่/ใกล้หมดอายุ) already carries the "row-interactive" class — the same hover-
   // highlight + press-scale styling ReportScreen's own goSubstockCardFor() rows use to signal
@@ -96,6 +96,9 @@ export default function HomeScreen() {
   const zeroSub = useMemo(() => meds.filter((m) => usesSubstock(m) && m.parSub > 0 && sub(m.id) === 0 && !isOnStockHold(m)), [meds, sub]);
   const urgent = useMemo(() => meds.filter((m) => usesSubstock(m) && isUrgentLow(m) && !isOnStockHold(m)), [meds]);
   const zeroFloor = useMemo(() => meds.filter((m) => needsZeroFloorCheck(m)), [meds]);
+  // Friday = last working day before the weekend: shelves under 85% of Max should be topped up now, not only those below Min (see needsPreGapTopUp()).
+  const preGapDay = isPreGapDay(Date.now());
+  const preGapCount = useMemo(() => (preGapDay ? meds.filter((m) => m.active && needsPreGapTopUp(m)).length : 0), [meds, preGapDay]);
   const needsWarehouse = useMemo(() => meds.filter((m) => needsWarehouseRequest(m, sub(m.id))), [meds, sub]);
   // Substock below its Min (default 50% of par): prepare an EMERGENCY requisition instead of waiting for the normal round.
   const belowSubMin = useMemo(() => meds.filter((m) => m.active && isBelowSubMin(m, sub(m.id)) && !isAwaitingRequest(state.whRequested[m.id], Date.now(), whLeadDaysOf(state.whLeadStats))), [meds, sub, state.whRequested, state.whLeadStats]);
@@ -220,6 +223,12 @@ export default function HomeScreen() {
             icon="📦" label="ควรเบิกจากคลังใหญ่" value={needsWarehouse.length ? needsWarehouse.length + ' รายการ' : 'ไม่มี'}
             tone={needsWarehouse.length ? 'var(--amber)' : 'var(--green)'} onClick={() => go('receive')}
           />
+          {preGapCount > 0 && (
+            <ChecklistRow
+              icon="🗓" label="วันศุกร์ — เติมก่อนหยุดสุดสัปดาห์ (ชั้นต่ำกว่า 85% ของ Max)" value={preGapCount + ' รายการ'}
+              tone="var(--amber)" onClick={() => { setFilter('pregap'); go('transfer'); }}
+            />
+          )}
           {overdueDeliveries.length > 0 && (
             <ChecklistRow
               icon="📭" label="ค้างส่งจากคลังเกินกำหนด (ควรตามคลัง)" value={overdueDeliveries.length + ' รายการ'}

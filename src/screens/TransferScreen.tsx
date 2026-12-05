@@ -2,7 +2,7 @@ import RecentMoves from './RecentMoves';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, subTone, usesSubstock, floorMinOf, isUrgentLow, categoryOf, effectiveRouteOf, binDisplayAll, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
+import { toneFor, subTone, usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday } from '../utils/format';
 import { medColor } from '../utils/color';
 import { MedDot } from '../components/MedDot';
@@ -69,7 +69,7 @@ function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | und
 const routeGroups = ROUTES.map((r) => ({ key: r.id, label: routeGroupLabel(r.id) }));
 
 export default function TransferScreen() {
-  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor } = useApp();
+  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // already had an indirect path (tap "ดูภาพรวม" to expand MedMiniCard, which has its own "ดู
   // บัตรสต็อกเต็ม →" link at the bottom), but that's an extra tap before the extra tap. Making
@@ -146,6 +146,9 @@ export default function TransferScreen() {
   const shown = useMemo(() => state.meds.filter((m) => m.active && !isOnStockHold(m)), [state.meds]);
   const lowShown = useMemo(() => shown.filter((m) => m.floor < floorMinOf(m)), [shown]);
   const urgentShown = useMemo(() => shown.filter(isUrgentLow), [shown]);
+  // Shelves under 85% of Max — what to top up BEFORE a gap with no refill (weekend/holiday); see needsPreGapTopUp() in selectors.ts.
+  const preGapShown = useMemo(() => shown.filter(needsPreGapTopUp), [shown]);
+  const preGapDay = isPreGapDay(Date.now());
   const low = useMemo(() => meds.filter((m) => m.floor < floorMinOf(m)), [meds]);
   // Subset of `low` already at/below half of Min — see isUrgentLow()'s doc comment
   // (selectors.ts) for why this exists: a short-staffed day needs a way to do just the
@@ -156,6 +159,7 @@ export default function TransferScreen() {
     if (q && m.name.toLowerCase().indexOf(q) < 0 && m.code.toLowerCase().indexOf(q) < 0) return false;
     if (state.filter === 'low') return m.floor < floorMinOf(m);
     if (state.filter === 'urgent') return isUrgentLow(m);
+    if (state.filter === 'pregap') return needsPreGapTopUp(m);
     if (state.filter === 'had') return m.had;
     if (state.filter === 'fridge') return m.fridge;
     return true;
@@ -252,9 +256,19 @@ export default function TransferScreen() {
               กดดูแค่กลุ่มนี้ก่อนได้ ไม่ต้องเติมทุกอย่างที่ต่ำกว่า Min ในครั้งเดียว */}
           <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => setFilter('urgent')}>🔴 เร่งด่วนวันนี้ ({urgentShown.length})</button>
           <button className="chip" style={chip(state.filter === 'low')} onClick={() => setFilter('low')}>ต่ำกว่า Min ({lowShown.length})</button>
+          {/* เติมก่อนหยุด — น้อยกว่า 85% ของ Max (ศุกร์/ก่อนวันหยุด): กันชั้นว่างช่วงที่ไม่มีการเติม */}
+          <button
+            className="chip" data-testid="pregap-chip"
+            style={{ ...chip(state.filter === 'pregap'), ...(preGapDay && state.filter !== 'pregap' && preGapShown.length ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)', fontWeight: 700 } : {}) }}
+            onClick={() => setFilter('pregap')}
+            title="ชั้นวางที่ต่ำกว่า 85% ของ Max — เติมก่อนวันหยุด (เสาร์–อาทิตย์/นักขัตฤกษ์) เพื่อไม่ให้ชั้นว่างช่วงที่ไม่มีการเติม"
+          >🗓 เติมก่อนหยุด ({preGapShown.length})</button>
           <button className="chip" style={chip(state.filter === 'all')} onClick={() => setFilter('all')}>ทั้งหมด</button>
           <button className="chip" style={chip(state.filter === 'had')} onClick={() => setFilter('had')}>High alert</button>
           <button className="chip" style={{ ...chip(state.filter === 'fridge'), ...(state.filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)' } : {}) }} onClick={() => setFilter('fridge')}>🧊 ตู้เย็น</button>
+          {(state.filter === 'pregap' || preGapDay) && preGapShown.length > 0 && (
+            <button className="chip" data-testid="pregap-fill" style={{ border: '1px dashed var(--amber)', background: 'transparent', color: 'var(--amber-ink)' }} onClick={fillPreGap} title="ใส่จำนวนเติมให้ถึง par ทุกรายการที่ชั้นต่ำกว่า 85% ของ Max">เติมก่อนหยุดทั้งหมด</button>
+          )}
           {urgent.length > 0 && (
             <button className="chip" style={{ border: '1px dashed var(--red)', background: 'transparent', color: 'var(--red)' }} onClick={fillUrgent} title="เติมเฉพาะรายการที่ต่ำกว่าครึ่งหนึ่งของ Min — ที่เหลือรอได้ ไม่ต้องเติมทีละเยอะๆ">เติมเฉพาะเร่งด่วนวันนี้</button>
           )}
