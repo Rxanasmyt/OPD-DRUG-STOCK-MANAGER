@@ -32,7 +32,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, halfOfMaxRounded, isUrgentLow, lastReconcileDateIso, liveReconcileRows, lastReconcileCoveredToIso, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { whLeadStatsOf, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, halfOfMaxRounded, isUrgentLow, lastReconcileDateIso, liveReconcileRows, lastReconcileCoveredToIso, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { encodeQr, parseQr } from '../utils/qr';
@@ -368,7 +368,7 @@ function freshState(): AppState {
     recvNo: genDefaultRecvNo(), recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
     pendingReceives: [],
 
-    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, todayReturns: [], lastReconcileFetched: null,
+    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
@@ -2025,7 +2025,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       search: '', filter: 'low', wardFilter: 'all',
       wmFromSearch: '', wmFromMed: null, wmToSearch: '', wmToMed: null, wmQty: '', wmReason: '',
       recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, todayReturns: [], lastReconcileFetched: null,
+      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
@@ -2609,9 +2609,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Best-effort: a failed read just means no carryover shows this round (same as a
     // never-before-printed category) rather than blocking the print itself.
     let prevLines: Record<string, WhRequestRoundLine> = {};
+    let leadHistory: number[] = [];
     try {
       const snap = await withTimeout(getDoc(whRequestRoundRef(category)));
-      if (snap.exists()) prevLines = (snap.data() as WhRequestRound).lines || {};
+      if (snap.exists()) {
+        const prevRound = snap.data() as WhRequestRound;
+        prevLines = prevRound.lines || {};
+        // The round that is being replaced is finished: keep its measured delivery lead time (print → first receipt) in the rolling history.
+        leadHistory = Array.isArray(prevRound.leadHistory) ? [...prevRound.leadHistory] : [];
+        if (typeof prevRound.firstReceivedAt === 'number' && typeof prevRound.printedAt === 'number' && prevRound.firstReceivedAt > prevRound.printedAt) {
+          const d = Math.round(((prevRound.firstReceivedAt - prevRound.printedAt) / DAY) * 10) / 10;
+          if (d > 0 && d <= 60) leadHistory.push(d);
+        }
+        leadHistory = leadHistory.slice(-12);
+      }
     } catch { /* non-critical — see comment above */ }
     rows.forEach((r, i) => {
       const prev = prevLines[items[i].id];
@@ -2630,7 +2641,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (ok) {
       const newLines: Record<string, WhRequestRoundLine> = {};
       items.forEach((m, i) => { newLines[m.id] = { qty: rows[i].qty, curBalanceAtPrint: rows[i].curBalance ?? 0 }; });
-      try { await withTimeout(setDoc(whRequestRoundRef(category), { printedAt: Date.now(), printedBy: userName(), lines: newLines })); } catch { /* non-critical — see comment above */ }
+      try { await withTimeout(setDoc(whRequestRoundRef(category), { printedAt: Date.now(), printedBy: userName(), lines: newLines, ...(leadHistory.length ? { leadHistory } : {}) })); } catch { /* non-critical — see comment above */ }
     }
     toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
@@ -2976,7 +2987,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const line = r.lines?.[medId];
           if (line && line.qty > 0) upd['lines.' + medId + '.receivedQty'] = increment(q);
         }
-        if (Object.keys(upd).length) await withTimeout(updateDoc(whRequestRoundRef(cat), upd));
+        if (Object.keys(upd).length) {
+          // the FIRST receipt of this round also stamps when it arrived → delivery lead time = this − printedAt (see whLeadStatsOf)
+          if (typeof r.firstReceivedAt !== 'number') upd['firstReceivedAt'] = Date.now();
+          await withTimeout(updateDoc(whRequestRoundRef(cat), upd));
+        }
       }
       patch({ whRequestedFetchedAt: null }); // next Home/Receive visit re-reads the rounds
     } catch { /* non-critical */ }
@@ -3758,15 +3773,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const snaps = await withTimeout(Promise.all(REQ_CATEGORIES.map((c) => getDoc(whRequestRoundRef(c.id)))));
       const out: Record<string, { printedAt: number; qty: number; received: number }> = {};
+      const leadSamples: number[] = [];
       for (const sn of snaps) {
         if (!sn.exists()) continue;
         const r = sn.data() as WhRequestRound;
+        if (Array.isArray(r.leadHistory)) leadSamples.push(...r.leadHistory);
+        if (typeof r.firstReceivedAt === 'number' && typeof r.printedAt === 'number' && r.firstReceivedAt > r.printedAt) leadSamples.push(Math.round(((r.firstReceivedAt - r.printedAt) / DAY) * 10) / 10);
         for (const [medId, line] of Object.entries(r.lines || {})) {
           if (!line || !(line.qty > 0) || typeof r.printedAt !== 'number') continue;
           if (!out[medId] || r.printedAt > out[medId].printedAt) out[medId] = { printedAt: r.printedAt, qty: line.qty, received: Math.max(0, line.receivedQty ?? 0) };
         }
       }
-      patch({ whRequested: out });
+      patch({ whRequested: out, whLeadStats: whLeadStatsOf(leadSamples) });
     } catch { /* non-critical: without it the alert just shows 🚨 for a drug that may already be on order */ }
   }, [state.whRequestedFetchedAt, patch]);
 

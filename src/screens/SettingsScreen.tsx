@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { suggestPar, halfOfMaxRounded, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays } from '../store/selectors';
+import { suggestPar, halfOfMaxRounded, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS } from '../store/selectors';
 import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
@@ -16,6 +16,7 @@ export default function SettingsScreen() {
     setUsageDateFrom, setUsageDateTo, importUsageFile, setUsageConfirmFuzzy, clearUsageImport, commitUsageImport,
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify,
+    refreshWhRequested,
   } = useApp();
   // Real-world request: editing par-auto settings / alert thresholds is Admin-only now (was
   // pharm+admin) — everyone else still sees this screen read-only (see the !canEdit branches
@@ -43,6 +44,8 @@ export default function SettingsScreen() {
   useEffect(() => setFloorDraft(String(state.parFloorCoverDays)), [state.parFloorCoverDays]);
   useEffect(() => setSubDraft(String(state.parSubCoverDays)), [state.parSubCoverDays]);
   useEffect(() => setIdleDraft(String(state.idleLogoutMinutes)), [state.idleLogoutMinutes]);
+  // The measured warehouse lead time lives on the 4 requisition-round docs — load it when this screen opens (cached 10 min).
+  useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
   // LINE stock alert categories (admin). null in state = every category; the draft always holds an explicit list.
   const allNotifyIds = NOTIFY_CAT_OPTIONS.map((o) => o.id);
   const savedNotifyIds = state.lineNotifyCategories && state.lineNotifyCategories.length ? state.lineNotifyCategories : allNotifyIds;
@@ -311,6 +314,17 @@ export default function SettingsScreen() {
             สัปดาห์) — ไม่งั้นวันที่ของมาช้า substock อาจหมดพอดีโดยไม่มีกันชนเหลือเลย ปกติแนะนำ ~28
             วัน (รอบเบิกที่ยาวสุด + เผื่อดีเลย์ 1 สัปดาห์) */}
         <div style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 4, color: 'var(--muted)' }}>💡 par substock สำรอง ควรตั้งให้ครอบคลุมรอบเบิกจากคลังใหญ่จริง (สูงสุด ~2-3 สัปดาห์) บวกเผื่อดีเลย์กรณีบริษัทยาไม่มาส่ง (~1 สัปดาห์) — แนะนำ ~28 วัน</div>
+        {state.whLeadStats && (() => {
+          const rec = recommendedSubCoverDays(WH_ROUND_DAYS, state.whLeadStats);
+          const short = rec > state.parSubCoverDays;
+          return (
+            <div data-testid="lead-time-advice" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 6, background: short ? 'var(--amber-bg)' : 'var(--bg-subtle)', color: short ? 'var(--amber-ink)' : 'var(--muted)', borderRadius: 10, padding: '9px 11px' }}>
+              ⏱ <b>ของจากคลังมาส่งจริง</b> (วัดจากพิมพ์ใบขอ → รับของครั้งแรก {state.whLeadStats.n} รอบล่าสุด): เฉลี่ย {state.whLeadStats.avg} วัน · ช้าสุด {state.whLeadStats.max} วัน (p90 = {state.whLeadStats.p90}).
+              {' '}รอบเบิก {WH_ROUND_DAYS} วัน + ของมาช้า {whLeadDaysOf(state.whLeadStats)} วัน → <b>ควรตั้ง par substock สำรอง ≥ {rec} วัน</b>
+              {short ? ' (ตอนนี้ตั้ง ' + state.parSubCoverDays + ' — ถ้าของมาช้าแบบนี้ ยาที่ใช้สม่ำเสมอเสี่ยงหมดก่อนของมา)' : ' (ตอนนี้ตั้ง ' + state.parSubCoverDays + ' — เพียงพอ ✓)'}
+            </div>
+          );
+        })()}
         {/* Real-world request (follow-up): "ให้จำนวนยาที่เบิกจากคลังมีจำนวนตามความเหมาะสม...ไม่น้อย
             เกินไป" — see GlobalSettings.effectiveLeadTimeDays' own doc comment (types.ts). Shown
             only when it would actually matter (real lead time exceeds the typed setting), so an

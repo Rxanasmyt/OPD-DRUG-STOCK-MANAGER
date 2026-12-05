@@ -26,6 +26,10 @@ export interface WhRequestRound {
   printedAt: number;
   printedBy: string;
   lines: Record<string, WhRequestRoundLine>;
+  /** When the FIRST drug of this round was received (set by the receive commit) — the warehouse's real delivery lead time is this − printedAt. */
+  firstReceivedAt?: number;
+  /** The last ≤ 12 measured lead times (days), carried from print to print: each new print appends the finished previous round's lead. */
+  leadHistory?: number[];
 }
 
 export function whRequestRoundRef(category: ReqCategory): DocumentReference {

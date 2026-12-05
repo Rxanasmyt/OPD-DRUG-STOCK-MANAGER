@@ -234,6 +234,16 @@ test('whRequestRounds: the receive commit may increment lines.<med>.receivedQty 
   await assertFails(updateDoc(doc(as('tech1'), 'whRequestRounds/tab'), { somethingElse: 1 })); // shape still enforced
 });
 
+test('whRequestRounds: firstReceivedAt (number) and leadHistory (list ≤ 24) are allowed; wrong types or oversize are refused', async () => {
+  const round = { printedAt: 1, printedBy: 'x', lines: { m1: { qty: 1, curBalanceAtPrint: 0 } } };
+  await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { ...round, leadHistory: [6.5, 7, 8] }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'whRequestRounds/tab'), { firstReceivedAt: 123, 'lines.m1.receivedQty': increment(1) }));
+  await assertFails(updateDoc(doc(as('tech1'), 'whRequestRounds/tab'), { firstReceivedAt: 'yesterday' }));
+  await assertFails(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { ...round, leadHistory: 'x' }));
+  await assertFails(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { ...round, leadHistory: Array.from({ length: 25 }, () => 7) }));
+  await assertFails(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { ...round, secret: 1 }));
+});
+
 test('whRequestRounds: any active user may overwrite a round; shape enforced; only admin deletes', async () => {
   const round = { printedAt: 1, printedBy: 'Tech', lines: { m1: 3 } };
   await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), round));
