@@ -203,22 +203,27 @@ export default function CountScreen() {
         <button className="chip" style={{ ...chip(entryMode === 'unit'), flex: 1, minHeight: 38 }} onClick={() => setEntryMode('unit')}>นับเป็นหน่วย</button>
         <button className="chip" style={{ ...chip(entryMode === 'box'), flex: 1, minHeight: 38 }} onClick={() => setEntryMode('box')}>นับเป็นกล่อง</button>
       </div>
+
+
+      {/* The long explanations used to push the search box and the list a whole screen down. Same text, one tap away. */}
+      <details data-testid="count-help" className="count-help" style={{ marginBottom: 10 }}>
+        <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--green)', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)</summary>
+      {loc === 'floor' ? (
+        <div style={{ background: 'var(--green-tint)', borderRadius: 12, padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 8 }}>
+          ฟังก์ชันเสริม — ใช้เมื่อสงสัยว่ายอดคลาดเคลื่อนมาก หรือเมื่อมีกำลังคนพอ ไม่จำเป็นต้องทำเป็นประจำ ("นำเข้า HOSxP" ในเมนูหลักเป็นวิธีหลักที่ใช้เวลาน้อยกว่า) นับของจริงแล้วกรอก ระบบจะแก้ยอดให้ตรงและบันทึกส่วนต่างลง discrepancy log ให้อัตโนมัติ
+        </div>
+      ) : (
+        <div style={{ background: 'var(--amber-bg)', borderRadius: 12, padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 8 }}>
+          นับของจริงในคลังย่อย substock (ไม่ใช่บนชั้นหน้างาน) ระบบจะเทียบกับผลรวม lot ที่มีอยู่ — ถ้านับได้{'น้อยกว่า'}จะตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน ถ้านับได้{'มากกว่า'}จะลงเป็น lot ใหม่แบบ "ปรับยอด" (ยังไม่ทราบวันหมดอายุจริง จนกว่าจะแก้ไข) — เหมาะมากสำหรับตั้งยอดเริ่มต้นตอนเปลี่ยนจากกระดาษมาเป็นแอพ
+        </div>
+      )}
       {entryMode === 'box' && (
-        <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 12 }}>
+        <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 4 }}>
           กรอกจำนวนกล่อง + เศษที่เหลือ ระบบคูณรวมเป็นจำนวนหน่วยให้อัตโนมัติ — ใช้ได้เฉพาะยาที่ตั้ง
           "จำนวนต่อกล่อง" ไว้แล้ว (หน้าจัดการยา) ยาที่ยังไม่ตั้งจะกรอกเป็นหน่วยตามปกติ
         </div>
       )}
-
-      {loc === 'floor' ? (
-        <div style={{ background: 'var(--green-tint)', borderRadius: 12, padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 12 }}>
-          ฟังก์ชันเสริม — ใช้เมื่อสงสัยว่ายอดคลาดเคลื่อนมาก หรือเมื่อมีกำลังคนพอ ไม่จำเป็นต้องทำเป็นประจำ ("นำเข้า HOSxP" ในเมนูหลักเป็นวิธีหลักที่ใช้เวลาน้อยกว่า) นับของจริงแล้วกรอก ระบบจะแก้ยอดให้ตรงและบันทึกส่วนต่างลง discrepancy log ให้อัตโนมัติ
-        </div>
-      ) : (
-        <div style={{ background: 'var(--amber-bg)', borderRadius: 12, padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 12 }}>
-          นับของจริงในคลังย่อย substock (ไม่ใช่บนชั้นหน้างาน) ระบบจะเทียบกับผลรวม lot ที่มีอยู่ — ถ้านับได้{'น้อยกว่า'}จะตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน ถ้านับได้{'มากกว่า'}จะลงเป็น lot ใหม่แบบ "ปรับยอด" (ยังไม่ทราบวันหมดอายุจริง จนกว่าจะแก้ไข) — เหมาะมากสำหรับตั้งยอดเริ่มต้นตอนเปลี่ยนจากกระดาษมาเป็นแอพ
-        </div>
-      )}
+      </details>
 
       {/* Coverage bar — a cycle count is a long-running job, not a one-sitting task, so the
           screen has to answer "how far through the formulary are we?" without anyone tallying
@@ -230,9 +235,6 @@ export default function CountScreen() {
         </div>
         <div className="bar-track" style={{ height: 6, background: 'var(--border-soft)', borderRadius: 3 }}>
           <div className="bar-fill" style={{ height: '100%', transform: 'scaleX(' + Math.max(2, Math.round((countedRecently / Math.max(1, active.length)) * 100)) / 100 + ')', background: 'var(--green)', borderRadius: 3 }} />
-        </div>
-        <div className="muted" style={{ fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
-          เคยนับอย่างน้อยครั้งหนึ่งแล้ว {nf(countedEver)} รายการ · ยังไม่เคยนับเลย {nf(active.length - countedEver)} รายการ
         </div>
       </div>
 
