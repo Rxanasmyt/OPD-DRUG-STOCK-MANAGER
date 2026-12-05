@@ -1536,6 +1536,10 @@ export function effectiveSubCoverDays(parSubCoverDays: number, effectiveLeadTime
 // Med.recentStockoutDays30's own doc comment (types.ts) and suggestPar()'s own use below.
 const STOCKOUT_FEEDBACK_MIN_DAYS = 3;
 const STOCKOUT_FEEDBACK_FACTOR = 1.3;
+/** Shelf-with-substock safety buffer: the auto volatility (1 + usageCv, up to 3) already contains the weekday swing, so it is NOT multiplied by the weekday-peak factor
+ * any more (the bigger of the two applies), and the auto part is capped here — the shelf is topped up every working day from a substock behind it, so it does not need
+ * to hold a 3x buffer (real case: Max 4,800 = 2.5x of 4 days' use while the 21-day substock carried only 1.4x). A hand-typed volatility above this still wins. */
+export const SHELF_AUTO_VOLATILITY_CAP = 1.5;
 
 /** Every intermediate number suggestPar() used, so the UI can show "ทำไมได้เลขนี้" — the SAME computation
  * (suggestPar below just returns floor/sub/min from it), never a second copy that could drift. */
@@ -1551,6 +1555,8 @@ export interface ParBreakdown {
   weekdayFactor: number;
   /** what the shelf par actually applies: the busiest weekday counts ONCE per cover window (see suggestPar) */
   weekdayEffective: number;
+  /** the safety multiplier the SHELF (Max) actually used for its cover window — max(volatility, weekday peak), not their product, when a substock stands behind it */
+  shelfBuffer: number;
   criticalityFactor: number; stockoutBoost: number;
   avgFloor: number; avgSub: number; peakFloor: number;
   floorDrivenBy: 'average' | 'peak'; subDrivenBy: 'average' | 'peak' | 'floor';
@@ -1562,7 +1568,8 @@ export function suggestPar(m: Med, floorCoverDays: number, subCoverDays: number)
   return b ? { floor: b.floor, sub: b.sub, min: b.min } : null;
 }
 
-export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: number): ParBreakdown | null {
+/** `opts.legacyShelfBuffer` re-creates the pre-3.343 shelf rule (volatility × weekday peak, uncapped) — only the back-test uses it, to put the old and the new rule side by side on real history. */
+export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: number, opts: { legacyShelfBuffer?: boolean } = {}): ParBreakdown | null {
   if (!(m.used30 > 0)) return null; // ไม่มีสถิติการใช้จริง ห้ามแนะนำ par (roundStep(0) จะได้ 1 เสมอ ทำให้ค่าแนะนำผิดเพี้ยน)
   const rawDaily = parSuggestionDailyRate(m);
   // Bug fix (real-world report, follow-up — METFORMIN - PL 500 mg. AGAIN, same drug): the
@@ -1651,7 +1658,12 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // when p90 hasn't been computed yet for this med (same self-healing transition every field like
   // this uses elsewhere in this app).
   const weekdayEffective = peakOnce(floorDays);
-  const avgFloor = roundStep(daily * floorDays * effectiveVolatility * weekdayEffective * criticalityFactor * stockoutBoost);
+  // Shelf buffer. With a substock behind the shelf: the bigger of (hand-typed volatility, auto volatility capped at SHELF_AUTO_VOLATILITY_CAP) and the weekday peak —
+  // both guard the same day-to-day swing, so they are not stacked. A med with no substock keeps the full product (its shelf has to survive the whole warehouse cycle).
+  const shelfVolatility = usesSubstock(m) && !opts.legacyShelfBuffer ? Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, Math.min(autoVolatilityFloor, SHELF_AUTO_VOLATILITY_CAP)) : effectiveVolatility;
+  const shelfBufferFor = (windowDays: number) => (usesSubstock(m) && !opts.legacyShelfBuffer ? Math.max(shelfVolatility, peakOnce(windowDays)) : shelfVolatility * peakOnce(windowDays));
+  const shelfBuffer = shelfBufferFor(floorDays);
+  const avgFloor = roundStep(daily * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
   // Real-world report (METFORMIN - PL 500 mg., AGAIN): "par substock ดูเยอะเกินความจำเป็นมั้ยครับ
   // อัตราการใช้เฉลี่ย 994.9เม็ด/วัน ถ้า25วัน ก็ 24872.5 เองครับ รู้สึกว่าเลขไม่สมเหตุสมผล" — confirmed
   // the live SUGGESTED sub par (not just a stale stored one) really did land near 2.3x that naive
@@ -1707,7 +1719,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // could otherwise coincidentally round both to the same number for a low-use boxed drug) — falls
   // back to the same halfOfMaxRounded() default the rest of the app already uses in that case,
   // which is always strictly below a positive Max.
-  const rawMin = roundStep(daily * (floorDays / 2) * effectiveVolatility * peakOnce(floorDays / 2) * criticalityFactor * stockoutBoost);
+  const rawMin = roundStep(daily * (floorDays / 2) * shelfBufferFor(floorDays / 2) * criticalityFactor * stockoutBoost);
   const minBasis = peakFloor > avgFloor ? halfOfMaxRounded(floor) : rawMin;
   const min = minBasis < floor ? minBasis : halfOfMaxRounded(floor);
   return {
@@ -1717,7 +1729,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
     rawDaily, daily, cappedByP90: m.peakDayP90Qty != null && rawDaily > m.peakDayP90Qty, p90: m.peakDayP90Qty ?? null,
     floorDays, subDays: subCoverDays, hasSubstock: usesSubstock(m),
     volatility: { manual: Number.isFinite(m.volatility) ? m.volatility : 1, auto: m.usageCv != null ? autoVolatilityFloor : null, effective: effectiveVolatility },
-    weekdayFactor, weekdayEffective, criticalityFactor, stockoutBoost,
+    weekdayFactor, weekdayEffective, shelfBuffer, criticalityFactor, stockoutBoost,
     avgFloor, avgSub, peakFloor,
     floorDrivenBy: peakFloor > avgFloor ? 'peak' : 'average',
     subDrivenBy: !usesSubstock(m) ? 'average' : sub === floor && floor > Math.max(avgSub, peakFloor) ? 'floor' : peakFloor > avgSub ? 'peak' : 'average',

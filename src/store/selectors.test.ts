@@ -1334,10 +1334,10 @@ describe('suggestPar — usageCv volatility floor (bug fix — real-data-driven 
   it('raises Max when usageCv implies more real variability than the admin typed volatility', () => {
     const daily = 300 / WEEKDAYS_PER_30_DAYS;
     const base = suggestPar(med({ used30: 300, volatility: 1 }), 3, 21);
-    // usageCv of 1.0 maps to clampVolatility(1 + 1) = 2 — double the admin's typed 1.0.
+    // usageCv of 1.0 maps to clampVolatility(1 + 1) = 2 — double the admin's typed 1.0; the SHELF only takes up to x1.5 of it (SHELF_AUTO_VOLATILITY_CAP).
     const withCv = suggestPar(med({ used30: 300, volatility: 1, usageCv: 1 }), 3, 21);
     expect(base!.floor).toBe(roundStep(daily * 3 * 1));
-    expect(withCv!.floor).toBe(roundStep(daily * 3 * 2));
+    expect(withCv!.floor).toBe(roundStep(daily * 3 * 1.5));
     expect(withCv!.floor).toBeGreaterThan(base!.floor);
   });
 

@@ -76,6 +76,7 @@ function clampVolatility(v) {
 }
 const STOCKOUT_FEEDBACK_MIN_DAYS = 3;
 const STOCKOUT_FEEDBACK_FACTOR = 1.3;
+const SHELF_AUTO_VOLATILITY_CAP = 1.5;
 function parSuggestionDailyRate(m) {
   if (!(m.usedPrev30 > 0)) return m.used30 / WEEKDAYS_PER_30_DAYS;
   const blended = m.used30 * 0.7 + m.usedPrev30 * 0.3;
@@ -93,7 +94,10 @@ function suggestPar(m, floorCoverDays, subCoverDays) {
   const autoVolatilityFloor = m.usageCv != null ? clampVolatility(1 + m.usageCv) : 1;
   const effectiveVolatility = Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, autoVolatilityFloor);
   const stockoutBoost = (m.recentStockoutDays30 ?? 0) >= STOCKOUT_FEEDBACK_MIN_DAYS ? STOCKOUT_FEEDBACK_FACTOR : 1;
-  const avgFloor = roundStep(daily * floorDays * effectiveVolatility * peakOnce(floorDays) * criticalityFactor * stockoutBoost);
+  // shelf buffer with a substock behind it: the bigger of (typed volatility, auto volatility capped at 1.5) and the weekday peak — not their product (selectors.ts)
+  const shelfVolatility = usesSubstock(m) ? Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, Math.min(autoVolatilityFloor, SHELF_AUTO_VOLATILITY_CAP)) : effectiveVolatility;
+  const shelfBuffer = usesSubstock(m) ? Math.max(shelfVolatility, peakOnce(floorDays)) : shelfVolatility * peakOnce(floorDays);
+  const avgFloor = roundStep(daily * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
   const dailyCalendar = daily * (WEEKDAYS_PER_30_DAYS / 30);
   const subVolatility = 1 + (effectiveVolatility - 1) * Math.sqrt(Math.min(1, floorDays / Math.max(1, subCoverDays)));
   const avgSub = roundStep(dailyCalendar * subCoverDays * subVolatility * stockoutBoost);
