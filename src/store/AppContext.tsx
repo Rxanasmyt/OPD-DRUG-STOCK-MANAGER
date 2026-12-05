@@ -3236,12 +3236,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // second one sees status is no longer 'pending' and aborts cleanly.
   const approvePendingReceive = useCallback(guardOnce('approveReceive', async (id: string) => {
     if (!canApproveReceive) return;
+    let approved: { medId: string; qty: number } | null = null;
     try {
       await runTx(async (trx) => {
         const ref = pendingReceiveRef(id);
         const snap = await trx.get(ref);
         const pr = snap.data() as PendingReceive | undefined;
         if (!pr || pr.status !== 'pending') throw new Error('already-resolved');
+        approved = { medId: pr.medId, qty: pr.qty }; // (re-assigned on a transaction retry)
         // Bug fix (data integrity): same class of bug as commitReceive above — a pending
         // request can sit for a while before anyone approves it, long enough for the med it
         // references to get deleted in the meantime. This used to read `m` from state.meds (the
@@ -3295,6 +3297,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         trx.update(ref, { status: 'approved', resolvedBy: userName(), resolvedTs: Date.now() });
       });
+      // An approved pending receive is a real receipt too: count it against the latest requisition (same as a direct receive).
+      if (approved) void noteReceiptsAgainstRounds([approved]);
       hapticSuccess();
       toast('อนุมัติรับเข้าแล้ว');
     } catch (e) {
@@ -3303,7 +3307,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (msg === 'missing-med') { toast('ยาในคำขอนี้ถูกลบออกจากระบบไปแล้ว — อนุมัติไม่ได้ ให้ปฏิเสธคำขอนี้แทน'); return; }
       toastErr(e, 'อนุมัติไม่สำเร็จ ลองใหม่อีกครั้ง');
     }
-  }), [canApproveReceive, userName, toast, toastErr, guardOnce]);
+  }), [canApproveReceive, userName, toast, toastErr, guardOnce, noteReceiptsAgainstRounds]);
 
   const rejectPendingReceive = useCallback(guardOnce('rejectReceive', async (id: string, reason: string) => {
     if (!canApproveReceive) return;
@@ -3574,6 +3578,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (e) { toastErr(e, 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }), [state.txs, state.meds, state.role, userName, toast, toastErr, guardOnce, confirmAsync, runTx]);
 
+  // The reverse of noteReceiptsAgainstRounds: a CANCELLED receive (reverseMove) must give its quantity back to the requisition line, otherwise
+  // "ขอ 500 · รับแล้ว 500" would stay green and the drug would be treated as delivered when it is not. Only when the receipt happened after the
+  // round was printed (it was counted toward THIS round) and never below what was recorded; if nothing remains received on the whole round the
+  // delivery-time stamp is removed too (a lead time measured from a receipt that no longer exists would be wrong).
+  const unnoteReceiptAgainstRound = useCallback(async (medId: string, qty: number, receivedTs: number) => {
+    try {
+      const m = state.meds.find((x) => x.id === medId);
+      const cat = m ? reqCategoryOf(m) : undefined;
+      if (!m || !cat || !(qty > 0) || !/^[A-Za-z0-9]+$/.test(medId)) return;
+      const snap = await withTimeout(getDoc(whRequestRoundRef(cat)));
+      if (!snap.exists()) return;
+      const r = snap.data() as WhRequestRound;
+      const line = r.lines?.[medId];
+      if (!line || !(line.qty > 0) || typeof r.printedAt !== 'number' || receivedTs < r.printedAt) return;
+      const dec = Math.min(qty, Math.max(0, line.receivedQty ?? 0));
+      if (dec <= 0) return;
+      const remaining = Object.values(r.lines).reduce((sum, l) => sum + Math.max(0, l?.receivedQty ?? 0), 0) - dec;
+      const upd: Record<string, unknown> = { ['lines.' + medId + '.receivedQty']: increment(-dec) };
+      if (remaining <= 0 && typeof r.firstReceivedAt === 'number') upd['firstReceivedAt'] = deleteField();
+      await withTimeout(updateDoc(whRequestRoundRef(cat), upd));
+      patch({ whRequestedFetchedAt: null });
+    } catch { /* non-critical */ }
+  }, [state.meds, patch]);
+
   // ---------- undo เติมหน้างาน / รับเข้า ----------
   // Appends reversal rows (txs are append-only) and puts the quantities back into the SAME lots, found from the lot
   // provenance in the original note (utils/moveUndo.ts). Refuses — never guesses — when the note does not parse, the lot
@@ -3654,6 +3682,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           trx.set(newTxRef(), mk('substock', -qty, 'ยกเลิกรับเข้า หัก lot ' + rlot!.lotLabel + ' ' + nf(qty) + ' ' + tx.unit));
         }
       });
+      if (isReceive) void unnoteReceiptAgainstRound(medId, qty, tx.ts);
       hapticSuccess();
       toast('ยกเลิก' + kind + 'แล้ว · ' + tx.name + ' ' + nf(qty) + ' ' + tx.unit);
     } catch (e) {
@@ -3662,7 +3691,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (msg.startsWith('lot-missing:')) { toast('ยกเลิกไม่ได้ — หา lot ' + msg.slice(12) + ' ไม่พบในระบบ ใช้ “ปรับยอด” พร้อมเหตุผลแทน'); return; }
       toastErr(e, 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง');
     }
-  }), [state.txs, state.meds, state.role, userName, toast, toastErr, guardOnce, confirmAsync, runTx]);
+  }), [state.txs, state.meds, state.role, userName, toast, toastErr, guardOnce, confirmAsync, runTx, unnoteReceiptAgainstRound]);
 
   // ---------- today's returns: duplicate warning + cancel ----------
   const refreshTodayReturns = useCallback(async () => {

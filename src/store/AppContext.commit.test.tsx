@@ -807,6 +807,28 @@ describe('approvePendingReceive — data-integrity regression', () => {
     expect(getLastTransactionWrites().find((w) => w.path === 'pendingReceives/pr1')).toBeUndefined();
   });
 
+  it('counts an approved pending receive against the latest requisition (same as a direct receive)', async () => {
+    const user = userEvent.setup();
+    ['tab', 'liquid', 'injection', 'external'].forEach((c) => seedDoc('whRequestRounds/' + c, { printedAt: Date.now() - 3 * 86400000, printedBy: 'x', lines: { m1: { qty: 100, curBalanceAtPrint: 5 } } }));
+    vi.mocked(updateDoc).mockClear();
+    renderWithApp(<><ApproveReceiveHarness /><Toast /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, reqCategory: 'tab' }]);
+    seedDoc('pendingReceives/pr1', {
+      recvNo: 'RX1', medId: MED.id, name: MED.name, unit: MED.unit, lotNo: 'LOT1',
+      exp: new Date('2027-01-01').getTime(), qty: 10, requestedBy: 'เทค หนึ่ง', requestedByUid: 'tech1',
+      ts: Date.now(), status: 'pending',
+    });
+    seedDoc('meds/m1', {});
+    await user.click(screen.getByRole('button', { name: 'approve-pr1' }));
+    await waitFor(() => {
+      const hit = vi.mocked(updateDoc).mock.calls.find(([ref]) => String((ref as { path?: string }).path).startsWith('whRequestRounds/'));
+      expect(hit).toBeTruthy();
+      expect((hit![1] as unknown as Record<string, unknown>)['lines.m1.receivedQty']).toBe(10);
+    });
+  });
+
   it('merges into an existing active lot with the same lotNo/exp instead of creating a new one', async () => {
     const user = userEvent.setup();
     renderWithApp(<><ApproveReceiveHarness /><Toast /></>);
@@ -1696,6 +1718,7 @@ describe('addMed / updateMedFull — negative-price clamp regression', () => {
 
   it('updateMedFull clamps a negative price to 0 instead of saving it as-is', async () => {
     const user = userEvent.setup();
+    vi.mocked(updateDoc).mockClear(); // earlier tests in this file may have left updateDoc calls behind (e.g. requisition receipts)
     renderWithApp(<UpdateMedNegativePriceHarness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
