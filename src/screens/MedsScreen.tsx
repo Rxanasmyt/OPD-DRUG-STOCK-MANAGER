@@ -1146,7 +1146,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       {!v.noSubstock && (
         <label style={{ display: 'block', marginBottom: 9 }}>
           <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>Min substock (เตรียมเบิกฉุกเฉิน)</span>
-          <input value={v.subMin} onChange={(e) => set('subMin', digitsOnly(e.target.value))} inputMode="numeric" placeholder={'ว่างไว้ = ' + nf(subMinOf({ parSub: parSubNum } as Med)) + ' (50% ของ par substock)'} style={inputStyle} />
+          <input value={v.subMin} onChange={(e) => set('subMin', digitsOnly(e.target.value))} inputMode="numeric" placeholder={'ว่างไว้ = ' + nf(subMinOf({ parSub: parSubNum } as Med)) + ' (40% ของ par substock)'} style={inputStyle} />
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>substock ต่ำกว่าจุดนี้ → ขึ้นแจ้งเตือน “🚨 เตรียมเบิกฉุกเฉิน” ที่หน้าหลัก/รับเข้า (ต่ำกว่า par เฉยๆ ยังรอเบิกรอบปกติได้)</div>
           {subMinExceedsPar && (
             <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 9, padding: '8px 10px', marginTop: 6 }}>

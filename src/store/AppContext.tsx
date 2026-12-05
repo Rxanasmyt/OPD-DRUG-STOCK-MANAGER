@@ -45,7 +45,7 @@ import { suggestCategoryId } from '../data/categorySuggest';
 import { suggestRoute } from '../data/routeSuggest';
 import { categoryLabel } from '../data/categories';
 import type { RouteType } from '../data/routes';
-import { type ReqCategory, reqCategoryLabel } from '../data/reqCategories';
+import { type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
 import { whRequestRoundRef, type WhRequestRound, type WhRequestRoundLine } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { withTimeout, TimeoutError } from '../utils/timeout';
@@ -368,7 +368,7 @@ function freshState(): AppState {
     recvNo: genDefaultRecvNo(), recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
     pendingReceives: [],
 
-    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, todayReturns: [], lastReconcileFetched: null,
+    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, todayReturns: [], lastReconcileFetched: null,
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
@@ -563,6 +563,8 @@ export interface AppCtx {
   setAdjHn: (v: string) => void;
   commitAdjust: () => void;
   commitSingleReturn: () => void;
+  /** Reloads which drugs are on the latest printed requisitions (≤ once / 10 min unless forced) — see AppState.whRequested. */
+  refreshWhRequested: (force?: boolean) => Promise<void>;
   addToReturnCart: () => Promise<void>;
   removeReturnCartItem: (i: number) => void;
   /** Loads cart line `i` back into the return form to edit it (qty / reason / note / drug); saved with addToReturnCart (replaces the line in place). */
@@ -2023,7 +2025,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       search: '', filter: 'low', wardFilter: 'all',
       wmFromSearch: '', wmFromMed: null, wmToSearch: '', wmToMed: null, wmQty: '', wmReason: '',
       recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, todayReturns: [], lastReconcileFetched: null,
+      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, todayReturns: [], lastReconcileFetched: null,
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
@@ -3716,6 +3718,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (e === i) return { ...base, returnCartEdit: null, adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '' };
     return { ...base, returnCartEdit: i < e ? e - 1 : e };
   }), [patch]);
+
+  const refreshWhRequested = useCallback(async (force = false) => {
+    const at = state.whRequestedFetchedAt;
+    if (!force && at != null && Date.now() - at < 10 * 60000) return;
+    patch({ whRequestedFetchedAt: Date.now() }); // set first: concurrent mounts / a failing read must not hammer the 4 docs
+    try {
+      const snaps = await withTimeout(Promise.all(REQ_CATEGORIES.map((c) => getDoc(whRequestRoundRef(c.id)))));
+      const out: Record<string, number> = {};
+      for (const sn of snaps) {
+        if (!sn.exists()) continue;
+        const r = sn.data() as WhRequestRound;
+        for (const [medId, line] of Object.entries(r.lines || {})) {
+          if (line && line.qty > 0 && typeof r.printedAt === 'number') out[medId] = Math.max(out[medId] ?? 0, r.printedAt);
+        }
+      }
+      patch({ whRequested: out });
+    } catch { /* non-critical: without it the alert just shows 🚨 for a drug that may already be on order */ }
+  }, [state.whRequestedFetchedAt, patch]);
 
   const editReturnCartItem = useCallback(async (i: number) => {
     const it = state.returnCart[i];
@@ -8029,7 +8049,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
     setWmFromSearch, pickWmFromMed, setWmToSearch, pickWmToMed, setWmQty, setWmReason, commitWardMove,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,

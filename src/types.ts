@@ -965,6 +965,10 @@ export interface AppState {
   returnCartEdit: number | null;
   /** Today's `returns` rows (incl. reversal rows) — loaded when the คืนยา panel opens and after each save/cancel; drives the duplicate warning and the cancel list. */
   todayReturns: DrugReturnRecord[];
+  /** medId → when it was last put on a printed central-warehouse requisition with qty > 0 (from the 4 `whRequestRounds` docs). Read lazily by
+   * refreshWhRequested() on Home/Receive; empty until then. Used so "below Min" does not shout 🚨 for a drug already requested and awaited. */
+  whRequested: Record<string, number>;
+  whRequestedFetchedAt: number | null;
   /** newest reconcile_hosxp coveredTo read straight from Firestore when the live 300-row txs window no longer contains one (null = not fetched yet / none found) */
   lastReconcileFetched: { coveredTo: string | null; uncertain: boolean } | null;
 

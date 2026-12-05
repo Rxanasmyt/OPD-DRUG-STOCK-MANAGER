@@ -468,10 +468,18 @@ describe('substock-zero LINE message (home-screen buttons)', () => {
 describe('substock Min — 🚨 emergency marker inside "ต่ำกว่า par"', () => {
   const sub = (id, name, parSub, qty) => ({ med: { id, name, unit: 'เม็ด', active: true, parFloor: 100, floor: 100, parSub }, lot: { id: 'l' + id, medId: id, qty, exp: Date.now() + 400 * 86400000 } });
   it('marks below-Min rows urgent and lists them before rows that are only under par', () => {
-    const a = sub('a', 'ยา A', 1000, 800); // under par, above Min (500) → normal round
+    const a = sub('a', 'ยา A', 1000, 800); // under par, above Min (400) → normal round
     const b = sub('b', 'ยา B', 1000, 200); // below Min → 🚨
     const rep = buildReport({ meds: [a.med, b.med], lots: [a.lot, b.lot], now: Date.now() });
     expect(rep.belowSubPar.map((r) => [r.id, !!r.urgent])).toEqual([['b', true], ['a', false]]);
     expect(buildText(rep)).toContain('🚨');
+  });
+  it('a below-Min drug already on the last printed requisition (≤ 9 days ago) is NOT urgent; overdue it is again', () => {
+    const b = sub('b', 'ยา B', 1000, 200);
+    const now = Date.now();
+    const waiting = buildReport({ meds: [b.med], lots: [b.lot], now, requestedAt: { b: now - 3 * 86400000 } });
+    expect(waiting.belowSubPar.map((r) => !!r.urgent)).toEqual([false]);
+    const overdue = buildReport({ meds: [b.med], lots: [b.lot], now, requestedAt: { b: now - 10 * 86400000 } });
+    expect(overdue.belowSubPar.map((r) => !!r.urgent)).toEqual([true]);
   });
 });

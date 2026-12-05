@@ -1,8 +1,8 @@
 import { LineSendButtons } from '../components/LineSendButtons';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, isAwaitingDelivery, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { Qty, DeficitBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -43,7 +43,7 @@ function toneGradient(tone?: string): string {
 const surface: React.CSSProperties = { background: 'var(--bg-card)', borderRadius: 18, boxShadow: 'var(--shadow-xs)' };
 
 export default function HomeScreen() {
-  const { state, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor } = useApp();
+  const { state, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested } = useApp();
   // Bug fix (flow clarity): every med row in the three lists below (ต้องเติมหน้างาน/ควรเบิกจาก
   // คลังยาใหญ่/ใกล้หมดอายุ) already carries the "row-interactive" class — the same hover-
   // highlight + press-scale styling ReportScreen's own goSubstockCardFor() rows use to signal
@@ -98,7 +98,8 @@ export default function HomeScreen() {
   const zeroFloor = useMemo(() => meds.filter((m) => needsZeroFloorCheck(m)), [meds]);
   const needsWarehouse = useMemo(() => meds.filter((m) => needsWarehouseRequest(m, sub(m.id))), [meds, sub]);
   // Substock below its Min (default 50% of par): prepare an EMERGENCY requisition instead of waiting for the normal round.
-  const belowSubMin = useMemo(() => meds.filter((m) => m.active && isBelowSubMin(m, sub(m.id))), [meds, sub]);
+  const belowSubMin = useMemo(() => meds.filter((m) => m.active && isBelowSubMin(m, sub(m.id)) && !isAwaitingDelivery(state.whRequested[m.id], Date.now())), [meds, sub, state.whRequested]);
+  useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
   const W = warn();
   const medIds = useMemo(() => new Set(meds.map((m) => m.id)), [meds]);
   const wardLots = useMemo(() => state.lots.filter((l) => medIds.has(l.medId)), [state.lots, medIds]);

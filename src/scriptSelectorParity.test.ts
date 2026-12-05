@@ -3,7 +3,7 @@
 // reverse). This pulls the copies' source straight out of the scripts and sweeps a wide range of Max / Min values against the real selector.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { floorMinOf, subMinOf, halfOfMaxRounded, isOnStockHold, usesSubstock } from './store/selectors';
+import { floorMinOf, subMinOf, isAwaitingDelivery, halfOfMaxRounded, isOnStockHold, usesSubstock } from './store/selectors';
 import type { Med } from './types';
 import { refillIntervalShares } from './utils/refillIntervals';
 import { bangkokWeekday, isoDate } from './utils/format';
@@ -130,7 +130,7 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
 });
 
 describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () => {
-  const { subMinOf: scriptSubMin } = load('scripts/notify-low-stock.mjs', ['subMinOf']) as { subMinOf: (m: Med) => number };
+  const { subMinOf: scriptSubMin, isAwaitingDelivery: scriptAwaiting } = load('scripts/notify-low-stock.mjs', ['subMinOf', 'isAwaitingDelivery']) as { subMinOf: (m: Med) => number; isAwaitingDelivery: (t: number | undefined, now: number) => boolean };
   it('agrees for every par substock 0…1200 (+ larger) × unset / valid / too-high / zero / negative stored Min', () => {
     const bad: string[] = [];
     for (const par of MAXES) {
@@ -142,5 +142,12 @@ describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () =
       }
     }
     expect(bad).toEqual([]);
+  });
+  it('isAwaitingDelivery agrees (and the script keeps the same 7 + 2 day window)', () => {
+    const NOW = 1_800_000_000_000;
+    for (const ago of [undefined, -86400000, 0, 1, 3 * 86400000, 8.99 * 86400000, 9 * 86400000, 9.01 * 86400000, 30 * 86400000]) {
+      const t = ago === undefined ? undefined : NOW - ago;
+      expect(scriptAwaiting(t, NOW)).toBe(isAwaitingDelivery(t, NOW));
+    }
   });
 });

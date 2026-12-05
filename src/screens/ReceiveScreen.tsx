@@ -1,8 +1,8 @@
 import RecentMoves from './RecentMoves';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, needsWarehouseRequest, isBelowSubMin, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { usesSubstock, needsWarehouseRequest, isBelowSubMin, isAwaitingDelivery, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -45,8 +45,11 @@ export default function ReceiveScreen() {
   const {
     state, sub, setRecvNo, setRecvSearch, pickRecvMed,
     removeRecvItem, commitReceive, approvePendingReceive, rejectPendingReceive, openScanSearch,
-    printWarehouseRequestList, printWarehouseRequestByCategory, promptAsync, goSubstockCardFor,
+    printWarehouseRequestList, printWarehouseRequestByCategory, promptAsync, goSubstockCardFor, refreshWhRequested,
   } = useApp();
+  // Which drugs are already on the last printed requisition (so a below-Min drug awaiting delivery is not shown as an emergency).
+  useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
+  const isEmergency = (m: Med) => isBelowSubMin(m, sub(m.id)) && !isAwaitingDelivery(state.whRequested[m.id], Date.now());
   // Receiving a delivery is a run of drugs: cursor goes back to the search box when a drug is added / its sheet closes (see useRefocusSearch).
   const searchRowRef = useRef<HTMLDivElement>(null);
   useRefocusSearch(searchRowRef, !!state.recvMed);
@@ -106,7 +109,7 @@ export default function ReceiveScreen() {
     ? state.meds
         .filter((m) => m.active && needsWarehouseRequest(m, sub(m.id)))
         // below-Min (emergency) rows first, then the most depleted
-        .sort((a, b) => (Number(isBelowSubMin(b, sub(b.id))) - Number(isBelowSubMin(a, sub(a.id)))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
+        .sort((a, b) => (Number(isBelowSubMin(b, sub(b.id)) && !isAwaitingDelivery(state.whRequested[b.id], Date.now())) - Number(isBelowSubMin(a, sub(a.id)) && !isAwaitingDelivery(state.whRequested[a.id], Date.now()))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
     : [];
   const needsReceive = needsReceiveAll.slice(0, 20);
   // "ล่าสุด" quick-pick chips — same idea as TransferScreen's (see its own doc comment): the
@@ -354,9 +357,14 @@ export default function ReceiveScreen() {
                       <MedDot code={m.code} /> {m.name} <WardBadge med={m} />
                       {m.whCode && <span className="muted" style={{ fontSize: 11 }}>· รหัสคลัง {m.whCode}</span>}
                       {recvItemCountByMed[m.id] > 0 && <span className="muted" style={{ fontSize: 11 }}>· เพิ่มแล้ว {recvItemCountByMed[m.id]} lot</span>}
-                      {isBelowSubMin(m, sub(m.id)) && (
+                      {isEmergency(m) && (
                         <span data-testid="below-submin" title={'substock ต่ำกว่า Min (' + nf(subMinOf(m)) + ' ' + m.unit + ')'} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
                           🚨 ต่ำกว่า Min — เตรียมเบิกฉุกเฉิน
+                        </span>
+                      )}
+                      {isBelowSubMin(m, sub(m.id)) && !isEmergency(m) && (
+                        <span data-testid="awaiting-delivery" title="อยู่ในใบขอเบิกรอบล่าสุดแล้ว — ถ้าเกิน 9 วันแล้วของยังไม่มา จะกลับเป็น 🚨" style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
+                          ⏳ ขอเบิกแล้ว รอของ
                         </span>
                       )}
                     </span>

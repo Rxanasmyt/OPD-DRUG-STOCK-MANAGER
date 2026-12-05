@@ -163,18 +163,38 @@ export function floorMinOf(m: Med): number {
   return m.parFloor >= 1 ? Math.max(1, half) : half;
 }
 
-/** "Min" of the substock stage (see Med.subMin): a stored number ≤ parSub is honoured, otherwise 50% of parSub (never 0 for a par ≥ 1, so an
- * empty substock always counts as below Min). Below it → prepare an emergency requisition, not just wait for the normal round. */
+/** Hospital requisition rhythm (told by the owner, 2026-12): a normal round every 14 days, and the central warehouse delivers about 7 days
+ * after the request is sent. With par = 21 days of cover the stock of a normally-used drug is ~half of par at request time and keeps falling
+ * until the delivery lands, so a plain "% of par" cannot tell a normal cycle from a real shortage on its own — see isBelowSubMin()/
+ * isAwaitingDelivery(). */
+export const WH_ROUND_DAYS = 14;
+export const WH_LEAD_DAYS = 7;
+/** Default substock Min as a fraction of par: ≈ lead time (7 d) + ~3–4 days safety, out of a par of 21 d × the volatility buffer par already
+ * carries (≈ 1.2–1.3) → about 40%. Per-drug override: Med.subMin. */
+export const SUB_MIN_FRACTION = 0.4;
+
+/** "Min" of the substock stage (see Med.subMin): a stored number ≤ parSub is honoured, otherwise SUB_MIN_FRACTION (40%) of parSub, rounded like
+ * the shelf Min and never 0 for a par ≥ 1 (an empty substock is always below Min). */
 export function subMinOf(m: Med): number {
   if (typeof m.subMin === 'number' && m.subMin <= m.parSub) return m.subMin;
-  const half = halfOfMaxRounded(m.parSub);
+  const raw = (m.parSub || 0) * SUB_MIN_FRACTION;
+  if (raw <= 0) return 0;
+  const step = raw >= 500 ? 100 : raw >= 100 ? 10 : raw >= 10 ? 5 : 1;
+  const half = Math.min(Math.round(raw / step) * step, m.parSub - 1); // strictly below a positive par
   return m.parSub >= 1 ? Math.max(1, half) : half;
 }
 
-/** Substock has dropped below its Min — the "เตรียมเบิกฉุกเฉิน" signal. Only for a med that really has a substock stage, a par, and
- * is not on a supplier stock-hold (nothing to requisition while the warehouse itself has none). */
+/** Substock has dropped below its Min. Only for a med that really has a substock stage, a par, and is not on a supplier stock-hold (nothing to
+ * requisition while the warehouse itself has none). Whether it is ALSO already on its way is isAwaitingDelivery()'s job. */
 export function isBelowSubMin(m: Med, curSub: number): boolean {
   return usesSubstock(m) && m.parSub > 0 && !isOnStockHold(m) && curSub < subMinOf(m);
+}
+
+/** The drug was on the last printed requisition (qty > 0) less than WH_LEAD_DAYS (+2 days of slack) ago — the delivery is still expected, so
+ * "below Min" is the NORMAL state of waiting for it, not a reason to prepare an emergency requisition. After that window it is overdue →
+ * back to 🚨. */
+export function isAwaitingDelivery(requestedAt: number | undefined, now: number): boolean {
+  return typeof requestedAt === 'number' && now - requestedAt >= 0 && now - requestedAt < (WH_LEAD_DAYS + 2) * DAY;
 }
 
 /** A shelf already at/below half of its own reorder point (Min) — not just "below Min" in

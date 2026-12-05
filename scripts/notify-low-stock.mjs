@@ -41,11 +41,16 @@ const MAX_ROWS_PER_SECTION = 15; // keeps the broadcast readable — the app its
 // too-high Min here while the app itself (and its "ต่ำกว่า Min" screens) already uses the
 // correct, lower one, producing a false "ต่ำกว่า Min" broadcast to every LINE OA follower for a
 // med the app itself does not consider low.
-// Same as selectors.ts subMinOf(): the substock "Min" (Med.subMin, default 50% of parSub, never 0 for a par >= 1) — below it an EMERGENCY requisition
+// Same as selectors.ts WH_LEAD_DAYS / isAwaitingDelivery(): a drug on the last printed requisition (qty > 0) less than 7 + 2 days ago is awaited, not an emergency.
+function isAwaitingDelivery(requestedAt, now) {
+  const LEAD_DAYS = 7; // kept inside the function so the parity test can extract it standalone
+  return typeof requestedAt === 'number' && now - requestedAt >= 0 && now - requestedAt < (LEAD_DAYS + 2) * 86400000;
+}
+// Same as selectors.ts subMinOf(): the substock "Min" (Med.subMin, default 40% of parSub, never 0 for a par >= 1) — below it an EMERGENCY requisition
 // should be prepared. Marked 🚨 inside the "ต่ำกว่า par" section of the LINE report.
 function subMinOf(m) {
   if (typeof m.subMin === 'number' && m.subMin <= m.parSub) return m.subMin;
-  const raw = (m.parSub || 0) * 0.5;
+  const raw = (m.parSub || 0) * 0.4;
   if (raw <= 0) return 0;
   const step = raw >= 500 ? 100 : raw >= 100 ? 10 : raw >= 10 ? 5 : 1;
   const half = Math.min(Math.round(raw / step) * step, m.parSub - 1);
@@ -143,7 +148,7 @@ export function filterMedsByCategories(meds, raw) {
   return { meds: meds.filter((m) => set.has(Object.prototype.hasOwnProperty.call(NOTIFY_CATEGORY_LABELS, m.reqCategory) ? m.reqCategory : 'none')), scope: ids.map((i) => NOTIFY_CATEGORY_LABELS[i]).join(' · ') };
 }
 
-export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(), horizonDays = 7, usageStatsRecomputedAt = null, scope = '' }) {
+export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(), horizonDays = 7, usageStatsRecomputedAt = null, scope = '', requestedAt = {} }) {
   const active = meds.filter((m) => m.active);
   const byId = new Map(active.map((m) => [m.id, m]));
   const subByMed = new Map();
@@ -164,7 +169,7 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
     .map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: floorMinOf(m) }));
   const belowSubParAll = active.filter((m) => !isOnStockHold(m) && (usesSubstock(m) ? subQty(m.id) < (m.parSub || 0) : (m.floor || 0) < (m.parFloor || 0)))
     .map((m) => usesSubstock(m)
-      ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: subQty(m.id), ref: m.parSub || 0, urgent: subQty(m.id) < subMinOf(m) }
+      ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: subQty(m.id), ref: m.parSub || 0, urgent: subQty(m.id) < subMinOf(m) && !isAwaitingDelivery(requestedAt[m.id], now) }
       : { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: m.parFloor || 0 });
   const emergencyAll = active
     .filter((m) => !isOnStockHold(m) && monthlyUse(m) > 0)
@@ -496,7 +501,16 @@ export async function main() {
       const diff = Math.ceil((Date.parse(nd + 'T00:00:00+07:00') - Date.now()) / DAY_MS);
       if (diff > 0) horizonDays = diff;
     }
-    const report = buildReport({ meds, lots, scope, expiryWarnDays, horizonDays, usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });
+    // Drugs already on the last printed requisitions (4 small docs) — a below-Min drug awaiting its delivery is not an emergency. Non-critical.
+    const requestedAt = {};
+    try {
+      const rs = await db.collection('whRequestRounds').get();
+      for (const d of rs.docs) {
+        const r = d.data() || {};
+        for (const [medId, line] of Object.entries(r.lines || {})) if (line && line.qty > 0 && typeof r.printedAt === 'number') requestedAt[medId] = Math.max(requestedAt[medId] || 0, r.printedAt);
+      }
+    } catch (e) { console.error('could not read whRequestRounds (🚨 shown without the awaiting-delivery check):', e.message || e); }
+    const report = buildReport({ meds, lots, scope, expiryWarnDays, horizonDays, requestedAt, usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });
     if (report.empty) {
       console.log('Nothing below par today — skipping notification (no alert fatigue for a clean day).');
       if (!dryRun) await stampRun(db, 'stock', 'nothing');
