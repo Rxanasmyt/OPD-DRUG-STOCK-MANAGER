@@ -27,7 +27,7 @@ describe('CountScreen — box-counting regression', () => {
   // Real-world request: "ให้ทุกส่วนที่เติมข้อมูลเรื่องจำนวนให้เติมรูปแบบ...1x60 เป็นหลัก" — นับสต็อก
   // defaults to นับเป็นกล่อง now (not นับเป็นหน่วย), so a boxed med shows the กล่อง/เศษ pair
   // without having to tap the mode chip first.
-  it('defaults to นับเป็นกล่อง mode for a boxed med, with no chip tap needed', async () => {
+  it('counts a boxed med in กล่อง + หน่วยที่เหลือ (there is no unit/box switch any more)', async () => {
     renderWithApp(<CountScreen />);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
@@ -35,6 +35,11 @@ describe('CountScreen — box-counting regression', () => {
     fireCollection('lots', []);
 
     expect(await screen.findByLabelText('จำนวนกล่องที่นับได้ ' + BOXED_MED.name)).toBeInTheDocument();
+    // no more "นับเป็นหน่วย / นับเป็นกล่อง" switch, and the second box is captioned with the med's own unit, not "เศษ"
+    expect(screen.queryByRole('button', { name: 'นับเป็นหน่วย' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'นับเป็นกล่อง' })).not.toBeInTheDocument();
+    expect(screen.queryByText('เศษ')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('จำนวนที่เหลือนอกกล่องที่นับได้ ' + BOXED_MED.name).closest('label')).toHaveTextContent(BOXED_MED.unit);
   });
 
   it('multiplies กล่อง+เศษ into the same total the unit input would have needed, for a med with packSize set', async () => {
@@ -45,17 +50,15 @@ describe('CountScreen — box-counting regression', () => {
     fireCollection('meds', [BOXED_MED]);
     fireCollection('lots', []);
 
-    await user.click(screen.getByRole('button', { name: 'นับเป็นกล่อง' }));
-
-    await user.type(screen.getByLabelText('จำนวนกล่องที่นับได้ ' + BOXED_MED.name), '2');
-    await user.type(screen.getByLabelText('จำนวนเศษที่นับได้ ' + BOXED_MED.name), '5');
+    await user.type(await screen.findByLabelText('จำนวนกล่องที่นับได้ ' + BOXED_MED.name), '2');
+    await user.type(screen.getByLabelText('จำนวนที่เหลือนอกกล่องที่นับได้ ' + BOXED_MED.name), '5');
 
     // 2 กล่อง × packSize 10 + เศษ 5 = 25 เม็ด, against a system floor of 0.
     await screen.findByText('= 25 เม็ด');
     expect(screen.getByText(/มากกว่าระบบ 25 เม็ด/)).toBeInTheDocument();
   });
 
-  it('keeps the plain unit input for a med with no packSize set, even in นับเป็นกล่อง mode', async () => {
+  it('keeps the plain unit input for a med with no packSize set', async () => {
     const user = userEvent.setup();
     renderWithApp(<CountScreen />);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
@@ -63,38 +66,10 @@ describe('CountScreen — box-counting regression', () => {
     fireCollection('meds', [PLAIN_MED]);
     fireCollection('lots', []);
 
-    await user.click(screen.getByRole('button', { name: 'นับเป็นกล่อง' }));
-
     expect(screen.queryByLabelText('จำนวนกล่องที่นับได้ ' + PLAIN_MED.name)).not.toBeInTheDocument();
-    const input = screen.getByLabelText('จำนวนที่นับได้ ' + PLAIN_MED.name);
+    const input = await screen.findByLabelText('จำนวนที่นับได้ ' + PLAIN_MED.name);
     await user.type(input, '30');
     expect(screen.getByText(/มากกว่าระบบ 30 เม็ด/)).toBeInTheDocument();
-  });
-
-  // Regression test for a real staleness gap: switching a row that already has a plain unit
-  // total typed (in 'unit' mode) over to 'box' mode used to show BLANK กล่อง/เศษ fields (since
-  // boxInputs never had a cached breakdown for it) while the row was still fully typed/
-  // committable at the old total — a person could reasonably believe nothing had been entered
-  // for that med and skip it, while it was actually queued to commit. See CountScreen.tsx's
-  // own "Reconciles with `typed`/`m.packSize`" comment.
-  it('derives a correct กล่อง+เศษ breakdown from an existing unit-mode total when switching into box mode', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<CountScreen />);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [BOXED_MED]);
-    fireCollection('lots', []);
-
-    // Type a plain unit total (37) while in 'unit' mode (screen now defaults to 'box' — see the
-    // box-primary-entry regression test above — so switch to 'unit' explicitly first).
-    await user.click(screen.getByRole('button', { name: 'นับเป็นหน่วย' }));
-    await user.type(await screen.findByLabelText('จำนวนที่นับได้ ' + BOXED_MED.name), '37');
-    await user.click(screen.getByRole('button', { name: 'นับเป็นกล่อง' }));
-
-    // packSize 10: 37 = 3 กล่อง + 7 เศษ — not blank, and still the same total (37) underneath.
-    expect(screen.getByLabelText('จำนวนกล่องที่นับได้ ' + BOXED_MED.name)).toHaveValue('3');
-    expect(screen.getByLabelText('จำนวนเศษที่นับได้ ' + BOXED_MED.name)).toHaveValue('7');
-    expect(screen.getByText('= 37 เม็ด')).toBeInTheDocument();
   });
 
   // Regression test for a real cross-device staleness gap: Med.packSize comes from a live
@@ -114,9 +89,8 @@ describe('CountScreen — box-counting regression', () => {
     fireCollection('lots', []);
 
     await screen.findByText(BOXED_MED.name);
-    await user.click(screen.getByRole('button', { name: 'นับเป็นกล่อง' }));
     await user.type(screen.getByLabelText('จำนวนกล่องที่นับได้ ' + BOXED_MED.name), '3');
-    await user.type(screen.getByLabelText('จำนวนเศษที่นับได้ ' + BOXED_MED.name), '5');
+    await user.type(screen.getByLabelText('จำนวนที่เหลือนอกกล่องที่นับได้ ' + BOXED_MED.name), '5');
     await screen.findByText('= 35 เม็ด');
 
     // Another device edits this med's packSize from 10 to 20 mid-count.
@@ -126,7 +100,7 @@ describe('CountScreen — box-counting regression', () => {
     // 1 กล่อง + 15 เศษ (1×20+15=35) — self-consistent, never the stale/wrong 3+5 pairing that
     // would silently imply 65 units while only 35 is actually queued to commit.
     await waitFor(() => expect(screen.getByLabelText('จำนวนกล่องที่นับได้ ' + BOXED_MED.name)).toHaveValue('1'));
-    expect(screen.getByLabelText('จำนวนเศษที่นับได้ ' + BOXED_MED.name)).toHaveValue('15');
+    expect(screen.getByLabelText('จำนวนที่เหลือนอกกล่องที่นับได้ ' + BOXED_MED.name)).toHaveValue('15');
     expect(screen.getByText('= 35 เม็ด')).toBeInTheDocument();
   });
 });

@@ -27,15 +27,6 @@ type Scope = 'all' | 'never' | 'typed' | 'zero';
  * (the system-calculated number shown, which input map is read/written, which staleness clock,
  * which commit function) has to branch on this instead of being one shared code path. */
 type Loc = 'floor' | 'sub';
-/** Real-world request: "ปรับการนับสต็อคให้เป็นรูปแบบนับกล่องได้ แต่ให้มีรายละเอียดว่า 1 กล่อง กี่
- * เม็ด" — someone physically counting a shelf full of boxed stock naturally counts "3 กล่อง + 5
- * เม็ดเศษ", not a pre-multiplied total; making them do that multiplication in their head (or on
- * a separate calculator) before typing it in is exactly the kind of friction this screen exists
- * to remove. 'unit' is the original single-number entry (unchanged, still the only option for a
- * med with no box size set at all); 'box' swaps the input for a boxCapable med (see below) to a
- * กล่อง+เศษ pair that gets multiplied out into the same underlying countInputs/subCountInputs
- * value commitCount/commitAllCounts already read — no change needed on the commit side. */
-type EntryMode = 'unit' | 'box';
 
 export default function CountScreen() {
   const { state, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts, goSubstockCardFor, clearCountFocus, back } = useApp();
@@ -87,7 +78,6 @@ export default function CountScreen() {
     }, 80);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.countFocusId, focusMed?.id]);
-  const [entryMode, setEntryMode] = useState<EntryMode>('box');
   // Per-row กล่อง/เศษ breakdown, kept purely as local UI state (never sent anywhere on its
   // own) — the actual value that gets committed is always the multiplied-out total written into
   // countInputs/subCountInputs via setInput(), exactly like a typed unit total always was. Keyed
@@ -195,14 +185,6 @@ export default function CountScreen() {
         <span>กำลังนับ <b>{loc === 'floor' ? 'หน้างาน (ชั้นจ่ายยา)' : 'substock (คลังย่อย)'}</b> — ตัวเลขที่กรอกจะกลายเป็นยอด{loc === 'floor' ? 'หน้างาน' : ' substock'}ของแต่ละยา ตรวจให้ตรงกับที่ที่กำลังนับอยู่</span>
       </div>
 
-      {/* Only meaningful for a med with "จำนวนต่อกล่อง" set at the หน้าจัดการยา screen
-          (Med.packSize) — a med with none just keeps showing the plain unit input either way
-          (see boxCapable below), so switching this on never breaks counting for the rest of the
-          formulary. */}
-      <div style={{ display: 'flex', gap: 7, marginBottom: 10 }}>
-        <button className="chip" style={{ ...chip(entryMode === 'unit'), flex: 1, minHeight: 38 }} onClick={() => setEntryMode('unit')}>นับเป็นหน่วย</button>
-        <button className="chip" style={{ ...chip(entryMode === 'box'), flex: 1, minHeight: 38 }} onClick={() => setEntryMode('box')}>นับเป็นกล่อง</button>
-      </div>
 
 
       {/* The long explanations used to push the search box and the list a whole screen down. Same text, one tap away. */}
@@ -217,12 +199,9 @@ export default function CountScreen() {
           นับของจริงในคลังย่อย substock (ไม่ใช่บนชั้นหน้างาน) ระบบจะเทียบกับผลรวม lot ที่มีอยู่ — ถ้านับได้{'น้อยกว่า'}จะตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน ถ้านับได้{'มากกว่า'}จะลงเป็น lot ใหม่แบบ "ปรับยอด" (ยังไม่ทราบวันหมดอายุจริง จนกว่าจะแก้ไข) — เหมาะมากสำหรับตั้งยอดเริ่มต้นตอนเปลี่ยนจากกระดาษมาเป็นแอพ
         </div>
       )}
-      {entryMode === 'box' && (
-        <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 4 }}>
-          กรอกจำนวนกล่อง + เศษที่เหลือ ระบบคูณรวมเป็นจำนวนหน่วยให้อัตโนมัติ — ใช้ได้เฉพาะยาที่ตั้ง
-          "จำนวนต่อกล่อง" ไว้แล้ว (หน้าจัดการยา) ยาที่ยังไม่ตั้งจะกรอกเป็นหน่วยตามปกติ
-        </div>
-      )}
+      <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 4 }}>
+        ยาที่ตั้ง “จำนวนต่อกล่อง” ไว้แล้ว (หน้าจัดการรายการยา) นับเป็นกล่อง: กรอก <b>จำนวนกล่อง</b> + <b>จำนวนหน่วยที่เหลือนอกกล่อง</b> (เช่น 3 กล่อง + 5 เม็ด) ระบบรวมเป็นจำนวนหน่วยให้ — ยาที่ยังไม่ตั้งขนาดกล่องจะกรอกเป็นจำนวนหน่วยตามปกติ
+      </div>
       </details>
 
       {/* Coverage bar — a cycle count is a long-running job, not a one-sitting task, so the
@@ -286,7 +265,8 @@ export default function CountScreen() {
           // A med with no packSize set has no "1 กล่อง = กี่หน่วย" conversion to offer at all —
           // it always keeps the plain unit input, in either screen mode.
           const boxCapable = !!m.packSize && m.packSize > 1;
-          const useBox = entryMode === 'box' && boxCapable;
+          // box counting is THE way to count a boxed med (no unit/box switch any more); a med with no box size keeps the plain total field
+          const useBox = boxCapable;
           const boxKey = loc + ':' + m.id;
           // Reconciles with `typed`/`m.packSize` rather than trusting its own leftover state —
           // two real staleness gaps this closes:
@@ -381,23 +361,29 @@ export default function CountScreen() {
                 <div onClick={(e) => e.stopPropagation()} style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10 }}>
                   {useBox ? (
                     <div style={{ flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <input
-                          value={bi.box}
-                          onChange={(e) => setBoxField('box', e.target.value)}
-                          inputMode="numeric"
-                          aria-label={'จำนวนกล่องที่นับได้ ' + m.name}
-                          placeholder="กล่อง"
-                          style={{ width: 52, border: '1px solid var(--border)', borderRadius: 9, padding: '9px 4px', fontSize: 16, fontWeight: 600, textAlign: 'center', minHeight: 42 }}
-                        />
-                        <input
-                          value={bi.rem}
-                          onChange={(e) => setBoxField('rem', e.target.value)}
-                          inputMode="numeric"
-                          aria-label={'จำนวนเศษที่นับได้ ' + m.name}
-                          placeholder="เศษ"
-                          style={{ width: 52, border: '1px solid var(--border)', borderRadius: 9, padding: '9px 4px', fontSize: 16, fontWeight: 600, textAlign: 'center', minHeight: 42 }}
-                        />
+                      <div style={{ display: 'flex', gap: 4, alignItems: 'flex-start' }}>
+                        <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                          <input
+                            value={bi.box}
+                            onChange={(e) => setBoxField('box', e.target.value)}
+                            inputMode="numeric"
+                            aria-label={'จำนวนกล่องที่นับได้ ' + m.name}
+                            placeholder="0"
+                            style={{ width: 52, border: '1px solid var(--border)', borderRadius: 9, padding: '9px 4px', fontSize: 16, fontWeight: 600, textAlign: 'center', minHeight: 42 }}
+                          />
+                          <span className="muted" style={{ fontSize: 11 }}>กล่อง</span>
+                        </label>
+                        <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }} title={'จำนวน' + m.unit + 'ที่เหลือนอกกล่อง'}>
+                          <input
+                            value={bi.rem}
+                            onChange={(e) => setBoxField('rem', e.target.value)}
+                            inputMode="numeric"
+                            aria-label={'จำนวนที่เหลือนอกกล่องที่นับได้ ' + m.name}
+                            placeholder="0"
+                            style={{ width: 52, border: '1px solid var(--border)', borderRadius: 9, padding: '9px 4px', fontSize: 16, fontWeight: 600, textAlign: 'center', minHeight: 42 }}
+                          />
+                          <span className="muted" style={{ fontSize: 11, maxWidth: 56, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.unit}</span>
+                        </label>
                       </div>
                       {has && <span className="muted" style={{ fontSize: 11 }}>= {nf(parsed)} {m.unit}</span>}
                     </div>
