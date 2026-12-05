@@ -221,11 +221,12 @@ for (const [id, label] of [['11-adjust', 'ปรับยอด / คืนย�
 {
   const DAYm = 86400000, nowm = Date.now(); const cardRows = []; let ck = 0;
   const mkc = (type, qty, daysAgo, note, extra = {}) => cardRows.push({ id: 'pc' + (ck++), type, name: 'AMLODIPINE 10 mg เม็ด', medId: 'm1', qty, unit: 'เม็ด', by: 'ภก.ตัวอย่าง ใจดี', ts: nowm - daysAgo * DAYm, note, from: type === 'receive_from_central' ? 'คลังยาใหญ่' : 'substock', to: type === 'receive_from_central' ? 'substock' : 'floor', ...extra });
-  // receipts 1,500 + 2,000 − issues 2,200 = 1,300 = the demo drug's live substock, so every running balance on the card is a sane positive number
+  // receipts 1,500 + 2,000 − issues 2,150 − recount 50 = 1,300 = the demo drug's live substock, so every running balance on the card is a sane positive number
   mkc('receive_from_central', 1500, 60, 'ใบเบิก REQ-6910-01 · lot O2608 exp 22 ส.ค. 70');
   for (const [dd, qq] of [[55, 300], [50, 400], [44, 300]]) mkc('transfer_to_floor', qq, dd, 'FEFO lot O2608 (' + qq + ')');
   mkc('receive_from_central', 2000, 40, 'ใบเบิก REQ-6911-02 · lot O2701 exp 10 ก.ย. 70');
-  for (const [dd, qq] of [[38, 500], [31, 300], [24, 400]]) mkc('transfer_to_floor', qq, dd, 'FEFO lot ' + (dd > 35 ? 'O2608' : 'O2701') + ' (' + qq + ')');
+  for (const [dd, qq] of [[38, 500], [31, 300], [24, 350]]) mkc('transfer_to_floor', qq, dd, 'FEFO lot ' + (dd > 35 ? 'O2608' : 'O2701') + ' (' + qq + ')');
+  mkc('count', -50, 18, 'นับได้ 1,350 (น้อยกว่าในระบบ 50)', { loc: 'substock' }); // a recount: shown as ปรับ −50, not as an issue
   await demo((rows) => { window.__demo.seedCollection('txs', rows); window.__demo.fireCollection('txs', rows); }, cardRows);
   await more('บัตรคุมยา');
   await page.fill('input[placeholder="ค้นหาชื่อยา"]', 'Amlodipine'); await page.waitForTimeout(400);
