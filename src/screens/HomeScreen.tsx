@@ -2,7 +2,7 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useMemo, useRef } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { Qty, DeficitBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -97,6 +97,8 @@ export default function HomeScreen() {
   const urgent = useMemo(() => meds.filter((m) => usesSubstock(m) && isUrgentLow(m) && !isOnStockHold(m)), [meds]);
   const zeroFloor = useMemo(() => meds.filter((m) => needsZeroFloorCheck(m)), [meds]);
   const needsWarehouse = useMemo(() => meds.filter((m) => needsWarehouseRequest(m, sub(m.id))), [meds, sub]);
+  // Substock below its Min (default 50% of par): prepare an EMERGENCY requisition instead of waiting for the normal round.
+  const belowSubMin = useMemo(() => meds.filter((m) => m.active && isBelowSubMin(m, sub(m.id))), [meds, sub]);
   const W = warn();
   const medIds = useMemo(() => new Set(meds.map((m) => m.id)), [meds]);
   const wardLots = useMemo(() => state.lots.filter((l) => medIds.has(l.medId)), [state.lots, medIds]);
@@ -215,6 +217,12 @@ export default function HomeScreen() {
             icon="📦" label="ควรเบิกจากคลังใหญ่" value={needsWarehouse.length ? needsWarehouse.length + ' รายการ' : 'ไม่มี'}
             tone={needsWarehouse.length ? 'var(--amber)' : 'var(--green)'} onClick={() => go('receive')}
           />
+          {belowSubMin.length > 0 && (
+            <ChecklistRow
+              icon="🚨" label="เตรียมเบิกฉุกเฉิน (substock ต่ำกว่า Min)" value={belowSubMin.length + ' รายการ'}
+              tone="var(--red)" onClick={() => go('receive')}
+            />
+          )}
         </div>
       </div>
 

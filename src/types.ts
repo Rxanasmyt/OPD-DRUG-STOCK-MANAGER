@@ -45,6 +45,10 @@ export interface Med {
   // (separate from parFloor/"Max" since ต่ำกว่า par หน้างาน ≠ ถึงเวลาต้องเติมจริง ๆ — real
   // min-max par has the two as different numbers, not one target doing both jobs).
   floorMin?: number;
+  /** Optional "Min" of the SUBSTOCK stage: below it the drug is close enough to running out of the central-warehouse supply that
+   * an emergency requisition should be prepared (below par alone only means "include it in the normal round"). Unset → 50% of
+   * parSub via subMinOf() in selectors.ts — about one normal requisition cycle of cover on a 2-week round. */
+  subMin?: number;
   bin: string;
   used30: number;
   usedPrev30: number;

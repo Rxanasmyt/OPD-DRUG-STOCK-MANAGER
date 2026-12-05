@@ -1,0 +1,29 @@
+// Substock below its Min → "🚨 เตรียมเบิกฉุกเฉิน" badge, listed before drugs that are merely under par.
+import { describe, it, expect } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import ReceiveScreen from './ReceiveScreen';
+import { renderWithApp } from '../test-utils/renderWithApp';
+import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
+
+const base = { unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 10, bin: 'A1', used30: 0, usedPrev30: 0, volatility: 0 };
+const LOW = { ...base, id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg' };   // substock 100  → below Min (250)
+const MID = { ...base, id: 'm2', code: 'MED-0002', name: 'Cefalexin 500mg' };     // substock 400  → below par, above Min
+const lot = (id: string, medId: string, qty: number) => ({ id, medId, qty, lotNo: 'L' + id, exp: Date.now() + 400 * 86400000 });
+
+describe('Receive — substock Min', () => {
+  it('flags and floats the below-Min drug; a drug only under par gets no emergency badge', async () => {
+    renderWithApp(<ReceiveScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    // MID is deeper-ratio-wise LATER than LOW anyway; put MID first in the data so the sort (not insertion order) must do the work
+    fireCollection('meds', [MID, LOW]);
+    fireCollection('lots', [lot('a', 'm1', 100), lot('b', 'm2', 400)]);
+    fireCollection('pendingReceives', []);
+    const badges = await screen.findAllByTestId('below-submin');
+    expect(badges).toHaveLength(1);
+    const lowRow = badges[0]!.closest('[role="button"]') as HTMLElement;
+    expect(within(lowRow).getByText(/Amoxicillin/)).toBeInTheDocument();
+    const rows = screen.getAllByRole('button').filter((b) => b.classList.contains('row-interactive'));
+    expect(rows[0]).toBe(lowRow);
+  });
+});

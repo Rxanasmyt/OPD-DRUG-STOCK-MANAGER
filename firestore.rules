@@ -115,7 +115,7 @@ service cloud.firestore {
       allow create: if isAdmin()
                     && request.resource.data.keys().hasOnly([
                          'code', 'name', 'unit', 'dosageForm', 'price', 'had', 'active',
-                         'fridge', 'parSub', 'parFloor', 'floor', 'floorMin', 'bin',
+                         'fridge', 'parSub', 'parFloor', 'floor', 'floorMin', 'subMin', 'bin',
                          'used30', 'usedPrev30', 'volatility', 'lastCountTs', 'ward',
                          'noSubstock', 'shared', 'binIpd', 'binSub', 'category', 'packSize', 'route',
                          'hosxpAliases', 'whCode', 'reqCategory'
@@ -187,7 +187,7 @@ service cloud.firestore {
       allow update: if (isAdmin()
                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                               'name', 'unit', 'dosageForm', 'price', 'had', 'fridge', 'bin',
-                              'parSub', 'parFloor', 'floor', 'floorMin', 'used30', 'usedPrev30',
+                              'parSub', 'parFloor', 'floor', 'floorMin', 'subMin', 'used30', 'usedPrev30',
                               'volatility', 'ward', 'noSubstock', 'shared', 'binIpd', 'binSub',
                               'category', 'packSize', 'route', 'active', 'mergedInto',
                               'outOfStockSince', 'outOfStockReason', 'outOfStockExpectedReturn',
@@ -213,6 +213,7 @@ service cloud.firestore {
                          && (!('parFloor' in request.resource.data) || isNonNegNum(request.resource.data.parFloor))
                          && (!('floor' in request.resource.data) || isNonNegNum(request.resource.data.floor))
                          && (!('floorMin' in request.resource.data) || isNonNegNum(request.resource.data.floorMin))
+                         && (!('subMin' in request.resource.data) || isNonNegNum(request.resource.data.subMin))
                          && (!('used30' in request.resource.data) || isNonNegNum(request.resource.data.used30))
                          && (!('usedPrev30' in request.resource.data) || isNonNegNum(request.resource.data.usedPrev30))
                          && (!('volatility' in request.resource.data) || request.resource.data.volatility is number)

@@ -63,6 +63,15 @@ test('meds: a tech may change floor/lastCountTs only; never par, name, or Infini
   await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { floor: NaN }));
 });
 
+test('meds: subMin (substock Min) — admin may set a non-negative number; tech and bad values are refused', async () => {
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), { subMin: 4 }));
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), { subMin: 0 }));
+  await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { subMin: -1 }));
+  await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { subMin: 'x' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { subMin: 4 }));
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), { subMin: deleteField() })); // blank Min = back to the 50% default
+});
+
 test('meds: a tech cannot wipe lastCountTs (bulk-reset payload) but an admin can', async () => {
   await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { floor: 0, lastCountTs: deleteField(), lastSubCountTs: deleteField() }));
   await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), { floor: 0, lastCountTs: deleteField(), lastSubCountTs: deleteField() }));

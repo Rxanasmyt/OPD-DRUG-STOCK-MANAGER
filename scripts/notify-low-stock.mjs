@@ -41,6 +41,16 @@ const MAX_ROWS_PER_SECTION = 15; // keeps the broadcast readable — the app its
 // too-high Min here while the app itself (and its "ต่ำกว่า Min" screens) already uses the
 // correct, lower one, producing a false "ต่ำกว่า Min" broadcast to every LINE OA follower for a
 // med the app itself does not consider low.
+// Same as selectors.ts subMinOf(): the substock "Min" (Med.subMin, default 50% of parSub, never 0 for a par >= 1) — below it an EMERGENCY requisition
+// should be prepared. Marked 🚨 inside the "ต่ำกว่า par" section of the LINE report.
+function subMinOf(m) {
+  if (typeof m.subMin === 'number' && m.subMin <= m.parSub) return m.subMin;
+  const raw = (m.parSub || 0) * 0.5;
+  if (raw <= 0) return 0;
+  const step = raw >= 500 ? 100 : raw >= 100 ? 10 : raw >= 10 ? 5 : 1;
+  const half = Math.min(Math.round(raw / step) * step, m.parSub - 1);
+  return m.parSub >= 1 ? Math.max(1, half) : half;
+}
 function floorMinOf(m) {
   // Same as selectors.ts: a stored Min <= 0 means "never set"; the fallback is floored at 1 for Max >= 1
   // so an empty shelf is always "low".
@@ -154,7 +164,7 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
     .map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: floorMinOf(m) }));
   const belowSubParAll = active.filter((m) => !isOnStockHold(m) && (usesSubstock(m) ? subQty(m.id) < (m.parSub || 0) : (m.floor || 0) < (m.parFloor || 0)))
     .map((m) => usesSubstock(m)
-      ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: subQty(m.id), ref: m.parSub || 0 }
+      ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: subQty(m.id), ref: m.parSub || 0, urgent: subQty(m.id) < subMinOf(m) }
       : { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: m.parFloor || 0 });
   const emergencyAll = active
     .filter((m) => !isOnStockHold(m) && monthlyUse(m) > 0)
@@ -191,7 +201,8 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
   const emergency = placed.emergency.sort((a, b) => a.level.n - b.level.n || hadFirst(a, b) || a.cover - b.cover);
   const zeroFloor = placed.zeroFloor.sort(hadFirst);
   const belowMinShown = placed.belowMin.sort((a, b) => hadFirst(a, b) || (a.cur / (a.ref || 1)) - (b.cur / (b.ref || 1)));
-  const belowSubPar = placed.belowSubPar.sort((a, b) => hadFirst(a, b) || (a.cur / (a.ref || 1)) - (b.cur / (b.ref || 1)));
+  // below-Min (🚨 prepare an emergency requisition) first, then the most depleted
+  const belowSubPar = placed.belowSubPar.sort((a, b) => (Number(!!b.urgent) - Number(!!a.urgent)) || hadFirst(a, b) || (a.cur / (a.ref || 1)) - (b.cur / (b.ref || 1)));
   // The emergency list is only as good as used30/usedPrev30, which a daily job refreshes. If that job stopped, say so on the message.
   const usageStaleDays = typeof usageStatsRecomputedAt === 'number' ? Math.floor((now - usageStatsRecomputedAt) / DAY_MS) : null;
   // The same flagged drugs, regrouped by category (one LINE card per category): each drug once, most urgent reason first.
@@ -208,7 +219,7 @@ const SECTIONS = [
   { key: 'emergency', icon: '🚨', color: '#B71C1C', title: 'เบิกฉุกเฉิน — จะหมดก่อนถึงรอบเบิกปกติ', fmt: (r) => `${r.level.dot} ${r.level.label} · เหลือใช้ ~${r.cover} วัน · คงเหลือ ${nf(r.onHand)} ${r.unit} · ควรขอ ~${nf(r.needQty)}`, valueText: (r) => `${r.level.label} · ~${r.cover} วัน` },
   { key: 'belowMin', icon: '🔴', color: '#C62828', title: 'ต่ำกว่าจุดต้องเติม (Min) — ควรเติมวันนี้', fmt: (r) => `${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${nf(r.cur)}/${nf(r.ref)}` },
   { key: 'zeroFloor', icon: '0️⃣', color: '#6A1B9A', title: 'ยอดหน้างานเป็น 0 — ควรนับจริง', fmt: () => 'ยังไม่ได้นับวันนี้', valueText: () => '0' },
-  { key: 'belowSubPar', icon: '🟡', color: '#B26A00', title: 'ต่ำกว่า par — ควรเบิกจากคลังใหญ่', fmt: (r) => `${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${nf(r.cur)}/${nf(r.ref)}` },
+  { key: 'belowSubPar', icon: '🟡', color: '#B26A00', title: 'ต่ำกว่า par — ควรเบิกจากคลังใหญ่ (🚨 = ต่ำกว่า Min เตรียมเบิกฉุกเฉิน)', fmt: (r) => `${r.urgent ? '🚨 ' : ''}${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${r.urgent ? '🚨 ' : ''}${nf(r.cur)}/${nf(r.ref)}` },
   { key: 'expiring', icon: '⏳', color: '#E65100', title: 'ใกล้หมดอายุ', fmt: (r) => `${r.lotNo ? 'lot ' + r.lotNo + ' · ' : ''}${nf(r.qty)} ${r.unit} · ${r.days < 0 ? 'หมดอายุแล้ว ' + Math.abs(r.days) + ' วัน' : 'อีก ' + r.days + ' วัน'}` },
 ];
 

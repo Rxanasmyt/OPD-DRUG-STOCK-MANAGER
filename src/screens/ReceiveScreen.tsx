@@ -2,7 +2,7 @@ import RecentMoves from './RecentMoves';
 import { useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, needsWarehouseRequest, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { usesSubstock, needsWarehouseRequest, isBelowSubMin, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -105,7 +105,8 @@ export default function ReceiveScreen() {
   const needsReceiveAll = !state.recvMed && !state.recvSearch.trim()
     ? state.meds
         .filter((m) => m.active && needsWarehouseRequest(m, sub(m.id)))
-        .sort((a, b) => needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id)))
+        // below-Min (emergency) rows first, then the most depleted
+        .sort((a, b) => (Number(isBelowSubMin(b, sub(b.id))) - Number(isBelowSubMin(a, sub(a.id)))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
     : [];
   const needsReceive = needsReceiveAll.slice(0, 20);
   // "ล่าสุด" quick-pick chips — same idea as TransferScreen's (see its own doc comment): the
@@ -353,6 +354,11 @@ export default function ReceiveScreen() {
                       <MedDot code={m.code} /> {m.name} <WardBadge med={m} />
                       {m.whCode && <span className="muted" style={{ fontSize: 11 }}>· รหัสคลัง {m.whCode}</span>}
                       {recvItemCountByMed[m.id] > 0 && <span className="muted" style={{ fontSize: 11 }}>· เพิ่มแล้ว {recvItemCountByMed[m.id]} lot</span>}
+                      {isBelowSubMin(m, sub(m.id)) && (
+                        <span data-testid="below-submin" title={'substock ต่ำกว่า Min (' + nf(subMinOf(m)) + ' ' + m.unit + ')'} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
+                          🚨 ต่ำกว่า Min — เตรียมเบิกฉุกเฉิน
+                        </span>
+                      )}
                     </span>
                     {/* A noSubstock med has no real substock number to show (always 0) — its
                         shelf (floor/parFloor) IS the number that matters for "should this be on
