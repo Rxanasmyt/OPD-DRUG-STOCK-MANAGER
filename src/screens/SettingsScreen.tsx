@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { suggestPar, halfOfMaxRounded, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS } from '../store/selectors';
+import { suggestPar, halfOfMaxRounded, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
 import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
@@ -180,7 +180,12 @@ export default function SettingsScreen() {
             <span className="muted" style={{ fontSize: 14 }}>นาที (ต่ำสุด 5)</span>
             {idleDirty && (
               <button
-                onClick={() => updateGlobalSettings({ idleLogoutMinutes: parseIntSafe(idleDraft, state.idleLogoutMinutes) })}
+                onClick={() => {
+                  // updateGlobalSettings clamps to ≥5 — mirror it in the box so what you see is what was saved (typing 2 used to leave "2" + a Save button that "saved" 5).
+                  const v = Math.max(5, parseIntSafe(idleDraft, state.idleLogoutMinutes));
+                  setIdleDraft(String(v));
+                  updateGlobalSettings({ idleLogoutMinutes: v });
+                }}
                 className="btn-primary"
                 style={{ marginLeft: 'auto', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}
               >
@@ -313,7 +318,7 @@ export default function SettingsScreen() {
             สูงสุด ~2-3 สัปดาห์แล้วแต่ปฏิทิน) บวกเผื่อดีเลย์จากบริษัทยาไม่มาส่ง (พบได้จริงถึง ~1
             สัปดาห์) — ไม่งั้นวันที่ของมาช้า substock อาจหมดพอดีโดยไม่มีกันชนเหลือเลย ปกติแนะนำ ~28
             วัน (รอบเบิกที่ยาวสุด + เผื่อดีเลย์ 1 สัปดาห์) */}
-        <div style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 4, color: 'var(--muted)' }}>💡 par substock สำรอง ควรตั้งให้ครอบคลุมรอบเบิกจากคลังใหญ่จริง (สูงสุด ~2-3 สัปดาห์) บวกเผื่อดีเลย์กรณีบริษัทยาไม่มาส่ง (~1 สัปดาห์) — แนะนำ ~28 วัน</div>
+        <div style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 4, color: 'var(--muted)' }}>💡 par substock สำรอง ควรตั้งให้ครอบคลุม 1 รอบเบิกจากคลังใหญ่ ({WH_ROUND_DAYS} วัน) + เวลาที่ของมาส่ง (~{WH_LEAD_DAYS} วัน) = ~{WH_ROUND_DAYS + WH_LEAD_DAYS} วัน — ตั้งเพิ่มอีกราว 1 สัปดาห์ (~{WH_ROUND_DAYS + WH_LEAD_DAYS + 7} วัน) ถ้าอยากเผื่อบริษัทยาส่งช้า (ถ้ามีข้อมูลรับของจริง กล่อง ⏱ ด้านล่างจะบอกตัวเลขที่วัดได้)</div>
         {state.whLeadStats && (() => {
           const rec = recommendedSubCoverDays(WH_ROUND_DAYS, state.whLeadStats);
           const short = rec > state.parSubCoverDays;
@@ -361,7 +366,13 @@ export default function SettingsScreen() {
             </label>
             {coverDirty && (
               <button
-                onClick={() => updateGlobalSettings({ parFloorCoverDays: parseIntSafe(floorDraft, state.parFloorCoverDays), parSubCoverDays: parseIntSafe(subDraft, state.parSubCoverDays) })}
+                onClick={() => {
+                  // same mirror of updateGlobalSettings' ≥1 clamp (0 days would size every par to 1 unit)
+                  const f = Math.max(1, parseIntSafe(floorDraft, state.parFloorCoverDays));
+                  const sb = Math.max(1, parseIntSafe(subDraft, state.parSubCoverDays));
+                  setFloorDraft(String(f)); setSubDraft(String(sb));
+                  updateGlobalSettings({ parFloorCoverDays: f, parSubCoverDays: sb });
+                }}
                 className="btn-primary"
                 style={{ padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}
               >

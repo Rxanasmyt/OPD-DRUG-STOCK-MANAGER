@@ -5,6 +5,7 @@
 // parAdjustments record both actions now also write, through the real AppProvider/useApp()
 // plumbing (not a hand-mocked context) via renderWithApp + firebaseTestDouble.
 import { describe, it, expect, vi } from 'vitest';
+import { useEffect } from 'react';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { addDoc } from 'firebase/firestore';
@@ -25,7 +26,9 @@ function ApplyOneParHarness() {
 }
 
 function ApplyAllSuggestedHarness() {
-  const { applyAllSuggested } = useApp();
+  const { applyAllSuggested, state, respondConfirm } = useApp();
+  // the bulk apply now asks first — answer the in-app confirm dialog the way ConfirmDialog's button would
+  useEffect(() => { if (state.confirmDialog) respondConfirm(true); }, [state.confirmDialog, respondConfirm]);
   return <button onClick={applyAllSuggested}>apply-all</button>;
 }
 
@@ -47,6 +50,27 @@ describe('applyOnePar — durable parAdjustments regression', () => {
       used30AtAdjust: 200, usedPrev30AtAdjust: 100,
       adjustedBy: 'ทดสอบ Admin',
     });
+  });
+});
+
+function ApplyAllDeclineHarness() {
+  const { applyAllSuggested, state, respondConfirm } = useApp();
+  useEffect(() => { if (state.confirmDialog) respondConfirm(false); }, [state.confirmDialog, respondConfirm]);
+  return <button onClick={applyAllSuggested}>apply-all-no</button>;
+}
+
+describe('applyAllSuggested — asks before rewriting every par', () => {
+  it('writes nothing when the admin declines the confirmation', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<ApplyAllDeclineHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    const before = getLastBatchWrites().length;
+    await user.click(await screen.findByText('apply-all-no'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(getLastBatchWrites().filter((w) => w.path.startsWith('parAdjustments/')).length).toBe(0);
+    expect(getLastBatchWrites().length).toBe(before);
   });
 });
 

@@ -4495,6 +4495,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const s = suggestPar(m, state.parFloorCoverDays, effSub);
       return !!s && (s.sub !== m.parSub || s.floor !== m.parFloor);
     });
+    // Bug fix (workflow safety): one tap used to rewrite Max/par of EVERY changed med (often hundreds) with no confirmation, while the two other
+    // bulk "set all Min" buttons beside it already confirm. Nothing to change → say so instead of toasting "0 รายการ".
+    if (!targets.length) { toast('par ทุกตัวตรงกับค่าแนะนำอยู่แล้ว ไม่มีอะไรต้องเปลี่ยน'); return; }
+    if (!(await confirmAsync(
+      'ใช้ค่า par แนะนำกับยา ' + nf(targets.length) + ' รายการ?\n\n'
+      + 'จะเขียนทับ par หน้างาน (Max) และ par substock ของยาที่ค่าแนะนำต่างจากค่าปัจจุบัน — บันทึกค่าเดิมไว้ใน audit log/ติดตามผลการปรับ par '
+      + 'แก้กลับเป็นรายตัวได้ที่หน้าจัดการรายการยา ยืนยันหรือไม่?',
+    ))) return;
     try {
       // Each target now writes TWO ops (the med update + a parAdjustments record below) — half
       // the old chunk size to stay safely under Firestore's 500-write batch limit, same reason
@@ -4526,7 +4534,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       logAudit({ type: 'par_updated', note: 'ใช้ค่า par แนะนำจากสถิติทั้งหมด (' + targets.length + ' รายการเปลี่ยนแปลง)' });
       toast('ปรับ par ตามค่าแนะนำแล้ว ' + targets.length + ' รายการ');
     } catch (e) { toastErr(e, 'ปรับ par ไม่สำเร็จ'); }
-  }), [canEditMeds, state.meds, state.parFloorCoverDays, state.parSubCoverDays, state.effectiveLeadTimeDays, logAudit, toast, toastErr, guardOnce, userName]);
+  }), [canEditMeds, state.meds, state.parFloorCoverDays, state.parSubCoverDays, state.effectiveLeadTimeDays, confirmAsync, logAudit, toast, toastErr, guardOnce, userName]);
 
   // Real-world request: "ปรับยาหน้างานทั้งหมดในแอพ min เป็น 50% ของ max" — a one-time bulk
   // normalization that writes floorMin EXPLICITLY onto every active med, not just the default-
