@@ -1268,3 +1268,52 @@ input[type='date'], input[type='time'], input[type='month'] { min-width: 0; max-
   .dash-print-root .no-print { display: none !important; }
   .dash-print-root .card { break-inside: avoid; box-shadow: none !important; }
 }
+
+/* ---------- บัตรสต็อกแบบกระดาษ (SubstockCardScreen → PaperLedger) ----------
+   The ledger dressed as the yellow paper stock card: warm sheet, ruled lines, printed column heads, blue ink for receipts / red ink for issues /
+   black for the balance. Tokens are redefined for dark mode ("aged card on a dark desk") so contrast holds in both themes. */
+:root {
+  --paper: #fff7d1; --paper-2: #fdf0b8; --paper-line: #e4d08a; --paper-edge: #d3b95a; --paper-ink: #2b2410;
+  --ink-in: #1b45b8; --ink-out: #b3261e; --paper-shadow: 0 10px 24px -16px rgba(110, 80, 10, .45);
+}
+:root[data-theme="dark"] {
+  --paper: #2a2412; --paper-2: #342c15; --paper-line: #5a4b1f; --paper-edge: #7a6528; --paper-ink: #f2e8c2;
+  --ink-in: #8fb4ff; --ink-out: #ff8f86; --paper-shadow: 0 10px 24px -16px rgba(0, 0, 0, .7);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #2a2412; --paper-2: #342c15; --paper-line: #5a4b1f; --paper-edge: #7a6528; --paper-ink: #f2e8c2;
+    --ink-in: #8fb4ff; --ink-out: #ff8f86; --paper-shadow: 0 10px 24px -16px rgba(0, 0, 0, .7);
+  }
+}
+.pcard-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; background: var(--bg-card); }
+.pcard-toggle button { border: 0; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; padding: 6px 11px; min-height: 32px; cursor: pointer; }
+.pcard-toggle button[aria-pressed='true'] { background: var(--paper-2); color: var(--paper-ink); font-weight: 800; }
+.pcard {
+  background: var(--paper); color: var(--paper-ink); border: 1px solid var(--paper-edge); border-radius: 6px; overflow: hidden;
+  box-shadow: var(--paper-shadow), inset 0 0 0 3px var(--paper); position: relative;
+}
+.pcard-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; table-layout: fixed; }
+.pcard-table th { background: var(--paper-2); color: var(--paper-ink); font-size: 11px; font-weight: 800; letter-spacing: .02em; padding: 8px 6px; text-align: left; border-bottom: 2px double var(--paper-edge); border-left: 1px solid var(--paper-line); vertical-align: bottom; }
+.pcard-table th small { display: block; font-weight: 500; opacity: .7; font-size: 10.5px; }
+.pcard-table th:first-child, .pcard-table td:first-child { border-left: 0; }
+.pcard-table td { padding: 6px 5px; border-bottom: 1px solid var(--paper-line); border-left: 1px solid var(--paper-line); vertical-align: top; line-height: 1.35; }
+.pc-date { width: 68px; white-space: nowrap; font-size: 11.5px; }
+.pc-num { width: 50px; text-align: right !important; }
+.pc-bal { width: 58px; }
+.pc-no { display: block; font-size: 10px; opacity: .55; }
+.pc-desc { overflow-wrap: anywhere; }
+.pc-label { display: block; font-weight: 600; font-size: 11.5px; line-height: 1.3; }
+.pc-by { display: block; font-size: 10.5px; opacity: .6; }
+.pc-in { color: var(--ink-in); font-weight: 800; font-size: 13px; }
+.pc-out { color: var(--ink-out); font-weight: 800; font-size: 13px; }
+td.pc-bal { color: var(--paper-ink); font-weight: 800; font-size: 13.5px; }
+.pc-num small { display: block; font-size: 10.5px; font-weight: 500; opacity: .75; }
+.pc-row > td:first-child { box-shadow: inset 3px 0 0 var(--pc-tick, transparent); }
+/* the lines are "written in" one after another when the card opens; only the first screenful is staggered */
+.pc-row { animation: pcWrite .34s var(--ease-out) both; animation-delay: calc(var(--pc-i, 0) * 28ms); }
+@keyframes pcWrite { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+/* the newest entry gets a brief highlighter sweep, like a line just written */
+.pc-last > td { animation: pcInk 1.6s ease-out .35s both; }
+@keyframes pcInk { 0% { background-color: rgba(255, 214, 10, .55); } 100% { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .pc-row, .pc-last > td { animation: none; } }
