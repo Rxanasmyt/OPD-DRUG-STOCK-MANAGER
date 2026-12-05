@@ -88,6 +88,12 @@ export function bangkokWeekday(ms: number): number {
   return new Date(ms + BANGKOK_OFFSET_MS).getUTCDay();
 }
 
+/** "25/6/69" — day/month/two-digit Buddhist-era year in Thailand time, the way dates are handwritten on the paper stock card. */
+export function thShortDate(ms: number): string {
+  const { y, m, d } = bangkokParts(ms);
+  return d + '/' + (m + 1) + '/' + String((y + 543) % 100).padStart(2, '0'); // bangkokParts().m is 0-based
+}
+
 /** Hour of day (0–23) in Thailand, whatever timezone the device itself is set to. */
 export function bangkokHour(ms: number): number {
   return new Date(ms + BANGKOK_OFFSET_MS).getUTCHours();

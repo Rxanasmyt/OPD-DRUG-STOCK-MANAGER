@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef, Fragment, type ReactNode, type CS
 import { useApp } from '../store/AppContext';
 import type { Med, MedId } from '../types';
 import { subQty, wardOf, subTone, usesSubstock, toneFor, boxBreakdownLabel } from '../store/selectors';
-import { nf, thDate, fiscalYear } from '../utils/format';
+import { nf, thDate, thShortDate, fiscalYear } from '../utils/format';
 import { printSubstockCardSheet } from '../utils/print';
 import { downloadCsv } from '../utils/csv';
 import { MedDot } from '../components/MedDot';
@@ -662,7 +662,7 @@ export default function SubstockCardScreen() {
             </div>
           )}
 
-          {viewRows && !loading && cardView === 'paper' && viewRows.length > 0 && <PaperLedger rows={viewRows} med={med} hasSub={hasSub} />}
+          {viewRows && !loading && cardView === 'paper' && viewRows.length > 0 && <PaperLedger rows={viewRows} med={med} hasSub={hasSub} yearLabel={year === 'all' ? 'ทุกปี' : String(year % 100).padStart(2, '0')} />}
 
           {viewRows && !loading && (cardView === 'list' || viewRows.length === 0) && (
             <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }} className="stagger">
@@ -745,43 +745,61 @@ export default function SubstockCardScreen() {
   );
 }
 
-/** The ledger drawn like the yellow paper stock card people already know ("บัตรคุมสต็อกยา"): ruled yellow sheet, printed column heads
- * (วัน/เดือน/ปี · รายการ · รับ · จ่าย · คงเหลือ), one entry per line with the receipt in blue ink, the issue in red ink and the running balance in
- * black — same data, same numbers and same "1x60" box breakdown as the list view, only the dress is different. The newest line is the last one,
- * like the paper (oldest first), and gets a short "written in" highlight. Screen only; the printed card (printSubstockCardSheet) is unchanged. */
-function PaperLedger({ rows, med, hasSub }: { rows: LedgerRow[]; med: Med; hasSub: boolean }) {
+/** Short wording for the "หน่วยเบิก" column (where the quantity came from / went to), like the paper card's own column. */
+const SOURCE_SHORT: Record<string, string> = {
+  receive_from_central: 'คลังยาใหญ่', transfer_to_floor: 'หน้างาน', expired: 'หมดอายุ', count: 'นับสต็อก', reconcile_hosxp: 'HOSxP',
+  adjust: 'ปรับยอด', return: 'คืนยา', damaged: 'เสีย/ชำรุด', ward_move_in: 'ย้ายชั้น', ward_move_out: 'ย้ายชั้น',
+};
+const PAPER_MIN_LINES = 12; // the paper card is a pre-ruled sheet: blank lines wait below the last entry
+
+/** The ledger drawn like the REAL paper stock card (white sheet, blue ruled grid): hospital / fiscal-year header, the red drug band with the
+ * warehouse code + name, ขนาดบรรจุ / ราคา, then วันที่ · รับ · หน่วยเบิก · จ่าย · คงเหลือ with a "ยอดยกมา" first line and quantities written the
+ * way the staff write them ("2×500" = 2 boxes of 500). Dates and receipts in blue ink, issues and balance in black, in a handwriting face.
+ * Same data and numbers as the list view and the printed card; under each entry a small pencil line keeps the traceable "label — note · by".
+ * Screen only — the printed card (printSubstockCardSheet) is unchanged. */
+function PaperLedger({ rows, med, hasSub, yearLabel }: { rows: LedgerRow[]; med: Med; hasSub: boolean; yearLabel: string }) {
+  const opening = rows.length ? rows[0]!.balance - rows[0]!.qty : 0;
+  // same "2x500" notation as everywhere else in the app
+  const box = (n: number) => { const b = boxBreakdownLabel(med, Math.abs(n), true); return b && b.includes('x') ? b : null; };
+  // balances keep their sign: a negative running balance means the log and the live stock disagree and must not look like a normal number
+  const qtyCell = (n: number, signed = false) => { const b = box(n); const sign = signed && n < 0 ? '-' : ''; return b ? <>{sign}{b}<small>{sign}{nf(Math.abs(n))}</small></> : sign + nf(Math.abs(n)); };
+  const blanks = Math.max(3, PAPER_MIN_LINES - rows.length - 1);
   return (
     <div className="pcard" data-testid="paper-ledger">
+      <div className="pc-h1"><span>โรงพยาบาลกรงปินัง</span><span>ปีงบ.{yearLabel}</span><span /><span /></div>
+      <div className="pc-band"><b>{med.whCode || med.code}</b><span>{med.name}</span></div>
+      <div className="pc-h2"><span>ขนาดบรรจุ <i>{med.packSize && med.packSize > 1 ? nf(med.packSize) + ' ' + med.unit : med.unit}</i></span><span>ราคา <i>{med.price ? nf(med.price) : ''}</i></span></div>
       <table className="pcard-table">
         <thead>
           <tr>
-            <th className="pc-date" scope="col">วัน/เดือน/ปี</th>
-            <th className="pc-desc" scope="col">รายการ <small>({hasSub ? 'รับจาก / จ่ายให้' : 'รับ / จ่าย / ปรับ'})</small></th>
+            <th className="pc-date" scope="col">วันที่</th>
             <th className="pc-num" scope="col">รับ</th>
+            <th className="pc-src" scope="col">หน่วยเบิก</th>
             <th className="pc-num" scope="col">จ่าย</th>
             <th className="pc-num pc-bal" scope="col">คงเหลือ</th>
           </tr>
         </thead>
         <tbody>
+          <tr className="pc-open"><td className="pc-date">ยอดยกมา</td><td /><td /><td /><td className="pc-num pc-bal">{qtyCell(opening, true)}</td></tr>
           {rows.map((r, i) => {
-            const meta = TYPE_META[r.type];
             const label = labelFor(r.type, hasSub, r.note);
-            const boxLine = boxBreakdownLabel(med, Math.abs(r.qty), true);
-            const balanceBoxLine = boxBreakdownLabel(med, Math.abs(r.balance), true);
+            const text = label + (r.note ? ' — ' + r.note : '');
+            const src = label.startsWith('ยกเลิก') ? 'ยกเลิก' : SOURCE_SHORT[r.type] ?? label;
             return (
-              <tr key={i} title={label + (r.note ? ' — ' + r.note : '')} className={i === rows.length - 1 ? 'pc-row pc-last' : 'pc-row'} data-type={r.type} style={{ ['--pc-tick' as string]: meta?.color || 'transparent', ['--pc-i' as string]: Math.min(i, 14) }}>
-                <td className="pc-date"><span className="pc-no">{i + 1}</span>{thDate(r.ts)}</td>
-                <td className="pc-desc">
-                  {/* label + note stay ONE text run ("label — note"), exactly what the list view and the printed card say */}
-                  <span className="pc-label">{meta ? <span aria-hidden="true">{meta.icon} </span> : null}{label}{r.note ? ' — ' + r.note : ''}</span>
-                  <span className="pc-by">โดย {r.by}</span>
-                </td>
-                <td className="pc-num pc-in">{r.qty > 0 ? nf(r.qty) : ''}{r.qty > 0 && boxLine?.includes('x') ? <small>{boxLine}</small> : null}</td>
-                <td className="pc-num pc-out">{r.qty < 0 ? nf(-r.qty) : ''}{r.qty < 0 && boxLine?.includes('x') ? <small>{boxLine}</small> : null}</td>
-                <td className="pc-num pc-bal">{nf(r.balance)}{balanceBoxLine?.includes('x') ? <small>{balanceBoxLine}</small> : null}</td>
-              </tr>
+              <Fragment key={i}>
+                <tr title={text} className={i === rows.length - 1 ? 'pc-row pc-last' : 'pc-row'} data-type={r.type} style={{ ['--pc-i' as string]: Math.min(i, 14) }}>
+                  <td className="pc-date pc-ink-blue">{thShortDate(r.ts)}</td>
+                  <td className="pc-num pc-in">{r.qty > 0 ? qtyCell(r.qty) : null}</td>
+                  <td className="pc-src">{src}</td>
+                  <td className="pc-num pc-out">{r.qty < 0 ? qtyCell(r.qty) : null}</td>
+                  <td className="pc-num pc-bal">{qtyCell(r.balance, true)}</td>
+                </tr>
+                {/* the paper has no room for notes, but this card must stay traceable: ONE text run "label — note", exactly as the list view and the printed card say it */}
+                <tr className="pc-noterow"><td colSpan={5}><span>{text}</span><em> · โดย {r.by}</em></td></tr>
+              </Fragment>
             );
           })}
+          {Array.from({ length: blanks }, (_, i) => <tr key={'b' + i} className="pc-blank" aria-hidden="true"><td /><td /><td /><td /><td /></tr>)}
         </tbody>
       </table>
     </div>
