@@ -254,7 +254,7 @@ export default function App() {
             }
             style={{ position: 'relative', border: 0, background: !state.online ? 'var(--amber-bg)' : state.syncing ? 'var(--green-tint)' : 'rgba(255,255,255,.14)', color: !state.online ? 'var(--amber-ink)' : state.syncing ? 'var(--green)' : 'var(--ink-soft)', padding: '6px 9px', borderRadius: 8, fontSize: 11.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}
           >
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: !state.online ? 'var(--amber)' : state.syncing ? 'var(--green)' : '#5adc8c', display: 'inline-block', flex: 'none', animation: state.online ? 'glowPulse 2.4s infinite' : 'none' }} />
+            <span style={{ position: 'relative', width: 6, height: 6, borderRadius: '50%', background: !state.online ? 'var(--amber)' : state.syncing ? 'var(--green)' : '#5adc8c', display: 'inline-block', flex: 'none' }} className={state.online ? 'status-dot status-dot--live' : 'status-dot'} />
             {/* Bug fix: confirmed live at a 320px viewport (the smallest phones this PWA still
                 needs to support) — four fixed-width header controls (back/crest, scan, theme,
                 this pill) left so little room for the title that it truncated to "จัดการ…"/
