@@ -2,7 +2,7 @@
 // Min/Max X over the last N business days, how many days would it have run out, and how much stock
 // would it have sat on?" Pure functions (no Firestore) — the screen feeds them the per-day demand.
 import type { Med } from '../types';
-import { suggestPar, floorMinOf, percentile, coefficientOfVariation, usesSubstock } from './selectors';
+import { suggestPar, parBreakdown, floorMinOf, percentile, coefficientOfVariation, usesSubstock } from './selectors';
 
 export interface PolicyResult {
   /** business days on which demand exceeded what the shelf held */
@@ -81,6 +81,8 @@ export interface BacktestRow {
   demandDays: number;
   current: { min: number; max: number; result: PolicyResult };
   suggested: { min: number; max: number; result: PolicyResult } | null;
+  /** the same suggestion under the shelf rule used BEFORE v3.343 (volatility × weekday peak, uncapped) — for old-vs-new on real history */
+  suggestedLegacy: { min: number; max: number; result: PolicyResult } | null;
   /** the data-driven candidate (empiricalPar) replayed on the same test days — null without enough history */
   empirical: { min: number; max: number; result: PolicyResult } | null;
   verdict: BacktestVerdict;
@@ -120,6 +122,8 @@ export function backtestMed(
   const stats = statsFrom(train);
   const pseudo = { ...med, ...stats, recentStockoutDays30: undefined } as Med;
   const sug = suggestPar(pseudo, opts.floorCoverDays, opts.subCoverDays);
+  const lg = parBreakdown(pseudo, opts.floorCoverDays, opts.subCoverDays, { legacyShelfBuffer: true });
+  const suggestedLegacy = lg ? { min: lg.min, max: lg.floor, result: simulateFloorPolicy(test, lg.min, lg.floor, lead) } : null;
   const curMin = floorMinOf(med);
   const current = { min: curMin, max: med.parFloor, result: simulateFloorPolicy(test, curMin, med.parFloor, lead) };
   const suggested = sug ? { min: sug.min, max: sug.floor, result: simulateFloorPolicy(test, sug.min, sug.floor, lead) } : null;
@@ -130,5 +134,5 @@ export function backtestMed(
   const shortPct = meanDemand > 0 ? r.shortageUnits / (meanDemand * test.length) : 0;
   const verdict: BacktestVerdict = r.stockoutDays >= 2 || shortPct >= 0.02 ? 'short'
     : r.daysOfCover > 2.5 * opts.floorCoverDays && meanDemand > 0 ? 'excess' : 'ok';
-  return { med, basis: outOfSample ? 'out-of-sample' : 'in-sample', testDays: test.length, meanDemand, demandDays: test.filter((v) => v > 0).length, current, suggested, empirical, verdict };
+  return { med, basis: outOfSample ? 'out-of-sample' : 'in-sample', testDays: test.length, meanDemand, demandDays: test.filter((v) => v > 0).length, current, suggested, suggestedLegacy, empirical, verdict };
 }

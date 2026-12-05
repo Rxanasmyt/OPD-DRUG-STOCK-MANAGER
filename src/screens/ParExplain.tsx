@@ -38,8 +38,10 @@ export function ParExplain({ med }: { med: Med }) {
             <>หารยอดด้วย ~19.95 วันทำการใน 30 วัน (หักวันหยุดราชการ){b.cappedByP90 ? <> · <span style={{ color: 'var(--amber-ink)' }}>ถูกตัดที่ค่าวันใช้สูงสุดแบบตัดค่าผิดปกติ (P90 = {nf(b.p90 ?? 0)}) เพราะยอดเฉลี่ยมีวันผิดปกติปนอยู่</span></> : null}</>)}
           {row('3) วันที่ต้องครอบคลุม', `ชั้นหน้างาน ${b.floorDays} วัน · substock ${b.subDays} วัน`,
             b.hasSubstock ? 'ชั้นหน้างานเติมจาก substock ได้เร็ว จึงใช้รอบสั้น' : 'ยานี้ไม่มี substock — ชั้นหน้างานต้องรอด จนกว่าของจากคลังใหญ่จะเข้า จึงใช้รอบยาว')}
-          {row('4) ตัวคูณความเสี่ยง', `ผันผวน ×${f1(b.volatility.effective)} · วันในสัปดาห์ ×${f1(b.weekdayEffective)} · high alert ×${f1(b.criticalityFactor)} · เคยขาดบ่อย ×${f1(b.stockoutBoost)}`,
-            <>ผันผวน = ค่าที่ใหญ่กว่าระหว่างที่ตั้งเอง ({f1(b.volatility.manual)}) กับที่คำนวณจากการใช้จริง ({b.volatility.auto != null ? f1(b.volatility.auto) : 'ยังไม่มีข้อมูล'}) · ตัวคูณวันในสัปดาห์/high alert ใช้กับชั้นหน้างานเท่านั้น{b.weekdayFactor > 1 && <> · วันที่ใช้เยอะสุด ×{f1(b.weekdayFactor)} คิดเฉพาะ 1 วันในช่วงที่ต้องครอบคลุม (ไม่คูณทุกวัน)</>}</>)}
+          {row('4) ตัวคูณความเสี่ยง', b.hasSubstock
+            ? `ชั้นหน้างานเผื่อ ×${f1(b.shelfBuffer)} (ผันผวน ×${f1(b.volatility.effective)} / วันในสัปดาห์ ×${f1(b.weekdayEffective)} เลือกตัวที่ใหญ่กว่า) · high alert ×${f1(b.criticalityFactor)} · เคยขาดบ่อย ×${f1(b.stockoutBoost)}`
+            : `ผันผวน ×${f1(b.volatility.effective)} · วันในสัปดาห์ ×${f1(b.weekdayEffective)} · high alert ×${f1(b.criticalityFactor)} · เคยขาดบ่อย ×${f1(b.stockoutBoost)}`,
+            <>ผันผวน = ค่าที่ใหญ่กว่าระหว่างที่ตั้งเอง ({f1(b.volatility.manual)}) กับที่คำนวณจากการใช้จริง ({b.volatility.auto != null ? f1(b.volatility.auto) : 'ยังไม่มีข้อมูล'}) · ตัวคูณวันในสัปดาห์/high alert ใช้กับชั้นหน้างานเท่านั้น{b.hasSubstock && <> · <b>ชั้นหน้างานที่มี substock หนุนหลัง</b> ไม่คูณ “ผันผวน” กับ “วันในสัปดาห์” ซ้อนกัน (สองตัวนี้กันเรื่องเดียวกัน) — ใช้ตัวที่ใหญ่กว่าตัวเดียว และส่วนที่คำนวณจากการใช้จริงถูกจำกัดไม่เกิน ×1.5 (ค่าที่ตั้งเองสูงกว่านั้นยังใช้ตามที่ตั้ง)</>}{b.weekdayFactor > 1 && <> · วันที่ใช้เยอะสุด ×{f1(b.weekdayFactor)} คิดเฉพาะ 1 วันในช่วงที่ต้องครอบคลุม (ไม่คูณทุกวัน)</>}</>)}
           {row('5) Max (par หน้างาน)', `${nf(b.floor)} ${med.unit}`,
             b.floorDrivenBy === 'peak'
               ? <>มาจากค่าวันใช้สูงสุด ({nf(b.peakFloor)}) ซึ่งสูงกว่าค่าจากอัตราเฉลี่ย ({nf(b.avgFloor)}) — ยานี้ใช้เป็นก้อนใหญ่เป็นครั้งคราว</>

@@ -117,3 +117,19 @@ describe('empiricalPar — data-driven candidate', () => {
     expect(row.empirical!.result.stockoutDays).toBe(0);
   });
 });
+
+describe('backtestMed — old vs new shelf rule side by side', () => {
+  it('carries the pre-3.343 suggestion (volatility × weekday peak, uncapped) next to the new one; a volatile drug gets a smaller new Max', () => {
+    // very erratic demand: CV ≫ 1 → auto volatility hits its 3.0 clamp in the old rule, 1.5 in the new
+    const spiky = Array(120).fill(0).map((_, i) => (i % 7 === 0 ? 120 : i % 3 === 0 ? 5 : 20));
+    const row = backtestMed(mk({ parFloor: 400, floorMin: 200 }), spiky, { testDays: 30, floorCoverDays: 4, subCoverDays: 21 })!;
+    expect(row.suggested).not.toBeNull();
+    expect(row.suggestedLegacy).not.toBeNull();
+    expect(row.suggested!.max).toBeLessThanOrEqual(row.suggestedLegacy!.max);
+  });
+  it('a steady drug has identical old and new numbers', () => {
+    const steady = Array(100).fill(0).map((_, i) => 10 + (i % 5));
+    const row = backtestMed(mk({ parFloor: 12, floorMin: 6 }), steady, { testDays: 30, floorCoverDays: 4, subCoverDays: 21 })!;
+    expect(row.suggestedLegacy!.max).toBe(row.suggested!.max);
+  });
+});

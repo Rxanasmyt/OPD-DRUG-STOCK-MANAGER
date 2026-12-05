@@ -82,7 +82,7 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
   const src = readFileSync('scripts/collect-daily-metrics.mjs', 'utf8');
   const constOf = (name: string) => { const m = new RegExp('^const ' + name + ' = ([^;]+);', 'm').exec(src); if (!m) throw new Error('const ' + name + ' not found'); return m[1]!; };
   const names = ['usesSubstock', 'roundStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'parSuggestionDailyRate', 'suggestPar', 'parAnomalyCounts'];
-  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR'];
+  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP'];
   const body = consts.map((c) => 'const ' + c + ' = ' + constOf(c) + ';').join('\n') + '\n' + names.map((n) => extractFn(src, n)).join('\n');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const scriptFns = new Function(body + '\nreturn { suggestPar, parAnomalyCounts };')() as {
