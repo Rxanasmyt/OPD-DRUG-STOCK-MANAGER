@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf, digitsOnly, thDate } from '../utils/format';
-import { wardOf, floorMinOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
+import { wardOf, floorMinOf, subMinOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
 import { MedDot } from '../components/MedDot';
 import { Badge, HadTag } from '../components/Badge';
 import { BottomSheet } from '../components/BottomSheet';
@@ -127,6 +127,7 @@ interface MedFormValues {
   parSub: string;
   parFloor: string;
   floorMin: string;
+  subMin: string;
   ward: Ward;
   noSubstock: boolean;
   volatility: string;
@@ -161,13 +162,13 @@ function blankForm(): MedFormValues {
   // one-day-dose pulls straight off the OPD shelf), so a brand-new med should start there and
   // let someone opt OUT (untick "เลิกใช้ร่วมกัน") for the minority that genuinely need separate
   // stock, rather than opting in every single time.
-  return { name: '', dosageForm: '', unit: '', price: '', had: false, fridge: false, bin: '', parSub: '', parFloor: '', floorMin: '', ward: 'opd', noSubstock: false, volatility: '1.10', shared: true, binIpd: '', binSub: '', category: '', packSize: '', route: '', hosxpAliases: '', whCode: '', reqCategory: '' };
+  return { name: '', dosageForm: '', unit: '', price: '', had: false, fridge: false, bin: '', parSub: '', parFloor: '', floorMin: '', subMin: '', ward: 'opd', noSubstock: false, volatility: '1.10', shared: true, binIpd: '', binSub: '', category: '', packSize: '', route: '', hosxpAliases: '', whCode: '', reqCategory: '' };
 }
 
 function formFromMed(m: Med): MedFormValues {
   return {
     name: m.name, dosageForm: m.dosageForm, unit: m.unit, price: m.price ? String(m.price) : '',
-    had: m.had, fridge: !!m.fridge, bin: m.bin, parSub: String(m.parSub), parFloor: String(m.parFloor), floorMin: String(floorMinOf(m)),
+    had: m.had, fridge: !!m.fridge, bin: m.bin, parSub: String(m.parSub), parFloor: String(m.parFloor), floorMin: String(floorMinOf(m)), subMin: typeof m.subMin === 'number' ? String(m.subMin) : '',
     ward: wardOf(m), noSubstock: !!m.noSubstock, volatility: m.volatility.toFixed(2),
     shared: isSharedMed(m), binIpd: m.binIpd || '', binSub: m.binSub || '', category: m.category || '',
     packSize: m.packSize ? String(m.packSize) : '', route: m.route || '',
@@ -491,7 +492,7 @@ export default function MedsScreen() {
             // toast as the only feedback while every field just typed (name, dosage form,
             // price, bins, par levels, ...) was already gone, forcing a full re-entry to retry.
             // Now only closes once addMed actually confirms success.
-            const ok = await addMed({ name: v.name, dosageForm: v.dosageForm, unit: v.unit, price: parseFloat(v.price) || 0, had: v.had, fridge: v.fridge, bin: v.bin, binSub: v.binSub || undefined, parSub: parseInt(v.parSub, 10) || 0, parFloor: parseInt(v.parFloor, 10) || 0, floorMin: v.floorMin.trim() === '' ? undefined : parseInt(v.floorMin, 10) || 0, ward: v.shared ? 'opd' : v.ward, noSubstock: v.noSubstock, volatility: parseFloat(v.volatility) || 1.1, shared: v.shared, binIpd: v.shared ? v.binIpd : undefined, category: v.category || undefined, packSize: parseInt(v.packSize, 10) || undefined, route: v.route || undefined, hosxpAliases: parseHosxpAliases(v.hosxpAliases, v.name), whCode: v.whCode.trim() || undefined, reqCategory: v.reqCategory || undefined });
+            const ok = await addMed({ name: v.name, dosageForm: v.dosageForm, unit: v.unit, price: parseFloat(v.price) || 0, had: v.had, fridge: v.fridge, bin: v.bin, binSub: v.binSub || undefined, parSub: parseInt(v.parSub, 10) || 0, parFloor: parseInt(v.parFloor, 10) || 0, floorMin: v.floorMin.trim() === '' ? undefined : parseInt(v.floorMin, 10) || 0, subMin: v.subMin.trim() === '' ? undefined : parseInt(v.subMin, 10) || 0, ward: v.shared ? 'opd' : v.ward, noSubstock: v.noSubstock, volatility: parseFloat(v.volatility) || 1.1, shared: v.shared, binIpd: v.shared ? v.binIpd : undefined, category: v.category || undefined, packSize: parseInt(v.packSize, 10) || undefined, route: v.route || undefined, hosxpAliases: parseHosxpAliases(v.hosxpAliases, v.name), whCode: v.whCode.trim() || undefined, reqCategory: v.reqCategory || undefined });
             if (ok) setAddOpen(false);
           }}
         />
@@ -806,7 +807,7 @@ export default function MedsScreen() {
                 // to close the sheet right after firing updateMedFull regardless of outcome, so
                 // a failure (network error, permission check) lost every edited field with only
                 // a toast to show for it. Now only closes once the save actually confirms success.
-                const ok = await updateMedFull(m.id, { name: v.name, dosageForm: v.dosageForm, unit: v.unit, price: parseFloat(v.price) || 0, had: v.had, fridge: v.fridge, bin: v.bin, binSub: v.binSub || undefined, parSub: parseInt(v.parSub, 10) || 0, parFloor: parseInt(v.parFloor, 10) || 0, floorMin: v.floorMin.trim() === '' ? undefined : parseInt(v.floorMin, 10) || 0, ward: v.shared ? 'opd' : v.ward, noSubstock: v.noSubstock, volatility: parseFloat(v.volatility) || 1.1, shared: v.shared, binIpd: v.shared ? v.binIpd : undefined, category: v.category || undefined, packSize: parseInt(v.packSize, 10) || undefined, route: v.route || undefined, hosxpAliases: parseHosxpAliases(v.hosxpAliases, v.name), whCode: v.whCode.trim() || undefined, reqCategory: v.reqCategory || undefined }, editBaselineRef.current);
+                const ok = await updateMedFull(m.id, { name: v.name, dosageForm: v.dosageForm, unit: v.unit, price: parseFloat(v.price) || 0, had: v.had, fridge: v.fridge, bin: v.bin, binSub: v.binSub || undefined, parSub: parseInt(v.parSub, 10) || 0, parFloor: parseInt(v.parFloor, 10) || 0, floorMin: v.floorMin.trim() === '' ? undefined : parseInt(v.floorMin, 10) || 0, subMin: v.subMin.trim() === '' ? undefined : parseInt(v.subMin, 10) || 0, ward: v.shared ? 'opd' : v.ward, noSubstock: v.noSubstock, volatility: parseFloat(v.volatility) || 1.1, shared: v.shared, binIpd: v.shared ? v.binIpd : undefined, category: v.category || undefined, packSize: parseInt(v.packSize, 10) || undefined, route: v.route || undefined, hosxpAliases: parseHosxpAliases(v.hosxpAliases, v.name), whCode: v.whCode.trim() || undefined, reqCategory: v.reqCategory || undefined }, editBaselineRef.current);
                 if (ok) setEditingId(null);
               }}
               // ยาชื่อเดียวกันที่แยกรายการไว้คนละ ward (คนละ Firestore doc ตามหลักการออกแบบ
@@ -896,6 +897,9 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
   const parFloorNum = parseInt(v.parFloor, 10) || 0;
   const floorMinTyped = v.floorMin.trim() !== '' ? parseInt(v.floorMin, 10) || 0 : null;
   const minExceedsMax = floorMinTyped !== null && parFloorNum > 0 && floorMinTyped > parFloorNum;
+  const parSubNum = parseInt(v.parSub, 10) || 0;
+  const subMinTyped = v.subMin.trim() !== '' ? parseInt(v.subMin, 10) || 0 : null;
+  const subMinExceedsPar = !v.noSubstock && subMinTyped !== null && parSubNum > 0 && subMinTyped > parSubNum;
   const setShared = (on: boolean) => setV((s) => ({ ...s, shared: on, binIpd: on ? s.binIpd : '' }));
   const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)' });
 
@@ -1139,6 +1143,18 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           <input value={v.parFloor} onChange={(e) => set('parFloor', digitsOnly(e.target.value))} inputMode="numeric" style={inputStyle} />
         </label>
       </div>
+      {!v.noSubstock && (
+        <label style={{ display: 'block', marginBottom: 9 }}>
+          <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>Min substock (เตรียมเบิกฉุกเฉิน)</span>
+          <input value={v.subMin} onChange={(e) => set('subMin', digitsOnly(e.target.value))} inputMode="numeric" placeholder={'ว่างไว้ = ' + nf(subMinOf({ parSub: parSubNum } as Med)) + ' (50% ของ par substock)'} style={inputStyle} />
+          <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>substock ต่ำกว่าจุดนี้ → ขึ้นแจ้งเตือน “🚨 เตรียมเบิกฉุกเฉิน” ที่หน้าหลัก/รับเข้า (ต่ำกว่า par เฉยๆ ยังรอเบิกรอบปกติได้)</div>
+          {subMinExceedsPar && (
+            <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 9, padding: '8px 10px', marginTop: 6 }}>
+              Min substock ({nf(subMinTyped)}) สูงกว่า par substock ({nf(parSubNum)}) — ตั้งไม่เกิน par แก้ตัวเลขก่อนบันทึก
+            </div>
+          )}
+        </label>
+      )}
       <label style={{ display: 'block', marginBottom: 9 }}>
         <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.min, fontWeight: 700 }}>จุดต่ำสุดต้องเติม (Min)</span>
         <input value={v.floorMin} onChange={(e) => set('floorMin', digitsOnly(e.target.value))} placeholder={'ว่างไว้ = ' + nf(floorMinOf({ parFloor: parseInt(v.parFloor, 10) || 0 } as Med)) + ' (50% ของ Max ปัดเป็นเลขลงตัว)'} inputMode="numeric" style={inputStyle} />
@@ -1199,7 +1215,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       )}
       <div style={{ display: 'flex', gap: 8 }}>
         <button onClick={onCancel} className="btn-outline" style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, minHeight: 46 }}>ยกเลิก</button>
-        <button onClick={() => onSubmit(v)} disabled={!v.name.trim() || minExceedsMax} className="btn-primary" style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 600, minHeight: 46, opacity: v.name.trim() && !minExceedsMax ? 1 : 0.5 }}>{submitLabel}</button>
+        <button onClick={() => onSubmit(v)} disabled={!v.name.trim() || minExceedsMax || subMinExceedsPar} className="btn-primary" style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 600, minHeight: 46, opacity: v.name.trim() && !minExceedsMax ? 1 : 0.5 }}>{submitLabel}</button>
       </div>
     </div>
   );

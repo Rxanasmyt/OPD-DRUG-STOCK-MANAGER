@@ -163,6 +163,20 @@ export function floorMinOf(m: Med): number {
   return m.parFloor >= 1 ? Math.max(1, half) : half;
 }
 
+/** "Min" of the substock stage (see Med.subMin): a stored number ≤ parSub is honoured, otherwise 50% of parSub (never 0 for a par ≥ 1, so an
+ * empty substock always counts as below Min). Below it → prepare an emergency requisition, not just wait for the normal round. */
+export function subMinOf(m: Med): number {
+  if (typeof m.subMin === 'number' && m.subMin <= m.parSub) return m.subMin;
+  const half = halfOfMaxRounded(m.parSub);
+  return m.parSub >= 1 ? Math.max(1, half) : half;
+}
+
+/** Substock has dropped below its Min — the "เตรียมเบิกฉุกเฉิน" signal. Only for a med that really has a substock stage, a par, and
+ * is not on a supplier stock-hold (nothing to requisition while the warehouse itself has none). */
+export function isBelowSubMin(m: Med, curSub: number): boolean {
+  return usesSubstock(m) && m.parSub > 0 && !isOnStockHold(m) && curSub < subMinOf(m);
+}
+
 /** A shelf already at/below half of its own reorder point (Min) — not just "below Min" in
  * general, but genuinely close to running out. Used to split "ต่ำกว่า Min" (needs refilling
  * at some point today/this week) from "เร่งด่วนวันนี้" (needs refilling before anything else) on

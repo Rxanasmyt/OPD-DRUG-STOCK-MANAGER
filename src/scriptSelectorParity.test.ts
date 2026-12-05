@@ -3,7 +3,7 @@
 // reverse). This pulls the copies' source straight out of the scripts and sweeps a wide range of Max / Min values against the real selector.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { floorMinOf, halfOfMaxRounded, isOnStockHold, usesSubstock } from './store/selectors';
+import { floorMinOf, subMinOf, halfOfMaxRounded, isOnStockHold, usesSubstock } from './store/selectors';
 import type { Med } from './types';
 import { refillIntervalShares } from './utils/refillIntervals';
 import { bangkokWeekday, isoDate } from './utils/format';
@@ -126,5 +126,21 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
       const expected = { errors: app.filter((a) => a.severity === 'error').length, reviews: app.filter((a) => a.severity === 'review').length };
       expect(scriptFns.parAnomalyCounts(meds, f, s)).toEqual(expected);
     }
+  });
+});
+
+describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () => {
+  const { subMinOf: scriptSubMin } = load('scripts/notify-low-stock.mjs', ['subMinOf']) as { subMinOf: (m: Med) => number };
+  it('agrees for every par substock 0…1200 (+ larger) × unset / valid / too-high / zero / negative stored Min', () => {
+    const bad: string[] = [];
+    for (const par of MAXES) {
+      for (const stored of [undefined, 0, 1, Math.floor(par / 3), par, par + 1, 500, -3]) {
+        const m = { parSub: par, ...(stored !== undefined ? { subMin: stored } : {}) } as unknown as Med;
+        const a = scriptSubMin(m), b = subMinOf(m);
+        if (a !== b) bad.push('par ' + par + ' stored ' + stored + ': script ' + a + ' vs app ' + b);
+        if (bad.length > 5) break;
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });
