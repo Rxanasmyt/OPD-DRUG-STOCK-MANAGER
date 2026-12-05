@@ -1,6 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf, digitsOnly, thDate } from '../utils/format';
+import { downloadCsv } from '../utils/csv';
+import { MED_LIST_HEADER, medListRows } from '../utils/medListCsv';
 import { wardOf, floorMinOf, subMinOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
 import { MedDot } from '../components/MedDot';
 import { Badge, HadTag } from '../components/Badge';
@@ -352,7 +354,7 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
 });
 
 export default function MedsScreen() {
-  const { state, sub, addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, setMedBin, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, setMedsFocusId, openScanSearch, confirmLeaveIfDirty } = useApp();
+  const { state, toast, sub, addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, setMedBin, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, setMedsFocusId, openScanSearch, confirmLeaveIfDirty } = useApp();
   // Real-world request: editing the master drug record is Admin-only now (was pharm+admin).
   const canEdit = state.role === 'admin';
   const [q, setQ] = useState('');
@@ -595,6 +597,18 @@ export default function MedsScreen() {
           style={{ flex: 1, padding: 13, borderRadius: 11, fontSize: 14, fontWeight: 600, minHeight: 48 }}
         >
           + เพิ่มยาใหม่
+        </button>
+        <button
+          onClick={async () => {
+            const outcome = await downloadCsv([MED_LIST_HEADER, ...medListRows(state.meds)], 'รายชื่อยาในแอป_' + new Date().toISOString().slice(0, 10) + '.csv');
+            toast(outcome === 'saved' ? 'ดาวน์โหลดรายชื่อยา ' + nf(state.meds.length) + ' รายการแล้ว' : outcome === 'declined' ? 'ยกเลิกการบันทึกไฟล์' : 'ดาวน์โหลดไม่สำเร็จ');
+          }}
+          className="btn-outline"
+          data-testid="export-med-list"
+          style={{ flex: 'none', padding: '13px 14px', borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 48 }}
+          title="ดาวน์โหลดรายชื่อยาทั้งหมดในแอป (รหัส ชื่อ หน่วย ใบเบิก รหัสคลัง สถานะ — ไม่มียอดคงเหลือหรือราคา) ไว้เทียบกับใบเบิก/รายการยา รพ."
+        >
+          ⬇️ CSV
         </button>
         <button onClick={() => openScanSearch('viewMed')} className="btn-outline" style={{ flex: 'none', padding: '13px 16px', borderRadius: 11, fontSize: 17, minHeight: 48 }} title="สแกน QR ดูข้อมูลยา" aria-label="สแกน QR ดูข้อมูลยา">▣</button>
       </div>
