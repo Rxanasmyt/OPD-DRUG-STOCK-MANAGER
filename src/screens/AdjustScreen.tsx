@@ -361,7 +361,7 @@ export default function AdjustScreen() {
               {state.adjType === 'adjust' && (
                 <div style={{ background: 'var(--amber-bg)', border: '1px solid var(--amber)', borderRadius: 10, padding: '10px 12px', fontSize: 12, lineHeight: 1.55, color: 'var(--amber-ink)', marginBottom: 9 }}>
                   ⚠️ ช่องนี้คือ<b>ส่วนต่าง</b>ที่จะถูกลบออก ไม่ใช่ยอดที่นับได้ทั้งหมด — เช่น ระบบบอก 8 นับได้จริง 5
-                  ต้องกรอก <b>3</b> (ส่วนต่าง) ไม่ใช่ 5 ถ้าต้องการกรอก<b>ยอดที่นับได้จริง</b>โดยตรงและให้ระบบคำนวณส่วนต่างให้เอง
+                  ต้องกรอก <b>3</b> (ส่วนต่าง) ไม่ใช่ 5 — หน้านี้<b>ลดยอดได้อย่างเดียว</b> ถ้านับได้<b>มากกว่า</b>ระบบต้องใช้หน้านับสต็อก · ถ้าต้องการกรอก<b>ยอดที่นับได้จริง</b>โดยตรงและให้ระบบคำนวณส่วนต่างให้เอง
                   แนะนำใช้{' '}
                   <button type="button" onClick={() => go('count')} style={{ border: 0, background: 'transparent', color: 'var(--amber-ink)', textDecoration: 'underline', fontWeight: 700, padding: 0, fontSize: 12 }}>
                     {/* Bug fix (audit finding — spelling): "นับสต๊อก" (wrong tone mark) → "นับสต็อก",
@@ -377,6 +377,21 @@ export default function AdjustScreen() {
                     which now defaults to box-primary entry (see NumberStepper's packSize prop). */}
                 <NumberStepper value={state.adjQty} onChange={setAdjQty} unit={adjMed.unit} />
               </label>
+              {(() => {
+                // Live result of what is typed: the quantity field is a DELTA, so show the shelf number before → after (ปรับยอด/ยาเสีย remove, คืนยา adds)
+                // — a typo or the "typed the counted total" mix-up is visible BEFORE saving instead of being found later on the card.
+                const q = parseInt(state.adjQty, 10) || 0;
+                if (!q) return null;
+                const adds = state.adjType === 'return';
+                const after = adds ? adjMed.floor + q : Math.max(0, adjMed.floor - q);
+                const over = !adds && q > adjMed.floor;
+                return (
+                  <div data-testid="adj-preview" role="status" style={{ marginTop: -3, marginBottom: 9, padding: '8px 11px', borderRadius: 10, fontSize: 13, background: over ? 'var(--red-bg)' : 'var(--bg-subtle)', color: over ? 'var(--red)' : 'var(--ink)', fontWeight: 600 }}>
+                    ยอดหน้างานจะเป็น <b>{nf(adjMed.floor)} → {nf(after)}</b> {adjMed.unit}
+                    {over && <span style={{ fontWeight: 500 }}> · เกินยอดในระบบ ({nf(adjMed.floor)}) — ตัดได้จริงแค่นั้น เหลือ 0</span>}
+                  </div>
+                );
+              })()}
               <div className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
                 {state.adjType === 'return' && <span aria-hidden="true">📝</span>} เหตุผล (บังคับ)
               </div>
