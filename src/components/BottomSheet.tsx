@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * A sheet that slides up from the bottom edge, covering the app shell behind a dimmed backdrop
@@ -99,7 +100,7 @@ export function BottomSheet({ open, onClose, title, children }: {
   }, [open, onClose]);
 
   if (!shown) return null;
-  return (
+  const sheet = (
     <div
       style={{
         position: 'absolute', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 30,
@@ -144,4 +145,9 @@ export function BottomSheet({ open, onClose, title, children }: {
       </div>
     </div>
   );
+  // Rendered straight into .app-shell (the viewport-sized, position:relative frame) instead of wherever the caller sits in the tree: any screen wrapper that
+  // is position:relative (.work-screen has been since v3.299 for its aurora wash) becomes the containing block for `inset: 0`, stretching the backdrop to the
+  // screen's full scroll height and pushing the sheet far below the visible area — "กดแก้ไขข้อมูลแล้วไม่มีหน้าต่างขึ้น". Outside the real app shell (tests) it stays inline.
+  const host = typeof document !== 'undefined' ? document.querySelector('.app-shell') : null;
+  return host ? createPortal(sheet, host) : sheet;
 }
