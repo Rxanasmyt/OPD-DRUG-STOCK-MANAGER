@@ -1,5 +1,6 @@
 // Undo of เติมหน้างาน / รับเข้า (reverseMove): lot provenance comes from the original tx note.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { updateDoc } from 'firebase/firestore';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
@@ -97,5 +98,46 @@ describe('reverseMove — receive', () => {
     await confirm(user);
     await screen.findByText(/ยกเลิกไม่ได้/);
     expect(getLastTransactionWrites().length).toBe(0);
+  });
+});
+
+// Cancelling a receive must give the quantity back to the requisition line it was counted against ("ขอ 500 · รับแล้ว 500" must not stay green).
+describe('reverseMove — receive gives the quantity back to the requisition', () => {
+  const MEDW = { ...MED, reqCategory: 'tab' };
+  const round = (extra: Record<string, unknown> = {}) => ({ printedAt: now - 5 * 86400000, printedBy: 'x', firstReceivedAt: now - 60000, lines: { m1: { qty: 500, curBalanceAtPrint: 0, receivedQty: 500 }, other: { qty: 10, curBalanceAtPrint: 0 } }, ...extra });
+  const wCalls = () => vi.mocked(updateDoc).mock.calls.filter(([r]) => String((r as { path?: string }).path).startsWith('whRequestRounds/'));
+  async function undoReceive(roundDoc: Record<string, unknown>) {
+    const user = userEvent.setup();
+    ['tab', 'liquid', 'injection', 'external'].forEach((c) => seedDoc('whRequestRounds/' + c, roundDoc));
+    vi.mocked(updateDoc).mockClear();
+    renderWithApp(<><Harness id="rc1" /><ConfirmDialog /><Toast /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MEDW, floor: 100 }]);
+    fireCollection('txs', [RECEIVE]);
+    seedDoc('meds/m1', { floor: 100 });
+    seedDoc('lots/lotA', { medId: 'm1', lotNo: 'A1', exp: EXP, qty: 800 });
+    seedCollection('lots', [{ id: 'lotA', medId: 'm1', lotNo: 'A1', exp: EXP, qty: 800 }]);
+    await user.click(screen.getByRole('button', { name: 'undo' }));
+    await confirm(user);
+  }
+  it('decrements receivedQty by the cancelled quantity', async () => {
+    await undoReceive(round({ lines: { m1: { qty: 800, curBalanceAtPrint: 0, receivedQty: 700 }, other: { qty: 10, curBalanceAtPrint: 0, receivedQty: 5 } } }));
+    await waitFor(() => expect(wCalls().length).toBeGreaterThan(0));
+    const upd = wCalls()[0]![1] as unknown as Record<string, unknown>;
+    expect(upd['lines.m1.receivedQty']).toBe(-500);
+    expect(upd.firstReceivedAt).toBeUndefined(); // other receipts remain → the delivery stamp stays
+  });
+  it('also removes the delivery-time stamp when nothing remains received on the round', async () => {
+    await undoReceive(round());
+    await waitFor(() => expect(wCalls().length).toBeGreaterThan(0));
+    const upd = wCalls()[0]![1] as unknown as Record<string, unknown>;
+    expect(upd['lines.m1.receivedQty']).toBe(-500);
+    expect('firstReceivedAt' in upd).toBe(true); // deleteField()
+  });
+  it('does nothing for a receipt that happened BEFORE the round was printed (it was never counted toward it)', async () => {
+    await undoReceive(round({ printedAt: now + 1000 }));
+    await screen.findByText(/ยกเลิกรับเข้าแล้ว/);
+    expect(wCalls().length).toBe(0);
   });
 });
