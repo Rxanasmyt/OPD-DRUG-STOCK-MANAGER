@@ -13,14 +13,14 @@ const TXS = [
   { id: 't2', type: 'transfer_to_floor', name: MED.name, medId: 'm1', qty: 200, unit: 'เม็ด', from: 'substock', to: 'floor', note: 'FEFO lot A1 (200)', by: 'ภก.หนึ่ง', ts: now - 2 * D },
 ];
 
-async function open() {
+async function open(liveQty = 800) {
   const user = userEvent.setup();
   renderWithApp(<SubstockCardScreen />);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', [MED]);
   // live substock 800 = 1,000 received − 200 issued: the ledger's running balance is walked back from the live number
-  fireCollection('lots', [{ id: 'l1', medId: 'm1', qty: 800, lotNo: 'A1', exp: now + 400 * D }]);
+  fireCollection('lots', [{ id: 'l1', medId: 'm1', qty: liveQty, lotNo: 'A1', exp: now + 400 * D }]);
   seedCollection('txs', TXS);
   await user.type(screen.getByPlaceholderText('ค้นหาชื่อยา'), 'Paracetamol');
   await user.click(await screen.findByText(MED.name));
@@ -30,19 +30,31 @@ beforeEach(() => localStorage.removeItem('opd-card-view'));
 afterEach(() => localStorage.removeItem('opd-card-view'));
 
 describe('SubstockCardScreen — paper card view', () => {
-  it('is the default: ruled sheet with the paper column heads, receipt / issue / running balance per line (oldest first)', async () => {
+  it('is the default and reproduces the real card: header band with the code + name, วันที่ · รับ · หน่วยเบิก · จ่าย · คงเหลือ, ยอดยกมา, then the entries oldest-first', async () => {
     await open();
     const sheet = await screen.findByTestId('paper-ledger');
-    for (const h of ['วัน/เดือน/ปี', 'รับ', 'จ่าย', 'คงเหลือ']) expect(within(sheet).getByRole('columnheader', { name: h })).toBeInTheDocument();
-    expect(within(sheet).getByRole('columnheader', { name: /^รายการ/ })).toBeInTheDocument();
-    const rows = within(sheet).getAllByRole('row').slice(1); // minus the head row
+    expect(sheet.querySelector('.pc-band')).toHaveTextContent('MED-0001'); // warehouse code when set, else the app code
+    expect(sheet.querySelector('.pc-band')).toHaveTextContent('Paracetamol 500mg');
+    expect(sheet).toHaveTextContent('โรงพยาบาลกรงปินัง');
+    expect(sheet).toHaveTextContent('ขนาดบรรจุ');
+    for (const h of ['วันที่', 'รับ', 'หน่วยเบิก', 'จ่าย', 'คงเหลือ']) expect(within(sheet).getByRole('columnheader', { name: h })).toBeInTheDocument();
+    // opening balance = balance before the first entry (1,000 received → balance 1,000 → opening 0)
+    expect(sheet.querySelector('.pc-open')).toHaveTextContent('ยอดยกมา');
+    const rows = Array.from(sheet.querySelectorAll('tr.pc-row'));
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent('1,000'); // receipt line: in 1,000 → balance 1,000
-    expect(rows[1]).toHaveTextContent('200');   // issue line
-    expect(rows[1]).toHaveTextContent('800');   // balance after
     expect(rows[0]!.querySelector('.pc-in')).toHaveTextContent('1,000');
+    expect(rows[0]!.querySelector('.pc-src')).toHaveTextContent('คลังยาใหญ่');
     expect(rows[1]!.querySelector('.pc-out')).toHaveTextContent('200');
+    expect(rows[1]!.querySelector('.pc-src')).toHaveTextContent('หน้างาน');
     expect(rows[1]!.querySelector('.pc-bal')).toHaveTextContent('800');
+  });
+
+  it('writes dates as handwritten d/m/yy (Buddhist-era) and pads the sheet with blank ruled lines like the pre-printed card', async () => {
+    await open();
+    const sheet = await screen.findByTestId('paper-ledger');
+    const first = sheet.querySelector('tr.pc-row .pc-date')!.textContent!;
+    expect(first).toMatch(/^\d{1,2}\/\d{1,2}\/\d{2}$/);
+    expect(sheet.querySelectorAll('tr.pc-blank').length).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps the traceable "label — note" text on every line (same as the list and the printed card)', async () => {
@@ -62,5 +74,11 @@ describe('SubstockCardScreen — paper card view', () => {
     fireEvent.click(screen.getByTestId('view-paper'));
     expect(await screen.findByTestId('paper-ledger')).toBeInTheDocument();
     void user;
+  });
+
+  it('shows a negative running balance WITH its sign (log and live stock disagree) instead of a plain-looking number', async () => {
+    await open(300); // 1,000 received − 200 issued should leave 800, but the live stock is 300 → the walk back from live gives opening −500
+    const sheet = await screen.findByTestId('paper-ledger');
+    expect(sheet.querySelector('.pc-open .pc-bal')).toHaveTextContent('-500');
   });
 });
