@@ -730,8 +730,10 @@ export function printPickListSheet(
 
 export interface SubstockCardRow {
   ts: number;
-  received: number; // 0 when this row is a dispense/scrap line
-  dispensed: number; // 0 when this row is a receive line
+  received: number; // 0 when this row is a dispense/scrap line (negative = a cancelled receipt)
+  dispensed: number; // 0 when this row is a receive line (negative = a cancelled issue)
+  /** signed change from a recount / manual correction — neither a receipt nor an issue; printed in its own "ปรับ" column */
+  adjusted?: number | undefined;
   balance: number;
   by: string;
   // Real-world request: "ยังไม่มีรายละเอียดบอกว่าที่บอกเพิ่มหรือลบคือเกิดจากอะไร เช่นตัดยอดเข้า
@@ -818,12 +820,15 @@ export function printSubstockCardSheet(
   // ruled entry; this table used to jump straight into "balance AFTER the first transaction"
   // with no way to tell where it started from. Rendered as its own muted, non-numbered row
   // (not row #1) so it reads as context, not as an actual transaction that happened.
+  // a recount / correction gets its own column (only when this sheet has any), so รับ and จ่าย hold only real receipts and issues
+  const hasAdj = rows.some((r) => r.adjusted);
   const openingRow = meta.openingBalance !== undefined ? `<tr style="background:#f3f6f4">
       <td class="no">—</td>
       <td class="date" style="font-style:italic;color:#245a59">ยอดยกมา</td>
       <td class="type"></td>
       <td class="num"></td>
       <td class="num"></td>
+      ${hasAdj ? '<td class="num"></td>' : ''}
       <td class="num bal">${meta.openingBalance.toLocaleString('en-US')}</td>
       <td class="by"></td>
     </tr>` : '';
@@ -846,8 +851,9 @@ export function printSubstockCardSheet(
       <td class="no">${i + 1}</td>
       <td class="date">${escapeHtml(new Date(r.ts).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'Asia/Bangkok' }))}</td>
       <td class="type" style="border-left:3px solid ${accent}">${escapeHtml(r.typeLabel)}${r.note ? `<br><span style="font-size:7.5pt;font-weight:500;color:#667">${escapeHtml(r.note)}</span>` : ''}</td>
-      <td class="num recv">${r.received ? r.received.toLocaleString('en-US') + boxSub(r.received) : ''}</td>
-      <td class="num disp">${r.dispensed ? r.dispensed.toLocaleString('en-US') + boxSub(r.dispensed) : ''}</td>
+      <td class="num recv">${r.received ? r.received.toLocaleString('en-US') + boxSub(Math.abs(r.received)) : ''}</td>
+      <td class="num disp">${r.dispensed ? r.dispensed.toLocaleString('en-US') + boxSub(Math.abs(r.dispensed)) : ''}</td>
+      ${hasAdj ? `<td class="num adj">${r.adjusted ? (r.adjusted > 0 ? '+' : '') + r.adjusted.toLocaleString('en-US') + boxSub(Math.abs(r.adjusted)) : ''}</td>` : ''}
       <td class="num bal" style="${r.balance < 0 ? 'color:#a32b22' : ''}">${r.balance.toLocaleString('en-US')}${r.balance < 0 ? ' *' : ''}${boxSub(Math.abs(r.balance))}</td>
       <td class="by">${escapeHtml(r.by)}</td>
     </tr>`;
@@ -923,6 +929,7 @@ export function printSubstockCardSheet(
      shelf right now" side by side, so a mismatch (see the ยอดจากประวัติ... banner on screen) is
      visible on the printed page itself, not only discoverable by opening the app. .off tints
      it amber the same way the on-screen mismatch banner does. */
+  td.adj { color: #8a5407; font-weight: 700; background: #fdf3e2; }
   .tieout { display: flex; border-top: 0.6pt solid #cfe3e3; background: #fbf6ea; }
   .tieout.off { background: #fdf3e2; }
   .tieout .t { flex: 1; padding: 2.4mm 5mm; border-right: 0.6pt solid #f0dfbc; }
@@ -954,7 +961,7 @@ export function printSubstockCardSheet(
         <div class="field"><span class="lbl">${escapeHtml(med.parLabel || 'par substock')}</span><span class="val">${med.parSub.toLocaleString('en-US')} ${escapeHtml(med.unit)}</span></div>
       </div>
       <table>
-        <thead><tr><th style="width:9mm">ลำดับ</th><th style="width:22mm">วันที่</th><th>ประเภท / รายละเอียด</th><th class="num">รับ</th><th class="num">จ่าย</th><th class="num">คงเหลือ</th><th>ผู้บันทึก</th></tr></thead>
+        <thead><tr><th style="width:9mm">ลำดับ</th><th style="width:22mm">วันที่</th><th>ประเภท / รายละเอียด</th><th class="num">รับ</th><th class="num">จ่าย</th>${hasAdj ? '<th class="num">ปรับ (นับ)</th>' : ''}<th class="num">คงเหลือ</th><th>ผู้บันทึก</th></tr></thead>
         <tbody>${body}</tbody>
       </table>
       ${rows.length === 0 ? '<div style="text-align:center;color:#245a59;padding:12mm 0;">รายการยานี้ยังไม่มีประวัติการเคลื่อนไหวในระบบสำรองคลังย่อย (Substock)</div>' : ''}

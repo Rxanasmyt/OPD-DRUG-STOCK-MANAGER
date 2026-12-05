@@ -72,3 +72,22 @@ describe('printSubstockCardSheet — per-type accent color regression', () => {
     expect(getHtml()).toContain('border-left:3px solid #c7cbc3');
   });
 });
+
+describe('printSubstockCardSheet — recount gets its own "ปรับ" column, not รับ/จ่าย', () => {
+  it('adds a ปรับ (นับ) column only when a row carries an adjustment, with the signed amount', () => {
+    const { getHtml } = captureWrittenHtml();
+    const rows: SubstockCardRow[] = [
+      { ts: Date.now() - 86400000, received: 100, dispensed: 0, balance: 100, by: 'ก', typeLabel: 'รับจากคลังใหญ่' },
+      { ts: Date.now(), received: 0, dispensed: 0, adjusted: -30, balance: 70, by: 'ก', typeLabel: 'นับสต็อก', type: 'count' },
+    ];
+    printSubstockCardSheet(MED, rows);
+    const html = getHtml();
+    expect(html).toContain('ปรับ (นับ)');
+    expect(html).toContain('-30');
+  });
+  it('keeps the old 7-column layout when nothing was adjusted', () => {
+    const { getHtml } = captureWrittenHtml();
+    printSubstockCardSheet(MED, ROWS);
+    expect(getHtml()).not.toContain('ปรับ (นับ)');
+  });
+});

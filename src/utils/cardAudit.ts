@@ -14,9 +14,20 @@ export function classifyRow(r: Pick<AuditRow, 'type' | 'qty' | 'note'>, hasSub =
     if (/ยกเลิกเติมหน้างาน/.test(r.note)) return hasSub ? 'out' : 'in';
     return 'adjust';                                          // a cancelled COUNT: stays an adjustment
   }
-  if (r.type === 'count') return 'adjust';
+  if (r.type === 'count' || r.type === 'adjust') return 'adjust'; // a recount / manual correction is neither a receipt nor an issue
   if (r.type === 'expired') return 'expired';
   return r.qty > 0 ? 'in' : 'out';
+}
+
+/** Which column of the card a row belongs in — the SAME rule the totals use, so a column's rows always add up to its total. A recount / manual correction is
+ * neither a receipt nor an issue: it goes in its own "ปรับ" column (signed). A cancelled receipt stays in รับ as a NEGATIVE amount, a cancelled refill in จ่าย. */
+export type CardCol = 'in' | 'out' | 'adj';
+export interface CardCell { col: CardCol; /** in/out: positive normally, negative for a cancellation; adj: signed change to the balance */ amount: number }
+export function cardCellOf(r: Pick<AuditRow, 'type' | 'qty' | 'note'>, hasSub = true): CardCell {
+  const c = classifyRow(r, hasSub);
+  if (c === 'adjust') return { col: 'adj', amount: r.qty };
+  if (c === 'in') return { col: 'in', amount: r.qty };
+  return { col: 'out', amount: -r.qty }; // 'out' | 'expired'
 }
 
 export interface Totals { received: number; dispensed: number; expired: number; counted: number; net: number }

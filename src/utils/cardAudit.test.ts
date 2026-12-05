@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classifyRow, totalsOf, yearAudits, auditCard, type AuditRow } from './cardAudit';
+import { classifyRow, totalsOf, yearAudits, auditCard, type AuditRow, cardCellOf } from './cardAudit';
 
 const at = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d, 5); // noon-ish Bangkok
 // fiscal year (BE) starts 1 Oct: 2026-10-05 → FY 2570, 2026-09-20 → FY 2569
@@ -68,5 +68,21 @@ describe('yearAudits / auditCard', () => {
   });
   it('an empty ledger is trivially fine', () => {
     expect(auditCard([], 0)).toMatchObject({ ok: true, rows: 0, firstTs: null, years: [] });
+  });
+});
+
+describe('cardCellOf — which column a card row belongs in', () => {
+  it('a recount / manual correction is its own "adj" column, signed — never รับ/จ่าย', () => {
+    expect(cardCellOf({ type: 'count', qty: -30, note: 'นับ' })).toEqual({ col: 'adj', amount: -30 });
+    expect(cardCellOf({ type: 'adjust', qty: 5, note: '' }, false)).toEqual({ col: 'adj', amount: 5 });
+  });
+  it('real receipts / issues / expiry keep their columns, amounts positive', () => {
+    expect(cardCellOf({ type: 'receive_from_central', qty: 100, note: '' })).toEqual({ col: 'in', amount: 100 });
+    expect(cardCellOf({ type: 'transfer_to_floor', qty: -40, note: '' })).toEqual({ col: 'out', amount: 40 });
+    expect(cardCellOf({ type: 'expired', qty: -7, note: '' })).toEqual({ col: 'out', amount: 7 });
+  });
+  it('a cancelled receipt stays in รับ as a NEGATIVE amount; a cancelled refill stays in จ่าย as negative (matches the totals netting)', () => {
+    expect(cardCellOf({ type: 'count', qty: -100, note: '#a1 · ยกเลิกรับเข้า lot X' })).toEqual({ col: 'in', amount: -100 });
+    expect(cardCellOf({ type: 'count', qty: 40, note: '#b2 · ยกเลิกเติมหน้างาน' }, true)).toEqual({ col: 'out', amount: -40 });
   });
 });

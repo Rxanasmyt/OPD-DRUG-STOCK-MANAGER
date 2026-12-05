@@ -3,7 +3,7 @@ import { useApp } from '../store/AppContext';
 import type { Med, MedId } from '../types';
 import { subQty, wardOf, subTone, usesSubstock, toneFor, boxBreakdownLabel } from '../store/selectors';
 import { nf, thDate, thShortDate, fiscalYear } from '../utils/format';
-import { totalsOf, auditCard } from '../utils/cardAudit';
+import { totalsOf, auditCard, cardCellOf } from '../utils/cardAudit';
 import { printSubstockCardSheet } from '../utils/print';
 import { downloadCsv } from '../utils/csv';
 import { MedDot } from '../components/MedDot';
@@ -346,10 +346,13 @@ export default function SubstockCardScreen() {
   const audit = useMemo(() => (ledgerMode === 'full' && rows ? auditCard(rows, liveBalance, hasSub) : null), [ledgerMode, rows, liveBalance, hasSub]);
   const hasNameTwin = med ? state.meds.some((x) => x.id !== med.id && x.name === med.name && (x.active || x.mergedInto !== med.id)) : false;
 
+  // รับ / จ่าย / ปรับ for one row, by the same rule as the totals (cardCellOf): a recount is neither a receipt nor an issue
+  const cardCols = (r: LedgerRow) => { const c = cardCellOf(r, hasSub); return { received: c.col === 'in' ? c.amount : 0, dispensed: c.col === 'out' ? c.amount : 0, adjusted: c.col === 'adj' ? c.amount : 0 }; };
+
   const printCard = () => {
     if (!med || !viewRows) return;
     const cardRows = viewRows.map((r) => ({
-      ts: r.ts, received: r.qty > 0 ? r.qty : 0, dispensed: r.qty < 0 ? -r.qty : 0, balance: r.balance, by: r.by,
+      ts: r.ts, ...cardCols(r), balance: r.balance, by: r.by,
       typeLabel: labelFor(r.type, hasSub, r.note), note: r.note || undefined, type: r.type,
     }));
     // ยอดยกมา — the balance right before this printed period's first row, backed out of that
@@ -378,13 +381,14 @@ export default function SubstockCardScreen() {
 
   const exportCard = async () => {
     if (!med || !viewRows) return;
-    const header = ['วันที่', 'ประเภท', 'รับ', 'จ่าย', 'คงเหลือ', 'โดย', 'หมายเหตุ'];
+    // A recount / manual correction is neither a receipt nor an issue → its own "ปรับ (นับ)" column, so รับ and จ่าย add up to the real receipts / issues.
+    const header = ['วันที่', 'ประเภท', 'รับ', 'จ่าย', 'ปรับ (นับ/แก้ยอด)', 'คงเหลือ', 'โดย', 'หมายเหตุ'];
     // like the paper card, the sheet starts with the opening balance (the balance before the first line shown)
-    const opening = viewRows.length ? [['ยอดยกมา', '', '', '', viewRows[0]!.balance - viewRows[0]!.qty, '', '']] : [];
-    const body = [...opening, ...viewRows.map((r) => [
-      thDate(r.ts), labelFor(r.type, hasSub, r.note),
-      r.qty > 0 ? r.qty : '', r.qty < 0 ? -r.qty : '', r.balance, r.by, r.note,
-    ])];
+    const opening = viewRows.length ? [['ยอดยกมา', '', '', '', '', viewRows[0]!.balance - viewRows[0]!.qty, '', '']] : [];
+    const body = [...opening, ...viewRows.map((r) => {
+      const c = cardCellOf(r, hasSub);
+      return [thDate(r.ts), labelFor(r.type, hasSub, r.note), c.col === 'in' ? c.amount : '', c.col === 'out' ? c.amount : '', c.col === 'adj' ? c.amount : '', r.balance, r.by, r.note];
+    })];
     const fname = (hasSub ? 'substock_card_' : 'floor_card_') + med.code + '_' + (year === 'all' ? 'ทุกปี' : 'FY' + year) + '.csv';
     const outcome = await downloadCsv([header, ...body], fname);
     toast(outcome === 'saved' ? 'ดาวน์โหลด CSV แล้ว' : outcome === 'declined' ? 'ยกเลิกการบันทึกไฟล์' : 'ดาวน์โหลดไม่สำเร็จ — เบราว์เซอร์นี้ไม่รองรับ');
@@ -729,6 +733,7 @@ export default function SubstockCardScreen() {
                     // same "1x60" box breakdown already used on the printed sheet/cart, via the
                     // same boxBreakdownLabel() helper (not just transfer_to_floor rows anymore).
                     const boxLine = boxBreakdownLabel(med, Math.abs(r.qty), true);
+                    const cell = cardCellOf(r, hasSub);
                     const balanceBoxLine = boxBreakdownLabel(med, Math.abs(r.balance), true);
                     return (
                       <Fragment key={i}>
@@ -740,14 +745,21 @@ export default function SubstockCardScreen() {
                             </span>
                           </Td>
                           <Td>{thDate(r.ts)}</Td>
-                          <Td num style={{ fontWeight: 700, fontSize: 13, color: 'var(--green)' }}>
-                            {r.qty > 0 ? nf(r.qty) : ''}
-                            {r.qty > 0 && boxLine?.includes('x') && <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>{boxLine}</div>}
-                          </Td>
-                          <Td num style={{ fontWeight: 700, fontSize: 13, color: 'var(--red)' }}>
-                            {r.qty < 0 ? nf(-r.qty) : ''}
-                            {r.qty < 0 && boxLine?.includes('x') && <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>{boxLine}</div>}
-                          </Td>
+                          {cell.col === 'adj' ? (
+                            <td colSpan={2} data-testid="adj-cell" style={{ textAlign: 'center', padding: '4px 4px', border: '1px solid var(--border-soft)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', fontWeight: 800, fontSize: 12.5, lineHeight: 1.25 }}>
+                              <span style={{ fontSize: 11, fontWeight: 700 }}>ปรับยอด (ไม่ใช่รับ/จ่าย)</span>
+                              <div>{r.qty > 0 ? '+' : '−'}{nf(Math.abs(r.qty))}{boxLine?.includes('x') && <span className="muted" style={{ fontSize: 11, fontWeight: 500 }}> · {boxLine}</span>}</div>
+                            </td>
+                          ) : (<>
+                            <Td num style={{ fontWeight: 700, fontSize: 13, color: 'var(--green)' }}>
+                              {cell.col === 'in' ? (cell.amount < 0 ? '−' : '') + nf(Math.abs(cell.amount)) : ''}
+                              {cell.col === 'in' && boxLine?.includes('x') && <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>{boxLine}</div>}
+                            </Td>
+                            <Td num style={{ fontWeight: 700, fontSize: 13, color: 'var(--red)' }}>
+                              {cell.col === 'out' ? (cell.amount < 0 ? '−' : '') + nf(Math.abs(cell.amount)) : ''}
+                              {cell.col === 'out' && boxLine?.includes('x') && <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>{boxLine}</div>}
+                            </Td>
+                          </>)}
                           <Td num style={{ fontWeight: 800, fontSize: 13.5 }}>
                             {nf(r.balance)}
                             {balanceBoxLine?.includes('x') && <div className="muted" style={{ fontSize: 11, fontWeight: 500 }}>{balanceBoxLine}</div>}
@@ -829,13 +841,14 @@ function PaperLedger({ rows, med, hasSub, yearLabel }: { rows: LedgerRow[]; med:
             const label = labelFor(r.type, hasSub, r.note);
             const text = label + (r.note ? ' — ' + r.note : '');
             const src = label.startsWith('ยกเลิก') ? 'ยกเลิก' : SOURCE_SHORT[r.type] ?? label;
+            const cell = cardCellOf(r, hasSub);
             return (
               <Fragment key={i}>
                 <tr title={text} className={i === rows.length - 1 ? 'pc-row pc-last' : 'pc-row'} data-type={r.type} style={{ ['--pc-i' as string]: Math.min(i, 14) }}>
                   <td className="pc-date pc-ink-blue">{thShortDate(r.ts)}</td>
-                  <td className="pc-num pc-in">{r.qty > 0 ? qtyCell(r.qty) : null}</td>
-                  <td className="pc-src">{src}</td>
-                  <td className="pc-num pc-out">{r.qty < 0 ? qtyCell(r.qty) : null}</td>
+                  <td className="pc-num pc-in">{cell.col === 'in' ? qtyCell(cell.amount, true) : null}</td>
+                  <td className="pc-src">{src}{cell.col === 'adj' && <small className="pc-adjd" data-testid="paper-adj">ปรับ {r.qty > 0 ? '+' : '−'}{nf(Math.abs(r.qty))}</small>}</td>
+                  <td className="pc-num pc-out">{cell.col === 'out' ? qtyCell(cell.amount, true) : null}</td>
                   <td className="pc-num pc-bal">{qtyCell(r.balance, true)}</td>
                 </tr>
                 {/* the paper has no room for notes, but this card must stay traceable: ONE text run "label — note", exactly as the list view and the printed card say it */}

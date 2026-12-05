@@ -1275,18 +1275,18 @@ input[type='date'], input[type='time'], input[type='month'] { min-width: 0; max-
    ("the same card under a desk lamp") so contrast holds in both themes. */
 :root {
   --paper: #fffffc; --paper-2: #f3f6ff; --paper-line: #4a5fb0; --paper-print: #26398a; --paper-note: #5d6a9c;
-  --ink-blue: #1c3cb4; --ink-black: #1b1c26; --paper-band: #a8282f; --paper-shadow: 0 12px 26px -18px rgba(30, 40, 100, .55);
+  --ink-blue: #1c3cb4; --ink-black: #1b1c26; --paper-band: #a8282f; --paper-adj: #b3261e; --paper-shadow: 0 12px 26px -18px rgba(30, 40, 100, .55);
   --font-hand: 'Mali', 'Bai Jamjuree', system-ui, sans-serif;
   --font-print: 'Bai Jamjuree', system-ui, -apple-system, sans-serif;
 }
 :root[data-theme="dark"] {
   --paper: #161822; --paper-2: #1d2030; --paper-line: #6179d8; --paper-print: #a9bbff; --paper-note: #9aa6d8;
-  --ink-blue: #93b2ff; --ink-black: #eceffa; --paper-band: #8d2a32; --paper-shadow: 0 12px 26px -18px rgba(0, 0, 0, .8);
+  --ink-blue: #93b2ff; --ink-black: #eceffa; --paper-band: #8d2a32; --paper-adj: #ff9aa0; --paper-shadow: 0 12px 26px -18px rgba(0, 0, 0, .8);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper: #161822; --paper-2: #1d2030; --paper-line: #6179d8; --paper-print: #a9bbff; --paper-note: #9aa6d8;
-    --ink-blue: #93b2ff; --ink-black: #eceffa; --paper-band: #8d2a32; --paper-shadow: 0 12px 26px -18px rgba(0, 0, 0, .8);
+    --ink-blue: #93b2ff; --ink-black: #eceffa; --paper-band: #8d2a32; --paper-adj: #ff9aa0; --paper-shadow: 0 12px 26px -18px rgba(0, 0, 0, .8);
   }
 }
 .pcard-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; background: var(--bg-card); }
@@ -1332,3 +1332,6 @@ td.pc-bal { font-weight: 600; }
 .pc-last > td { animation: pcInk 1.6s ease-out .35s both; }
 @keyframes pcInk { 0% { background-color: rgba(255, 214, 10, .55); } 100% { background-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .pc-row, .pc-noterow, .pc-last > td { animation: none; } }
+
+/* paper card: a recount is neither a receipt nor an issue — the delta is a small pencil note under "นับสต็อก" (balance column carries the new figure) */
+.pc-adjd { display: block; font-size: 11px; font-weight: 700; color: var(--paper-adj); line-height: 1.1; }
