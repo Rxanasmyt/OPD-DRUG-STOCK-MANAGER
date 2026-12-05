@@ -34,7 +34,7 @@ export default function MoreScreen() {
     {
       title: 'งานประจำวัน',
       items: [
-        { icon: '⚖️', label: MENU.adjust, sub: 'บันทึกเหตุผลทุกครั้ง', screen: 'adjust' },
+        { icon: '⚖️', label: MENU.adjust, sub: 'ผู้ป่วยคืน · ยาเสีย/ชำรุด · ตัดหมดอายุ — บันทึกเหตุผลทุกครั้ง', screen: 'adjust' },
         { icon: '🔢', label: MENU.count, sub: 'ใช้เมื่อสงสัยยอดคลาดเคลื่อน — ไม่บังคับ', screen: 'count' },
       ],
     },

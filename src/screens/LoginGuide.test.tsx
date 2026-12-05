@@ -11,7 +11,7 @@ describe('LoginGuide — daily flow shown before every sign-in', () => {
     expect(items[0]).toHaveTextContent('นำเข้า HOSxP');
     expect(items[1]).toHaveTextContent('เติมหน้างาน');
     expect(items[2]).toHaveTextContent('เวรบ่าย');
-    expect(items[2]).toHaveTextContent('ปรับยอด / คืนยา');
+    expect(items[2]).toHaveTextContent('คืนยา / ยาเสีย / ยาหมดอายุ');
   });
   it('shows the fortnightly warehouse requisition (weeks 1 and 3) separately from the daily steps', () => {
     render(<LoginGuide />);

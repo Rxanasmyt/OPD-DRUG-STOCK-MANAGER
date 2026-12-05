@@ -221,7 +221,7 @@ export function InsightsTab({
             })}
           </div>
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, padding: '6px 2px 0' }}>
-            นับจากรายการปรับยอด/คืนยา/ยาเสีย/หมดอายุ/นับสต็อก/นำเข้า HOSxP ล่าสุดในระบบ {nf(discByCategoryTotal)} รายการ
+            นับจากรายการคืนยา/ยาเสีย/หมดอายุ/นับสต็อก/นำเข้า HOSxP ล่าสุดในระบบ {nf(discByCategoryTotal)} รายการ
           </div>
         </>
       )}

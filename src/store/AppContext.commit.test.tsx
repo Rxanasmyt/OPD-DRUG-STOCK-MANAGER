@@ -1081,12 +1081,12 @@ describe('guardOnce — double-submit-on-timeout regression', () => {
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
 
-    await user.click(await screen.findByRole('button', { name: /^ปรับยอด/ }));
+    await user.click(await screen.findByRole('button', { name: /^ยาเสีย/ }));
     const search = await screen.findByPlaceholderText('ค้นหาชื่อยา');
     await user.type(search, 'Paracetamol');
     await user.click(await screen.findByText(MED.name));
     await user.click(screen.getByRole('button', { name: 'บันทึกจ่ายผิดรายการ' }));
-    await screen.findByText(/ส่วนต่างที่จะลบออกจากยอดระบบ/);
+    await screen.findByText(/จำนวนที่ตัดออก/);
     const qty = screen.getAllByRole('textbox').find((el) => el.getAttribute('inputmode') === 'numeric')!;
     await user.type(qty, '5');
 
@@ -1094,13 +1094,13 @@ describe('guardOnce — double-submit-on-timeout regression', () => {
     // simulated directly by rejecting with the same TimeoutError withTimeout itself throws,
     // rather than waiting out the real 15s clock.
     vi.mocked(runTransaction).mockRejectedValueOnce(new TimeoutError());
-    await user.click(screen.getByRole('button', { name: 'บันทึกปรับยอด' }));
+    await user.click(screen.getByRole('button', { name: 'บันทึกตัดออก' }));
     await screen.findByText(/การเชื่อมต่อช้าเกินไปหรือขาดหาย/);
     expect(getLastTransactionWrites().length).toBe(0);
 
     // Second tap (retry) within the window: without the fix, this would go straight through to
     // a second, fully independent transaction — the exact double-apply risk this fix closes.
-    await user.click(screen.getByRole('button', { name: 'บันทึกปรับยอด' }));
+    await user.click(screen.getByRole('button', { name: 'บันทึกตัดออก' }));
     await screen.findByText(/รายการก่อนหน้าอาจยังไม่เสร็จสมบูรณ์/);
     await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
 
@@ -1115,20 +1115,20 @@ describe('guardOnce — double-submit-on-timeout regression', () => {
     fireCollection('meds', [MED]);
     seedDoc('meds/m1', { floor: MED.floor });
 
-    await user.click(await screen.findByRole('button', { name: /^ปรับยอด/ }));
+    await user.click(await screen.findByRole('button', { name: /^ยาเสีย/ }));
     const search = await screen.findByPlaceholderText('ค้นหาชื่อยา');
     await user.type(search, 'Paracetamol');
     await user.click(await screen.findByText(MED.name));
     await user.click(screen.getByRole('button', { name: 'บันทึกจ่ายผิดรายการ' }));
-    await screen.findByText(/ส่วนต่างที่จะลบออกจากยอดระบบ/);
+    await screen.findByText(/จำนวนที่ตัดออก/);
     const qty = screen.getAllByRole('textbox').find((el) => el.getAttribute('inputmode') === 'numeric')!;
     await user.type(qty, '5');
 
     vi.mocked(runTransaction).mockRejectedValueOnce(new TimeoutError());
-    await user.click(screen.getByRole('button', { name: 'บันทึกปรับยอด' }));
+    await user.click(screen.getByRole('button', { name: 'บันทึกตัดออก' }));
     await screen.findByText(/การเชื่อมต่อช้าเกินไปหรือขาดหาย/);
 
-    await user.click(screen.getByRole('button', { name: 'บันทึกปรับยอด' }));
+    await user.click(screen.getByRole('button', { name: 'บันทึกตัดออก' }));
     await screen.findByText(/รายการก่อนหน้าอาจยังไม่เสร็จสมบูรณ์/);
     await user.click(screen.getByRole('button', { name: 'ยืนยัน' }));
 

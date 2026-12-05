@@ -29,7 +29,7 @@ async function setup() {
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', [MED]);
   fireCollection('lots', []);
-  await user.click(await screen.findByRole('button', { name: /^ปรับยอด/ }));
+  await user.click(await screen.findByRole('button', { name: /^ยาเสีย/ }));
   const search = await screen.findByPlaceholderText('ค้นหาชื่อยา');
   await user.type(search, 'Paracetamol');
   return user;
@@ -47,7 +47,7 @@ describe('AdjustScreen — search-result row CardPeekButton regression', () => {
   it('tapping the row itself still picks the med for adjustment (the row\'s own primary action still works)', async () => {
     const user = await setup();
     await user.click(await screen.findByText(MED.name));
-    await screen.findByText(/ส่วนต่างที่จะลบออกจากยอดระบบ/);
+    await screen.findByText(/จำนวนที่ตัดออก/);
     expect(screen.getByTestId('probe')).not.toHaveTextContent('substockcard');
   });
 

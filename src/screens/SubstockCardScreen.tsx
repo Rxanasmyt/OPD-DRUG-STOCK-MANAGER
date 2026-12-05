@@ -581,7 +581,7 @@ export default function SubstockCardScreen() {
                 ['📦 นับ substock', () => goCountFor(med.id, 'sub'), usesSubstock(med)],
                 ['🔄 เติมหน้างาน', () => { setAppSearch(med.name); go('transfer'); }, usesSubstock(med)],
                 ['📦 รับเข้า', () => goReceiveFor(med.id), true],
-                ['⚖️ ปรับยอด/คืนยา', () => { pickAdjType('adjust'); pickAdjMed(med.id); go('adjust'); }, true],
+                ['↩️ คืนยา/ยาเสีย', () => { pickAdjType('return'); pickAdjMed(med.id); go('adjust'); }, true],
               ] as const).filter(([, , show]) => show).map(([label, fn]) => (
                 <button key={label} type="button" onClick={fn} className="btn-outline press-spring" style={{ flex: 'none', whiteSpace: 'nowrap', padding: '8px 12px', borderRadius: 10, fontSize: 12.5, fontWeight: 700, minHeight: 40, border: '1px solid var(--green)', color: 'var(--green)', background: 'var(--bg-card)' }}>{label}</button>
               ))}
