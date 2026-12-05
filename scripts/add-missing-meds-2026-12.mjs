@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // One-time data fix for a real request (2026-12): "ตรวจสอบว่ายาตัวใดที่ยังไม่มีในแอพ" against the four FY70 requisition sheets
-// (ยาเม็ด / ยาน้ำ / ยาใช้ภายนอก / ยาฉีด) followed by "เพิ่มทั้ง 4 ตัวตามใบเบิกเลย". Compared with the rows reconciled in 2026-10
-// (scripts/data/warehouse-codes.csv, 292 rows) the sheets gained 8 rows; 4 of them are not in the app:
-//   • Levetiracetam 500 mg (ยาเม็ด)            — the seed list only has it as "ไม่มียานี้ใน รพ." (never became a live med)
-//   • Cefalexin syrup 125 mg/5 ml (ยาน้ำ)       — the app only has the 250 mg/5 ml bottle (a different strength)
-//   • Bemiparin 7,500 IU (ยาฉีด)                — the app only has the 5,000 IU syringe (added by the 2026-10 script)
-//   • Human Rabies Immunoglobulin (HRIG) 400 U/2 ml (ยาฉีด) — the app has HRIG 150 iu/ml (strength as written on the sheet is used here; the sheet
-//     row carries the same 400 U/2 ml as the ERIG row, so confirm it with the warehouse)
-//   • Povidine 30 ml 10% (ยาใช้ภายนอก, code 1300398) — the app only has Betadine 15 ml and a 450 ml bottle
-//   • ยาหอมนวโกฐ ตราโพธิ์ทอง 200 mg. (ยาเม็ด, code 1600310) — the app only has the ธงทอง / ธนัทเฮิร์บ brands
-// The first 4 rows (Levetiracetam, Cefalexin, Bemiparin, HRIG) carry no warehouse code on the sheet, so none is written; the last 2 have one.
+// (ยาเม็ด / ยาน้ำ / ยาใช้ภายนอก / ยาฉีด), then "ยาไหนที่ยังกำกวมให้ยึดชื่อยา/ขนาดยาตามไฟล์ HOSxP".
+// HOSxP formulary = src/data/med_list.csv (the seed the app is built from). Where the sheet and HOSxP disagree, HOSxP wins:
+//   ADDED (HOSxP lists the product, the app never had it live):
+//   • Levetiracetam (Keppra) 500 mg. เม็ด     — HOSxP row "Levetiracetam(Keppra) … 500 mg. เม็ด" (only tagged "ไม่มียานี้ใน รพ.", so it was left out of the app)
+//   • Bemiparin 7,500 IU                      — HOSxP "Bemiparin … 7500 IU/0.3 ml Syringe" (the 5,000 IU syringe was added by the 2026-10 script)
+//   NOT ADDED any more (sheet row differs from HOSxP — resolve with the pharmacy, then use the app's own screens):
+//   • HRIG 400 U/2 ml     — HOSxP's HRIG is 150 iu/ml and already exists as MED-0275 (inactive); 400 U/2 ml is the ERIG product (MED-0214, active,
+//                           the sheet lists it separately, code 1400430). → reactivate MED-0275 if HRIG is really stocked.
+//   • Cefalexin syrup 125 mg/5 ml — HOSxP only has 250 mg/5 ml (MED-0113 active). Sheet row has no warehouse code.
+//   • Povidine 30 ml (1300398)    — HOSxP only has Betadine 15 ml (MED-0088) and Povidone Iodine 450 ml (MED-0423); no 30 ml, and the sheet's own
+//                                   unit column says "Amphule (10 ml.)". Do not guess a size.
+//   • ยาหอมนวโกฐ โพธิ์ทอง 200 mg. (1600310) — HOSxP's tablet is "ตราธงทอง 200 ม.ก." (MED-0575, active). Confirm it is the same product, then set whCode 1600310 on it.
 //
 // Same approach as add-missing-meds-2026-10.mjs: the new meds get their known fields (name/unit/dosageForm/route/reqCategory/had) and PLACEHOLDER
 // operational fields (price 0, bin '', par 0) — a pharmacist fills price/shelf/par in via MedsScreen. par 0 is safe: it never raises a false
@@ -30,14 +32,8 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 export const NEW_MEDS = [
-  { name: 'Levetiracetam 500 mg.', unit: 'เม็ด', dosageForm: 'Tablet', route: 'oral', reqCategory: 'tab', had: false },
-  { name: 'Cefalexin syrup 125 mg/5 ml', unit: 'ขวด', dosageForm: 'Syrup', route: 'oral', reqCategory: 'liquid', had: false },
+  { name: 'Levetiracetam (Keppra) 500 mg.', unit: 'เม็ด', dosageForm: 'Tablet', route: 'oral', reqCategory: 'tab', had: false },
   { name: 'Bemiparin 7,500 IU', unit: 'Syringe', dosageForm: 'Injection', route: 'injection', reqCategory: 'injection', had: true },
-  { name: 'Human Rabies Immunoglobulin (HRIG) 400 U/2 ml', unit: 'Vial', dosageForm: 'Injection', route: 'injection', reqCategory: 'injection', had: false },
-  // These two sheet rows DO carry a warehouse code. Povidine: the sheet's name says 30 ml but its unit column says "Amphule (10 ml.)" (looks copied from
-  // another row) — the 30 ml bottle named on the row is used.
-  { name: 'Povidone Iodine 10% 30 ml (Povidine)', unit: 'ขวด (30 ml.)', dosageForm: 'Solution', route: 'topical', reqCategory: 'external', had: false, whCode: '1300398' },
-  { name: 'ยาหอมนวโกฐ ตราโพธิ์ทอง 200 mg.', unit: 'เม็ด', dosageForm: 'Tablet', route: 'oral', reqCategory: 'tab', had: false, whCode: '1600310' },
 ];
 
 // Added by add-missing-meds-2026-10.mjs with floorMin: 0 (see the header).
