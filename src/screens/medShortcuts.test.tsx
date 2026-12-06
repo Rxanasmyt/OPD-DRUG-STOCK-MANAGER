@@ -94,3 +94,32 @@ describe('HOSxP short-floor row', () => {
     await screen.findByLabelText('จำนวนที่นับได้ ' + A.name);
   });
 });
+
+describe('HOSxP short-floor row — "refilled from substock but forgot to record it"', () => {
+  const LOT = { id: 'l1', medId: 'a1', code: 'LOT-MED0001-AAAAAA', lotNo: 'L1', qty: 800, exp: Date.now() + 400 * 86400000 };
+  function Harness() {
+    const { state, setHosxpText, processHosxp } = useApp();
+    useEffect(() => { if (!state.hosxpText) setHosxpText('ALPHA DRUG 5 mg,500'); }, [state.hosxpText, setHosxpText]);
+    return <><div data-testid="screen">{state.screen}</div><div data-testid="cart">{JSON.stringify(state.cart)}</div><div data-testid="confirm">{state.scanConfirmMedId ?? 'none'}</div><button onClick={() => void processHosxp()}>process</button>{state.screen === 'transfer' ? <TransferScreen /> : <ReconcileScreen />}</>;
+  }
+  it('offers a late transfer pre-filled with exactly the missing amount, and opens its confirm sheet', async () => {
+    const user = userEvent.setup();
+    await boot(<Harness />, [A]); // shelf 10, file says 500 dispensed → 490 missing
+    await act(async () => { fireCollection('lots', [LOT]); });
+    await user.click(screen.getByRole('button', { name: 'process' }));
+    const btn = await screen.findByTestId('late-transfer');
+    expect(btn.textContent).toContain('ขาด 490');
+    expect(btn.textContent).toContain('substock มี 800');
+    await user.click(btn);
+    await waitFor(() => expect(screen.getByTestId('screen').textContent).toBe('transfer'));
+    expect(JSON.parse(screen.getByTestId('cart').textContent!)).toEqual({ a1: 490 });
+    expect(screen.getByTestId('confirm').textContent).toBe('a1');
+  });
+  it('is not offered when substock has nothing to give', async () => {
+    const user = userEvent.setup();
+    await boot(<Harness />, [A]); // boot() leaves substock empty
+    await user.click(screen.getByRole('button', { name: 'process' }));
+    await screen.findByTestId('count-shortcut');
+    expect(screen.queryByTestId('late-transfer')).toBeNull();
+  });
+});
