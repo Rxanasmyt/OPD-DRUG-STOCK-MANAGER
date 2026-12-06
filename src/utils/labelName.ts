@@ -262,7 +262,7 @@ function fixLabelTypos(s: string): string {
 function tidyLabel(s: string): string {
   if (/^.*\bMDI\b.*\sMDI$/i.test(s)) s = s.replace(/\s+MDI$/i, '');
   if (!/\d/.test(s)) s = s.replace(/\s+(?:mg|mcg|g|ml)\.?$/i, '');
-  return s.replace(/\s+\.$/, '').replace(/(?<=\bmcg|\bmg|\bml)\.$/i, '');
+  return s.replace(/\s+\.$/, '').replace(/\b(mcg|mg|ml)\.$/i, '$1'); // (no lookbehind: Safari < 16.4)
 }
 
 export function shortLabelName(raw: string): string {
