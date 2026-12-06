@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason } from '../store/selectors';
+import { effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
@@ -31,7 +31,7 @@ const MISS_REASON_BADGE: Record<'not_in_file' | 'ambiguous', { label: string; co
 };
 
 export default function ReconcileScreen() {
-  const { state, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, processHosxpFile, ignoreHosxpName, goCountFor, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
+  const { state, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, processHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
 
   // Real-world request: "เพื่อนำไปสู่การแก้ไขปัญหายาที่อาจจะยังมีปัญหาครับ"/"สามารถเชื่อมโยงปัญหานั่น
   // ไปแก้ปัญหาจริงได้" — a miss-reasons row used to just explain what's wrong with no way to act
@@ -597,8 +597,23 @@ export default function ReconcileScreen() {
                 )}
                 {!r.applied && r.med && r.qty - r.already > r.before && (
                   <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
-                    ⚠ ยอดหน้างานมีแค่ {nf(r.before)} {r.med.unit} แต่ไฟล์จ่าย {nf(r.qty - r.already)} — จะตัดได้เท่าที่มี (ตรวจนับ/เติมยา)
+                    ⚠ ยอดหน้างานมีแค่ {nf(r.before)} {r.med.unit} แต่ไฟล์จ่าย {nf(r.qty - r.already)} — จะตัดได้เท่าที่มี (ตรวจนับ/เติมยา — ถ้าเพิ่งหยิบจาก substock มาเติมแล้วลืมลงข้อมูล ให้บันทึกเติมย้อนหลังก่อนตัดยอด)
                     <button type="button" data-testid="count-shortcut" onClick={() => goCountFor(r.med!.id)} style={{ marginLeft: 8, border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36 }}>🔢 นับหน้างาน</button>
+                    {(() => {
+                      // The usual cause of "HOSxP paid out more than the shelf holds" is a refill taken from substock and never recorded (live data: 404 of
+                      // 2,595 deductions in 60 days, 107 drugs). Record it BEFORE committing the deduction and the shelf covers it — the stock card then shows the real
+                      // movement instead of a count correction. Pre-fills exactly the missing amount, rounded up to whole boxes, capped at what substock holds.
+                      const missing = r.qty - r.already - r.before;
+                      const inSub = usesSubstock(r.med!) ? sub(r.med!.id) : 0;
+                      if (missing <= 0 || inSub <= 0) return null;
+                      const pack = r.med!.packSize && r.med!.packSize > 1 ? r.med!.packSize : 1;
+                      const want = Math.min(inSub, Math.ceil(missing / pack) * pack);
+                      return (
+                        <button type="button" data-testid="late-transfer" onClick={() => startLateTransfer(r.med!.id, want)} style={{ marginLeft: 8, border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36 }}>
+                          📥 เพิ่งเติมจาก substock แต่ลืมลง? (ขาด {nf(missing)} · substock มี {nf(inSub)})
+                        </button>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
