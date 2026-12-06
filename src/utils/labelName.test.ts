@@ -115,7 +115,7 @@ describe('shortLabelName — noise-word/paren stripping (name+strength only)', (
     expect(shortLabelName('Clonazepam 2 mg 2 mg. เม็ด')).toBe('Clonazepam 2 mg');
     expect(shortLabelName('Depakine 200 mg 200 mg. เม็ด')).toBe('Depakine 200 mg');
     expect(shortLabelName('Utrogestan 100 mg 100 mg เม็ด')).toBe('Utrogestan 100 mg');
-    expect(shortLabelName('Clotrimazole VAGINAL 500 mg 500 mg เม็ด (VG)')).toBe('Clotrimazole VAGINAL 500 mg');
+    expect(shortLabelName('Clotrimazole VAGINAL 500 mg 500 mg เม็ด (VG)')).toBe('Clotrimazole 500 mg'); // route word dropped (3.346.4)
     // A non-adjacent repeat where the FIRST occurrence isn't a leading prefix (something real
     // sits before it) is a different case — see LEADING_DOSE_DUP below for the one that is.
   });
@@ -239,5 +239,37 @@ describe('generic name first: known brand names are dropped from the label', () 
   });
   it('never touches an unknown hyphenated name (no guessing which part is the generic)', () => {
     expect(shortLabelName('Foobarzine-Quuxistan Longname 25 mg')).toBe('Foobarzine-Quuxistan Longname 25 mg');
+  });
+});
+
+describe('shortLabelName — words that are not the drug name (live shelf-label review, 3.346.4)', () => {
+  const cases: [string, string][] = [
+    ['Acyclovir/Zocovin - PL 400 mg. เม็ด', 'Acyclovir 400 mg'],
+    ['Ciprofloxacin/CIPROCEP 500 mg. เม็ด', 'Ciprofloxacin 500 mg'],
+    ['Gabapentin - DUE 300 mg แค็บซูล', 'Gabapentin 300 mg'],
+    ['Azithromycin- DUE 250 mg เม็ด', 'Azithromycin 250 mg'],
+    ['TOLPERISONE - NED 50 mg. เม็ด', 'TOLPERISONE 50 mg'],
+    ['Clotrimazole Troche-อม 10 mg. เม็ด', 'Clotrimazole 10 mg'],
+    ['Hydroxyzine - ATARAX 10 mg. เม็ด', 'Hydroxyzine 10 mg'],
+    ['Lopinavir/Ritonavir - Kaletra (ยาโครงการ) 200+50 mg. เม็ด', 'Lopinavir/Ritonavir 200+50 mg'],
+    ['Lamivudine - 3TC (ยาโครงการ) 150 mg. เม็ด', 'Lamivudine 150 mg'],
+    ['DTG/3TC/TDF (TLD) ยาโครงการ 50/300/300 mg เม็ด', 'DTG/3TC/TDF 50/300/300 mg'], // 3TC inside a combination is a real part of the name
+    ['CONCON-SALICYLIC ACID+LACTIC ACID . ขวด (15 ml.)', 'SALICYLIC ACID+LACTIC ACID 15 ml'],
+    ['TRIAMCINOLONE ORAL PASTE - KENALOG 0.1 % ซอง (1 g.)', 'TRIAMCINOLONE ORAL PASTE 0.1 %'],
+    ['20 mg.ENALAPRIL 20 MG เม็ด', 'ENALAPRIL 20 MG'],
+    ['ALCOHOL 70% 70 % ขวด (60 ml.)', 'ALCOHOL 70%'],
+    ['ERIG-Rabies Immunoglobulin 400U/2ml 400 U/2ml vial (2 ml)', 'ERIG 400U/2ml'],
+    ['Perphenazine- PL 8 mg. เม็ด', 'Perphenazine 8 mg'],
+    ['Simethicone (Air-X) new 80 mg เม็ด', 'Simethicone 80 mg'],
+    ['simeTHICONE SUS. 40 mg/0.6 ml ขวด', 'simeTHICONE 40 mg/0.6 ml'],
+    ['Hyoscine syr (Buscopan) 5 mg./5ml. ขวด (30 ml.)', 'Hyoscine 5 mg./5ml'],
+    ['Chlorhexidine mouth wash 180 ml ขวด', 'Chlorhexidine 180 ml'],
+    ['ยาแคปซูลห้าราก 300 mg. แค็บซูล', 'ยาห้าราก 300 mg'],
+    ['VITAMIN B6 - PL 50 mg. เม็ด', 'VITAMIN B6 50 mg'], // a digit glued to the name stays glued
+    ['VITAMIN K1 - PL 1 mg. Amphule', 'VITAMIN K1 1 mg'],
+  ];
+  it.each(cases)('%s → %s', (raw, want) => expect(shortLabelName(raw)).toBe(want));
+  it('keeps a form word that is the only thing telling two same-strength items apart', () => {
+    expect(shortLabelName('ATArax-Hydroxyzine  SYR 10 mg. ขวด (60 ml.)')).toBe('Hydroxyzine SYR 10 mg');
   });
 });

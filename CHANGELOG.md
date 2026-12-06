@@ -7,6 +7,13 @@
 > และไม่มีเครื่องมือสำหรับสร้าง GitHub Release ในชุดเครื่องมือที่ใช้งานได้ จึงใช้ไฟล์นี้ + `VERSION`
 > เป็นแหล่งความจริงของเลขเวอร์ชันแทน จนกว่าจะแก้ข้อจำกัดนั้นได้
 
+## [3.346.4] - 2026-12-06
+
+### แก้: ชื่อบนฉลากมีคำที่ไม่ใช่ชื่อยาติดมา — ตัดออกแล้ว (ตรวจครบทุกตัวยาที่ใช้งานอยู่ 293 รายการ)
+- ผู้ใช้ชี้ตัวอย่างจากฉลากจริง: "Clotrimazole Troche-อม 10 mg", "Gabapentin DUE 300 mg", "Acyclovir/Zocovin 400 mg" — ตรวจชื่อบนฉลากของยาทุกตัว (และรายการยาตั้งต้น 585 แถว) แล้วตัดคำที่ไม่ใช่ชื่อยา **เปลี่ยน 32 รายการของที่ใช้งานอยู่** เช่น Acyclovir/Zocovin → **Acyclovir** · Ciprofloxacin/CIPROCEP → **Ciprofloxacin** · Hydroxyzine ATARAX → **Hydroxyzine** · Lopinavir/Ritonavir Kaletra → **Lopinavir/Ritonavir** · Lamivudine 3TC → **Lamivudine** · Zidovudine AZT → **Zidovudine** · Gabapentin DUE / Azithromycin DUE / TOLPERISONE NED → ตัดรหัสควบคุมบัญชียา · Clotrimazole Troche-อม / VAGINAL → **Clotrimazole** · CONCON-SALICYLIC ACID… → **SALICYLIC ACID…** · TRIAMCINOLONE ORAL PASTE KENALOG → ตัดชื่อการค้า · Simethicone new / Hyoscine syr / simeTHICONE SUS. → ตัดคำที่ซ้ำกับความแรง/รูปแบบ
+- **ความแรงที่พิมพ์ซ้ำคนละรูปแบบ**: "ALCOHOL 70% 70 %" → ALCOHOL 70% · "ERIG 400U/2ml 400 U/2ml" → ERIG 400U/2ml · "vitamin A 25,000 u vit A 25,000 u" → vitamin A 25,000 u · "20 mg.ENALAPRIL 20 MG" → ENALAPRIL 20 MG · เศษที่ค้าง ("MOM- MILK OF MAGNESIA 240 ml . ml", "Antivenin … . 1", "Perphenazine- 8 mg", "ยา ห้าราก") → สะอาด
+- **คงไว้โดยตั้งใจ**: คำที่ใช้แยกยาที่ความแรงเท่ากัน (เช่น Hydroxyzine SYR 10 mg เมื่อมีเม็ด 10 mg ด้วย, CHLORAMPHENICOL EAR/EYE) และตัวย่อคู่ชื่อเต็ม (CPZ-, PTU-, PZA-, HCTZ) · เทสต์ใหม่ 23 กรณี · อัปเดตคู่มือหัวข้อชื่อบนฉลาก · แสดงผลบนหน้าจอและพิมพ์เหมือนกัน (ใช้ฟังก์ชันเดียวกัน) · ไม่แก้ชื่อยาในรายการยา
+
 ## [3.346.3] - 2026-12-06
 
 ### ปรับ: ฉลากแถบชั้นวาง — ชื่อยาบรรทัดเดียว สูง 24pt (บีบตัวอักษรแคบ) แทนการขึ้นสองบรรทัด
