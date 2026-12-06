@@ -2,6 +2,7 @@ import { useApp } from '../store/AppContext';
 import { BottomSheet } from './BottomSheet';
 import { NumberStepper } from './NumberStepper';
 import { PackSizeBadge } from './Qty';
+import { StockSnapshot } from './StockSnapshot';
 import { nf } from '../utils/format';
 
 /**
@@ -27,6 +28,7 @@ export default function ScanConfirmSheet() {
     <BottomSheet open={!!med} onClose={onClose} title={med ? med.name : undefined}>
       {med && (
         <div style={{ paddingBottom: 4 }}>
+          <StockSnapshot med={med} mode="transfer" qty={state.cart[med.id] || 0} />
           {/* Bug fix (reported live): when substock is genuinely 0, the NumberStepper's +
               button is disabled (max=0) — but that was only explained by this line reading as
               ordinary muted helper text above it, easy to miss, so pressing + and having

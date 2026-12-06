@@ -9,6 +9,7 @@ import { MedDot } from './MedDot';
 import { WardBadge } from './WardBadge';
 import { PackSizeBadge } from './Qty';
 import { MedMiniCard } from './MedMiniCard';
+import { StockSnapshot } from './StockSnapshot';
 import { LabelPhotoScan } from './LabelPhotoScan';
 
 /**
@@ -40,6 +41,7 @@ export default function ReceiveConfirmSheet() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 9 }}>
             <MedDot code={recvMed.code} /> <WardBadge med={recvMed} size="md" />
           </div>
+          <StockSnapshot med={recvMed} mode="receive" qty={typed} />
           {!usesSubstock(recvMed) && (
             <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--amber-ink)', marginBottom: 9 }}>
               ไม่มี substock — รับเข้าแล้วขึ้นหน้างานทันที ไม่ต้องเติมอีกขั้น
