@@ -158,7 +158,7 @@ export function ReconcileDayDetail({ day, onFixMed }: { day: ReconcileMonthDay; 
                     <div key={med.id} style={{ border: '1px solid var(--border-soft)', borderRadius: 10, padding: '8px 10px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
                         <span style={{ fontSize: 13, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{med.name}</span>
-                        <Badge flexNone size={10.5} padding="2px 7px" color={r.color} bg={r.bg}>{r.badge}</Badge>
+                        <Badge flexNone size={11} padding="2px 7px" color={r.color} bg={r.bg}>{r.badge}</Badge>
                       </div>
                       {reason === 'not_in_file' || reason === 'unknown'
                         ? <MissDiagnosis med={med} fileNames={day.unmatchedNames} onFixMed={onFixMed} />

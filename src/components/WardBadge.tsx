@@ -28,7 +28,7 @@ export function WardBadge({ med, size = 'sm' }: { med: Med; size?: 'sm' | 'md' }
     <span
       style={{
         flex: 'none', fontWeight: 800, color: WARD_COLOR[w], background: WARD_BG[w],
-        fontSize: small ? 9.5 : 10.5, padding: small ? '1.5px 6px' : '2px 7px', borderRadius: 20, letterSpacing: '.02em',
+        fontSize: 11, padding: small ? '1px 6px' : '2px 7px', borderRadius: 20, letterSpacing: '.02em',
       }}
     >
       {WARD_SHORT[w]}

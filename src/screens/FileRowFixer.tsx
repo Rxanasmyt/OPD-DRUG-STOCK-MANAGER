@@ -61,10 +61,10 @@ export function FileRowFixer({ idx, fileText, qty, skipped, onSkip }: {
         <div key={med.id} style={{ borderTop: '1px solid var(--border-soft)', paddingTop: 6, marginTop: 6 }}>
           <div style={{ fontSize: 12, lineHeight: 1.5 }}><span className="muted">ในแอพ: </span><b>{med.name}</b> <span className="muted">(คล้าย {Math.round(diff.score * 100)}%)</span></div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
-            {diff.onlyInApp.length > 0 && <Badge flexNone size={10.5} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">แอพมีแต่: {diff.onlyInApp.join(', ')}</Badge>}
-            {diff.onlyInFile.length > 0 && <Badge flexNone size={10.5} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">ไฟล์มีแต่: {diff.onlyInFile.join(', ')}</Badge>}
-            {diff.numbers === 'differs' && <Badge flexNone size={10.5} padding="2px 7px" color="var(--red)" bg="var(--red-bg)">ความแรงต่าง: แอพ {diff.appNumbers.join('/')} · ไฟล์ {diff.fileNumbers.join('/')}</Badge>}
-            {diff.numbers === 'equal' && <Badge flexNone size={10.5} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">ความแรงตรงกัน</Badge>}
+            {diff.onlyInApp.length > 0 && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">แอพมีแต่: {diff.onlyInApp.join(', ')}</Badge>}
+            {diff.onlyInFile.length > 0 && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">ไฟล์มีแต่: {diff.onlyInFile.join(', ')}</Badge>}
+            {diff.numbers === 'differs' && <Badge flexNone size={11} padding="2px 7px" color="var(--red)" bg="var(--red-bg)">ความแรงต่าง: แอพ {diff.appNumbers.join('/')} · ไฟล์ {diff.fileNumbers.join('/')}</Badge>}
+            {diff.numbers === 'equal' && <Badge flexNone size={11} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">ความแรงตรงกัน</Badge>}
           </div>
           <button type="button" disabled={busy} onClick={() => void map(med, diff.safe)} className="btn-primary" style={{ marginTop: 5, minHeight: 40, padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600 }}>
             {diff.safe ? 'ใช่ — จับคู่ยานี้' : 'ตรวจแล้ว ใช่ยาตัวนี้ (ต้องยืนยันซ้ำ)'}{isAdmin ? ' และจำชื่อนี้ไว้' : ''}

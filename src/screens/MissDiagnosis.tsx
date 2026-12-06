@@ -59,7 +59,7 @@ export function MissDiagnosis({ med, fileNames, onFixMed }: {
 
   return (
     <div style={{ marginTop: 6 }} data-testid="miss-diagnosis" data-verdict={d.verdict}>
-      <Badge flexNone size={10.5} padding="2px 8px" color={ui.color} bg={ui.bg}>{ui.badge}</Badge>
+      <Badge flexNone size={11} padding="2px 8px" color={ui.color} bg={ui.bg}>{ui.badge}</Badge>
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.55, marginTop: 4 }}>
         {d.verdict === 'rename_candidate' && 'พบชื่อในไฟล์ที่ตรงกับชื่อยานี้ทุกคำ และความแรงตรงกัน — ถ้าเป็นยาตัวเดียวกัน ให้เพิ่มเป็นชื่อที่ HOSxP ใช้เรียก ครั้งต่อไประบบจะตัดยอดให้เอง (ยอดของวันที่ผ่านมาแล้วต้องปรับด้วยมือ):'}
         {d.verdict === 'needs_review' && 'พบชื่อในไฟล์ที่คล้ายยานี้ แต่ยืนยันไม่ได้ว่าเป็นยาตัวเดียวกัน (ชื่อบางส่วนต่างกัน/ไม่ระบุความแรงครบ/อาจเป็นยาผสม) — ระบบจึงไม่เสนอให้ผูกชื่ออัตโนมัติ เพื่อกันตัดยอดผิดตัว ให้เภสัชกรตรวจเทียบชื่อด้านล่าง ถ้ายืนยันว่าเป็นตัวเดียวกัน ค่อยเพิ่มชื่อในหน้าแก้ไขยา:'}
@@ -74,11 +74,11 @@ export function MissDiagnosis({ med, fileNames, onFixMed }: {
             <span className="muted">ชื่อในแอพ: </span>{med.name}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-            {c.onlyInApp.length > 0 && <Badge flexNone size={10.5} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">แอพมีแต่: {c.onlyInApp.join(', ')}</Badge>}
-            {c.onlyInFile.length > 0 && <Badge flexNone size={10.5} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">ไฟล์มีแต่: {c.onlyInFile.join(', ')}</Badge>}
-            {c.numbers === 'differs' && <Badge flexNone size={10.5} padding="2px 7px" color="var(--red)" bg="var(--red-bg)">ตัวเลขต่าง: แอพ {c.appNumbers.join('/')} · ไฟล์ {c.fileNumbers.join('/')}</Badge>}
-            {c.numbers === 'equal' && <Badge flexNone size={10.5} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">ความแรงตรงกัน</Badge>}
-            {c.numbers === 'unknown' && <Badge flexNone size={10.5} padding="2px 7px" color="var(--muted)" bg="var(--bg-subtle)">ไม่ระบุความแรงอีกฝั่ง</Badge>}
+            {c.onlyInApp.length > 0 && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">แอพมีแต่: {c.onlyInApp.join(', ')}</Badge>}
+            {c.onlyInFile.length > 0 && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">ไฟล์มีแต่: {c.onlyInFile.join(', ')}</Badge>}
+            {c.numbers === 'differs' && <Badge flexNone size={11} padding="2px 7px" color="var(--red)" bg="var(--red-bg)">ตัวเลขต่าง: แอพ {c.appNumbers.join('/')} · ไฟล์ {c.fileNumbers.join('/')}</Badge>}
+            {c.numbers === 'equal' && <Badge flexNone size={11} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">ความแรงตรงกัน</Badge>}
+            {c.numbers === 'unknown' && <Badge flexNone size={11} padding="2px 7px" color="var(--muted)" bg="var(--bg-subtle)">ไม่ระบุความแรงอีกฝั่ง</Badge>}
           </div>
           {c.safe && state.role !== 'admin' && (
             <div className="muted" style={{ marginTop: 6, fontSize: 11.5 }}>เพิ่มชื่อนี้ได้เฉพาะ Admin — แจ้ง Admin ให้เพิ่ม "{c.fileName}" เป็นชื่อ HOSxP ของยานี้</div>

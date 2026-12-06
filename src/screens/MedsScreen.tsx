@@ -318,7 +318,7 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
             <IncompleteQuickFix med={m} missing={missingFields(m)} />
           )}
         </div>
-        <Badge flexNone size={10.5} padding="4px 8px" color={m.active ? 'var(--green)' : 'var(--muted)'} bg={m.active ? 'var(--green-tint)' : 'var(--bg-subtle)'}>{m.active ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}</Badge>
+        <Badge flexNone size={11} padding="4px 8px" color={m.active ? 'var(--green)' : 'var(--muted)'} bg={m.active ? 'var(--green-tint)' : 'var(--bg-subtle)'}>{m.active ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}</Badge>
       </div>
       <div style={{ display: 'flex', gap: 7, marginBottom: 7 }}>
         <button
