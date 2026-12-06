@@ -22,7 +22,7 @@
 // "Captopril" — the period is then allowed to follow without re-anchoring on it, since "." is
 // already a non-word character and a second \b there behaves inconsistently across engines.
 const NOISE_WORDS_EN =
-  /\b(?:injection|inj|tablets?|tabs?|capsules?|caps?|cream|ointment|oint|syrup|suspension|susp|solution|sol|drops?|spray|patch|suppository|powder|gel|lotion|elixir|pl|vial|amphule|ampoules?|ampules?|amph?|tube|syringe|bag|bottle|sachet|inhaler|aerosol|cartridge|pen)\b\.?/gi;
+  /\b(?:injection|inj|tablets?|tabs?|capsules?|caps?|cream|ointment|oint|syrup|suspension|susp|solution|sol|drops?|spray|patch|suppository|powder|gel|lotion|elixir|pl|vial|amphule|ampoules?|ampules?|amph?|tube|syringe|bag|bottle|sachet|inhaler|aerosol|cartridge|pen|troche|vaginal|mouth\s*wash)\b\.?/gi;
 // Bug fix: this hospital's traditional-medicine/herbal formulary entries (ยาสมุนไพร — a real,
 // actively-carried part of it, not a demo/inactive edge case) carry a manufacturer brand
 // marker of their own, e.g. "ประสะจันทน์แดง ตราธนัทเฮิร์บ 500mg. แคปซูล" or, with no space at
@@ -38,7 +38,11 @@ const NOISE_WORDS_TH =
   /(?:เม็ด|แคปซูล|แค็บซูล|ยาฉีด|ฉีด|ครีม|ยาน้ำ|น้ำเชื่อม|ยาพ่น|ผง|เจล|ขี้ผึ้ง|ยาหยอด|ยาทา|ซอง|ขวด|หลอด|แผง|ชุด|กระปุก|หยด|ยาโครงการ|ยาสนับสนุน)/g;
 // Formulary admin notes that are not part of the drug's identity ("ยา refer back" = supplied via the referring hospital,
 // "เฉพาะราย"/"เตรียมเฉพาะราย" = case-by-case / compounded) and stray typing quotes copied from the source sheet.
-const ADMIN_NOTES = /(?:ยา\s*)?refer\s*back|(?:เตรียม)?เฉพาะราย|["“”]/gi;
+const ADMIN_NOTES = /(?:ยา\s*)?refer\s*back|(?:เตรียม)?เฉพาะราย|["“”]|\bnew\b/gi;
+// Hospital formulary-control codes typed into the name (DUE = drug use evaluation, NED = non-essential drug): not part of the drug. Case-sensitive so a real word is never hit.
+const FORMULARY_CODES = /\b(?:DUE|NED)\b/g;
+// "Clotrimazole Troche-อม": the Thai "อม" (hold in mouth) can't go in NOISE_WORDS_TH (it would also hit inside e.g. "หอม"), so it is removed together with its form word.
+const TROCHE_TH = /troche[-\s]*อม/gi;
 const TRAILING_PUNCT = /[.,;:\-–]+\s*$/;
 const LEADING_PUNCT = /^[.,;:\-–]+\s*/;
 
@@ -73,7 +77,7 @@ const DOSE_DUP = /(\d+(?:\.\d+)?\s*[a-zA-Zก-๙]+)\.?\s+\1\.?\b/gi;
 // stray double space in the leading dose ("40  mg PROPRANOLOL...") that isn't repeated verbatim
 // in the trailing "40 mg.", which a single combined capture+backreference would (and initially
 // did, when this was first written) fail to match.
-const LEADING_DOSE_DUP = /^(\d+(?:\.\d+)?)\s*([a-zA-Zก-๙]+)\.?\s+(?=.*\b\1\s*\2\.?\b)/i;
+const LEADING_DOSE_DUP = /^(\d+(?:\.\d+)?)\s*([a-zA-Zก-๙]+)(?:\.\s*|\s+)(?=.*\b\1\s*\2\.?\b)/i;
 
 /** ALL-CAPS Latin text (common in this formulary, e.g. "MAGNESIUM SULFATE") runs noticeably
  * wider per character than mixed case — weight the length estimate up when a name has no
@@ -112,13 +116,51 @@ export function titleSizeStep(title: string): number {
  * (parens deleted) and fallback (parens unwrapped) passes below — kept as one function so the
  * two passes can't drift apart on anything but how they treat parentheses. */
 function stripNoiseAndClean(s: string): string {
+  // "syr"/"sus." only when the strength is already per volume ("5 mg./5ml", "40 mg/0.6 ml") — then the form word repeats what the strength says. Without it
+  // (e.g. "Hydroxyzine SYR 10 mg" next to a 10 mg tablet) the form word is what tells the two apart, so it stays.
+  if (/\d\s*[a-zA-Zก-๙]+\.?\s*\/\s*[\d.]*\s*ml/i.test(s)) s = s.replace(/\b(?:syr|sus)\b\.?/gi, ' ');
+  s = s.replace(TROCHE_TH, ' ');
   s = s.replace(NOISE_WORDS_EN, ' ');
   s = s.replace(NOISE_WORDS_TH, ' ');
   s = s.replace(BRAND_MARKER_TH, ' ');
   s = s.replace(ADMIN_NOTES, ' ');
+  s = s.replace(FORMULARY_CODES, ' ');
   s = s.replace(/\s+-\s+/g, ' ');
+  s = s.replace(/(\S)-\s+(?=\d)/g, '$1 '); // "Perphenazine- 8 mg" (hyphen left behind once "PL"/"DUE" is removed)
+  s = s.replace(/\s\.(?=\s|$)/g, ' '); // a lone "." left where a unit word was ("240 ml . ml")
+  s = s.replace(/^ยา\s+(?=[ก-๙])/, 'ยา'); // "ยา ห้าราก" ← "ยาแคปซูลห้าราก" once แคปซูล is gone
+  s = s.replace(/\b([A-Za-z]{2,}|ml)\.?\s+\1\b\.?/gi, '$1'); // the same word twice in a row ("ml ml", "MDI MDI")
   s = s.replace(/\s{2,}/g, ' ').trim();
   s = s.replace(TRAILING_PUNCT, '').replace(LEADING_PUNCT, '').trim();
+  return dropRepeatedStrength(dropBrandWords(s));
+}
+
+/** Brand/trade names this formulary glues next to the generic name ("Acyclovir/Zocovin", "Ciprofloxacin/CIPROCEP", "Hydroxyzine ATARAX",
+ * "Lamivudine 3TC", "Lopinavir/Ritonavir Kaletra", "TRIAMCINOLONE ORAL PASTE KENALOG", "CONCON-SALICYLIC ACID"). Same safety rule as
+ * KNOWN_BRANDS above: only these exact words are ever removed, only from the name part (before the first digit), and never when nothing else
+ * would be left — so a generic name can't be lost. Display only. */
+const BRAND_WORDS = ['zocovin', 'ciprocep', 'atarax', 'kaletra', 'kenalog', 'concon', 'tetagam'];
+const BRAND_WORD_RE = new RegExp('(^|[\\s/\\-])(?:' + BRAND_WORDS.join('|') + ')(?=$|[\\s/\\-])', 'gi');
+function dropBrandWords(s: string): string {
+  const idx = s.search(/\d/);
+  const namePart = idx < 0 ? s : s.slice(0, idx);
+  const rest = idx < 0 ? '' : s.slice(idx);
+  const cleaned = namePart.replace(BRAND_WORD_RE, '$1');
+  if (cleaned === namePart) return s; // nothing on the brand list — leave the name exactly as it is
+  const name = cleaned.replace(/^[\s/\-]+|[\s/\-]+$/g, '').replace(/\s{2,}/g, ' ');
+  return /[A-Za-zก-๙]{3}/.test(name) ? (name + (/\s$/.test(namePart) && rest ? ' ' : '') + rest).trim() : s;
+}
+
+/** The strength typed twice in a different spelling ("400U/2ml 400 U/2ml", "70% 70 %"): drops the trailing copy when the last tokens, joined, equal the
+ * tokens just before them, ignoring spaces, case and dots — DOSE_DUP above only catches an identical "<number> <unit>" pair. */
+function dropRepeatedStrength(s: string): string {
+  const t = s.split(' ');
+  const norm = (a: string[]) => a.join('').toLowerCase().replace(/[.\s]/g, '');
+  for (let a = 1; a <= 3; a++) for (let b = 1; b <= 3; b++) {
+    if (t.length < a + b + 1) continue;
+    const tail = t.slice(t.length - a), before = t.slice(t.length - a - b, t.length - a);
+    if (norm(tail) === norm(before) && /\d/.test(norm(tail))) return t.slice(0, t.length - a).join(' ');
+  }
   return s;
 }
 
@@ -179,9 +221,27 @@ export function fitSingleLineFontSizePx(
   return Math.min(maxPx, Math.max(minPx, fitted));
 }
 
+/** One-off names where the master-data entry is too tangled for the general rules (brand + generic + container, a strength typed in two different ways,
+ * a stray count). Keyed by the exact master-data name (spaces collapsed, lower case); the value is what the shelf label prints. Only matches the exact
+ * spelling — rename the med and it falls back to the general rules, never to a wrong label. */
+const LABEL_OVERRIDES: Record<string, string> = {
+  'betadine 15 ml - povidone iodine 10 % ขวด (15 ml.)': 'Povidone Iodine 10 % 15 ml',
+  'antivenin malayan pit viper (งูกะปะ) . amp 1': 'Antivenin Malayan Pit Viper',
+  'vitamin a 25,000 u - vit a - pl 25,000 u. เม็ด': 'vitamin A 25,000 u',
+  'poly-oph 5 ml. ขวด ed (5 ml.)': 'POLY-OPH 5 ml',
+  'gg guaifenesin 100 mg. 1 ขวด ( 60 ml. )': 'Guaifenesin 100 mg',
+  'tetanus immunoglobulin(tig)-tetagam p - pl 250 iu./ml. amphule': 'tetanus Immunoglobulin 250 iu./ml',
+  'lamivudine - 3tc (ยาโครงการ) 150 mg. เม็ด': 'Lamivudine 150 mg',
+  'zidovudine - azt (ยาโครงการ) 100 mg. เม็ด': 'Zidovudine 100 mg',
+  'mom- milk of magnesia 240 ml . ml. ขวด': 'MILK OF MAGNESIA 240 ml',
+  'r den - ethinylestradiol+levonorgestrel 30+150 mcg. แผง': 'ETHINYLESTRADIOL+LEVONORGESTREL 30+150 mcg',
+};
+
 export function shortLabelName(raw: string): string {
   const trimmedRaw = raw.trim();
   if (!trimmedRaw) return trimmedRaw;
+  const override = LABEL_OVERRIDES[trimmedRaw.replace(/\s+/g, ' ').toLowerCase()];
+  if (override) return override;
   // Strip a leading dose that's also duplicated later in the string (see LEADING_DOSE_DUP's doc
   // comment) before anything else — has to run on the untouched raw string so its lookahead
   // still sees the later occurrence exactly as typed.
@@ -222,7 +282,7 @@ export function shortLabelName(raw: string): string {
 /** Brand names that this formulary glues onto the generic name with a hyphen ("HYDRALAZINE-Apresoline",
  * "levothyroxine-Elthroxin", "Terramycin-Oxytetracycline…"). Only these exact, known brands are ever dropped — a hyphenated
  * part that is not on the list is never guessed at, so the generic name can never be lost by mistake. */
-const KNOWN_BRANDS = new Set(['apresoline', 'elthroxin', 'lasix', 'lopid', 'fulcin', 'tanzaril', 'syntocinon', 'ventolin', 'exluton', 'atarax', 'plavix', 'proluton', 'terramycin']);
+const KNOWN_BRANDS = new Set(['apresoline', 'elthroxin', 'lasix', 'lopid', 'fulcin', 'tanzaril', 'syntocinon', 'ventolin', 'exluton', 'atarax', 'plavix', 'proluton', 'terramycin', 'zocovin', 'ciprocep', 'kaletra']);
 
 /** Drop a known brand part so the generic name leads: "HYDRALAZINE-Apresoline 25 mg" → "HYDRALAZINE 25 mg". */
 export function stripKnownBrand(title: string): string {
