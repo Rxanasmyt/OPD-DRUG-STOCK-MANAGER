@@ -65,6 +65,17 @@ export function Qty({ value, unit, tone, size = 13 }: { value: number; unit?: st
   );
 }
 
+/** "3 กล่อง + 40 เม็ด" / "40 เม็ด (ไม่ครบ 1 กล่อง — กล่องละ 100)" — an amount in the boxes it is physically picked in; null for a med with no box size. Exact split, never rounded. */
+export function boxBreakdown(amount: number, packSize: number | undefined, unit?: string): string | null {
+  if (!packSize || packSize <= 1 || amount <= 0) return null;
+  const boxes = Math.floor(amount / packSize);
+  const rem = amount % packSize;
+  const u = unit || '';
+  return boxes > 0
+    ? nf(boxes) + ' กล่อง' + (rem > 0 ? ' + ' + nf(rem) + ' ' + u : '')
+    : nf(rem) + ' ' + u + ' (ไม่ครบ 1 กล่อง — กล่องละ ' + nf(packSize) + ')';
+}
+
 /**
  * The "ต้องเพิ่มเท่าไร" pill — only renders when there's actually a deficit (amount > 0), so
  * a fully-stocked row just doesn't show one rather than showing "+0". Red/amber by how
@@ -81,14 +92,7 @@ export function DeficitBadge({ amount, unit, urgent, packSize }: { amount: numbe
   // whoever's actually filling the shelf, every single time. Exact split, never rounded away —
   // same reasoning as printTodayReplenishList's own "Bug fix" comment on this class of gap — the
   // deficit itself isn't guaranteed to land on a clean multiple of packSize.
-  const boxNote = packSize && packSize > 1 ? (() => {
-    const boxes = Math.floor(amount / packSize);
-    const rem = amount % packSize;
-    const u = unit || '';
-    return boxes > 0
-      ? nf(boxes) + ' กล่อง' + (rem > 0 ? ' + ' + nf(rem) + ' ' + u : '')
-      : nf(rem) + ' ' + u + ' (ไม่ครบ 1 กล่อง — กล่องละ ' + nf(packSize) + ')';
-  })() : null;
+  const boxNote = boxBreakdown(amount, packSize, unit);
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, background: bg, color: tone, fontWeight: 800, fontSize: 11, padding: '2.5px 8px', borderRadius: 20, whiteSpace: 'nowrap' }}>
       ▲ ต้องเติม {nf(amount)}{unit ? ' ' + unit : ''}{boxNote ? ' (' + boxNote + ')' : ''}
