@@ -219,7 +219,7 @@ export default function ReceiveScreen() {
               return (
               <div key={r.id} className="row-interactive" {...rowToCard(asMedId(r.medId))} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                  <span style={{ fontSize: 13.5, fontWeight: 600, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7 }}>{r.name} {rMed && <WardBadge med={rMed} />}</span>
+                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7 }}>{r.name} {rMed && <WardBadge med={rMed} />}</span>
                   <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--green)', flex: 'none' }}>{nf(r.qty)} {r.unit}</span>
                 </div>
                 <div className="muted" style={{ fontSize: 11.5, marginTop: 3, lineHeight: 1.45 }}>
@@ -290,7 +290,7 @@ export default function ReceiveScreen() {
                 key={m.id}
                 onClick={() => pickRecvMed(m.id)}
                 className="chip press-spring"
-                style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', flex: 'none' }}
+                style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', flex: 'none', fontSize: 14 }}
                 title={'เลือก ' + m.name}
               >
                 {m.name}
@@ -310,7 +310,7 @@ export default function ReceiveScreen() {
                   {/* Bug fix (real-device report, mobile overlap): no flexWrap — a long drug
                       name could overflow sideways past this column's width and land UNDER the
                       📋 button painted next to it. flexWrap drops it to a new line instead. */}
-                  <span style={{ fontSize: 13.5, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                     <MedDot code={m.code} /> {m.name} <WardBadge med={m} />
                     {/* Real-world request: รหัสยาที่คลังยาใหญ่ใช้จริง (ดู Med.whCode's own doc
                         comment, types.ts) — ต้องเห็นตรงนี้ตอนกำลังจะรับยาจากคลัง เพื่อตรวจกับใบ

@@ -613,7 +613,7 @@ export default function ReconcileScreen() {
                 {(showAllMiss ? missView.worth : missView.worth.slice(0, 30)).map(({ med, reason }) => (
                   <div key={med.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-soft)', borderRadius: 9, padding: '8px 10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{med.name}</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{med.name}</span>
                       {reason.kind === 'zero_qty' && <Badge flexNone size={11} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">ปกติ</Badge>}
                       {reason.kind === 'not_in_file' && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">ไม่พบในไฟล์</Badge>}
                       {reason.kind === 'ambiguous' && <Badge flexNone size={11} padding="2px 7px" color="var(--red)" bg="var(--red-bg)">ต้องตรวจสอบ</Badge>}
@@ -867,7 +867,7 @@ export default function ReconcileScreen() {
           <div className="card stagger" style={{ overflow: 'hidden' }}>
             {notDeductedLatestDay.missing.map((m) => (
               <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 13px', borderBottom: '1px solid var(--border-soft)' }}>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 1.3 }}>{m.name}</span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.3 }}>{m.name}</span>
                 <span className="muted" style={{ flex: 'none', fontSize: 11 }}>ปกติ {nf(m.used30)} {m.unit}/30 วัน</span>
               </div>
             ))}

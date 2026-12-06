@@ -52,7 +52,7 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
           {held.map((m) => (
             <div key={m.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(163,43,34,.15)' }}>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>{m.name}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>{m.name}</div>
                 <div style={{ fontSize: 11, color: 'var(--red)', lineHeight: 1.5 }}>
                   {holdLine(m)}
                 </div>

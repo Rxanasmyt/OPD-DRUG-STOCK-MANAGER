@@ -334,7 +334,7 @@ export default function TransferScreen() {
                             width), the whole line just overflowed sideways past the column edge
                             instead of wrapping, visually landing UNDER the qty stepper painted
                             next to it. flexWrap lets it drop onto a second line instead. */}
-                        <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                           <MedDot code={m.code} />
                           {/* Real-world request: "รายการที่ต้องเติมหน้างานอยากให้มีชั้นวางโชว์ด้วยครับ
                               เพื่อหาตำแหน่งของยาได้อย่างถูกต้อง" — this list already sorts by shelf
