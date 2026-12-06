@@ -232,13 +232,44 @@ const LABEL_OVERRIDES: Record<string, string> = {
   'poly-oph 5 ml. ขวด ed (5 ml.)': 'POLY-OPH 5 ml',
   'gg guaifenesin 100 mg. 1 ขวด ( 60 ml. )': 'Guaifenesin 100 mg',
   'tetanus immunoglobulin(tig)-tetagam p - pl 250 iu./ml. amphule': 'tetanus Immunoglobulin 250 iu./ml',
+  'anoro ellipta inhaler 62.5+25 30 dose/กล่อง': 'Anoro ellipta 62.5+25',
   'lamivudine - 3tc (ยาโครงการ) 150 mg. เม็ด': 'Lamivudine 150 mg',
   'zidovudine - azt (ยาโครงการ) 100 mg. เม็ด': 'Zidovudine 100 mg',
   'mom- milk of magnesia 240 ml . ml. ขวด': 'MILK OF MAGNESIA 240 ml',
   'r den - ethinylestradiol+levonorgestrel 30+150 mcg. แผง': 'ETHINYLESTRADIOL+LEVONORGESTREL 30+150 mcg',
 };
 
+/** Misspellings that sit in the master data (and must stay there: HOSxP matching uses those names) but should not be printed on a shelf. Whole-word,
+ * case-preserving (ALL-CAPS stays ALL-CAPS, "Capitalised" stays capitalised). Display only. */
+const LABEL_TYPOS: [RegExp, string][] = [
+  [/\bceftriazone\b/gi, 'ceftriaxone'],
+  [/\bethambutal\b/gi, 'ethambutol'],
+  [/\bguafenesin\b/gi, 'guaifenesin'],
+  [/\bnorethisteron\b/gi, 'norethisterone'],
+  [/\bclopidogel\b/gi, 'clopidogrel'],
+  [/\bdos\b/g, 'dose'], // "50/250 mcg./dos" (Seretide accuhaler)
+  [/\bwhitfield s\b/gi, "whitfield's"],
+];
+function fixLabelTypos(s: string): string {
+  for (const [re, good] of LABEL_TYPOS) {
+    s = s.replace(re, (m) => (m === m.toUpperCase() && m.length > 1 ? good.toUpperCase() : m[0] === m[0].toUpperCase() ? good[0].toUpperCase() + good.slice(1) : good));
+  }
+  return s;
+}
+
+/** Last-mile tidy of a finished label: a device word repeated at the end ("Salbutamol MDI 100 mcg./dose MDI"), and a unit with no number left in front of it
+ * ("vitamin B complex mg" — the master data never had a strength, so the lonely "mg" says nothing). */
+function tidyLabel(s: string): string {
+  if (/^.*\bMDI\b.*\sMDI$/i.test(s)) s = s.replace(/\s+MDI$/i, '');
+  if (!/\d/.test(s)) s = s.replace(/\s+(?:mg|mcg|g|ml)\.?$/i, '');
+  return s.replace(/\s+\.$/, '').replace(/(?<=\bmcg|\bmg|\bml)\.$/i, '');
+}
+
 export function shortLabelName(raw: string): string {
+  return tidyLabel(fixLabelTypos(shortLabelNameCore(raw)));
+}
+
+function shortLabelNameCore(raw: string): string {
   const trimmedRaw = raw.trim();
   if (!trimmedRaw) return trimmedRaw;
   const override = LABEL_OVERRIDES[trimmedRaw.replace(/\s+/g, ' ').toLowerCase()];
