@@ -312,7 +312,7 @@ export default function CountScreen() {
                       column's own width (flex items default to min-width:auto, so they won't
                       shrink below their content's natural width) and land UNDER the
                       กล่อง/เศษ/− +/+ fields painted next to it. flexWrap drops it to a new line. */}
-                  <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     {/* Shown regardless of sort — useful context any time, essential while
                         walking shelf order (sort === 'bin') to confirm you're at the right spot. */}
                     {binOf(m) && <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binOf(m)}</span>}

@@ -1,4 +1,5 @@
 :root {
+  --fs-med-name: 15.5px; /* drug name in every pick/list row — the thing read at a glance; one place to tune */
   --header-pad-x: 16px;
   --header-gap: 10px;
   --bg-page: #e7e6e0;
