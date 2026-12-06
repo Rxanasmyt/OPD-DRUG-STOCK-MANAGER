@@ -64,30 +64,31 @@ function AutoFitText({ text, maxPx, minPx, color, style }: { text: string; maxPx
  * puts it at the end of the string — exactly the one thing a shelf label must never lose).
  * Mirrors print.ts's `.strip .title`/`.tname`/`.tdose` markup so this preview matches what
  * actually prints. */
-function AutoFitTitle({ text, color, hasTag }: { text: string; color: string; hasTag: boolean }) {
+function AutoFitTitle({ text, color }: { text: string; color: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [plan, setPlan] = useState<{ lines: 1 | 2; px: number }>({ lines: 1, px: TITLE_MAX_PX });
+  const [plan, setPlan] = useState<{ px: number; scaleX: number }>({ px: TITLE_MAX_PX, scaleX: 1 });
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const fit = () => {
       const width = el.clientWidth;
-      if (width > 0) setPlan(planStripTitle(text, width, TITLE_MAX_PX, TITLE_MIN_PX, hasTag));
+      if (width > 0) setPlan(planStripTitle(text, width, TITLE_MAX_PX, TITLE_MIN_PX));
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text, hasTag]);
+  }, [text]);
 
   const { name, dose } = splitTitleForDisplay(text);
-  // Mirrors print.ts's .strip .title/.tname/.tdose (+ .title.two for long names: name over strength, same size on both lines — see planStripTitle).
-  const two = plan.lines === 2;
+  // Mirrors print.ts's .strip .title/.tin/.tname/.tdose: one line, full height, squeezed horizontally (scaleX) as far as planStripTitle allows.
   return (
-    <div ref={ref} style={{ fontSize: plan.px, fontWeight: 800, lineHeight: two ? 1.08 : 1.2, color, display: 'flex', flexDirection: two ? 'column' : 'row', alignItems: two ? 'center' : 'baseline', justifyContent: 'center', minWidth: 0 }}>
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>{name}</span>
-      {dose && <span style={{ flex: 'none', whiteSpace: 'nowrap', marginLeft: two ? 0 : 3, color: '#245a59' }}>{dose}</span>}
+    <div ref={ref} style={{ fontSize: plan.px, fontWeight: 800, lineHeight: 1.2, color, display: 'flex', justifyContent: 'center', whiteSpace: 'nowrap', overflow: 'hidden', minWidth: 0 }}>
+      <span style={{ flex: 'none', display: 'inline-flex', alignItems: 'baseline', transformOrigin: '50% 50%', transform: plan.scaleX < 1 ? `scaleX(${plan.scaleX})` : undefined }}>
+        <span>{name}</span>
+        {dose && <span style={{ flex: 'none', marginLeft: 3, color: '#245a59' }}>{dose}</span>}
+      </span>
     </div>
   );
 }
@@ -395,7 +396,7 @@ export default function LabelsScreen() {
                   within, and its clientWidth-based font measurement wasn't matching the real
                   print box width either. */}
               <div style={{ flex: 1, minWidth: 0, padding: '4px 10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', borderLeft: '1px solid #e5e5e0' }}>
-                <AutoFitTitle text={r.title} color="#14231a" hasTag={!!r.tag} />
+                <AutoFitTitle text={r.title} color="#14231a" />
                 {r.tag && <div style={{ fontSize: 13, color: r.tagColor, fontWeight: 800, marginTop: 2, textAlign: 'center' }}>{r.tag}</div>}
               </div>
             </div>

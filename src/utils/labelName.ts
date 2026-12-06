@@ -302,27 +302,24 @@ export function splitTitleForDisplay(title: string): { name: string; dose: strin
   return { name: title.slice(0, idx).trim(), dose: title.slice(idx).trim() };
 }
 
-/** A strip title that has to shrink below this fraction of the maximum size on ONE line is laid out on TWO lines instead (name over strength). */
-export const TWO_LINE_BELOW = 0.72;
-/** Size ceiling of the two-line layout as a fraction of the one-line maximum — lower when the strip also carries a HIGH ALERT/fridge tag line. */
-export const TWO_LINE_MAX = 0.79;
-export const TWO_LINE_MAX_WITH_TAG = 0.625;
+/** Narrowest a strip title may be squeezed horizontally (80 %) before its height starts to shrink instead. */
+export const MIN_CONDENSE = 0.8;
 
 /**
- * Real request: "ทำให้ฟ้อนใหญ่กว่านี้ได้หรือไม่" — long names (e.g. "Clotrimazole Troche-อม 10 mg", "ISOSORBIDE dinitrate 5 mg") had to shrink to
- * ~14pt to fit one 64 mm line, while the 20 mm strip has plenty of height. Names that would print below TWO_LINE_BELOW × max on one line are
- * now split at the dose (name on line 1, strength on line 2 — same split splitTitleForDisplay() already makes) and both lines share one, larger
- * font. Short names stay on one line at the (raised) maximum, so the sheet is still mostly uniform. `fit` is injectable for tests.
+ * Shelf-strip title sizing. Real request: "อยากได้บรรทัดเดียว โดยที่ฟอนต์ใหญ่ ขนาด 24pt". Measured on the 447 real names (Sarabun ExtraBold, 64 mm of
+ * title width) only ~6 % fit one line at 24 pt, so the title is laid out on ONE line at the largest height that works:
+ *   1. natural width ≤ box  → full size (`maxPx`), no squeeze;
+ *   2. up to 1 / MIN_CONDENSE (1.25×) too wide → keep the full height and squeeze the letters horizontally (scaleX) to fit;
+ *   3. wider still → squeeze to MIN_CONDENSE and shrink the height for the rest (never below `minPx`).
+ * `fit` is injectable for tests; the print popup repeats this arithmetic with the real font's measured width (see print.ts).
  */
 export function planStripTitle(
-  text: string, widthPx: number, maxPx: number, minPx: number, hasTag: boolean,
+  text: string, widthPx: number, maxPx: number, minPx: number,
   fit: typeof fitSingleLineFontSizePx = fitSingleLineFontSizePx,
-): { lines: 1 | 2; px: number } {
-  const single = fit(text, widthPx, maxPx, minPx);
-  if (single >= maxPx * TWO_LINE_BELOW) return { lines: 1, px: single };
-  const { name, dose } = splitTitleForDisplay(text);
-  if (!name || !dose) return { lines: 1, px: single };
-  const cap = maxPx * (hasTag ? TWO_LINE_MAX_WITH_TAG : TWO_LINE_MAX);
-  const px = Math.min(fit(name, widthPx, cap, minPx), fit(dose, widthPx, cap, minPx));
-  return px > single * 1.12 ? { lines: 2, px } : { lines: 1, px: single };
+): { px: number; scaleX: number } {
+  const fitted = fit(text, widthPx, maxPx, minPx);
+  const r = fitted > 0 ? maxPx / fitted : 1; // natural width at maxPx ÷ box width (≥ 1 when it does not fit; fit() floors at minPx)
+  if (r <= 1) return { px: maxPx, scaleX: 1 };
+  if (r <= 1 / MIN_CONDENSE) return { px: maxPx, scaleX: 1 / r };
+  return { px: Math.max(minPx, maxPx / (r * MIN_CONDENSE)), scaleX: MIN_CONDENSE };
 }

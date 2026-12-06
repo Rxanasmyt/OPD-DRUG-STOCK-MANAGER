@@ -1,5 +1,5 @@
 import { qrSvgMarkup } from './qr';
-import { fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle } from './labelName';
+import { fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle, MIN_CONDENSE } from './labelName';
 import { fiscalYear, thDateLong } from './format';
 import { HOSPITAL_CREST_DATA_URI } from './crestImage';
 import { boxBreakdownLabel } from '../store/selectors';
@@ -60,10 +60,10 @@ const MM_TO_PX = 96 / 25.4;
 // title text itself: 100 − 12.3 − 17.6 − 5.6 − 0.25 = 64.25mm (unchanged from before .bin grew
 // 0.5mm — that 0.5mm came out of .qrwrap's own margin, not the title's share). Recompute this
 // if any of those widths change.
-const STRIP_TITLE_MAX_WIDTH_PX = 64.25 * MM_TO_PX;
-function titleFontSizePt(title: string, hasTag = false): { lines: 1 | 2; pt: number } {
-  const plan = planStripTitle(title, STRIP_TITLE_MAX_WIDTH_PX, MAX_TITLE_PT * PT_TO_PX, MIN_TITLE_PT * PT_TO_PX, hasTag);
-  return { lines: plan.lines, pt: plan.px / PT_TO_PX };
+const STRIP_TITLE_MAX_WIDTH_PX = 67.65 * MM_TO_PX; // 100 − 12.3 (.bin) − 15.8 (.qrwrap: 14 mm QR + 1.8 mm margins) − 4 (.meta padding 2 × 2 mm) − 0.25 (border)
+function titleFontSizePt(title: string): { pt: number; scaleX: number } {
+  const plan = planStripTitle(title, STRIP_TITLE_MAX_WIDTH_PX, MAX_TITLE_PT * PT_TO_PX, MIN_TITLE_PT * PT_TO_PX);
+  return { pt: plan.px / PT_TO_PX, scaleX: plan.scaleX };
 }
 
 // Bug fix: the bin/shelf code (e.g. "J4") sat at a fixed 12.5pt regardless of length — fine for
@@ -148,8 +148,8 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
               // ellipsis-truncate from the end, and the dose is always what's there).
               const { name, dose } = splitTitleForDisplay(l.title);
               const doseHtml = dose ? `<span class="tdose">${escapeHtml(dose)}</span>` : '';
-              const fit = titleFontSizePt(l.title, !!l.tag);
-              return `<div class="title${fit.lines === 2 ? ' two' : ''}" style="font-size:${fit.pt}pt"><span class="tname">${escapeHtml(name)}</span>${doseHtml}</div>`;
+              const fit = titleFontSizePt(l.title);
+              return `<div class="title" style="font-size:${fit.pt}pt"><span class="tin" style="${fit.scaleX < 1 ? `transform:scaleX(${fit.scaleX})` : ''}"><span class="tname">${escapeHtml(name)}</span>${doseHtml}</span></div>`;
             })()}
             ${l.tag ? `<div class="tag">${escapeHtml(l.tag)}</div>` : ''}
           </div>
@@ -223,10 +223,10 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
      (well above what a modern phone camera needs even in ordinary shelf lighting) — to make
      real room for the med code line underneath it, which used to sit on the title row instead.
      Right margin trimmed 1.4mm → 0.9mm to give .strip .bin the extra 0.5mm above. */
-  .strip .qrwrap { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 1mm 0.9mm 1mm 1.7mm; }
-  .strip .qrwrap .qr { width: 15mm; height: 15mm; }
+  .strip .qrwrap { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 1mm 0.6mm 1mm 1.2mm; }
+  .strip .qrwrap .qr { width: 14mm; height: 14mm; }
   .strip .medcode { font-size: 5.5pt; color: #666; font-weight: 600; letter-spacing: .03em; margin-top: .6mm; }
-  .strip .meta { flex: 1; min-width: 0; padding: 0 2.8mm; display: flex; flex-direction: column; justify-content: center; overflow: hidden; border-left: 0.25mm solid #e5e5e0; }
+  .strip .meta { flex: 1; min-width: 0; padding: 0 2mm; display: flex; flex-direction: column; justify-content: center; overflow: hidden; border-left: 0.25mm solid #e5e5e0; }
 
   .qr svg { width: 100%; height: 100%; }
   .title { font-size: 8pt; font-weight: 700; line-height: 1.2; margin-top: .5mm; }
@@ -249,22 +249,15 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
      flush left before; flex-shrink stays on (still the one span allowed to ellipsis, per the
      safety fix below), and the row itself is still full-width via .meta's column-stretch, so the
      ellipsis-triggering width constraint is unchanged for a name too dense to fit. */
+  /* One line, always (user chose "บรรทัดเดียว + บีบตัวอักษรแคบ"): .tin is the squeezable inline box (transform: scaleX set per label, refined in the
+     print popup with the real font's width — see the script at the bottom), centred in the fixed-width .title. */
   .strip .title {
-    font-size: 17pt; font-weight: 800; margin-top: 0; line-height: 1.15; color: #14231a;
-    display: flex; align-items: baseline; justify-content: center; min-width: 0;
+    font-size: 24pt; font-weight: 800; margin-top: 0; line-height: 1.15; color: #14231a;
+    display: flex; justify-content: center; white-space: nowrap; overflow: hidden; min-width: 0;
   }
-  .strip .title .tname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
-  /* Dose now gets its own bold teal (matches this file's existing #245a59 accent — see
-     .metabox .k) instead of the name's near-black, so the two read as two distinct label
-     components ("what" vs "how much") instead of one continuous phrase. margin-left widened
-     .35mm -> .8mm for a clearer gap — kept modest (not a bordered divider box) since this extra
-     chrome isn't counted by fitSingleLineFontSizePx's width measurement (it only measures the
-     text itself): titleFontSizePt()'s 97%-of-box fit already leaves ~1.9mm of slack for exactly
-     this kind of unaccounted decoration, and .8mm safely fits inside that with real margin to
-     spare, where a bordered box would have eaten most of it. */
-  /* Two-line layout (long names): name over strength, both lines the same size. */
-  .strip .title.two { flex-direction: column; align-items: center; justify-content: center; line-height: 1.08; }
-  .strip .title.two .tdose { margin-left: 0; }
+  /* flex (not text-align) centring: an over-wide .tin overflows equally on both sides, so scaleX around its own centre lands it back in the middle */
+  .strip .title .tin { flex: none; display: inline-flex; align-items: baseline; transform-origin: 50% 50%; }
+  .strip .title .tname { white-space: nowrap; }
   .strip .title .tdose { flex: none; white-space: nowrap; margin-left: .8mm; color: #245a59; }
   .tag { font-size: 6pt; font-weight: 700; color: #b3261e; margin-top: .5mm; }
   /* Bumped from 8.5pt now that the row it used to share the strip with (med code + ward badge)
@@ -279,7 +272,22 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
 </style></head>
 <body>
   <div class="sheet">${items}</div>
-  <script>window.onload = function () {
+  <script>
+  // Re-fit every strip title with the real (Sarabun) glyph widths: the app's canvas estimate uses whatever font the phone has, which is narrower or
+  // wider than the printed one. Same rule as planStripTitle(): full height, squeeze horizontally down to 80 %, then shrink the height.
+  function fitTitles() {
+    var MAX = ${MAX_TITLE_PT}, MIN = ${MIN_TITLE_PT}, MIN_S = ${MIN_CONDENSE};
+    document.querySelectorAll('.strip .title').forEach(function (t) {
+      var inner = t.firstElementChild; if (!inner) return;
+      t.style.fontSize = MAX + 'pt'; inner.style.transform = 'none';
+      var avail = t.clientWidth * 0.97, nat = inner.getBoundingClientRect().width;
+      if (!avail || !nat) return;
+      var r = nat / avail, s = 1, f = MAX;
+      if (r > 1) { if (r <= 1 / MIN_S) s = 1 / r; else { s = MIN_S; f = Math.max(MIN, MAX / (r * MIN_S)); } }
+      t.style.fontSize = f + 'pt'; inner.style.transform = s < 1 ? 'scaleX(' + s + ')' : 'none';
+    });
+  }
+  window.onload = function () {
     // Bug fix (print timing): window.onload fires once the Google Fonts stylesheet LINK has
     // loaded and the CSSOM is built — it does NOT wait for the @font-face glyph files (Sarabun
     // woff2) referenced inside that stylesheet to actually finish downloading, since font
@@ -291,7 +299,7 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
     // actually used on the page has finished loading; raced against a short timeout in case a
     // browser's Font Loading API support is flaky, so a real failure still prints rather than
     // hanging forever.
-    var go = function () { window.print(); };
+    var go = function () { fitTitles(); window.print(); };
     if (window.document && document.fonts && document.fonts.ready) {
       Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go);
     } else { go(); }
