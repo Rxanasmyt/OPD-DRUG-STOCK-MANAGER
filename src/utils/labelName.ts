@@ -22,7 +22,7 @@
 // "Captopril" — the period is then allowed to follow without re-anchoring on it, since "." is
 // already a non-word character and a second \b there behaves inconsistently across engines.
 const NOISE_WORDS_EN =
-  /\b(?:injection|inj|tablets?|tabs?|capsules?|caps?|cream|ointment|oint|syrup|suspension|susp|solution|sol|drops?|spray|patch|suppository|powder|gel|lotion|elixir|pl|vial|amphule|ampoules?|ampules?|amph?|tube|syringe|bag|bottle|sachet|inhaler|aerosol|cartridge|pen|troche|vaginal|mouth\s*wash)\b\.?/gi;
+  /\b(?:injection|inj|tablets?|tabs?|capsules?|caps?|cream|ointment|oint|syrup|suspension|susp|solution|sol|drops?|spray|patch|suppository|powder|gel|lotion|elixir|pl|vial|amphule|ampoules?|ampules?|amph?|tube|syringe|bag|bottle|sachet|inhaler|aerosol|cartridge|pen|mouth\s*wash)\b\.?/gi;
 // Bug fix: this hospital's traditional-medicine/herbal formulary entries (ยาสมุนไพร — a real,
 // actively-carried part of it, not a demo/inactive edge case) carry a manufacturer brand
 // marker of their own, e.g. "ประสะจันทน์แดง ตราธนัทเฮิร์บ 500mg. แคปซูล" or, with no space at
@@ -41,8 +41,9 @@ const NOISE_WORDS_TH =
 const ADMIN_NOTES = /(?:ยา\s*)?refer\s*back|(?:เตรียม)?เฉพาะราย|["“”]|\bnew\b/gi;
 // Hospital formulary-control codes typed into the name (DUE = drug use evaluation, NED = non-essential drug): not part of the drug. Case-sensitive so a real word is never hit.
 const FORMULARY_CODES = /\b(?:DUE|NED)\b/g;
-// "Clotrimazole Troche-อม": the Thai "อม" (hold in mouth) can't go in NOISE_WORDS_TH (it would also hit inside e.g. "หอม"), so it is removed together with its form word.
-const TROCHE_TH = /troche[-\s]*อม/gi;
+// "Clotrimazole Troche-อม": "Troche" is kept — it is the form that tells this lozenge apart from the cream / vaginal tablet — but the Thai "อม" ("hold in the
+// mouth") only repeats it. It can't go in NOISE_WORDS_TH (that would also hit inside e.g. "หอม"), so it is removed together with the word it follows.
+const TROCHE_TH = /(troche)[-\s]*อม/gi;
 const TRAILING_PUNCT = /[.,;:\-–]+\s*$/;
 const LEADING_PUNCT = /^[.,;:\-–]+\s*/;
 
@@ -119,7 +120,7 @@ function stripNoiseAndClean(s: string): string {
   // "syr"/"sus." only when the strength is already per volume ("5 mg./5ml", "40 mg/0.6 ml") — then the form word repeats what the strength says. Without it
   // (e.g. "Hydroxyzine SYR 10 mg" next to a 10 mg tablet) the form word is what tells the two apart, so it stays.
   if (/\d\s*[a-zA-Zก-๙]+\.?\s*\/\s*[\d.]*\s*ml/i.test(s)) s = s.replace(/\b(?:syr|sus)\b\.?/gi, ' ');
-  s = s.replace(TROCHE_TH, ' ');
+  s = s.replace(TROCHE_TH, '$1');
   s = s.replace(NOISE_WORDS_EN, ' ');
   s = s.replace(NOISE_WORDS_TH, ' ');
   s = s.replace(BRAND_MARKER_TH, ' ');
