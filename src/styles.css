@@ -668,6 +668,12 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
 .scroll-fade-x {
   mask-image: linear-gradient(to right, transparent 0, black 20px, black calc(100% - 28px), transparent 100%);
   -webkit-mask-image: linear-gradient(to right, transparent 0, black 20px, black calc(100% - 28px), transparent 100%);
+  /* Live-app finding: the 20px left fade sat on top of the FIRST item at rest, so the "เรียง:" label and the first chip of each row were
+     half-faded before anyone scrolled. The row now carries its own 20px of left padding (cancelled by an equal negative margin, so the layout
+     does not move): at rest the first item starts past the fade; once scrolled, items slide under it as before. */
+  padding-left: 20px;
+  margin-left: -20px;
+  scroll-padding-left: 20px;
 }
 
 .skeleton {
