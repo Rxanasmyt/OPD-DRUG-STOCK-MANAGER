@@ -301,3 +301,28 @@ export function splitTitleForDisplay(title: string): { name: string; dose: strin
   if (idx < 0) return { name: title, dose: '' };
   return { name: title.slice(0, idx).trim(), dose: title.slice(idx).trim() };
 }
+
+/** A strip title that has to shrink below this fraction of the maximum size on ONE line is laid out on TWO lines instead (name over strength). */
+export const TWO_LINE_BELOW = 0.72;
+/** Size ceiling of the two-line layout as a fraction of the one-line maximum — lower when the strip also carries a HIGH ALERT/fridge tag line. */
+export const TWO_LINE_MAX = 0.79;
+export const TWO_LINE_MAX_WITH_TAG = 0.625;
+
+/**
+ * Real request: "ทำให้ฟ้อนใหญ่กว่านี้ได้หรือไม่" — long names (e.g. "Clotrimazole Troche-อม 10 mg", "ISOSORBIDE dinitrate 5 mg") had to shrink to
+ * ~14pt to fit one 64 mm line, while the 20 mm strip has plenty of height. Names that would print below TWO_LINE_BELOW × max on one line are
+ * now split at the dose (name on line 1, strength on line 2 — same split splitTitleForDisplay() already makes) and both lines share one, larger
+ * font. Short names stay on one line at the (raised) maximum, so the sheet is still mostly uniform. `fit` is injectable for tests.
+ */
+export function planStripTitle(
+  text: string, widthPx: number, maxPx: number, minPx: number, hasTag: boolean,
+  fit: typeof fitSingleLineFontSizePx = fitSingleLineFontSizePx,
+): { lines: 1 | 2; px: number } {
+  const single = fit(text, widthPx, maxPx, minPx);
+  if (single >= maxPx * TWO_LINE_BELOW) return { lines: 1, px: single };
+  const { name, dose } = splitTitleForDisplay(text);
+  if (!name || !dose) return { lines: 1, px: single };
+  const cap = maxPx * (hasTag ? TWO_LINE_MAX_WITH_TAG : TWO_LINE_MAX);
+  const px = Math.min(fit(name, widthPx, cap, minPx), fit(dose, widthPx, cap, minPx));
+  return px > single * 1.12 ? { lines: 2, px } : { lines: 1, px: single };
+}

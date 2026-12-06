@@ -5,7 +5,7 @@ import { parseBinRange, binInRange, binSortKey, binCompare } from '../utils/binR
 import { lotLabel, expLabel } from '../utils/format';
 import { QrCode } from '../components/QrCode';
 import { encodeQr } from '../utils/qr';
-import { shortLabelName, fitSingleLineFontSizePx, splitTitleForDisplay } from '../utils/labelName';
+import { shortLabelName, fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle } from '../utils/labelName';
 import { SearchInput } from '../components/SearchInput';
 import { MedDot } from '../components/MedDot';
 import { LOCS, FRIDGE_LOCS } from '../data/locations';
@@ -13,7 +13,7 @@ import type { LabelType, Med, Ward } from '../types';
 
 // Mirrors print.ts's MAX_TITLE_PT/MIN_TITLE_PT (its pt values, here in px since the preview
 // card isn't a fixed physical size — it stretches to whatever width mobile/tablet gives it).
-const TITLE_MAX_PX = 21;
+const TITLE_MAX_PX = 24; // mirrors print.ts MAX_TITLE_PT (21 → 24)
 const TITLE_MIN_PX = 7;
 // Bin/shelf code — mirrors print.ts's MAX_BINCODE_PT/MIN_BINCODE_PT. A long code (e.g. a HAD
 // sub-shelf code like "HAD1-1") used to sit at a fixed 12.5px and wrap onto a second line,
@@ -64,33 +64,30 @@ function AutoFitText({ text, maxPx, minPx, color, style }: { text: string; maxPx
  * puts it at the end of the string — exactly the one thing a shelf label must never lose).
  * Mirrors print.ts's `.strip .title`/`.tname`/`.tdose` markup so this preview matches what
  * actually prints. */
-function AutoFitTitle({ text, color }: { text: string; color: string }) {
+function AutoFitTitle({ text, color, hasTag }: { text: string; color: string; hasTag: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [fontSize, setFontSize] = useState(TITLE_MAX_PX);
+  const [plan, setPlan] = useState<{ lines: 1 | 2; px: number }>({ lines: 1, px: TITLE_MAX_PX });
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const fit = () => {
       const width = el.clientWidth;
-      if (width > 0) setFontSize(fitSingleLineFontSizePx(text, width, TITLE_MAX_PX, TITLE_MIN_PX));
+      if (width > 0) setPlan(planStripTitle(text, width, TITLE_MAX_PX, TITLE_MIN_PX, hasTag));
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text]);
+  }, [text, hasTag]);
 
   const { name, dose } = splitTitleForDisplay(text);
-  // Mirrors print.ts's .strip .title/.tname/.tdose CSS exactly (see its doc comments for why):
-  // justify-content: center + tname's flex-grow dropped to 0 centers the name+dose group as a
-  // unit instead of pinning it to the left edge; tdose gets its own bold teal (#245a59, matches
-  // print.ts's accent) instead of the name's ink color, so the two visually read as separate
-  // label components — a real request, not just a look-alike tweak, so it has to match 1:1.
+  // Mirrors print.ts's .strip .title/.tname/.tdose (+ .title.two for long names: name over strength, same size on both lines — see planStripTitle).
+  const two = plan.lines === 2;
   return (
-    <div ref={ref} style={{ fontSize, fontWeight: 800, lineHeight: 1.2, color, display: 'flex', alignItems: 'baseline', justifyContent: 'center', minWidth: 0 }}>
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: '0 1 auto' }}>{name}</span>
-      {dose && <span style={{ flex: 'none', whiteSpace: 'nowrap', marginLeft: 3, color: '#245a59' }}>{dose}</span>}
+    <div ref={ref} style={{ fontSize: plan.px, fontWeight: 800, lineHeight: two ? 1.08 : 1.2, color, display: 'flex', flexDirection: two ? 'column' : 'row', alignItems: two ? 'center' : 'baseline', justifyContent: 'center', minWidth: 0 }}>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, maxWidth: '100%', flex: '0 1 auto' }}>{name}</span>
+      {dose && <span style={{ flex: 'none', whiteSpace: 'nowrap', marginLeft: two ? 0 : 3, color: '#245a59' }}>{dose}</span>}
     </div>
   );
 }
@@ -398,7 +395,7 @@ export default function LabelsScreen() {
                   within, and its clientWidth-based font measurement wasn't matching the real
                   print box width either. */}
               <div style={{ flex: 1, minWidth: 0, padding: '4px 10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', borderLeft: '1px solid #e5e5e0' }}>
-                <AutoFitTitle text={r.title} color="#14231a" />
+                <AutoFitTitle text={r.title} color="#14231a" hasTag={!!r.tag} />
                 {r.tag && <div style={{ fontSize: 13, color: r.tagColor, fontWeight: 800, marginTop: 2, textAlign: 'center' }}>{r.tag}</div>}
               </div>
             </div>
