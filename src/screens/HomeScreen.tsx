@@ -516,7 +516,7 @@ function HealthRing({ healthy, warn, critical, size = 76, stroke = 10 }: { healt
       </svg>
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
         <div style={{ fontSize: Math.round(size * 0.2), fontWeight: 800, lineHeight: 1, color: centerTone }}>{healthyPct}%</div>
-        <div className="muted" style={{ fontSize: Math.max(10, Math.round(size * 0.1)), marginTop: 1 }}>ปกติ</div>
+        <div className="muted" style={{ fontSize: Math.max(11, Math.round(size * 0.1)), marginTop: 1 }}>ปกติ</div>
       </div>
     </div>
   );

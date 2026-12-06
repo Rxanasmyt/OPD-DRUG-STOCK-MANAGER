@@ -320,7 +320,7 @@ export default function AdminScreen() {
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
-                          {isMe && <Badge flexNone size={10.5} color="var(--green)" bg="var(--green-tint)">คุณ</Badge>}
+                          {isMe && <Badge flexNone size={11} color="var(--green)" bg="var(--green-tint)">คุณ</Badge>}
                         </div>
                         <div className="muted" style={{ fontSize: 11.5, marginTop: 1 }}>@{u.username} · {u.dept}</div>
                       </div>
@@ -374,7 +374,7 @@ export default function AdminScreen() {
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
                               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
-                              <Badge flexNone size={10.5} color={rejected ? 'var(--amber-ink)' : 'var(--red)'} bg={rejected ? 'var(--amber-bg)' : 'var(--red-bg)'}>{rejected ? 'ปฏิเสธ' : 'ปิดใช้งาน'}</Badge>
+                              <Badge flexNone size={11} color={rejected ? 'var(--amber-ink)' : 'var(--red)'} bg={rejected ? 'var(--amber-bg)' : 'var(--red-bg)'}>{rejected ? 'ปฏิเสธ' : 'ปิดใช้งาน'}</Badge>
                             </div>
                             <div className="muted" style={{ fontSize: 11.5, marginTop: 1 }}>@{u.username} · {u.dept} · {roleLabelOf(u.role)}{when ? ' · ' + thDate(when) : ''}</div>
                             {rejected && u.rejectReason && <div className="muted" style={{ fontSize: 11, marginTop: 1 }}>เหตุผล: {u.rejectReason}</div>}
@@ -582,7 +582,7 @@ function UserActivityLine({ u, act, staleMs }: { u: User; act: { logins: number;
     <div className="muted" style={{ fontSize: 11, margin: '-3px 0 8px 44px', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
       <span>เข้าระบบ {act?.logins ?? 0} ครั้ง · ทำรายการ {act?.actions ?? 0} รายการ (ในประวัติล่าสุด)</span>
       {act?.lastActionTs ? <span>ล่าสุด {thDate(act.lastActionTs)} {thTime(act.lastActionTs)}</span> : null}
-      {stale && <Badge flexNone size={10} color="var(--amber-ink)" bg="var(--amber-bg)">{u.lastLogin ? 'ไม่ได้เข้าระบบเกิน 30 วัน' : 'ยังไม่เคยเข้าระบบ'}</Badge>}
+      {stale && <Badge flexNone size={11} color="var(--amber-ink)" bg="var(--amber-bg)">{u.lastLogin ? 'ไม่ได้เข้าระบบเกิน 30 วัน' : 'ยังไม่เคยเข้าระบบ'}</Badge>}
     </div>
   );
 }

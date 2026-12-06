@@ -60,7 +60,7 @@ export function Qty({ value, unit, tone, size = 13 }: { value: number; unit?: st
         {icon && <span style={{ fontSize: Math.max(9, size * 0.6), marginRight: 2, verticalAlign: 'middle' }} aria-hidden="true">{icon}</span>}
         {nf(value)}
       </span>
-      {unit && <span className="muted" style={{ fontSize: size - 1.5 }}> {unit}</span>}
+      {unit && <span className="muted" style={{ fontSize: Math.max(11, size - 1.5) }}> {unit}</span>}
     </>
   );
 }
