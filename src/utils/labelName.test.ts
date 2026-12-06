@@ -115,7 +115,7 @@ describe('shortLabelName — noise-word/paren stripping (name+strength only)', (
     expect(shortLabelName('Clonazepam 2 mg 2 mg. เม็ด')).toBe('Clonazepam 2 mg');
     expect(shortLabelName('Depakine 200 mg 200 mg. เม็ด')).toBe('Depakine 200 mg');
     expect(shortLabelName('Utrogestan 100 mg 100 mg เม็ด')).toBe('Utrogestan 100 mg');
-    expect(shortLabelName('Clotrimazole VAGINAL 500 mg 500 mg เม็ด (VG)')).toBe('Clotrimazole 500 mg'); // route word dropped (3.346.4)
+    expect(shortLabelName('Clotrimazole VAGINAL 500 mg 500 mg เม็ด (VG)')).toBe('Clotrimazole VAGINAL 500 mg');
     // A non-adjacent repeat where the FIRST occurrence isn't a leading prefix (something real
     // sits before it) is a different case — see LEADING_DOSE_DUP below for the one that is.
   });
@@ -249,7 +249,7 @@ describe('shortLabelName — words that are not the drug name (live shelf-label 
     ['Gabapentin - DUE 300 mg แค็บซูล', 'Gabapentin 300 mg'],
     ['Azithromycin- DUE 250 mg เม็ด', 'Azithromycin 250 mg'],
     ['TOLPERISONE - NED 50 mg. เม็ด', 'TOLPERISONE 50 mg'],
-    ['Clotrimazole Troche-อม 10 mg. เม็ด', 'Clotrimazole 10 mg'],
+    ['Clotrimazole Troche-อม 10 mg. เม็ด', 'Clotrimazole Troche 10 mg'], // the form word stays (lozenge ≠ cream/vaginal), the Thai "อม" that repeats it goes
     ['Hydroxyzine - ATARAX 10 mg. เม็ด', 'Hydroxyzine 10 mg'],
     ['Lopinavir/Ritonavir - Kaletra (ยาโครงการ) 200+50 mg. เม็ด', 'Lopinavir/Ritonavir 200+50 mg'],
     ['Lamivudine - 3TC (ยาโครงการ) 150 mg. เม็ด', 'Lamivudine 150 mg'],
