@@ -41,22 +41,34 @@ export function qrModules(value: string) {
   }
 }
 
+/** SVG path data for the dark modules, in MODULE units (1 module = 1 unit; the quiet zone is added by the caller via the viewBox): one
+ * "M x y h<run> v1 h-<run> z" per horizontal run of dark modules instead of one <rect> per module. A 29×29 code is ~420 dark modules, i.e.
+ * ~46 KB of <rect> markup (447 labels = a 23 MB print document, 53 KB per label, measured on the live app); runs in one path are ~3 KB and
+ * render identically (same integer grid, crispEdges). Also keeps the on-screen preview to one DOM node per code instead of ~420. */
+export function qrPathD(modules: { size: number; get(row: number, col: number): number | boolean }, quiet: number): string {
+  const n = modules.size;
+  let d = '';
+  for (let row = 0; row < n; row++) {
+    let col = 0;
+    while (col < n) {
+      if (!modules.get(row, col)) { col++; continue; }
+      const start = col;
+      while (col < n && modules.get(row, col)) col++;
+      const run = col - start;
+      d += `M${start + quiet} ${row + quiet}h${run}v1h-${run}z`;
+    }
+  }
+  return d;
+}
+
 /** Standalone `<svg>` markup for `value` at `sizePx` — used to build the print sheet
  * (a fresh window's HTML), where React isn't rendering. */
 export function qrSvgMarkup(value: string, sizePx: number): string {
   const modules = qrModules(value);
   if (!modules) return '';
-  const n = modules.size;
   const quiet = 3; // wider quiet zone than the on-screen preview — printed labels get handled,
   // creased, and shot under worse lighting than a phone screen, so give the scanner more
   // margin to lock on
-  const total = n + quiet * 2;
-  const cell = sizePx / total;
-  let rects = '';
-  for (let row = 0; row < n; row++) {
-    for (let col = 0; col < n; col++) {
-      if (modules.get(row, col)) rects += `<rect x="${(col + quiet) * cell}" y="${(row + quiet) * cell}" width="${cell}" height="${cell}" fill="#12211a"/>`;
-    }
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${sizePx}" height="${sizePx}" viewBox="0 0 ${sizePx} ${sizePx}" shape-rendering="crispEdges" style="display:block;background:#fff">${rects}</svg>`;
+  const total = modules.size + quiet * 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${sizePx}" height="${sizePx}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges" style="display:block;background:#fff"><path d="${qrPathD(modules, quiet)}" fill="#12211a"/></svg>`;
 }

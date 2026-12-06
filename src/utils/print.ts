@@ -194,7 +194,10 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
     display: grid;
     ${isStrip
       ? 'grid-template-columns: repeat(2, 100mm); grid-auto-rows: 20mm; gap: 0; justify-content: center;'
-      : 'grid-template-columns: repeat(4, 1fr); gap: 3mm;'}
+      /* minmax(0, 1fr): plain 1fr has an auto minimum, so a column holding a long unbreakable lot code grew wider than its neighbours (live print:
+         columns 1–2 about 47 mm, 3–4 about 40 mm, and the lot code — the manual-entry fallback — wrapped in the narrow ones). 3 columns of about 61 mm
+         give the whole lot code one line and the name two, instead of 4 squeezed columns where every code broke at its last hyphen. */
+      : 'grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3mm;'}
   }
 
   .lbl { border: 1px solid #999; border-radius: 2mm; padding: 2.5mm; display: flex; gap: 2mm; align-items: center; break-inside: avoid; }
