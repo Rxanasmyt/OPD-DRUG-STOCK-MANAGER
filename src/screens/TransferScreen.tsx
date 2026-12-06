@@ -442,7 +442,7 @@ export default function TransferScreen() {
                           <DeficitBadge amount={Math.max(0, m.parFloor - m.floor)} unit={m.unit} urgent={isUrgentLow(m)} packSize={m.packSize} />
                           <DaysLeftBadge days={daysOfStockLeft(state, m)} />
                           {needsZeroFloorCheck(m) && (
-                            <button data-testid="zero-check" onClick={stopRowNav(() => goCountFor(m.id))} title="ยอดหน้างานในแอปเป็น 0 — ไปนับยืนยันว่ายาหมดจริงหรือไม่" style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 8 }}>
+                            <button data-testid="zero-check" onClick={stopRowNav(() => goCountFor(m.id))} title="ยอดหน้างานในแอปเป็น 0 — ไปนับยืนยันว่ายาหมดจริงหรือไม่" style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', fontSize: 11, fontWeight: 700, padding: '6px 10px', minHeight: 32, borderRadius: 8 }}>
                               ⚠ ยอด 0 — ตรวจนับจริงหรือยัง? นับ ›
                             </button>
                           )}
