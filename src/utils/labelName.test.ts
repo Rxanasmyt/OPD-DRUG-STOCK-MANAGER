@@ -210,7 +210,7 @@ describe('ABBREV-Full name → ABBREV + strength (even-looking shelf labels)', (
   });
   it('never collapses a brand or a short/non-initialism prefix (the active ingredient must stay visible)', () => {
     expect(shortLabelName('CONCON-SALICYLIC ACID+LACTIC ACID . 15 ml')).toContain('SALICYLIC');
-    expect(shortLabelName('Plavix-Clopidogel 75 mg')).toContain('Clopidogel');
+    expect(shortLabelName('Plavix-Clopidogel 75 mg')).toContain('Clopidogrel');
     expect(shortLabelName('GPO-VIR 200+150+30 mg')).toContain('GPO-VIR');
     expect(shortLabelName('Proluton-HYDROXYPROGESTERONE CAPROATE 250 mg')).toContain('HYDROXYPROGESTERONE');
     expect(shortLabelName('ZOCOR-SIMVASTATIN 20 mg')).toContain('SIMVASTATIN');
@@ -233,7 +233,7 @@ describe('generic name first: known brand names are dropped from the label', () 
   it('generic-brand and brand-generic both end up as generic + strength', () => {
     expect(shortLabelName('HYDRALAZINE-Apresoline - PL 25 mg เม็ด')).toBe('HYDRALAZINE 25 mg');
     expect(shortLabelName('levothyroxine-Elthroxin - PL 0.1 mg. เม็ด')).toBe('levothyroxine 0.1 mg');
-    expect(shortLabelName('Plavix-Clopidogel 75 mg. เม็ด')).toBe('Clopidogel 75 mg');
+    expect(shortLabelName('Plavix-Clopidogel 75 mg. เม็ด')).toBe('Clopidogrel 75 mg');
     expect(shortLabelName('ATArax-Hydroxyzine  SYR 10 mg. ขวด (60 ml.)')).toBe('Hydroxyzine SYR 10 mg');
     expect(shortLabelName('Proluton-HYDROXYPROGESTERONE CAPROATE 250 mg. Amphule')).toBe('HYDROXYPROGESTERONE CAPROATE 250 mg');
   });
@@ -271,5 +271,26 @@ describe('shortLabelName — words that are not the drug name (live shelf-label 
   it.each(cases)('%s → %s', (raw, want) => expect(shortLabelName(raw)).toBe(want));
   it('keeps a form word that is the only thing telling two same-strength items apart', () => {
     expect(shortLabelName('ATArax-Hydroxyzine  SYR 10 mg. ขวด (60 ml.)')).toBe('Hydroxyzine SYR 10 mg');
+  });
+});
+
+describe('shortLabelName — spelling and leftovers (label review part 2, 3.346.6)', () => {
+  const cases: [string, string][] = [
+    ['CEFTRIAZONE(CEF-3) - PL 1 g. Vial', 'CEFTRIAXONE 1 g'],
+    ['Ethambutal - PL 500 mg. เม็ด', 'Ethambutol 500 mg'],
+    ['Guafenesin (GG) เม็ด - PL 100 mg. เม็ด', 'Guaifenesin 100 mg'],
+    ['NORETHISTERON(PRIMOLUT-N) 5 mg. เม็ด', 'NORETHISTERONE 5 mg'],
+    ['Plavix-Clopidogel 75 mg. เม็ด', 'Clopidogrel 75 mg'],
+    ['Whitfield s ointment 6.0+3.0 % หลอด (15 g.)', "Whitfield's 6.0+3.0 %"],
+    ['Seretide accuhaler 60 dose - PL 50/250 mcg./dos หลอด(60 dose)', 'Seretide accuhaler 60 dose 50/250 mcg./dose'],
+    ['berODUAL MDI(Ipratropium+Fenoterol) 20+50 mcg. ขวด MDI (200 dose)', 'berODUAL MDI 20+50 mcg'],
+    ['Salbutamol MDI (ventolin MDI) - PL 100 mcg./dose ขวด MDI (200 dose)', 'Salbutamol MDI 100 mcg./dose'],
+    ['vitamin B complex - PL mg. เม็ด', 'vitamin B complex'],
+    ['Anoro ellipta inhaler 62.5+25 30 dose/กล่อง', 'Anoro ellipta 62.5+25'],
+  ];
+  it.each(cases)('%s → %s', (raw, want) => expect(shortLabelName(raw)).toBe(want));
+  it('a correctly spelled name is never touched', () => {
+    expect(shortLabelName('Ceftriaxone 1 g. Vial')).toBe('Ceftriaxone 1 g');
+    expect(shortLabelName('Clopidogrel 75 mg. เม็ด')).toBe('Clopidogrel 75 mg');
   });
 });
