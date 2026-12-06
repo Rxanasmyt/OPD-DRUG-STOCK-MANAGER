@@ -63,7 +63,7 @@ export function LineSendButtons({ count, toast }: { count: number; toast: (t: st
           </div>
         </div>
       )}
-      <a href={workflowPageUrl(WORKFLOW)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 2, padding: '6px 0', minHeight: 24, fontSize: 11.5, color: 'var(--muted)' }}>หรือเปิดหน้า GitHub เอง ↗</a>
+      <a href={workflowPageUrl(WORKFLOW)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: 2, padding: '9px 0', minHeight: 32, fontSize: 11.5, color: 'var(--muted)' }}>หรือเปิดหน้า GitHub เอง ↗</a>
     </div>
   );
 }

@@ -44,8 +44,10 @@ function Columns({ data, color = '#4527A0' }: { data: { label: string; value: nu
         return (
           <g key={d.label + i}>
             <rect x={x} y={H - padB - h} width={bw} height={h} rx={3} fill={color} opacity={d.value === max ? 1 : 0.55} />
-            {data.length <= 12 && d.value > 0 && <text x={x + bw / 2} y={H - padB - h - 4} fontSize={8.5} textAnchor="middle" fill="currentColor">{nf(d.value)}</text>}
-            <text x={x + bw / 2} y={H - 12} fontSize={8.5} textAnchor="middle" fill="currentColor" opacity={0.7}>{d.label}</text>
+            {/* 11px (was 8.5): the chart is ~330px wide, so SVG units ≈ CSS px. At 11px a value like "15,406" is ~38px wide, so every bar can only carry its
+                value when its slot is wide enough (≤7 bars); with more bars (12 months) only the tallest one is labelled instead of overlapping neighbours. */}
+            {d.value > 0 && (slot >= 42 || d.value === max) && <text x={x + bw / 2} y={H - padB - h - 4} fontSize={11} textAnchor="middle" fill="currentColor">{nf(d.value)}</text>}
+            <text x={x + bw / 2} y={H - 10} fontSize={11} textAnchor="middle" fill="currentColor" opacity={0.75}>{d.label}</text>
           </g>
         );
       })}
