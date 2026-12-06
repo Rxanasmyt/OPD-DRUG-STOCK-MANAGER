@@ -8,6 +8,21 @@ import jsQR from 'jsqr';
  * scanning continuously so a mismatched/retry scan (wrong label) resolves itself once the
  * right one is in frame.
  */
+/**
+ * Decides whether a decoded frame should be reported. A code that stays in view is reported ONCE: every sighting refreshes the timestamp, so it only
+ * counts as "new" again after it has been out of frame for `quietMs` (or a different code appears at once). Live finding: with the old
+ * "re-report the same text every 1.5 s" rule, a label the app can't use (a QR from another system) kept firing the "อ่าน QR ไม่ได้" toast every
+ * 1.5 s for as long as it stayed in front of the camera.
+ */
+export function makeDecodeDebounce(quietMs = 1500) {
+  let last: { text: string; at: number } | null = null;
+  return (text: string, now: number): boolean => {
+    const fresh = !last || last.text !== text || now - last.at > quietMs;
+    last = { text, at: now };
+    return fresh;
+  };
+}
+
 export function QrScanner({ active, onDecode }: { active: boolean; onDecode: (raw: string) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -18,7 +33,7 @@ export function QrScanner({ active, onDecode }: { active: boolean; onDecode: (ra
     let cancelled = false;
     let raf = 0;
     let stream: MediaStream | null = null;
-    let last: { text: string; at: number } | null = null;
+    const shouldReport = makeDecodeDebounce();
     setError(null);
 
     // navigator.mediaDevices is only exposed in a secure context (https:// or localhost) —
@@ -77,11 +92,7 @@ export function QrScanner({ active, onDecode }: { active: boolean; onDecode: (ra
           const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
           if (code && code.data) {
-            const now = Date.now();
-            if (!last || last.text !== code.data || now - last.at > 1500) {
-              last = { text: code.data, at: now };
-              onDecode(code.data);
-            }
+            if (shouldReport(code.data, Date.now())) onDecode(code.data);
           }
         }
       }
