@@ -178,3 +178,27 @@ export function parseIntSafe(raw: string, fallback = 0): number {
   const n = parseInt(digitsOnly(String(raw)), 10);
   return isNaN(n) ? fallback : n;
 }
+
+const bkkDay = (ms: number) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+
+/**
+ * One wording for "ยาขาดชั่วคราว" everywhere (banner on Home/เติมหน้างาน/รับเข้า, MedsScreen row + end-hold sheet).
+ * Two live-data problems it fixes: a reason typed as just "-" (or blank) printed a lone dash ("- · ขาดตั้งแต่ …"), and an
+ * expected-back date that had already passed ("คาดว่าจะมีของ 26 ต.ค. 69" while today is 6 ธ.ค.) read as still-future —
+ * it now says "เลยกำหนดแล้ว" so staff know the date needs chasing/updating instead of trusting it.
+ */
+export function stockHoldDetail(
+  m: { outOfStockReason?: string; outOfStockSince?: number; outOfStockExpectedReturn?: number },
+  now: number = Date.now(),
+): { reason: string; since: string; expected: string; overdue: boolean } {
+  const reason = String(m.outOfStockReason ?? '').trim();
+  const meaningful = /[0-9A-Za-zก-๙]/.test(reason) ? reason : '';
+  const exp = m.outOfStockExpectedReturn;
+  const overdue = !!exp && bkkDay(exp) < bkkDay(now);
+  return {
+    reason: meaningful,
+    since: m.outOfStockSince ? thDate(m.outOfStockSince) : '',
+    expected: exp ? thDate(exp) : '',
+    overdue,
+  };
+}
