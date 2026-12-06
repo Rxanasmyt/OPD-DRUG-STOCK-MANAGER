@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { isOnStockHold } from '../store/selectors';
-import { thDate } from '../utils/format';
+import { stockHoldDetail } from '../utils/format';
 
 /**
  * Real-world request: "บริษัทยาไม่มาส่งยา ล่าช้า หรือเลิกผลิต อยู่ระหว่างสั่งยาบริษัทอื่น คลังปิด
@@ -19,6 +19,12 @@ import { thDate } from '../utils/format';
  * THIS view only (local state, resets on next visit) so it doesn't permanently crowd the screen
  * once read, without it ever silently going away "for the rest of today" the way those do.
  */
+/** "เหตุผล · ขาดตั้งแต่ … · คาดว่าจะมีของ … (เลยกำหนดแล้ว)" — parts that are blank are left out instead of printing a stray "-". */
+export function holdLine(m: { outOfStockReason?: string; outOfStockSince?: number; outOfStockExpectedReturn?: number }): string {
+  const d = stockHoldDetail(m);
+  return [d.reason, d.since && 'ขาดตั้งแต่ ' + d.since, d.expected && 'คาดว่าจะมีของ ' + d.expected + (d.overdue ? ' (เลยกำหนดแล้ว)' : '')].filter(Boolean).join(' · ');
+}
+
 export default function StockHoldBanner({ margin = '10px 14px 0' }: {
   /** Override for callers whose own container already carries horizontal padding (e.g.
    * HomeScreen) — TransferScreen/ReceiveScreen mount this outside their padded content div
@@ -48,8 +54,7 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>{m.name}</div>
                 <div style={{ fontSize: 11, color: 'var(--red)', lineHeight: 1.5 }}>
-                  {m.outOfStockReason} · ขาดตั้งแต่ {thDate(m.outOfStockSince as number)}
-                  {m.outOfStockExpectedReturn ? ' · คาดว่าจะมีของ ' + thDate(m.outOfStockExpectedReturn) : ''}
+                  {holdLine(m)}
                 </div>
               </div>
               {canResolve && (

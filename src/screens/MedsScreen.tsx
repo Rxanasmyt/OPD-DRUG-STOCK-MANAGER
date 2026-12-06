@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
-import { nf, digitsOnly, thDate } from '../utils/format';
+import { nf, digitsOnly, stockHoldDetail } from '../utils/format';
+import { holdLine } from '../components/StockHoldBanner';
 import { downloadCsv } from '../utils/csv';
 import { MED_LIST_HEADER, medListRows } from '../utils/medListCsv';
 import { wardOf, floorMinOf, subMinOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
@@ -307,8 +308,7 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
           </div>
           {isOnStockHold(m) && (
             <div className="muted" style={{ fontSize: 11, marginTop: 3, color: 'var(--red)' }}>
-              {m.outOfStockReason} · ขาดตั้งแต่ {thDate(m.outOfStockSince as number)}
-              {m.outOfStockExpectedReturn ? ' · คาดว่าจะมีของ ' + thDate(m.outOfStockExpectedReturn) : ''}
+              {holdLine(m)}
             </div>
           )}
           {/* Only surfaced under the "ข้อมูลยังไม่ครบ" diagnostic filter above — same
@@ -1279,8 +1279,7 @@ function StockHoldForm({ med, onCancel, onStart, onEnd }: {
     return (
       <div className="card" style={{ padding: 13, marginBottom: 14, animation: 'fade .16s var(--ease-out)' }}>
         <div style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 10, background: 'var(--red-bg)', color: 'var(--red)', borderRadius: 10, padding: '9px 11px' }}>
-          ขาดชั่วคราวมา {nf(days)} วัน — เหตุผลเดิม: {med.outOfStockReason}
-          {med.outOfStockExpectedReturn ? ' · คาดว่าจะมีของ ' + thDate(med.outOfStockExpectedReturn) : ''}
+          ขาดชั่วคราวมา {nf(days)} วัน{(() => { const d = stockHoldDetail(med); return (d.reason ? ' — เหตุผลเดิม: ' + d.reason : '') + (d.expected ? ' · คาดว่าจะมีของ ' + d.expected + (d.overdue ? ' (เลยกำหนดแล้ว)' : '') : ''); })()}
         </div>
         <label style={{ display: 'block', marginBottom: 9 }}>
           <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>หมายเหตุการยกเลิก (ถ้ามี เช่น "ได้ของจากบริษัทใหม่แล้ว")</span>
