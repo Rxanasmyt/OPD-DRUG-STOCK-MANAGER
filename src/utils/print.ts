@@ -1,5 +1,5 @@
 import { qrSvgMarkup } from './qr';
-import { fitSingleLineFontSizePx, splitTitleForDisplay } from './labelName';
+import { fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle } from './labelName';
 import { fiscalYear, thDateLong } from './format';
 import { HOSPITAL_CREST_DATA_URI } from './crestImage';
 import { boxBreakdownLabel } from '../store/selectors';
@@ -50,7 +50,7 @@ function escapeHtml(s: string): string {
 // nudged from 19pt to 21pt. Titles are already auto-fit to the strip's real available width
 // (fitSingleLineFontSizePx), so this only raises the ceiling for names short enough to hit it;
 // anything longer still scales down from there same as before.
-const MAX_TITLE_PT = 21;
+const MAX_TITLE_PT = 24; // 21 → 24 ("ทำให้ฟ้อนใหญ่กว่านี้"): a one-line title is ~10 mm tall at this size, the strip is 20 mm
 const MIN_TITLE_PT = 7;
 const PT_TO_PX = 96 / 72; // same CSS reference-px basis this stylesheet's mm/pt units resolve to
 const MM_TO_PX = 96 / 25.4;
@@ -61,14 +61,9 @@ const MM_TO_PX = 96 / 25.4;
 // 0.5mm — that 0.5mm came out of .qrwrap's own margin, not the title's share). Recompute this
 // if any of those widths change.
 const STRIP_TITLE_MAX_WIDTH_PX = 64.25 * MM_TO_PX;
-function titleFontSizePt(title: string): number {
-  const fittedPx = fitSingleLineFontSizePx(
-    title,
-    STRIP_TITLE_MAX_WIDTH_PX,
-    MAX_TITLE_PT * PT_TO_PX,
-    MIN_TITLE_PT * PT_TO_PX,
-  );
-  return fittedPx / PT_TO_PX;
+function titleFontSizePt(title: string, hasTag = false): { lines: 1 | 2; pt: number } {
+  const plan = planStripTitle(title, STRIP_TITLE_MAX_WIDTH_PX, MAX_TITLE_PT * PT_TO_PX, MIN_TITLE_PT * PT_TO_PX, hasTag);
+  return { lines: plan.lines, pt: plan.px / PT_TO_PX };
 }
 
 // Bug fix: the bin/shelf code (e.g. "J4") sat at a fixed 12.5pt regardless of length — fine for
@@ -153,7 +148,8 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
               // ellipsis-truncate from the end, and the dose is always what's there).
               const { name, dose } = splitTitleForDisplay(l.title);
               const doseHtml = dose ? `<span class="tdose">${escapeHtml(dose)}</span>` : '';
-              return `<div class="title" style="font-size:${titleFontSizePt(l.title)}pt"><span class="tname">${escapeHtml(name)}</span>${doseHtml}</div>`;
+              const fit = titleFontSizePt(l.title, !!l.tag);
+              return `<div class="title${fit.lines === 2 ? ' two' : ''}" style="font-size:${fit.pt}pt"><span class="tname">${escapeHtml(name)}</span>${doseHtml}</div>`;
             })()}
             ${l.tag ? `<div class="tag">${escapeHtml(l.tag)}</div>` : ''}
           </div>
@@ -266,6 +262,9 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
      text itself): titleFontSizePt()'s 97%-of-box fit already leaves ~1.9mm of slack for exactly
      this kind of unaccounted decoration, and .8mm safely fits inside that with real margin to
      spare, where a bordered box would have eaten most of it. */
+  /* Two-line layout (long names): name over strength, both lines the same size. */
+  .strip .title.two { flex-direction: column; align-items: center; justify-content: center; line-height: 1.08; }
+  .strip .title.two .tdose { margin-left: 0; }
   .strip .title .tdose { flex: none; white-space: nowrap; margin-left: .8mm; color: #245a59; }
   .tag { font-size: 6pt; font-weight: 700; color: #b3261e; margin-top: .5mm; }
   /* Bumped from 8.5pt now that the row it used to share the strip with (med code + ward badge)
