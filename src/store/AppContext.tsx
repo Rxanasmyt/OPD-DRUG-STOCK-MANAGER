@@ -370,7 +370,7 @@ function freshState(): AppState {
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
-    qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, hadOk: {},
+    qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
 
     doneKind: null, doneRows: [], toast: null,
 
@@ -692,6 +692,11 @@ export interface AppCtx {
   repairMedCountTsIssues: (issues: MedCountTsIssue[]) => Promise<boolean>;
   setMedsFocusId: (id: MedId | null) => void;
   goSubstockCardFor: (medId: MedId) => void;
+  /** Open / close the one-drug overview sheet (stock on shelf + substock, lots & expiry, recent movement, shortcuts). */
+  openLookup: (medId: MedId) => void;
+  closeLookup: () => void;
+  /** Jump to the drug's record in จัดการรายการยา (admin editing). */
+  goMedsFor: (medId: MedId) => void;
   /** Open the count screen on the floor (หน้างาน) tab for just this med, so it can be counted right away. */
   goCountFor: (medId: MedId, loc?: 'floor' | 'sub') => void;
   clearCountFocus: () => void;
@@ -2011,7 +2016,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       search: '', filter: 'low', wardFilter: 'all',
         recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
       adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
-      qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, hadOk: {},
+      qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
       labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', doneKind: null, doneRows: [],
@@ -5991,6 +5996,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const goSubstockCardFor = useCallback((medId: MedId) => {
     setState((st) => ({ ...st, screen: 'substockcard', navStack: pushNav(st.navStack, st.screen), substockFocusId: medId }));
   }, []);
+  const openLookup = useCallback((medId: MedId) => patch({ lookupMedId: medId, qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '' }), [patch]);
+  const closeLookup = useCallback(() => patch({ lookupMedId: null }), [patch]);
+  const goMedsFor = useCallback((medId: MedId) => {
+    setState((st) => ({ ...st, screen: 'meds', navStack: pushNav(st.navStack, st.screen), medsFocusId: medId, lookupMedId: null }));
+  }, []);
   const goCountFor = useCallback((medId: MedId, loc: 'floor' | 'sub' = 'floor') => {
     setState((st) => ({ ...st, screen: 'count', navStack: pushNav(st.navStack, st.screen), countFocusId: medId, countFocusLoc: loc }));
   }, []);
@@ -7643,7 +7653,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (payload.t === 'loc') { toast('QR นี้เป็นตำแหน่งชั้นวาง ไม่ใช่ตัวยา — สแกนที่ฉลากตัวยาแทน'); return; }
       const med = resolveMed(payload);
       if (!med) { toast('ไม่พบรายการนี้ในระบบ — QR อาจมาจากฉลากรุ่นเก่า ลองพิมพ์ฉลากใหม่'); return; }
-      patch({ qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', screen: 'meds', medsFocusId: med.id });
+      // Opens the one-drug overview (stock, lots, expiry, history, shortcuts) for everyone — the old jump to จัดการรายการยา showed only master data and was admin-oriented.
+      patch({ qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', lookupMedId: med.id });
       return;
     }
 
@@ -8070,7 +8081,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
-    goSubstockCardFor, goCountFor, clearCountFocus, setSubstockFocusId,
+    goSubstockCardFor, openLookup, closeLookup, goMedsFor, goCountFor, clearCountFocus, setSubstockFocusId,
     fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
     setHosxpText, processHosxp, processHosxpFile, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
     setUsageDateFrom, setUsageDateTo, importUsageFile, setUsageConfirmFuzzy, clearUsageImport, commitUsageImport,

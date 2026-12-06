@@ -10,8 +10,9 @@ import type { Med } from '../types';
  * หน้างาน and substock side by side — how many on hand (big), against Min/Max or par on a bar, in boxes, what is missing and what would be left
  * after the quantity typed below. Read-only; every number is the live one from the same selectors the lists use.
  *   mode "transfer": the typed qty moves substock → shelf.   mode "receive": the typed qty arrives (substock, or the shelf for a med with no substock).
+ *   mode "view": just the picture, no quantity (DrugLookupSheet).
  */
-export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' | 'receive'; qty: number }) {
+export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' | 'receive' | 'view'; qty: number }) {
   const { state, sub } = useApp();
   const hasSub = usesSubstock(med);
   const floor = med.floor;
@@ -58,7 +59,7 @@ export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' |
   ];
   const subLines = [
     par > 0 ? 'Min ' + nf(subMin) + ' · par ' + nf(par) : 'ยังไม่ได้ตั้ง par',
-    owed > 0 && mode === 'transfer' ? '📋 ค้างส่งจากคลังใหญ่ ' + nf(owed) + ' ' + med.unit + (awaiting ? ' (รอของ)' : ' — เกินกำหนด ควรตามคลัง') : null,
+    owed > 0 && mode !== 'receive' ? '📋 ค้างส่งจากคลังใหญ่ ' + nf(owed) + ' ' + med.unit + (awaiting ? ' (รอของ)' : ' — เกินกำหนด ควรตามคลัง') : null,
     held ? '⏸ ขาดชั่วคราว — คลังยังไม่มีของ'
       : par > 0 && subNow < par && subNeed > 0 ? 'ควรเบิกเพิ่ม ' + nf(subNeed) + ' ' + med.unit + (boxBreakdown(subNeed, med.packSize, med.unit) ? ' (' + boxBreakdown(subNeed, med.packSize, med.unit) + ')' : '') + ' ถึง par'
       : par > 0 && subNow >= par ? '✓ ถึง par แล้ว' : null,
