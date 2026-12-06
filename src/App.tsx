@@ -45,6 +45,7 @@ const SubstockCardScreen = lazy(() => import('./screens/SubstockCardScreen'));
 const QrModal = lazy(() => import('./components/QrModal'));
 const ScanConfirmSheet = lazy(() => import('./components/ScanConfirmSheet'));
 const ReceiveConfirmSheet = lazy(() => import('./components/ReceiveConfirmSheet'));
+const DrugLookupSheet = lazy(() => import('./components/DrugLookupSheet'));
 
 const TITLES: Record<Screen, [string, string]> = {
   login: ['', ''],
@@ -342,6 +343,7 @@ export default function App() {
         <QrModal />
         <ScanConfirmSheet />
         <ReceiveConfirmSheet />
+        <DrugLookupSheet />
       </Suspense>
       <ConfirmDialog />
       <PromptDialog />

@@ -1001,6 +1001,8 @@ export interface AppState {
    * "camera stays open, silently keeps adding" flow left genuine doubt about whether an item
    * had actually been added, and what quantity landed — see qrDecodedImpl's transfer branch. */
   scanConfirmMedId: string | null;
+  /** The drug whose "ดูข้อมูลยา" sheet (DrugLookupSheet) is open — set by scanning a med/lot QR from the header ▣ or by tapping a result of the Home search. */
+  lookupMedId: string | null;
   hadOk: Record<string, boolean>;
 
   doneKind: 'transfer' | 'receive' | 'recvPending' | null;
