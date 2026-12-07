@@ -32,6 +32,7 @@
 // Run automatically every day by .github/workflows/recompute-usage-stats.yml. To run locally:
 //   FIREBASE_SERVICE_ACCOUNT_KEY="$(cat serviceAccountKey.json)" node scripts/recompute-usage-stats.mjs
 
+import { withLegacyReported } from './legacy-reported.mjs';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
@@ -169,13 +170,13 @@ async function main() {
   const cdKey = (t) => (t.medId ?? t.name) + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
   const cdNet = new Map(); const cdReversed = new Set();
   for (const d of txSnap.docs) {
-    const t = d.data();
+    const t = withLegacyReported(d.data());
     if (t.type !== 'reconcile_hosxp' || typeof t.qty !== 'number') continue;
     cdNet.set(cdKey(t), (cdNet.get(cdKey(t)) ?? 0) + (t.reportedQty ?? -t.qty));
     if ((t.reportedQty ?? 0) < 0) cdReversed.add(cdKey(t));
   }
   for (const d of txSnap.docs) {
-    const x = d.data();
+    const x = withLegacyReported(d.data());
     // txSnap is now `ts`-range-bounded but type-UNfiltered (see the comment at its own fetch
     // above) — every other tx type in this window must be excluded here, same as Part 2 below.
     if (x.type !== 'reconcile_hosxp') continue;
@@ -261,7 +262,7 @@ async function main() {
   // Per-CALENDAR-day shares (weekdays only) — what usageCv is measured on; byKeyDay above holds demand per REFILL INTERVAL for the peak / p90.
   const byKeyDayShare = new Map();
   for (const d of txSnap.docs) {
-    const x = d.data();
+    const x = withLegacyReported(d.data());
     // Same type-filter restoration as Part 1 above.
     if (x.type !== 'reconcile_hosxp') continue;
     if (!x.name || typeof x.qty !== 'number' || (x.qty >= 0 && !((x.reportedQty ?? 0) > 0) && !((x.reportedQty ?? 0) < 0)) || typeof x.ts !== 'number') continue; // dispensed only
