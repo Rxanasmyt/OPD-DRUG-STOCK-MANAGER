@@ -16,13 +16,13 @@ function Harness({ mode, qty, med = 'm1' }: { mode: 'transfer' | 'receive'; qty:
   const m = state.meds.find((x) => x.id === med);
   return m ? <StockSnapshot med={m} mode={mode} qty={qty} /> : null;
 }
-async function setup(ui: JSX.Element, meds: Record<string, unknown>[] = [MED]) {
+async function setup(ui: JSX.Element, meds: Record<string, unknown>[] = [MED], lots: Record<string, unknown>[] = [LOT]) {
   renderWithApp(ui);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', meds);
   await waitFor(() => expect(hasListener('lots')).toBe(true));
-  fireCollection('lots', [LOT]);
+  fireCollection('lots', lots);
   return screen.findByTestId('stock-snapshot');
 }
 
@@ -52,8 +52,26 @@ describe('StockSnapshot', () => {
     expect(snap.querySelector('[data-testid=snap-floor]')!.textContent).not.toContain('→');
   });
   it('a med with no substock stage shows only the shelf, and a receive lands on it', async () => {
-    const snap = await setup(<Harness mode="receive" qty={100} />, [{ ...MED, noSubstock: true }]);
+    const snap = await setup(<Harness mode="receive" qty={100} />, [{ ...MED, noSubstock: true }], []);
     expect(snap.querySelector('[data-testid=snap-sub]')).toBeNull();
+    expect(snap.querySelector('[data-testid=snap-floor]')!.textContent).toContain('330 → 430');
+  });
+});
+
+describe('StockSnapshot — misleading states', () => {
+  it('never shows green for a level that has no Max / par configured', async () => {
+    const snap = await setup(<Harness mode="transfer" qty={0} />, [{ ...MED, parFloor: 0, floorMin: undefined, parSub: 0 }]);
+    const floorCard = snap.querySelector('[data-testid=snap-floor]') as HTMLElement;
+    expect(floorCard.textContent).toContain('ยังไม่ได้ตั้ง Max');
+    expect(floorCard.style.borderLeft).not.toContain('var(--green)');
+    expect((snap.querySelector('[data-testid=snap-sub]') as HTMLElement).style.borderLeft).not.toContain('var(--green)');
+  });
+  it('shows substock that is stranded on a med flagged "no substock", with a warning, instead of hiding it', async () => {
+    const snap = await setup(<Harness mode="receive" qty={100} />, [{ ...MED, noSubstock: true }]);
+    const sub = snap.querySelector('[data-testid=snap-sub]')!.textContent!;
+    expect(sub).toContain('120');
+    expect(sub).toContain('ไม่มี substock');
+    expect(sub).not.toContain('→'); // a receive for a no-substock med lands on the shelf, not on that stranded stock
     expect(snap.querySelector('[data-testid=snap-floor]')!.textContent).toContain('330 → 430');
   });
 });
