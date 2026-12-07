@@ -9,6 +9,7 @@
 // A cancelled reconcile (reversal row: positive qty + negative reportedQty) is subtracted, like the usage stats do; a drug's month total never goes below 0.
 //   node scripts/compute-dispensed-monthly.mjs                # current month, plus last month on days 1–3
 //   MONTHS=2026-09,2026-10 node scripts/compute-dispensed-monthly.mjs   # backfill
+import { withLegacyReported } from './legacy-reported.mjs';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -78,7 +79,7 @@ export async function main() {
     // a file imported up to ~10 days after the month ended can still cover its last days; `ts` is a single-field range (no composite index)
     const from = dayMs(monthStartIso(month)); const to = from + (daysInMonth(month) + 10) * DAY;
     const snap = await db.collection('txs').where('ts', '>=', from).where('ts', '<', to).get();
-    const doc = aggregateDispensed(snap.docs.map((d) => d.data()), meds, month, now);
+    const doc = aggregateDispensed(snap.docs.map((d) => withLegacyReported(d.data())), meds, month, now);
     await db.doc('meta/dispensed-' + month).set(doc);
     console.log(`${month}: ${snap.size} txs read → ${Object.keys(doc.meds).length} drugs, covered ${doc.coveredDays}/${doc.expectedDays} days (coverage ${Math.round(doc.coverage * 100)}%)`);
   }

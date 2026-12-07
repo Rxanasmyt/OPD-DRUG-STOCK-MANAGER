@@ -36,6 +36,7 @@ import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshR
 import { whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, liveReconcileRows, lastReconcileCoveredToIso, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
+import { withLegacyReported } from '../utils/legacyReported';
 import { encodeQr, parseQr } from '../utils/qr';
 import { shortLabelName } from '../utils/labelName';
 import { printLabelSheet, printPickListSheet, printExecutiveSummarySheet, type PickListRow, type PrintLabel, type ExecSummaryStat, type ExecSummaryRow } from '../utils/print';
@@ -1615,7 +1616,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       subscribeRecentTxs((snap) => {
         const txs = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;
-          return { id: d.id, ...raw, qty: numOr(raw, 'qty', 0), ts: numOr(raw, 'ts', 0) };
+          return withLegacyReported({ id: d.id, ...raw, qty: numOr(raw, 'qty', 0), ts: numOr(raw, 'ts', 0) } as { id: string; type?: string; qty: number; reportedQty?: number; note?: string });
         }) as AppState['txs'];
         patch({ txs });
       }, onErr('txs')),
@@ -4710,17 +4711,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const curDaysById: Record<string, Set<string>> = {};
       // A cancelled deduction ("ย้อนการตัดยอด HOSxP" = reversal row: positive qty + NEGATIVE reportedQty, same drug + covered range) must not leave its days
       // behind as "dispensing days": net the signed total per drug+range and count a day only while that total is still positive (same rule as liveReconcileRows).
-      type CdTx = { type?: string; name?: string; medId?: string; qty?: number; reportedQty?: number; ts?: number; coveredFrom?: string; coveredTo?: string };
+      type CdTx = { type?: string; name?: string; medId?: string; qty?: number; reportedQty?: number; note?: string; ts?: number; coveredFrom?: string; coveredTo?: string };
       const cdKey = (t: CdTx) => (t.medId ?? t.name) + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
       const cdNet = new Map<string, number>(); const cdReversed = new Set<string>();
       snap.docs.forEach((d) => {
-        const t = d.data() as CdTx;
+        const t = withLegacyReported(d.data() as CdTx);
         if (t.type !== 'reconcile_hosxp' || typeof t.qty !== 'number') return;
         cdNet.set(cdKey(t), (cdNet.get(cdKey(t)) ?? 0) + (t.reportedQty ?? -t.qty));
         if ((t.reportedQty ?? 0) < 0) cdReversed.add(cdKey(t));
       });
       snap.docs.forEach((d) => {
-        const x = d.data() as CdTx;
+        const x = withLegacyReported(d.data() as CdTx);
         // fetchTxsAfter() no longer filters by type server-side (see this function's own
         // comment above on why) — every other tx type (transfer/receive/adjust/count/...) in
         // this window must be excluded here instead, restoring exactly what the removed
@@ -4860,7 +4861,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // pattern are measured on. `byKeyDay` above instead holds demand per REFILL INTERVAL (a Fri–Sun file all on Friday) for the peak / p90.
       const byKeyDayShare = new Map<string, Map<string, number>>();
       snap.docs.forEach((d) => {
-        const x = d.data() as { type?: string; name?: string; medId?: string; qty?: number; reportedQty?: number; ts?: number; coveredFrom?: string; coveredTo?: string };
+        const x = withLegacyReported(d.data() as { type?: string; name?: string; medId?: string; qty?: number; reportedQty?: number; note?: string; ts?: number; coveredFrom?: string; coveredTo?: string });
         // fetchTxsAfter() no longer filters by type server-side — see this function's own
         // comment above on why — so every other tx type in this window must be excluded here
         // instead, restoring exactly what the removed server-side type filter used to guarantee.
@@ -7953,7 +7954,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     const byMed = new Map<MedId, number[]>();
     snap.docs.forEach((d) => {
-      const x = d.data() as { type?: string; medId?: string; qty?: number; reportedQty?: number; ts?: number; coveredFrom?: string; coveredTo?: string };
+      const x = withLegacyReported(d.data() as { type?: string; medId?: string; qty?: number; reportedQty?: number; note?: string; ts?: number; coveredFrom?: string; coveredTo?: string });
       if (x.type !== 'reconcile_hosxp' || !x.medId || typeof x.qty !== 'number' || typeof x.ts !== 'number') return;
       if (x.qty >= 0 && !((x.reportedQty ?? 0) > 0) && !((x.reportedQty ?? 0) < 0)) return; // dispensed only (same test as the usage stats)
       const qtyTotal = ((x.reportedQty ?? 0) < 0 ? (x.reportedQty as number) : Math.abs(x.reportedQty ?? x.qty));
