@@ -14,7 +14,11 @@ import type { Med } from '../types';
  */
 export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' | 'receive' | 'view'; qty: number }) {
   const { state, sub } = useApp();
-  const hasSub = usesSubstock(med);
+  // A med flagged "no substock" can still hold substock lots (live data: 9 such drugs, e.g. a lozenge with 500 on the substock shelf) — hiding that
+  // stock made it look like it did not exist. Show it, flagged, so someone moves it up or switches substock back on.
+  const stage = usesSubstock(med);
+  const stranded = !stage ? sub(med.id) : 0;
+  const hasSub = stage || stranded > 0;
   const floor = med.floor;
   const subNow = hasSub ? sub(med.id) : 0;
   const max = med.parFloor, min = floorMinOf(med);
@@ -25,11 +29,12 @@ export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' |
   const held = isOnStockHold(med);
 
   const q = Math.max(0, qty || 0);
-  const floorAfter = mode === 'transfer' ? floor + q : !hasSub ? floor + q : floor;
-  const subAfter = mode === 'transfer' ? Math.max(0, subNow - q) : hasSub ? subNow + q : 0;
+  const floorAfter = mode === 'transfer' ? floor + q : mode === 'receive' && !stage ? floor + q : floor;
+  const subAfter = mode === 'transfer' ? Math.max(0, subNow - q) : mode === 'receive' && stage ? subNow + q : subNow;
 
-  const floorTone = max > 0 && floor < min ? 'var(--red)' : max > 0 && floor < max ? 'var(--amber-ink)' : 'var(--green)';
-  const subTone = par > 0 && subNow < subMin ? (awaiting ? 'var(--amber-ink)' : 'var(--red)') : par > 0 && subNow < par ? 'var(--amber-ink)' : 'var(--green)';
+  // No Max / par set → never green (an unconfigured level is "needs a look", same rule as toneFor() in selectors)
+  const floorTone = max <= 0 ? 'var(--amber-ink)' : floor < min ? 'var(--red)' : floor < max ? 'var(--amber-ink)' : 'var(--green)';
+  const subTone = !stage || par <= 0 ? 'var(--amber-ink)' : subNow < subMin ? (awaiting ? 'var(--amber-ink)' : 'var(--red)') : subNow < par ? 'var(--amber-ink)' : 'var(--green)';
   const floorNeed = Math.max(0, max - floor);
   const subNeed = Math.max(0, par - subNow - owed);
 
@@ -57,7 +62,10 @@ export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' |
       : max > 0 && floor < max ? 'เติมได้อีก ' + nf(floorNeed) + ' ' + med.unit + ' ถึง Max' + (boxBreakdown(floorNeed, med.packSize, med.unit) ? ' (' + boxBreakdown(floorNeed, med.packSize, med.unit) + ')' : '')
       : max > 0 ? '✓ ถึง Max แล้ว' : null,
   ];
-  const subLines = [
+  const subLines = !stage ? [
+    '⚠ ตั้งเป็น “ไม่มี substock” แต่ยังมียอดค้างที่ substock',
+    'ย้ายขึ้นชั้นด้วย เติมหน้างาน หรือเปิด substock ให้ยานี้ที่ จัดการรายการยา',
+  ] : [
     par > 0 ? 'Min ' + nf(subMin) + ' · par ' + nf(par) : 'ยังไม่ได้ตั้ง par',
     owed > 0 && mode !== 'receive' ? '📋 ค้างส่งจากคลังใหญ่ ' + nf(owed) + ' ' + med.unit + (awaiting ? ' (รอของ)' : ' — เกินกำหนด ควรตามคลัง') : null,
     held ? '⏸ ขาดชั่วคราว — คลังยังไม่มีของ'
@@ -69,7 +77,7 @@ export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' |
     <div data-testid="stock-snapshot" style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
       {tile('snap-floor', 'หน้างาน' + (med.bin ? ' · ชั้น ' + med.bin : ''), floor, floorTone, min, max, floorLines, floorAfter !== floor ? floorAfter : null)}
       {hasSub
-        ? tile('snap-sub', 'substock' + (med.binSub ? ' · ' + med.binSub : ''), subNow, subTone, subMin, par, subLines, subAfter !== subNow ? subAfter : null)
+        ? tile('snap-sub', 'substock' + (med.binSub ? ' · ' + med.binSub : ''), subNow, subTone, stage ? subMin : 0, stage ? par : 0, subLines, subAfter !== subNow ? subAfter : null)
         : null}
     </div>
   );

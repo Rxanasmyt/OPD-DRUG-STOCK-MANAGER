@@ -48,7 +48,7 @@ export default function DrugLookupSheet() {
 
           <div style={{ fontSize: 12.5, marginBottom: 12, lineHeight: 1.6 }} data-testid="lookup-usage">
             {med.used30 > 0
-              ? <>ใช้ 30 วันล่าสุด <b>{nf(med.used30)} {med.unit}</b> · รวมทั้งระบบ <b>{nf(med.floor + (usesSubstock(med) ? lots.filter((l) => l.where === 'substock').reduce((a, l) => a + l.qty, 0) : 0))} {med.unit}</b>{days !== null ? <> ≈ ใช้ได้อีก <b style={{ color: days <= 14 ? 'var(--red)' : days <= 30 ? 'var(--amber-ink)' : 'var(--green)' }}>{nf(days)} วัน</b></> : null}</>
+              ? <>ใช้ 30 วันล่าสุด <b>{nf(med.used30)} {med.unit}</b> · รวมทั้งระบบ <b>{nf(med.floor + lots.filter((l) => l.where === 'substock').reduce((a, l) => a + l.qty, 0))} {med.unit}</b>{days !== null ? <> ≈ ใช้ได้อีก <b style={{ color: days <= 14 ? 'var(--red)' : days <= 30 ? 'var(--amber-ink)' : 'var(--green)' }}>{nf(days)} วัน</b></> : null}</>
               : <span className="muted">ยังไม่มีประวัติการใช้ใน 30 วัน — ประมาณวันที่ใช้ได้ไม่ได้</span>}
           </div>
 
