@@ -40,7 +40,7 @@ import { withLegacyReported } from '../utils/legacyReported';
 import { encodeQr, parseQr } from '../utils/qr';
 import { shortLabelName } from '../utils/labelName';
 import { printLabelSheet, printPickListSheet, printExecutiveSummarySheet, type PickListRow, type PrintLabel, type ExecSummaryStat, type ExecSummaryRow } from '../utils/print';
-import { parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, splitNameQty, detectDateFromFilename, type RawUsageRow } from '../utils/usageImport';
+import { parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDateFromFilename, type RawUsageRow } from '../utils/usageImport';
 import { LOCS, FRIDGE_LOCS } from '../data/locations';
 import { binCompare } from '../utils/binRange';
 import { suggestCategoryId } from '../data/categorySuggest';
@@ -6805,9 +6805,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           fileDateRange = parsed.dateRange;
           parseExtra = { sheetsRead: parsed.sheetsRead, sheetsIgnored: parsed.sheetsIgnored, repeatedHeaders: parsed.repeatedHeaders, totalsIgnored: parsed.totalsIgnored, fractional: parsed.fractional };
         } else {
-          const parsed = parseUsageCsvTextWithSkipped(String(reader.result || ''));
-          raw = parsed.rows;
-          skipped = parsed.skipped;
+          // Bytes, not readAsText: a Thai "CSV (ANSI)" (Windows-874) must not be read as UTF-8 (every name would turn to ���).
+          const text = decodeTextBytes(reader.result as ArrayBuffer);
+          const table = parseHosxpUsageCsvTable(text);
+          if (table) {
+            raw = table.rows;
+            skipped = table.skipped;
+            zeroRows = table.zeroRows;
+            fileDateRange = table.dateRange;
+            parseExtra = { sheetsRead: table.sheetsRead, sheetsIgnored: table.sheetsIgnored, repeatedHeaders: table.repeatedHeaders, totalsIgnored: table.totalsIgnored, fractional: table.fractional };
+          } else {
+            const parsed = parseUsageCsvTextWithSkipped(text);
+            raw = parsed.rows;
+            skipped = parsed.skipped;
+          }
         }
       } catch (e) {
         console.error('hosxp reconcile file parse failed:', e);
@@ -6845,8 +6856,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         + (fileDateRange ? ' · ไฟล์ระบุวันที่ ' + fileDateRange.from + (fileDateRange.to !== fileDateRange.from ? ' ถึง ' + fileDateRange.to : '') : nameDayOk ? ' · ไฟล์ไม่ระบุวันที่ในเนื้อหา — ใส่วันที่ ' + nameDay + ' ตามชื่อไฟล์ให้ก่อน กรุณาตรวจและยืนยันวันที่' : ' · ไฟล์ไม่ระบุวันที่ — ตรวจช่วงวันที่เองให้ถูกต้อง')
         + ' — ตรวจสอบรายการด้านล่างก่อนตัดยอด');
     };
-    if (isSpreadsheet) reader.readAsArrayBuffer(file);
-    else reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   }, [state.meds, state.txs, patch, toast]);
 
   const setHosxpConfirmFuzzy = useCallback((v: boolean) => patch({ hosxpConfirmFuzzy: v }), [patch]);
@@ -7414,9 +7424,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           raw = parsed.rows;
           skipped = parsed.skipped + parsed.zeroRows;
         } else {
-          const parsed = parseUsageCsvTextWithSkipped(String(reader.result || ''));
-          raw = parsed.rows;
-          skipped = parsed.skipped;
+          const text = decodeTextBytes(reader.result as ArrayBuffer);
+          const table = parseHosxpUsageCsvTable(text);
+          if (table) { raw = table.rows; skipped = table.skipped + table.zeroRows; } else {
+            const parsed = parseUsageCsvTextWithSkipped(text);
+            raw = parsed.rows;
+            skipped = parsed.skipped;
+          }
         }
       } catch (e) {
         console.error('usage file parse failed:', e);
@@ -7431,8 +7445,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // screen has no other success toast to fold it into.
       if (skipped > 0) toast('อ่านไฟล์แล้ว — ข้าม ' + skipped + ' แถวที่อ่านไม่ได้');
     };
-    if (isSpreadsheet) reader.readAsArrayBuffer(file);
-    else reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   }, [state.meds, patch, toast]);
 
   const setUsageConfirmFuzzy = useCallback((v: boolean) => patch({ usageConfirmFuzzy: v }), [patch]);
