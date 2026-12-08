@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock } from '../store/selectors';
+import { effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
@@ -180,7 +180,7 @@ export default function ReconcileScreen() {
   // comment, types.ts) — valid when both are set, from ≤ to, and the range doesn't reach into
   // today (today's own dispensing isn't in any file yet — see commitReconcile()'s own check).
   const todayIso = isoDate(Date.now());
-  const coveredValid = !!state.hosxpCoveredFrom && !!state.hosxpCoveredTo && state.hosxpCoveredFrom <= state.hosxpCoveredTo && state.hosxpCoveredTo < todayIso;
+  const coveredValid = !!state.hosxpCoveredFrom && !!state.hosxpCoveredTo && state.hosxpCoveredFrom <= state.hosxpCoveredTo && state.hosxpCoveredTo < todayIso && isPlausibleCoveredDay(state.hosxpCoveredFrom);
   const daysCovered = coveredValid
     ? Math.round((new Date(state.hosxpCoveredTo + 'T00:00:00+07:00').getTime() - new Date(state.hosxpCoveredFrom + 'T00:00:00+07:00').getTime()) / DAY) + 1
     : 0;

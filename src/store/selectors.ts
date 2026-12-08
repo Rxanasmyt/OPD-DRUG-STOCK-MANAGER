@@ -330,10 +330,19 @@ export function liveReconcileRows(txs: readonly Tx[]): Tx[] {
  * Fri/Sat catch-up range, and (2) warn before a NEW file's covered range leaves a gap or
  * overlaps what's already been accounted for. See their own doc comments (AppContext.tsx). */
 export function lastReconcileCoveredToIso(txs: Tx[]): string | null {
-  const last = liveReconcileRows(txs)[0]; // an undone reconcile must not count as "already accounted for"
+  // an undone reconcile must not count as "already accounted for"; a row whose covered day predates the app (see APP_LIVE_FROM_ISO) is not real coverage either
+  for (const r of liveReconcileRows(txs)) {
+    const day = r.coveredTo || isoDate(r.ts);
+    if (isPlausibleCoveredDay(day)) return day;
+  }
+  return null;
+}
 
-  if (!last) return null;
-  return last.coveredTo || isoDate(last.ts);
+/** The app's first release (CHANGELOG 1.0.0). No HOSxP file can have been reconciled in it before this day, so an older covered date is a
+ * mistake (e.g. a file stating Buddhist year 2555 read as 2012) — it must never make the app claim thousands of "missing" working days. */
+export const APP_LIVE_FROM_ISO = '2026-08-25';
+export function isPlausibleCoveredDay(iso: string | null | undefined): iso is string {
+  return !!iso && iso >= APP_LIVE_FROM_ISO;
 }
 
 // Bug fix (perf): subQty() used to do a full linear scan of state.lots on every call — called
@@ -2082,5 +2091,5 @@ export function reconcileReminder(lastCoveredTo: string | null, nowTs: number): 
 /** Last day a reconcile covers: the live txs window first, else the one-off server read (see AppContext's fetchLatestReconcileRow).
  * An "uncertain" fetched row (the newest one was a reversal) is ignored — never claim coverage we cannot prove. */
 export function effectiveLastCoveredTo(txs: Tx[], fetched: { coveredTo: string | null; uncertain: boolean } | null): string | null {
-  return lastReconcileCoveredToIso(txs) ?? (fetched && !fetched.uncertain ? fetched.coveredTo : null);
+  return lastReconcileCoveredToIso(txs) ?? (fetched && !fetched.uncertain && isPlausibleCoveredDay(fetched.coveredTo) ? fetched.coveredTo : null);
 }

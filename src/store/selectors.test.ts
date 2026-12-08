@@ -10,7 +10,7 @@ import {
   discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed,
   monthlyDaySplits, boxBreakdownLabel, halfOfMaxRounded, defaultFloorMin, isNewerVersionAvailable, hosxpMissReasons,
   isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays,
-  buildReconcileMonth, parseHosxpDayReport, transferShortfalls, wantTransferQty,
+  buildReconcileMonth, parseHosxpDayReport, transferShortfalls, wantTransferQty, lastReconcileCoveredToIso, effectiveLastCoveredTo, isPlausibleCoveredDay, APP_LIVE_FROM_ISO,
 } from './selectors';
 import { categoryLabel } from '../data/categories';
 import { DAY } from '../utils/format';
@@ -2090,5 +2090,25 @@ describe('transferShortfalls — drugs the "เติมตาม par" fill cann
     const b = med({ id: 'b', ...low });           // wants 80, has 0 → all missing
     const r = transferShortfalls(stateOf([a, b], [lot('a', 40)]));
     expect(r.map((x) => x.med.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('reconcile covered dates before the app existed', () => {
+  const row = (coveredTo: string, ts: number) => ({ id: 't' + ts, type: 'reconcile_hosxp', medId: 'a', qty: -1, ts, coveredFrom: coveredTo, coveredTo }) as unknown as Tx;
+  it('isPlausibleCoveredDay: the launch day and later pass, earlier days and blanks do not', () => {
+    expect(isPlausibleCoveredDay(APP_LIVE_FROM_ISO)).toBe(true);
+    expect(isPlausibleCoveredDay('2026-12-01')).toBe(true);
+    expect(isPlausibleCoveredDay('2012-07-04')).toBe(false);
+    expect(isPlausibleCoveredDay(null)).toBe(false);
+    expect(isPlausibleCoveredDay('')).toBe(false);
+  });
+  it('a newest row stating 2012 is skipped in favour of the newest believable one, or null when there is none', () => {
+    const t = Date.UTC(2026, 11, 8);
+    expect(lastReconcileCoveredToIso([row('2012-07-04', t), row('2026-12-04', t - 1000)])).toBe('2026-12-04');
+    expect(lastReconcileCoveredToIso([row('2012-07-04', t)])).toBeNull();
+  });
+  it('a fetched server row older than the app is ignored too', () => {
+    expect(effectiveLastCoveredTo([], { coveredTo: '2012-07-04', uncertain: false })).toBeNull();
+    expect(effectiveLastCoveredTo([], { coveredTo: '2026-12-04', uncertain: false })).toBe('2026-12-04');
   });
 });
