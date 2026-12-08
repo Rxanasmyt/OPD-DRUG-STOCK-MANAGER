@@ -1,3 +1,5 @@
+import { MedNameBar } from '../components/MedNameBar';
+import { StockSnapshot } from '../components/StockSnapshot';
 import RecentCounts from './RecentCounts';
 import { assessCount } from '../utils/entryGuard';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -312,12 +314,11 @@ export default function CountScreen() {
                       column's own width (flex items default to min-width:auto, so they won't
                       shrink below their content's natural width) and land UNDER the
                       กล่อง/เศษ/− +/+ fields painted next to it. flexWrap drops it to a new line. */}
-                  <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <MedNameBar name={m.name} code={m.code} style={{ alignItems: 'center' }}>
                     {/* Shown regardless of sort — useful context any time, essential while
                         walking shelf order (sort === 'bin') to confirm you're at the right spot. */}
                     {binOf(m) && <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binOf(m)}</span>}
-                    <span>{m.name}</span>
-                  </div>
+                  </MedNameBar>
                   <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
                     ระบบคำนวณ {nf(sysQty)} {m.unit}{boxCapable && <> (กล่องละ {nf(m.packSize as number)} {m.unit})</>} · <span style={stale ? { color: 'var(--amber-ink)', fontWeight: 700 } : undefined}>นับล่าสุด {daysSince === null ? 'ยังไม่เคยนับ' : daysSince <= 0 ? 'วันนี้' : daysSince + ' วันก่อน'}</span>
                   </div>
@@ -409,6 +410,8 @@ export default function CountScreen() {
                   </button>
                 </div>
               </div>
+              {/* Once something is typed: the same animated card the stock sheets use, counting to the number just counted with the difference from the system as a +/− chip. */}
+              {has && <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}><StockSnapshot compact med={m} mode="count" qty={parsed} countLoc={loc} /></div>}
             </div>
           );
         })}

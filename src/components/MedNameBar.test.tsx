@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { MedNameBar, splitMedName } from './MedNameBar';
 
 describe('splitMedName', () => {
@@ -26,5 +27,15 @@ describe('MedNameBar', () => {
   it('renders a dose-less name once, not twice', () => {
     render(<MedNameBar name="ยา ครึ่งชั้น" code="X1" />);
     expect(screen.getAllByText('ยา ครึ่งชั้น')).toHaveLength(1);
+  });
+});
+
+describe('MedNameBar styling contract', () => {
+  const css = readFileSync('src/styles.css', 'utf8');
+  it('wraps (a long name must drop to a new line, never run under the controls beside it) and can shrink', () => {
+    const rule = /\.mn-bar \{([^}]*)\}/.exec(css)![1]!;
+    expect(rule).toContain('display: flex');
+    expect(rule).toContain('flex-wrap: wrap');
+    expect(rule).toContain('min-width: 0');
   });
 });
