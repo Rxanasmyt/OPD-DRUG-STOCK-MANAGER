@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { parseUsageCsvText, parseUsageCsvTextWithSkipped, parseHosxpUsageWorkbook, detectDateRange, detectDateFromFilename } from './usageImport';
+import { parseUsageCsvText, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, splitCsvRows, decodeTextBytes, parseHosxpUsageWorkbook, detectDateRange, detectDateFromFilename } from './usageImport';
 
 // Builds a minimal in-memory .xlsx workbook (same shape parseHosxpUsageWorkbook reads via
 // XLSX.read) from plain header/data rows, so these tests exercise the real header-detection
@@ -263,5 +263,53 @@ describe('real HOSxP export shape (no title rows, strength-first names, print fo
     ]);
     expect(r.zeroRows).toBe(1);
     expect(r.dateRange).toBeNull(); // the print date must never be mistaken for the covered day
+  });
+});
+
+describe('CSV saved from the HOSxP report table', () => {
+  const TABLE = [
+    'รายงานการใช้ยา 20 พฤศจิกายน 2569',
+    'No.,รายการยา,ความแรง,หน่วย,รายการ,จำนวน,มูลค่า(บาท),ต้นทุน(บาท)',
+    '1,(HAD) ADREnaline - PL,1 mg./ml.,Amphule (1 ml.),5,9,69.75,54',
+    '2,10 mg. AMLODIPINE,10 mg,เม็ด,4,"1,121",121,38.72',
+    '3,PARACETAMOL,500 mg,เม็ด,4,0,0,0',
+    ',รวม,,,,1130,190.75,92.72',
+  ].join('\r\n');
+  it('reads the quantity column, not the last (cost) column, and rebuilds the name like the .xls reader', () => {
+    const r = parseHosxpUsageCsvTable(TABLE)!;
+    expect(r.rows).toEqual([
+      { name: '(HAD) ADREnaline - PL 1 mg./ml. Amphule (1 ml.)', qty: 9 },
+      { name: '10 mg. AMLODIPINE 10 mg เม็ด', qty: 1121 },
+    ]);
+    expect(r.zeroRows).toBe(1);
+    expect(r.totalsIgnored).toBe(1);
+    expect(r.dateRange).toEqual({ from: '2026-11-20', to: '2026-11-20' });
+  });
+  it('accepts a BOM and a semicolon or tab separator', () => {
+    for (const sep of [';', '\t']) {
+      const r = parseHosxpUsageCsvTable('\uFEFF' + TABLE.replace(/"1,121"/, '1121').replace(/,/g, sep))!;
+      expect(r.rows.map((x) => x.qty)).toEqual([9, 1121]);
+    }
+  });
+  it('keeps a quoted name that contains commas in one cell', () => {
+    const r = parseHosxpUsageCsvTable('รายการยา,จำนวน\n"Drug A, formulation B",50')!;
+    expect(r.rows).toEqual([{ name: 'Drug A, formulation B', qty: 50 }]);
+  });
+  it('returns null for a header-less name,qty file so the simple reader still handles it', () => {
+    expect(parseHosxpUsageCsvTable('AMLODIPINE 10 mg,121\nPARA,5')).toBeNull();
+    expect(parseHosxpUsageCsvTable('ชื่อยา,จำนวน\nAMLODIPINE 10 mg,121')).toBeNull();
+  });
+  it('splitCsvRows handles CRLF, escaped quotes and a missing final newline', () => {
+    expect(splitCsvRows('a,"b ""c""",d\r\ne,f')).toEqual([['a', 'b "c"', 'd'], ['e', 'f']]);
+  });
+});
+
+describe('decodeTextBytes', () => {
+  it('reads UTF-8 as is', () => {
+    expect(decodeTextBytes(new TextEncoder().encode('ยา,5').buffer as ArrayBuffer)).toBe('ยา,5');
+  });
+  it('falls back to Windows-874 (Thai ANSI CSV) instead of garbling the names', () => {
+    const bytes = new Uint8Array([0xc2, 0xd2, 0x2c, 0x35]); // "ยา,5" in TIS-620/Windows-874
+    expect(decodeTextBytes(bytes.buffer as ArrayBuffer)).toBe('ยา,5');
   });
 });

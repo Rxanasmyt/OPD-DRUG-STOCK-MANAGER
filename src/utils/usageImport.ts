@@ -253,6 +253,49 @@ function parseUsageCsvLines(text: string): { rows: RawUsageRow[]; skipped: numbe
   return { rows, skipped };
 }
 
+// ---- CSV exports -------------------------------------------------------------------------------------------------
+// A pharmacist who saves the HOSxP report table as .csv ("Save as CSV" in Excel) gets the SAME columns as the .xls
+// (No., รายการยา, ความแรง, หน่วย, รายการ, จำนวน, มูลค่า, ต้นทุน). The old two-column reader split on the LAST comma, so
+// it took the cost column as the quantity and glued the row number onto the name — wrong deductions that look plausible.
+// A CSV with a recognisable header now goes through the same table reader as .xls/.xlsx; only header-less
+// "name,qty" files keep the simple reader.
+
+/** Minimal RFC-4180 reader (quotes, "" escapes, CR/LF) for a comma, semicolon or tab separated text. */
+export function splitCsvRows(text: string): string[][] {
+  const t = text.replace(/^\uFEFF/, '');
+  const head = t.slice(0, 2000);
+  const count = (ch: string) => (head.match(new RegExp(ch === '\t' ? '\\t' : ch, 'g')) || []).length;
+  const delim = [',', ';', '\t'].reduce((best, d) => (count(d) > count(best) ? d : best), ',');
+  const rows: string[][] = [];
+  let row: string[] = [], cur = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]!;
+    if (q) {
+      if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cur); cur = ''; rows.push(row); row = []; }
+    else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+
+/** The report-table reading of a CSV, or null when the text has no HOSxP column header (→ use the plain name,qty reader). */
+export function parseHosxpUsageCsvTable(text: string): HosxpParseResult | null {
+  const p = parseSheetRows(splitCsvRows(text), false);
+  if (!p) return null;
+  const { hadHeader: _h, ...rest } = p;
+  void _h;
+  return { ...rest, sheetsRead: 1, sheetsIgnored: 0 };
+}
+
+/** Decodes a text file's bytes: UTF-8 when valid, otherwise Windows-874 (Thai "CSV (ANSI)" from Excel on a Thai PC). */
+export function decodeTextBytes(buf: ArrayBuffer): string {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { /* not UTF-8 */ }
+  try { return new TextDecoder('windows-874').decode(buf); } catch { return new TextDecoder('utf-8').decode(buf); }
+}
+
 export function parseUsageCsvText(text: string): RawUsageRow[] {
   return parseUsageCsvLines(text).rows;
 }
