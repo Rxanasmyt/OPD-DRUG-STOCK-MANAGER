@@ -30,10 +30,11 @@ describe('CountScreen — long drug name mobile-overlap regression', () => {
     let el: HTMLElement | null = nameEl;
     let flexRow: HTMLElement | null = null;
     while (el && !flexRow) {
-      if (el.style.display === 'flex') flexRow = el;
+      // the name now sits in a MedNameBar, whose flex-wrap lives in styles.css (guarded in MedNameBar.test.tsx)
+      if (el.style.display === 'flex' || el.classList.contains('mn-bar')) flexRow = el;
       el = el.parentElement;
     }
     expect(flexRow).not.toBeNull();
-    expect(flexRow?.style.flexWrap).toBe('wrap');
+    if (!flexRow!.classList.contains('mn-bar')) expect(flexRow?.style.flexWrap).toBe('wrap');
   });
 });

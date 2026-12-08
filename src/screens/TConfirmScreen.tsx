@@ -1,3 +1,4 @@
+import { StockSnapshot } from '../components/StockSnapshot';
 import { useApp } from '../store/AppContext';
 import { nf, thTime, lotLabel, expLabel } from '../utils/format';
 import { wardOf, isSharedMed } from '../store/selectors';
@@ -93,7 +94,7 @@ export default function TConfirmScreen() {
 
       <div className="card" style={{ overflow: 'hidden', marginBottom: 14 }}>
         {rows.map(({ id, m, used, qty, short }, i) => (
-          <div key={id} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', borderLeft: '4px solid ' + medColor(m.code), display: 'flex', gap: 10, alignItems: 'flex-start', animation: 'fade .22s var(--ease-out) both', animationDelay: Math.min(i, 10) * 18 + 'ms' }}>
+          <div key={id} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', borderLeft: '4px solid ' + medColor(m.code), display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-start', animation: 'fade .22s var(--ease-out) both', animationDelay: Math.min(i, 10) * 18 + 'ms' }}>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                 <MedDot code={m.code} />
@@ -102,6 +103,7 @@ export default function TConfirmScreen() {
                 {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
               </div>
               <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>{used.join('  ·  ')}</div>
+              {/* The last look before the stock really moves: shelf up / substock down by exactly this quantity */}
               {short && (
                 <div style={{ fontSize: 11.5, marginTop: 2, fontWeight: 600, color: 'var(--red)' }}>⚠ substock อาจไม่พอ — ระบบจะตรวจสอบซ้ำอีกครั้งตอนยืนยัน</div>
               )}
@@ -124,6 +126,8 @@ export default function TConfirmScreen() {
                   committing a real stock movement. */}
               <button onClick={() => removeFromCart(id)} style={{ border: 0, background: 'transparent', color: 'var(--red)', fontSize: 12.5, minHeight: 44, minWidth: 44 }}>ลบ</button>
             </div>
+            {/* The last look before the stock really moves: shelf up / substock down by exactly this quantity, full row width. */}
+            <div style={{ flex: '1 0 100%' }}><StockSnapshot compact med={m} mode="transfer" qty={qty} /></div>
           </div>
         ))}
       </div>

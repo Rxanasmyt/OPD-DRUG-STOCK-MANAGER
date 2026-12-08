@@ -1,11 +1,13 @@
+import { MedNameBar } from '../components/MedNameBar';
+import { StockSnapshot } from '../components/StockSnapshot';
 import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, subTone, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour } from '../utils/format';
 import { MedDot } from '../components/MedDot';
-import { Qty, DeficitBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
+import { DeficitBadge, UsageRateBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
 import HospitalCrest from '../components/HospitalCrest';
 import { DrugFinder } from '../components/DrugFinder';
@@ -288,36 +290,18 @@ export default function HomeScreen() {
       <SectionHeader title="ต้องเติมหน้างาน" actionLabel="ดูทั้งหมด" onAction={() => go('transfer')} accent="var(--red)" />
       <div className="stagger" style={{ ...surface, overflow: 'hidden', marginBottom: 22 }}>
         {low.slice(0, 5).map((m) => (
-          <div key={m.id} className="row-interactive" {...rowToCard(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
+          <div key={m.id} className="row-interactive" {...rowToCard(m.id)} style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
               {/* Bug fix (real-device report, mobile overlap): no flexWrap here — a long drug
                   name could overflow sideways past the column edge (flex items default to
                   min-width:auto, so they won't shrink below their own content's natural width)
                   and land UNDER the action button painted next to it. flexWrap lets it drop to a
                   second line instead. */}
-              <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                <MedDot code={m.code} />
-                <span>{m.name}</span>
+              <MedNameBar name={m.name} code={m.code}>
                 {m.had && <HadTag />}
-                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
-              </div>
-              <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
-                หน้างาน <Qty value={m.floor} tone={toneFor(m)} size={12.5} /> ·{' '}
-                <span style={{ color: PAR_LABEL_COLOR.min, fontWeight: 700 }}>Min {nf(floorMinOf(m))}</span> /{' '}
-                <span style={{ color: PAR_LABEL_COLOR.max, fontWeight: 700 }}>Max {nf(m.parFloor)}</span> · substock{' '}
-                <Qty value={sub(m.id)} tone={subTone(sub(m.id), m.parSub)} unit={m.unit} size={12.5} />
-              </div>
-              <div className="bar-track" style={{ height: 4, background: 'var(--border-soft)', borderRadius: 2, marginTop: 6 }}>
-                <div className="bar-fill" style={{ height: '100%', transform: 'scaleX(' + Math.max(3, Math.min(100, Math.round((m.floor / Math.max(1, m.parFloor)) * 100))) / 100 + ')', background: toneFor(m), borderRadius: 2 }} />
-              </div>
-              {/* Bug fix (real-device report, mobile overlap): UsageRateBadge used to sit in the
-                  title line above via marginLeft:auto — a non-wrapping flex row that a long drug
-                  name already fills on a real phone, so the badge had nowhere to go but overflow
-                  sideways onto the action button next to it. Moved into this wrapping row instead. */}
-              <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <UsageRateBadge m={m} />
-                <DeficitBadge amount={Math.max(0, m.parFloor - m.floor)} unit={m.unit} urgent={isUrgentLow(m)} packSize={m.packSize} />
-              </div>
+                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>🧊</span>}
+              </MedNameBar>
             </div>
             {usesSubstock(m) ? (
               <button
@@ -348,6 +332,17 @@ export default function HomeScreen() {
                 รับเข้า
               </button>
             )}
+            </div>
+            {/* The two-tile picture (หน้างาน | substock) at full row width — same card as the confirm sheet, so a low item reads the same everywhere. */}
+            <div style={{ marginTop: 8 }}><StockSnapshot compact med={m} mode="view" qty={0} /></div>
+            {/* Bug fix (real-device report, mobile overlap): UsageRateBadge used to sit in the
+                  title line above via marginLeft:auto — a non-wrapping flex row that a long drug
+                  name already fills on a real phone, so the badge had nowhere to go but overflow
+                  sideways onto the action button next to it. Moved into this wrapping row instead. */}
+              <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <UsageRateBadge m={m} />
+                <DeficitBadge amount={Math.max(0, m.parFloor - m.floor)} unit={m.unit} urgent={isUrgentLow(m)} packSize={m.packSize} />
+              </div>
           </div>
         ))}
         {low.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>ไม่มีรายการต่ำกว่า par หน้างาน</div>}
@@ -356,24 +351,21 @@ export default function HomeScreen() {
       <SectionHeader title="ควรเบิกจากคลังยาใหญ่" actionLabel="ไปหน้ารับเข้า" onAction={() => go('receive')} accent="var(--amber)" />
       <div className="stagger" style={{ ...surface, overflow: 'hidden', marginBottom: 22 }}>
         {lowSub.slice(0, 5).map((m) => (
-          <div key={m.id} className="row-interactive" {...rowToCard(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
+          <div key={m.id} className="row-interactive" {...rowToCard(m.id)} style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                <MedDot code={m.code} />
-                <span>{m.name}</span>
+              <MedNameBar name={m.name} code={m.code}>
                 {m.had && <HadTag />}
-                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
-              </div>
-              <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
-                substock <Qty value={sub(m.id)} tone={subTone(sub(m.id), m.parSub)} size={12.5} /> /{' '}
-                <span style={{ color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>par {nf(m.parSub)}</span>
-              </div>
-              <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>🧊</span>}
+              </MedNameBar>
+            </div>
+            <button onClick={stopRowNav(() => goReceiveFor(m.id))} className="btn-outline press-spring" style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, flex: 'none', minHeight: 40, border: '1px solid var(--green)' }}>รับเข้า</button>
+            </div>
+            <div style={{ marginTop: 8 }}><StockSnapshot compact med={m} mode="view" qty={0} /></div>
+            <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <UsageRateBadge m={m} />
                 <DeficitBadge amount={Math.max(0, m.parSub - sub(m.id))} unit={m.unit} urgent={sub(m.id) === 0} packSize={m.packSize} />
               </div>
-            </div>
-            <button onClick={stopRowNav(() => goReceiveFor(m.id))} className="btn-outline press-spring" style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, flex: 'none', minHeight: 40, border: '1px solid var(--green)' }}>รับเข้า</button>
           </div>
         ))}
         {lowSub.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>substock ยังสูงกว่า par ทุกรายการ</div>}

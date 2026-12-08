@@ -1,3 +1,4 @@
+import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef } from 'react';
@@ -5,7 +6,6 @@ import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
 import { usesSubstock, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
-import { MedDot } from '../components/MedDot';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
 import { WardBadge } from '../components/WardBadge';
 import { StepIndicator, RECEIVE_STEPS } from '../components/StepIndicator';
@@ -382,8 +382,8 @@ export default function ReceiveScreen() {
               {needsReceive.map((m) => (
                 <div key={m.id} role="button" tabIndex={0} className="row-interactive" onClick={() => pickRecvMed(m.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickRecvMed(m.id); } }} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                      <MedDot code={m.code} /> {m.name} <WardBadge med={m} />
+                    <MedNameBar name={m.name} code={m.code} style={{ alignItems: 'center' }}>
+                      <WardBadge med={m} />
                       {m.whCode && <span className="muted" style={{ fontSize: 11 }}>· รหัสคลัง {m.whCode}</span>}
                       {recvItemCountByMed[m.id] > 0 && <span className="muted" style={{ fontSize: 11 }}>· เพิ่มแล้ว {recvItemCountByMed[m.id]} lot</span>}
                       {isEmergency(m) && (
@@ -396,16 +396,9 @@ export default function ReceiveScreen() {
                           ⏳ ขอเบิกแล้ว รอของ
                         </span>
                       )}
-                    </span>
-                    {/* A noSubstock med has no real substock number to show (always 0) — its
-                        shelf (floor/parFloor) IS the number that matters for "should this be on
-                        the warehouse request" here, so show that instead — see needsReceive's
-                        doc comment above for why it's judged the same way. */}
-                    {usesSubstock(m) ? (
-                      <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>substock <Qty value={sub(m.id)} tone={subTone(sub(m.id), m.parSub)} size={11.5} /> · <span style={{ color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>par {nf(m.parSub)}</span></span>
-                    ) : (
-                      <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>ไม่มี substock · หน้างาน <Qty value={m.floor} tone={subTone(m.floor, m.parFloor)} size={11.5} /> · <span style={{ color: PAR_LABEL_COLOR.max, fontWeight: 700 }}>par {nf(m.parFloor)}</span></span>
-                    )}
+                    </MedNameBar>
+                    {/* The same two-tile picture as the scan/confirm sheets. A noSubstock med shows only its shelf (the number that decides whether it goes on the warehouse request — see needsReceive's doc comment). */}
+                    <div style={{ marginTop: 7 }}><StockSnapshot compact med={m} mode="view" qty={0} /></div>
                     {(() => {
                       const need = Math.max(0, usesSubstock(m) ? m.parSub - sub(m.id) : m.parFloor - m.floor);
                       const note = boxRequestNote(m, need);
@@ -437,6 +430,10 @@ export default function ReceiveScreen() {
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}>{it.name} {itMed && <WardBadge med={itMed} />}</div>
                     <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)} · {nf(it.qty)} {it.unit}</div>
+                    {/* What the stock becomes once this med's lots in the list are received — shown once per med, on its first line, counting every lot of it. */}
+                    {itMed && state.recvItems.findIndex((x) => x.medId === it.medId) === i && (
+                      <div style={{ marginTop: 7 }}><StockSnapshot compact med={itMed} mode="receive" qty={state.recvItems.reduce((a, x) => a + (x.medId === it.medId ? x.qty : 0), 0)} /></div>
+                    )}
                   </div>
                   {/* Bug fix (tap target, same gap as TConfirmScreen's identical "ลบ" button —
                       audit finding): no minHeight/minWidth, under the app's own 40-44px
