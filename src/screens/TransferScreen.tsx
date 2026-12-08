@@ -4,10 +4,10 @@ import RecentMoves from './RecentMoves';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
+import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday } from '../utils/format';
 import { medColor } from '../utils/color';
-import { DeficitBadge, DaysLeftBadge, PackSizeBadge, UsageRateBadge } from '../components/Qty';
+import { boxBreakdown, DeficitBadge, DaysLeftBadge, PackSizeBadge, UsageRateBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
 import { MedMiniCard } from '../components/MedMiniCard';
 import { EmptyState } from '../components/EmptyState';
@@ -48,19 +48,28 @@ function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | und
   const [focused, setFocused] = useState(false);
   const boxed = !!med.packSize && med.packSize > 1;
   const label = boxed && !focused ? boxBreakdownLabel(med, value, true) : undefined;
+  // While typing a raw number into a boxed med, say what it comes to in boxes ("= 3 กล่อง + 20 เม็ด") — a floating note, so nothing below it moves
+  const typedBoxes = boxed && focused && value > 0 ? boxBreakdown(value, med.packSize, med.unit) : null;
   return (
-    <input
-      value={label ?? (value || '')}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      onChange={(e) => onChange(digitsOnly(e.target.value))}
-      inputMode="numeric"
-      aria-label={'จำนวน ' + med.name}
-      // Bug fix (mobile fit): under 16px, iOS Safari zooms the whole page in on focus — this is
-      // the highest-traffic numeric field on the busiest screen in the app (walking the shelf,
-      // bumping cart quantities item by item).
-      style={{ width: boxed ? 80 : 62, height: 44, textAlign: 'center', border: '1px solid var(--border)', borderRadius: 10, fontSize: boxed ? 14 : 16, fontWeight: 600 }}
-    />
+    <span style={{ position: 'relative', display: 'inline-flex' }}>
+      <input
+        value={label ?? (value || '')}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => onChange(digitsOnly(e.target.value))}
+        inputMode="numeric"
+        aria-label={'จำนวน ' + med.name}
+        // Bug fix (mobile fit): under 16px, iOS Safari zooms the whole page in on focus — this is
+        // the highest-traffic numeric field on the busiest screen in the app (walking the shelf,
+        // bumping cart quantities item by item).
+        style={{ width: boxed ? 80 : 62, height: 44, textAlign: 'center', border: '1px solid var(--border)', borderRadius: 10, fontSize: boxed ? 14 : 16, fontWeight: 600 }}
+      />
+      {typedBoxes && (
+        <span data-testid="typed-boxes" role="status" style={{ position: 'absolute', top: '100%', right: 0, marginTop: 2, zIndex: 5, whiteSpace: 'nowrap', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: '2px 8px', boxShadow: '0 4px 12px -6px rgba(0,0,0,.35)' }}>
+          = {typedBoxes}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -103,7 +112,10 @@ export default function TransferScreen() {
   // the list in shelf-code order instead, which is what someone actually pushing a cart down
   // the aisle wants: one pass past each shelf rather than criss-crossing the room in urgency
   // order. 'name' is for when someone is looking up a specific drug in a familiar list.
-  const [sort, setSort] = useState<'need' | 'bin' | 'name'>('need');
+  const [sort, setSort] = useState<'need' | 'bin' | 'pick' | 'name'>('need');
+  // Rows whose shelf is at/above Min are folded to one line (nothing to fill); this is the set the user opened for the full picture
+  const [showShort, setShowShort] = useState(false);
+  const [openCalm, setOpenCalm] = useState<Set<string>>(() => new Set());
   // Collapsible, dismissed for the rest of TODAY (see readDismissedToday's doc comment above) —
   // a fresh "should I check today's clinics" nudge once a day, not once per screen visit.
   const [showClinicInfo, setShowClinicInfo] = useState(() => !readDismissedToday('opd-clinic-banner-dismissed'));
@@ -193,6 +205,13 @@ export default function TransferScreen() {
         if (!ab !== !bb) return ab ? -1 : 1;
         return ab.localeCompare(bb, 'en') || a.name.localeCompare(b.name, 'th');
       }
+      if (sort === 'pick') {
+        // The route someone walks to PICK the stock: substock shelf order (blank substock codes last, same reasoning as 'bin').
+        const ap = a.binSub || '';
+        const bp = b.binSub || '';
+        if (!ap !== !bp) return ap ? -1 : 1;
+        return ap.localeCompare(bp, 'en') || a.name.localeCompare(b.name, 'th');
+      }
       return a.floor / Math.max(1, a.parFloor) - b.floor / Math.max(1, b.parFloor);
     }), [filteredByStatus, catTab, sort]);
 
@@ -211,6 +230,8 @@ export default function TransferScreen() {
   // existing formulary that has no explicit `route` set yet — see effectiveRouteOf()'s own doc
   // comment in selectors.ts for why requiring a manual per-med chip or an admin bulk-action
   // click first was real friction users hit immediately ("ให้มานั่งปรับทีละตัวยาก").
+  // Drugs under Min that substock cannot fully cover — what "เติมตาม par" will leave short (see transferShortfalls)
+  const shortfalls = useMemo(() => transferShortfalls(state), [state.meds, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const visibleRows = useMemo(() => routeGroups.flatMap((g) => filtered.filter((m) => effectiveRouteOf(m) === g.key)).slice(0, 60), [filtered]);
   // A header for every non-empty group only when there's more than one to tell apart — a
   // filtered view that happens to contain just one route (e.g. ตู้เย็น often being all ยาฉีด)
@@ -297,11 +318,29 @@ export default function TransferScreen() {
           <span className="muted" style={{ fontSize: 11, flex: 'none', alignSelf: 'center', paddingRight: 2 }}>เรียง:</span>
           <button className="chip" style={chip(sort === 'need')} onClick={() => setSort('need')}>ขาดมากสุดก่อน</button>
           <button className="chip" style={chip(sort === 'bin')} onClick={() => setSort('bin')}>ตามชั้นวาง</button>
+          <button className="chip" data-testid="sort-pick" style={chip(sort === 'pick')} onClick={() => setSort('pick')} title="เรียงตามชั้น substock ที่ต้องไปหยิบ — เดินรอบเดียวจบ">ตามชั้น substock</button>
           <button className="chip" style={chip(sort === 'name')} onClick={() => setSort('name')}>ตามชื่อยา</button>
         </div>
       </div>
 
       <div style={{ padding: '10px 14px 96px' }}>
+        {shortfalls.length > 0 && (
+          <div data-testid="shortfall-note" style={{ marginBottom: 10, border: '1px solid var(--amber)', background: 'var(--amber-bg)', borderRadius: 11, padding: '8px 11px' }}>
+            <button type="button" aria-expanded={showShort} onClick={() => setShowShort((v) => !v)} style={{ border: 0, background: 'transparent', width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--amber-ink)', minHeight: 32, padding: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ flex: 1 }}>⚠ substock ไม่พอสำหรับ {nf(shortfalls.length)} รายการที่ต่ำกว่า Min — เติมได้ไม่ครบ{shortfalls.some((x) => x.avail <= 0) ? ' (บางตัวไม่มีเลย)' : ''}</span>
+              <span aria-hidden="true">{showShort ? '▲' : '▾'}</span>
+            </button>
+            {showShort && <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {shortfalls.slice(0, 8).map(({ med: sm, want, avail, gap }) => (
+                <div key={sm.id} style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--ink)' }}>
+                  {sm.name + ' — ต้องการ ' + nf(want) + ' · substock มี ' + nf(avail) + ' · '}<span style={{ color: 'var(--red)', fontWeight: 700 }}>ขาด {nf(gap)} {sm.unit}</span>
+                </div>
+              ))}
+              {shortfalls.length > 8 && <div className="muted" style={{ fontSize: 11.5 }}>และอีก {nf(shortfalls.length - 8)} รายการ</div>}
+              <button type="button" onClick={() => go('receive')} style={{ alignSelf: 'flex-start', border: '1px solid var(--amber)', background: 'var(--bg-card)', color: 'var(--amber-ink)', fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: 9, minHeight: 40 }}>ไปรับเข้า substock / เบิกจากคลังใหญ่ →</button>
+            </div>}
+          </div>
+        )}
         {routeGroups.map((group) => {
           const groupRows = visibleRows.filter((m) => effectiveRouteOf(m) === group.key);
           if (!groupRows.length) return null;
@@ -316,6 +355,8 @@ export default function TransferScreen() {
                 const f = fefo(m.id);
                 const ff = fefoFloor(m.id);
                 const inCart = !!state.cart[m.id];
+                // At/above Min and not in the cart: nothing to decide here, so fold the detail (tiles, FEFO, badges, actions) into one quiet line until asked for
+                const calm = !inCart && m.floor >= floorMinOf(m) && expandedId !== m.id && !openCalm.has(m.id);
                 return (
                   <div
                     key={m.id}
@@ -359,6 +400,15 @@ export default function TransferScreen() {
                         </>)}
                       </div>
                     </div>
+                    {calm ? (
+                      <div data-testid="calm-row" style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: 'var(--muted)' }}>
+                        <span>หน้างาน <b style={{ color: 'var(--ink)' }}>{nf(m.floor)}</b> / Max {nf(m.parFloor)} {m.unit}</span>
+                        <span>· {usesSubstock(m) ? <>substock <b style={{ color: 'var(--ink)' }}>{nf(sub(m.id))}</b></> : 'ไม่มี substock'}</span>
+                        <span style={{ color: 'var(--green)', fontWeight: 700 }}>✓ พอแล้ว</span>
+                        <PackSizeBadge packSize={m.packSize} unit={m.unit} />
+                        <button type="button" className="tf-quiet tf-quiet--muted" onClick={stopRowNav(() => setOpenCalm((p) => { const n = new Set(p); n.add(m.id); return n; }))}>รายละเอียด ▾</button>
+                      </div>
+                    ) : (
                     <div style={{ marginTop: 8 }}>
                         {/* The same two-tile picture the scan/confirm sheet shows (หน้างาน | substock, big number, bar with the Min tick, Min/Max or par,
                             and "หลังเติม" once a quantity is in the cart) — so the whole list reads like the sheet, not a line of numbers to parse. */}
@@ -481,6 +531,7 @@ export default function TransferScreen() {
                         </div>
                         {expandedId === m.id && <MedMiniCard medId={m.id} unit={m.unit} />}
                     </div>
+                    )}
                   </div>
                 );
               })}
