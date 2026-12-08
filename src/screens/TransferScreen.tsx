@@ -356,7 +356,8 @@ export default function TransferScreen() {
                 const ff = fefoFloor(m.id);
                 const inCart = !!state.cart[m.id];
                 // At/above Min and not in the cart: nothing to decide here, so fold the detail (tiles, FEFO, badges, actions) into one quiet line until asked for
-                const calm = !inCart && m.floor >= floorMinOf(m) && expandedId !== m.id && !openCalm.has(m.id);
+                // (a drug with no Max set yet is never "พอแล้ว" — an unconfigured level needs a look, same rule as the snapshot's tone)
+                const calm = !inCart && m.parFloor > 0 && m.floor >= floorMinOf(m) && expandedId !== m.id && !openCalm.has(m.id);
                 return (
                   <div
                     key={m.id}

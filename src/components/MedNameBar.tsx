@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { medColor } from '../utils/color';
-import { splitTitleForDisplay } from '../utils/labelName';
 
 /**
  * The drug name as a "bar": the generic/brand name big and bold, and the strength + form (everything from the first digit on)
@@ -12,9 +11,23 @@ import { splitTitleForDisplay } from '../utils/labelName';
  * still meets one natural "AMLODIPINE 10 mg เม็ด" instead of two fragments.
  */
 export function splitMedName(name: string): { primary: string; dose: string } {
-  const { name: primary, dose } = splitTitleForDisplay(name);
-  // strength-first names ("10 mg. AMLODIPINE") have nothing before the first digit — keep them whole rather than show an empty bar
-  return primary ? { primary, dose } : { primary: name, dose: '' };
+  // The strength is the first number that STARTS a word, outside any parentheses, and is followed by more text (its unit/form). That skips digits that
+  // belong to the name itself: "B-100 Complex", "VITAMIN B6", "K1", "CEFTRIAZONE(CEF-3)", "DTG/3TC/TDF", "TRIAMCINOLONE (5g) Cr.", "… amp 1".
+  let depth = 0;
+  for (let i = 0; i < name.length; i++) {
+    const c = name[i]!;
+    if (c === '(' || c === '（') depth++;
+    else if (c === ')' || c === '）') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && c >= '0' && c <= '9' && (i === 0 || /\s/.test(name[i - 1]!))) {
+      const num = /^\d[\d.,]*(?:\s*[+/]\s*\d[\d.,]*)*/.exec(name.slice(i))![0];
+      if (/\S/.test(name.slice(i + num.length))) {
+        const primary = name.slice(0, i).trim();
+        // strength-first names ("10 mg. AMLODIPINE") have nothing before the number — keep them whole rather than show an empty bar
+        return primary ? { primary, dose: name.slice(i).trim() } : { primary: name, dose: '' };
+      }
+    }
+  }
+  return { primary: name, dose: '' };
 }
 
 export function MedNameBar({ name, code, variant = 'row', children, style }: {

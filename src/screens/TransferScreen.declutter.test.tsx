@@ -72,6 +72,15 @@ describe('rows that need nothing are folded', () => {
     await waitFor(() => expect(screen.getAllByTestId('snap-floor')).toHaveLength(2));
     expect(screen.queryByTestId('calm-row')).toBeNull();
   });
+  it('never folds a drug whose Max is not set yet (an unconfigured level is not "พอแล้ว")', async () => {
+    const user = userEvent.setup();
+    const NOMAX = { ...FULL, id: 'nomax', code: 'MED-0007', name: 'Nomax 10mg', parFloor: 0, floorMin: undefined, packSize: undefined };
+    await setup([NOMAX], [lot('nomax', 999)]);
+    await user.click(await screen.findByRole('button', { name: 'ทั้งหมด' }));
+    await screen.findByText(NOMAX.name);
+    expect(screen.queryByTestId('calm-row')).toBeNull();
+    expect(screen.getByTestId('snap-floor').textContent).toContain('ยังไม่ได้ตั้ง Max');
+  });
   it('unfolds by itself once a quantity is put in the cart', async () => {
     const user = userEvent.setup();
     await setup([FULL], [lot('full', 999)]);
