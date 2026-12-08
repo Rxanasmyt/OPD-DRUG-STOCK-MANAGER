@@ -1,13 +1,14 @@
+import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, subTone, usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
+import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday } from '../utils/format';
 import { medColor } from '../utils/color';
 import { MedDot } from '../components/MedDot';
-import { Qty, DeficitBadge, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
+import { DeficitBadge, DaysLeftBadge, PackSizeBadge, UsageRateBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
 import { MedMiniCard } from '../components/MedMiniCard';
 import { EmptyState } from '../components/EmptyState';
@@ -361,19 +362,30 @@ export default function TransferScreen() {
                           {!m.noSubstock && m.binSub && <span title="หยิบจาก substock" style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 6, padding: '1px 6px' }}>หยิบ {m.binSub}</span>}
                           {binDisplayAll(m) && <span title="เติมที่ชั้นวางหน้างาน" style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binDisplayAll(m)}</span>}
                         </div>
-                        <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
-                          หน้างาน <Qty value={m.floor} unit={m.unit} tone={toneFor(m)} size={12.5} /> ·{' '}
-                          <span style={{ color: PAR_LABEL_COLOR.min, fontWeight: 700 }}>Min {nf(floorMinOf(m))}</span> /{' '}
-                          <span style={{ color: PAR_LABEL_COLOR.max, fontWeight: 700 }}>Max {nf(m.parFloor)}</span>
-                          {usesSubstock(m) ? (<> · substock{' '}
-                          <Qty value={sub(m.id)} tone={subTone(sub(m.id), m.parSub)} size={12.5} /> /{' '}
-                          <span style={{ color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>par {nf(m.parSub)}</span></>) : <span style={{ color: 'var(--amber-ink)', fontWeight: 700 }}> · ไม่มี substock (รับเข้าขึ้นหน้างานตรง)</span>} {m.unit}
-                        </div>
-                        {/* Same at-a-glance floor-vs-par bar HomeScreen's low-stock list already uses
-                            — brought here too so the screen someone actually works from all day shows
-                            the same clear picture, not just a line of numbers to parse. */}
-                        <div className="bar-track" style={{ height: 4, background: 'var(--border-soft)', borderRadius: 2, marginTop: 5 }}>
-                          <div className="bar-fill" style={{ height: '100%', transform: 'scaleX(' + Math.max(3, Math.min(100, Math.round((m.floor / Math.max(1, m.parFloor)) * 100))) / 100 + ')', background: toneFor(m), borderRadius: 2 }} />
+                      </div>
+                      {/* stopPropagation here (not per-button) since it also covers the plain qty
+                          <input> in between, which has no click handler of its own to wrap — a tap to
+                          focus it and type a quantity must never also fire the row's own onClick. */}
+                      <div onClick={(e) => e.stopPropagation()} style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {/* Bug fix (accessibility): these two were 40px, under the 44px minimum touch
+                            target — tapped repeatedly per line item while building a transfer, unlike
+                            every other actionable button on this screen (scan/clear/print/submit),
+                            which already used 44px+. */}
+                        {!usesSubstock(m) ? (
+                          <button onClick={() => goReceiveFor(m.id)} className="btn-outline press-spring" title="ยานี้ไม่มี substock — รับเข้าแล้วขึ้นหน้างานทันที" aria-label={'รับเข้า ' + m.name} style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, minHeight: 44, border: '1px solid var(--amber)', color: 'var(--amber-ink)' }}>รับเข้า</button>
+                        ) : (<>
+                        <button onClick={() => bump(m.id, -1)} aria-label={'ลดจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>−</button>
+                        <CartQtyInput med={m} value={state.cart[m.id] || 0} onChange={(v) => setCartQty(m.id, v)} />
+                        <button onClick={() => bump(m.id, 1, { step: true })} aria-label={'เพิ่มจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>+</button>
+                        </>)}
+                      </div>
+                    </div>
+                    <div style={{ marginTop: 8 }}>
+                        {/* The same two-tile picture the scan/confirm sheet shows (หน้างาน | substock, big number, bar with the Min tick, Min/Max or par,
+                            and "หลังเติม" once a quantity is in the cart) — so the whole list reads like the sheet, not a line of numbers to parse. */}
+                        <div style={{ marginTop: 7 }}>
+                          <StockSnapshot compact med={m} mode="transfer" qty={state.cart[m.id] || 0} />
+                          {!usesSubstock(m) && sub(m.id) <= 0 && <div style={{ color: 'var(--amber-ink)', fontWeight: 700, fontSize: 11.5, marginTop: 4 }}>ไม่มี substock (รับเข้าขึ้นหน้างานตรง)</div>}
                         </div>
                         {/* Bug fix (patient safety): this line always rendered flat green — FEFO's
                             own sort-by-soonest-expiry was already correct, but "sorts by expiry" and
@@ -484,23 +496,6 @@ export default function TransferScreen() {
                           </button>
                         </div>
                         {expandedId === m.id && <MedMiniCard medId={m.id} unit={m.unit} />}
-                      </div>
-                      {/* stopPropagation here (not per-button) since it also covers the plain qty
-                          <input> in between, which has no click handler of its own to wrap — a tap to
-                          focus it and type a quantity must never also fire the row's own onClick. */}
-                      <div onClick={(e) => e.stopPropagation()} style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {/* Bug fix (accessibility): these two were 40px, under the 44px minimum touch
-                            target — tapped repeatedly per line item while building a transfer, unlike
-                            every other actionable button on this screen (scan/clear/print/submit),
-                            which already used 44px+. */}
-                        {!usesSubstock(m) ? (
-                          <button onClick={() => goReceiveFor(m.id)} className="btn-outline press-spring" title="ยานี้ไม่มี substock — รับเข้าแล้วขึ้นหน้างานทันที" aria-label={'รับเข้า ' + m.name} style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, minHeight: 44, border: '1px solid var(--amber)', color: 'var(--amber-ink)' }}>รับเข้า</button>
-                        ) : (<>
-                        <button onClick={() => bump(m.id, -1)} aria-label={'ลดจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>−</button>
-                        <CartQtyInput med={m} value={state.cart[m.id] || 0} onChange={(v) => setCartQty(m.id, v)} />
-                        <button onClick={() => bump(m.id, 1, { step: true })} aria-label={'เพิ่มจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>+</button>
-                        </>)}
-                      </div>
                     </div>
                   </div>
                 );
