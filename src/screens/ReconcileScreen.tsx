@@ -31,7 +31,7 @@ const MISS_REASON_BADGE: Record<'not_in_file' | 'ambiguous', { label: string; co
 };
 
 export default function ReconcileScreen() {
-  const { state, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, processHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
+  const { state, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, processHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, startLateTransferBulk, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
 
   // Real-world request: "เพื่อนำไปสู่การแก้ไขปัญหายาที่อาจจะยังมีปัญหาครับ"/"สามารถเชื่อมโยงปัญหานั่น
   // ไปแก้ปัญหาจริงได้" — a miss-reasons row used to just explain what's wrong with no way to act
@@ -128,6 +128,27 @@ export default function ReconcileScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.hosxpRows, state.meds, state.txs, state.hosxpCoveredFrom, state.hosxpCoveredTo, appliedRowSet, fetchedPrior, priorKey]);
   const unmatchedFileNames = useMemo(() => reconcileRows.filter((r) => !r.med).map((r) => r.fileText), [reconcileRows]);
+  // Every drug whose shelf (หน้างาน) holds less than the file says was dispensed, with how much substock could cover — the
+  // usual cause is a refill taken from substock and never recorded. Rows of the same drug add up (the preview walks them in order).
+  const shortfalls = useMemo(() => {
+    const byMed = new Map<string, { med: Med; missing: number }>();
+    for (const r of reconcileRows) {
+      if (r.applied || !r.med) continue;
+      const missing = r.qty - r.already - r.before;
+      if (missing <= 0) continue;
+      const cur = byMed.get(r.med.id);
+      if (cur) cur.missing += missing; else byMed.set(r.med.id, { med: r.med, missing });
+    }
+    const all = [...byMed.values()];
+    const coverable = all.flatMap(({ med, missing }) => {
+      const inSub = usesSubstock(med) ? sub(med.id) : 0;
+      if (inSub <= 0) return [];
+      const pack = med.packSize && med.packSize > 1 ? med.packSize : 1;
+      return [{ medId: med.id, wanted: Math.min(inSub, Math.ceil(missing / pack) * pack) }];
+    });
+    return { count: all.length, coverable };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reconcileRows, state.lots]);
   const [showAllMiss, setShowAllMiss] = useState(false);
   const appliedCount = reconcileRows.filter((r) => r.applied).length;
   // A resume (some rows done, some not) skips the same confirms commitReconcile() itself skips
@@ -528,6 +549,18 @@ export default function ReconcileScreen() {
 
       {reconcileRows.length > 0 && (
         <>
+          {shortfalls.count > 0 && (
+            <div data-testid="shortfall-banner" style={{ background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 12.5, lineHeight: 1.6 }}>
+              <b>⚠ {nf(shortfalls.count)} รายการ ยอดหน้างานในแอปน้อยกว่าที่ไฟล์จ่าย</b> — ถ้าเพิ่งหยิบจาก substock ไปเติมชั้นแล้วลืมลงข้อมูล ให้บันทึกการเติมก่อนตัดยอด ยอดหน้างานจะพอและบัตรสต็อกจะแสดงการเคลื่อนไหวจริง (ถ้าไม่ตัดก่อน ระบบจะตัดได้เท่าที่มีเท่านั้น)
+              {shortfalls.coverable.length > 0 && (
+                <div style={{ marginTop: 6 }}>
+                  <button type="button" data-testid="late-transfer-all" onClick={() => startLateTransferBulk(shortfalls.coverable)} style={{ border: '1px solid var(--amber)', background: 'var(--surface)', color: 'var(--amber-ink)', fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: 9, minHeight: 40 }}>
+                    📦 ใส่ {nf(shortfalls.coverable.length)} รายการที่มี substock ลงตะกร้าเติมหน้างาน
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {isResuming && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: 'var(--amber-bg)', borderRadius: 10, marginBottom: 12 }}>
               <span style={{ fontSize: 13 }}>↻</span>

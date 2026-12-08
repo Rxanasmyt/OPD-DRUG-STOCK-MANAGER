@@ -115,6 +115,25 @@ describe('HOSxP short-floor row — "refilled from substock but forgot to record
     expect(JSON.parse(screen.getByTestId('cart').textContent!)).toEqual({ a1: 490 });
     expect(screen.getByTestId('confirm').textContent).toBe('a1');
   });
+  it('shows one banner and a "put all in the cart" button that fills every coverable shortfall without opening a sheet', async () => {
+    const user = userEvent.setup();
+    await boot(<Harness />, [A]);
+    await act(async () => { fireCollection('lots', [LOT]); });
+    await user.click(screen.getByRole('button', { name: 'process' }));
+    const banner = await screen.findByTestId('shortfall-banner');
+    expect(banner.textContent).toContain('1 รายการ');
+    await user.click(screen.getByTestId('late-transfer-all'));
+    await waitFor(() => expect(screen.getByTestId('screen').textContent).toBe('transfer'));
+    expect(JSON.parse(screen.getByTestId('cart').textContent!)).toEqual({ a1: 490 });
+    expect(screen.getByTestId('confirm').textContent).toBe('none');
+  });
+  it('shows the banner but no bulk button when substock cannot cover anything', async () => {
+    const user = userEvent.setup();
+    await boot(<Harness />, [A]);
+    await user.click(screen.getByRole('button', { name: 'process' }));
+    await screen.findByTestId('shortfall-banner');
+    expect(screen.queryByTestId('late-transfer-all')).toBeNull();
+  });
   it('is not offered when substock has nothing to give', async () => {
     const user = userEvent.setup();
     await boot(<Harness />, [A]); // boot() leaves substock empty
