@@ -11,8 +11,9 @@ import type { Med } from '../types';
  * after the quantity typed below. Read-only; every number is the live one from the same selectors the lists use.
  *   mode "transfer": the typed qty moves substock → shelf.   mode "receive": the typed qty arrives (substock, or the shelf for a med with no substock).
  *   mode "view": just the picture, no quantity (DrugLookupSheet).
+ *   `compact` is the in-list version (เติมหน้างาน rows): same two tiles, smaller number, only the Min/Max line (the row already carries its own "ต้องเติม N" chips) and a one-line "หลังเติม".
  */
-export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' | 'receive' | 'view'; qty: number }) {
+export function StockSnapshot({ med, mode, qty, compact = false }: { med: Med; mode: 'transfer' | 'receive' | 'view'; qty: number; compact?: boolean }) {
   const { state, sub } = useApp();
   // A med flagged "no substock" can still hold substock lots (live data: 9 such drugs, e.g. a lozenge with 500 on the substock shelf) — hiding that
   // stock made it look like it did not exist. Show it, flagged, so someone moves it up or switches substock back on.
@@ -39,10 +40,10 @@ export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' |
   const subNeed = Math.max(0, par - subNow - owed);
 
   const tile = (testid: string, title: string, value: number, tone: string, low: number, high: number, lines: (string | null)[], after: number | null) => (
-    <div data-testid={testid} style={{ flex: 1, minWidth: 0, border: '1px solid var(--border-soft)', borderLeft: '4px solid ' + tone, borderRadius: 10, padding: '9px 10px', background: 'var(--bg-card)' }}>
+    <div data-testid={testid} style={{ flex: 1, minWidth: 0, border: '1px solid var(--border-soft)', borderLeft: '4px solid ' + tone, borderRadius: 10, padding: compact ? '6px 8px' : '9px 10px', background: 'var(--bg-card)' }}>
       <div className="muted" style={{ fontSize: 11.5, fontWeight: 700 }}>{title}</div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, flexWrap: 'wrap', margin: '2px 0 3px' }}>
-        <span style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.1, color: tone }}>{nf(value)}</span>
+        <span style={{ fontSize: compact ? 21 : 26, fontWeight: 800, lineHeight: 1.1, color: tone }}>{nf(value)}</span>
         <span className="muted" style={{ fontSize: 12 }}>{med.unit}</span>
       </div>
       {high > 0 && (
@@ -51,7 +52,7 @@ export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' |
           {low > 0 && low < high && <div style={{ position: 'absolute', left: (low / high) * 100 + '%', top: -2, width: 2, height: 11, background: 'var(--ink)', opacity: 0.55 }} />}
         </div>
       )}
-      {lines.filter(Boolean).map((l, i) => <div key={i} style={{ fontSize: 11.5, lineHeight: 1.45, color: i === 0 ? 'var(--ink)' : tone, fontWeight: i === 0 ? 500 : 700 }}>{l}</div>)}
+      {(compact ? lines.filter(Boolean).slice(0, 1) : lines.filter(Boolean)).map((l, i) => <div key={i} style={{ fontSize: 11.5, lineHeight: 1.45, color: i === 0 ? 'var(--ink)' : tone, fontWeight: i === 0 ? 500 : 700 }}>{l}</div>)}
       {after !== null && q > 0 && <div style={{ fontSize: 11.5, marginTop: 3, fontWeight: 700 }}>หลัง{mode === 'transfer' ? 'เติม' : 'รับ'}: <span style={{ color: tone }}>{nf(value)} → {nf(after)}</span></div>}
     </div>
   );
@@ -74,7 +75,7 @@ export function StockSnapshot({ med, mode, qty }: { med: Med; mode: 'transfer' |
   ];
 
   return (
-    <div data-testid="stock-snapshot" style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+    <div data-testid="stock-snapshot" style={{ display: 'flex', gap: compact ? 6 : 8, marginBottom: compact ? 0 : 12 }}>
       {tile('snap-floor', 'หน้างาน' + (med.bin ? ' · ชั้น ' + med.bin : ''), floor, floorTone, min, max, floorLines, floorAfter !== floor ? floorAfter : null)}
       {hasSub
         ? tile('snap-sub', 'substock' + (med.binSub ? ' · ' + med.binSub : ''), subNow, subTone, stage ? subMin : 0, stage ? par : 0, subLines, subAfter !== subNow ? subAfter : null)
