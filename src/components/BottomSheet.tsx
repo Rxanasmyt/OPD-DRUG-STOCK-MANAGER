@@ -34,10 +34,12 @@ import { createPortal } from 'react-dom';
  * edits (see setFormDirty) still asks before discarding them, exactly like go() already does
  * for whole-screen navigation. This component has no opinion on that; it just always asks.
  */
-export function BottomSheet({ open, onClose, title, children }: {
+export function BottomSheet({ open, onClose, title, header, children }: {
   open: boolean;
   onClose: () => void;
   title?: string | undefined;
+  /** Rich header shown instead of the plain `title` line (the title stays the dialog's accessible name). */
+  header?: ReactNode;
   children: ReactNode;
 }) {
   const [shown, setShown] = useState<{ exiting: boolean } | null>(null);
@@ -130,13 +132,13 @@ export function BottomSheet({ open, onClose, title, children }: {
           <div style={{ width: 36, height: 4, borderRadius: 3, background: 'var(--border-strong)' }} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '2px 16px 10px' }}>
-          {title && <div style={{ flex: 1, fontSize: 15, fontWeight: 700 }}>{title}</div>}
+          {header ? <div style={{ flex: 1, minWidth: 0 }}>{header}</div> : title && <div style={{ flex: 1, fontSize: 15, fontWeight: 700 }}>{title}</div>}
           <button
             onClick={onClose}
             aria-label="ปิด"
             // Bug fix (accessibility): under the 44px minimum touch target, despite being the
             // one control every sheet's close relies on.
-            style={{ marginLeft: title ? 0 : 'auto', flex: 'none', width: 44, height: 44, borderRadius: 9, border: 0, background: 'var(--bg-subtle)', color: 'var(--ink)', fontSize: 15 }}
+            style={{ marginLeft: title || header ? 0 : 'auto', flex: 'none', width: 44, height: 44, borderRadius: 9, border: 0, background: 'var(--bg-subtle)', color: 'var(--ink)', fontSize: 15 }}
           >
             ✕
           </button>

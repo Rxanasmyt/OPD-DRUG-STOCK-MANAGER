@@ -1,3 +1,4 @@
+import { MedNameBar } from './MedNameBar';
 import type { CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
 import { usesSubstock, whOutstanding } from '../store/selectors';
@@ -35,11 +36,12 @@ export default function ReceiveConfirmSheet() {
     : { tone: 'var(--red)', text: 'มากกว่าที่ค้างส่ง ' + nf(typed - out) + ' ' + recvMed!.unit + ' — ตรวจจำนวนในใบส่งของอีกครั้ง' };
 
   return (
-    <BottomSheet open={!!recvMed} onClose={cancelReceivePick} title={recvMed ? recvMed.name : undefined}>
+    <BottomSheet open={!!recvMed} onClose={cancelReceivePick} title={recvMed ? recvMed.name : undefined} header={recvMed ? <MedNameBar variant="sheet" name={recvMed.name} code={recvMed.code} /> : undefined}>
       {recvMed && (
         <div style={{ paddingBottom: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 9 }}>
             <MedDot code={recvMed.code} /> <WardBadge med={recvMed} size="md" />
+            {recvMed.whCode && <span className="muted" style={{ fontSize: 12 }}>รหัสคลัง <b>{recvMed.whCode}</b></span>}
           </div>
           <StockSnapshot med={recvMed} mode="receive" qty={typed} />
           {!usesSubstock(recvMed) && (

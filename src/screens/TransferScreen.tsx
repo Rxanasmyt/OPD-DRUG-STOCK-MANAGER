@@ -1,3 +1,4 @@
+import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -334,7 +335,12 @@ export default function TransferScreen() {
                             width), the whole line just overflowed sideways past the column edge
                             instead of wrapping, visually landing UNDER the qty stepper painted
                             next to it. flexWrap lets it drop onto a second line instead. */}
-                        <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                        {/* Name bar first (name big, strength+form as a tinted pill, HAD / fridge marks), the where-is-it chips on a line of their own under it. */}
+                        <MedNameBar name={m.name} code={m.code}>
+                          {m.had && <HadTag />}
+                          {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>🧊</span>}
+                        </MedNameBar>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', marginTop: 5 }}>
                           <MedDot code={m.code} />
                           {/* Real-world request: "รายการที่ต้องเติมหน้างานอยากให้มีชั้นวางโชว์ด้วยครับ
                               เพื่อหาตำแหน่งของยาได้อย่างถูกต้อง" — this list already sorts by shelf
@@ -354,9 +360,6 @@ export default function TransferScreen() {
                               substock shelf code assigned yet. */}
                           {!m.noSubstock && m.binSub && <span title="หยิบจาก substock" style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 6, padding: '1px 6px' }}>หยิบ {m.binSub}</span>}
                           {binDisplayAll(m) && <span title="เติมที่ชั้นวางหน้างาน" style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binDisplayAll(m)}</span>}
-                          <span>{m.name}</span>
-                          {m.had && <HadTag />}
-                          {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
                         </div>
                         <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
                           หน้างาน <Qty value={m.floor} unit={m.unit} tone={toneFor(m)} size={12.5} /> ·{' '}
