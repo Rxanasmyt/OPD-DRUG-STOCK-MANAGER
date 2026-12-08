@@ -696,6 +696,8 @@ export interface AppCtx {
   /** Open / close the one-drug overview sheet (stock on shelf + substock, lots & expiry, recent movement, shortcuts). */
   /** HOSxP says more was dispensed than the shelf holds → "substock was probably refilled but not recorded": jump to เติมหน้างาน with this drug's quantity filled in and its confirm sheet open. */
   startLateTransfer: (medId: MedId, wanted: number) => void;
+  /** Same as startLateTransfer for several drugs at once: fills the transfer cart with every shortfall (each capped at what substock holds) and opens เติมหน้างาน. */
+  startLateTransferBulk: (items: { medId: MedId; wanted: number }[]) => void;
   openLookup: (medId: MedId) => void;
   closeLookup: () => void;
   /** Jump to the drug's record in จัดการรายการยา (admin editing). */
@@ -6009,6 +6011,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ...st, screen: 'transfer', navStack: pushNav(st.navStack, st.screen), cart, scanConfirmMedId: medId };
     });
   }, []);
+  const startLateTransferBulk = useCallback((items: { medId: MedId; wanted: number }[]) => {
+    setState((st) => {
+      const cart = { ...st.cart };
+      for (const it of items) {
+        const q = Math.max(0, Math.min(subQty(st, it.medId), Math.round(it.wanted)));
+        if (q > 0) cart[it.medId] = Math.max(cart[it.medId] || 0, q);
+      }
+      return { ...st, screen: 'transfer', navStack: pushNav(st.navStack, st.screen), cart, scanConfirmMedId: null };
+    });
+  }, []);
   const openLookup = useCallback((medId: MedId) => patch({ lookupMedId: medId, qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '' }), [patch]);
   const closeLookup = useCallback(() => patch({ lookupMedId: null }), [patch]);
   const goMedsFor = useCallback((medId: MedId) => {
@@ -8107,7 +8119,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
-    goSubstockCardFor, startLateTransfer, openLookup, closeLookup, goMedsFor, goCountFor, clearCountFocus, setSubstockFocusId,
+    goSubstockCardFor, startLateTransfer, startLateTransferBulk, openLookup, closeLookup, goMedsFor, goCountFor, clearCountFocus, setSubstockFocusId,
     fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
     setHosxpText, processHosxp, processHosxpFile, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
     setUsageDateFrom, setUsageDateTo, importUsageFile, setUsageConfirmFuzzy, clearUsageImport, commitUsageImport,
