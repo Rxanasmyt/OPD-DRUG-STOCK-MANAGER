@@ -15,6 +15,29 @@ describe('splitMedName', () => {
   });
 });
 
+describe('splitMedName — digits that belong to the NAME, not the strength (real formulary names)', () => {
+  const cases: [string, string, string][] = [
+    ['B-100 Complex inj 1 ml. Amphule (1 ml.)', 'B-100 Complex inj', '1 ml. Amphule (1 ml.)'],
+    ['VITAMIN B6 - PL 50 mg. เม็ด', 'VITAMIN B6 - PL', '50 mg. เม็ด'],
+    ['VITAMIN K1 - PL 1 mg. Amphule', 'VITAMIN K1 - PL', '1 mg. Amphule'],
+    ['CEFTRIAZONE(CEF-3) - PL 1 g. Vial', 'CEFTRIAZONE(CEF-3) - PL', '1 g. Vial'],
+    ['DTG/3TC/TDF (TLD) ยาโครงการ 50/300/300 mg เม็ด', 'DTG/3TC/TDF (TLD) ยาโครงการ', '50/300/300 mg เม็ด'],
+    ['TRIAMCINOLONE (5g) Cr. 0.1 % หลอด (5 g.)', 'TRIAMCINOLONE (5g) Cr.', '0.1 % หลอด (5 g.)'],
+    ['E.KCl ( ..60.....ซีซี) 20 mEq/15ml ขวด (60ซีซี)', 'E.KCl ( ..60.....ซีซี)', '20 mEq/15ml ขวด (60ซีซี)'],
+    ['ALUM milk 306+100+20 mg. ขวด (240 ml.)', 'ALUM milk', '306+100+20 mg. ขวด (240 ml.)'],
+    ['HISTA-OPH (Antazolin+Tetryzolin) 50/100 + 40/100 ขวด', 'HISTA-OPH (Antazolin+Tetryzolin)', '50/100 + 40/100 ขวด'],
+    ['Amoxicillin 500mg', 'Amoxicillin', '500mg'],
+  ];
+  it.each(cases)('%s', (name, primary, dose) => {
+    expect(splitMedName(name)).toEqual({ primary, dose });
+  });
+  it('keeps a name whole when its only numbers sit in parentheses or at the very end', () => {
+    expect(splitMedName('AROMATIC AMMONIA SPIRIT - ขวด (30 ml.)').dose).toBe('');
+    expect(splitMedName('Berodual  NB (4 ml/NB) . Inhaler').dose).toBe('');
+    expect(splitMedName('Antivenin  Malayan  Pit  Viper (งูกะปะ) . amp 1').dose).toBe('');
+  });
+});
+
 describe('MedNameBar', () => {
   it('shows name and strength as separate pieces but exposes the full name once to assistive tech and text search', () => {
     const { container } = render(<MedNameBar name="AMLODIPINE 10 mg เม็ด" code="C4-6" variant="sheet" />);

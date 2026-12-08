@@ -386,7 +386,7 @@ export default function LabelsScreen() {
               </div>
               <div style={{ flex: 'none', padding: '0 8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                 <QrCode value={r.payload} size={41} />
-                <span style={{ fontSize: 8, color: '#777', fontWeight: 600, letterSpacing: '.02em', marginTop: 2 }}>{r.code}</span>
+                <span style={{ fontSize: 8, color: '#6b6b6b', fontWeight: 600, letterSpacing: '.02em', marginTop: 2 }}>{r.code}</span>
               </div>
               {/* Bug fix: this div never actually had `flex: 1` — unlike print.ts's real
                   `.strip .meta { flex: 1; ... }` it was supposed to mirror — so it only ever
