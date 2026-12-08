@@ -1,3 +1,4 @@
+import { MedNameBar } from './MedNameBar';
 import { useApp } from '../store/AppContext';
 import { BottomSheet } from './BottomSheet';
 import { NumberStepper } from './NumberStepper';
@@ -25,7 +26,7 @@ export default function ScanConfirmSheet() {
   const onClose = () => confirmScanAndStop();
 
   return (
-    <BottomSheet open={!!med} onClose={onClose} title={med ? med.name : undefined}>
+    <BottomSheet open={!!med} onClose={onClose} title={med ? med.name : undefined} header={med ? <MedNameBar variant="sheet" name={med.name} code={med.code} /> : undefined}>
       {med && (
         <div style={{ paddingBottom: 4 }}>
           <StockSnapshot med={med} mode="transfer" qty={state.cart[med.id] || 0} />

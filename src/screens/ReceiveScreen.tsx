@@ -1,3 +1,4 @@
+import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
@@ -310,14 +311,14 @@ export default function ReceiveScreen() {
                   {/* Bug fix (real-device report, mobile overlap): no flexWrap — a long drug
                       name could overflow sideways past this column's width and land UNDER the
                       📋 button painted next to it. flexWrap drops it to a new line instead. */}
-                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                    <MedDot code={m.code} /> {m.name} <WardBadge med={m} />
+                  <MedNameBar name={m.name} code={m.code} style={{ alignItems: 'center' }}>
+                    <WardBadge med={m} />
                     {/* Real-world request: รหัสยาที่คลังยาใหญ่ใช้จริง (ดู Med.whCode's own doc
                         comment, types.ts) — ต้องเห็นตรงนี้ตอนกำลังจะรับยาจากคลัง เพื่อตรวจกับใบ
                         เบิกที่คลังออกให้ได้ทันที */}
                     {m.whCode && <span className="muted" style={{ fontSize: 11 }}>· รหัสคลัง {m.whCode}</span>}
                     {recvItemCountByMed[m.id] > 0 && <span className="muted" style={{ fontSize: 11 }}>· เพิ่มแล้ว {recvItemCountByMed[m.id]} lot</span>}
-                  </span>
+                  </MedNameBar>
                   {/* Bug fix (misleading number): this used to show "substock 0 · par N" for a
                       noSubstock med unconditionally — a real number since noSubstock meds never
                       get lots (sub(m.id) is always 0), reading as a critical shortage in a stage
