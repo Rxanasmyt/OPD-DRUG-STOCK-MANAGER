@@ -24,6 +24,6 @@ describe('TransferScreen — shelf-bin badge regression', () => {
     fireCollection('lots', []);
 
     await screen.findByText(MED.name);
-    expect(screen.getByText('C7')).toBeInTheDocument();
+    expect((await screen.findByTestId('snap-floor')).textContent).toContain('ชั้น C7'); // the shelf code sits in the floor tile's title
   });
 });

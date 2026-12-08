@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { floorMinOf, subMinOf, usesSubstock, whOutstanding, isAwaitingRequest, isOnStockHold } from '../store/selectors';
+import { binDisplayAll, floorMinOf, subMinOf, usesSubstock, whOutstanding, isAwaitingRequest, isOnStockHold } from '../store/selectors';
 import { nf } from '../utils/format';
 import { boxBreakdown } from './Qty';
 import type { Med } from '../types';
@@ -135,9 +135,9 @@ export function StockSnapshot({ med, mode, qty, compact = false, countLoc = 'flo
 
   return (
     <div data-testid="stock-snapshot" style={{ display: 'flex', gap: compact ? 6 : 8, marginBottom: compact ? 0 : 12 }}>
-      <SnapTile testid="snap-floor" title={'หน้างาน' + (med.bin ? ' · ชั้น ' + med.bin : '')} unit={med.unit} from={floor} to={floorAfter} tone={floorTone} low={min} high={max} lines={floorLines} verb={verb} compact={compact} />
+      <SnapTile testid="snap-floor" title={'หน้างาน' + (binDisplayAll(med) ? ' · ชั้น ' + binDisplayAll(med) : '')} unit={med.unit} from={floor} to={floorAfter} tone={floorTone} low={min} high={max} lines={floorLines} verb={verb} compact={compact} />
       {hasSub
-        ? <SnapTile testid="snap-sub" title={'substock' + (med.binSub ? ' · ' + med.binSub : '')} unit={med.unit} from={subNow} to={subAfter} tone={subTone} low={stage ? subMin : 0} high={stage ? par : 0} lines={subLines} verb={verb} compact={compact} />
+        ? <SnapTile testid="snap-sub" title={'substock' + (med.binSub ? ' · หยิบ ' + med.binSub : '')} unit={med.unit} from={subNow} to={subAfter} tone={subTone} low={stage ? subMin : 0} high={stage ? par : 0} lines={subLines} verb={verb} compact={compact} />
         : null}
     </div>
   );

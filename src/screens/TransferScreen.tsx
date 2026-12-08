@@ -7,7 +7,6 @@ import type { MedId } from '../types';
 import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday } from '../utils/format';
 import { medColor } from '../utils/color';
-import { MedDot } from '../components/MedDot';
 import { DeficitBadge, DaysLeftBadge, PackSizeBadge, UsageRateBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
 import { MedMiniCard } from '../components/MedMiniCard';
@@ -341,27 +340,7 @@ export default function TransferScreen() {
                           {m.had && <HadTag />}
                           {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>🧊</span>}
                         </MedNameBar>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', marginTop: 5 }}>
-                          <MedDot code={m.code} />
-                          {/* Real-world request: "รายการที่ต้องเติมหน้างานอยากให้มีชั้นวางโชว์ด้วยครับ
-                              เพื่อหาตำแหน่งของยาได้อย่างถูกต้อง" — this list already sorts by shelf
-                              position ("ตามชั้นวาง", see binDisplayAll's own sort use below) but never
-                              actually PRINTED the bin code on the row itself, leaving someone walking
-                              the shelf with no way to confirm they're at the right spot without
-                              opening the med individually. Same badge style CountScreen's own
-                              shelf-order rows already use. */}
-                          {/* Real-world request: "ตรวจสอบการเบิกใช้ยา...เห็นง่ายว่า...เอายาที่ไหน" — the
-                              badge above only ever said where the stock is HEADED (the floor shelf);
-                              nothing on this row said where to actually go PICK it from in substock,
-                              even though the printed ใบเติมหน้างานประจำวัน sheet already got this exact
-                              "หยิบจาก (substock)" column. A different color (purple, unused elsewhere
-                              on this row) from the floor-bin badge so the two can never be misread for
-                              each other — purple = where to start, green = where it ends up. Hidden
-                              for a noSubstock med (nothing to pick — see commitReceive) or one with no
-                              substock shelf code assigned yet. */}
-                          {!m.noSubstock && m.binSub && <span title="หยิบจาก substock" style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 6, padding: '1px 6px' }}>หยิบ {m.binSub}</span>}
-                          {binDisplayAll(m) && <span title="เติมที่ชั้นวางหน้างาน" style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binDisplayAll(m)}</span>}
-                        </div>
+                        {/* Where-is-it lives in the two tiles below (floor tile title = destination shelf, substock tile title = "หยิบ <bin>") — no separate chip row repeating it. */}
                       </div>
                       {/* stopPropagation here (not per-button) since it also covers the plain qty
                           <input> in between, which has no click handler of its own to wrap — a tap to
@@ -431,6 +410,8 @@ export default function TransferScreen() {
                             silently dropping the only floor-side signal this med has. */}
                         {ff && (() => {
                           const ffDays = ff.exp != null ? daysUntil(ff.exp) : null;
+                          // quiet unless it needs attention (near expiry / expired) — the full lot detail is one tap away under "ดูภาพรวม" and on the stock card
+                          if (!(expandedId === m.id || (ffDays !== null && ffDays < 30))) return null;
                           const tone = ffDays !== null ? expTone(ffDays, state.expiryWarnDays) : 'var(--green)';
                           return (
                             <div style={{ fontSize: 11.5, color: tone, marginTop: 3, fontWeight: ffDays !== null && ffDays < 30 ? 700 : undefined }}>
@@ -470,12 +451,15 @@ export default function TransferScreen() {
                               📅 มักใช้มากวันนี้
                             </span>
                           )}
+                        </div>
+                        {/* Secondary actions as ONE quiet line of text buttons (they were two outlined buttons + a link, a second row of visual weight under every drug). Tap targets stay 36px+. */}
+                        <div style={{ marginTop: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                           <button
                             data-testid="count-shortcut"
                             onClick={stopRowNav(() => goCountFor(m.id))}
                             title="ไปนับยอดหน้างานของยานี้ทันที"
                             aria-label={'นับหน้างาน ' + m.name}
-                            style={{ border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', fontSize: 11.5, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36, whiteSpace: 'nowrap' }}
+                            className="tf-quiet"
                           >
                             🔢 นับหน้างาน
                           </button>
@@ -484,13 +468,13 @@ export default function TransferScreen() {
                             onClick={stopRowNav(() => goCountFor(m.id, 'sub'))}
                             title="ไปนับยอด substock ของยานี้ — ทวนสอบตอนไปหยิบยา"
                             aria-label={'นับ substock ' + m.name}
-                            style={{ border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', fontSize: 11.5, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36, whiteSpace: 'nowrap' }}
+                            className="tf-quiet"
                           >
                             📦 นับ substock
                           </button>
                           <button
                             onClick={stopRowNav(() => setExpandedId(expandedId === m.id ? null : m.id))}
-                            style={{ border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 11, fontWeight: 600, padding: '2px 0', minHeight: 36 }}
+                            className="tf-quiet tf-quiet--muted"
                           >
                             {expandedId === m.id ? 'ซ่อนภาพรวม ▲' : 'ดูภาพรวม ▾'}
                           </button>

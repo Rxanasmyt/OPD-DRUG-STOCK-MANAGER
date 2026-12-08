@@ -1387,3 +1387,8 @@ td.pc-bal { font-weight: 600; }
   .snap-fill, .snap-ghost { transition: none; animation: none; }
   .snap-delta, .snap-tile[data-moving='1'] { animation: none; }
 }
+
+/* Quiet text buttons for a row's secondary actions (เติมหน้างาน: count shortcuts, "ดูภาพรวม") */
+.tf-quiet { border: 0; background: transparent; color: var(--green); font-size: 12px; font-weight: 700; padding: 6px 9px; min-height: 36px; border-radius: 8px; white-space: nowrap; }
+.tf-quiet--muted { color: var(--muted); font-weight: 600; }
+.tf-quiet:active { background: var(--green-tint); }
