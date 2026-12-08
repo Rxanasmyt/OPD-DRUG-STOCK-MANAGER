@@ -11,7 +11,7 @@
 //
 // Time is pinned (same convention as AppContext.reconcileGaps.test.tsx) so the Fri/Sat/Sun
 // weekday-skip math below is deterministic regardless of which real calendar day this suite
-// happens to run on. 2026-01-08 is a real Thursday.
+// happens to run on. 2026-12-10 is a real Thursday (after the app launch day — earlier covered dates are ignored).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useEffect } from 'react';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
@@ -31,12 +31,12 @@ function isoAt(y: number, m: number, d: number): string {
   return [y, String(m + 1).padStart(2, '0'), String(d).padStart(2, '0')].join('-');
 }
 
-// 2026-01-08 Thu, 09 Fri, 10 Sat, 11 Sun, 12 Mon, 13 Tue.
-const THU = isoAt(2026, 0, 8);
-const FRI = isoAt(2026, 0, 9);
-const SAT = isoAt(2026, 0, 10);
-const SUN = isoAt(2026, 0, 11);
-const MON = isoAt(2026, 0, 12);
+// 2026-12-10 Thu, 11 Fri, 12 Sat, 13 Sun, 14 Mon, 15 Tue.
+const THU = isoAt(2026, 11, 10);
+const FRI = isoAt(2026, 11, 11);
+const SAT = isoAt(2026, 11, 12);
+const SUN = isoAt(2026, 11, 13);
+const MON = isoAt(2026, 11, 14);
 
 const MED = {
   id: 'm1', code: 'MED-0001', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
@@ -71,7 +71,7 @@ async function setup(user: ReturnType<typeof userEvent.setup>, txTs: string, las
 }
 
 describe('smartHosxpCoveredFrom — catch-up default regression', () => {
-  beforeEach(() => vi.setSystemTime(bangkokNoon(2026, 0, 12))); // "today" = Monday
+  beforeEach(() => vi.setSystemTime(bangkokNoon(2026, 11, 14))); // "today" = Monday
   afterEach(() => vi.useRealTimers());
 
   it('defaults "จากวันที่" to pick up right where the last reconcile left off (the real Fri-Sat-Sun Monday catch-up)', async () => {
@@ -93,7 +93,7 @@ describe('smartHosxpCoveredFrom — catch-up default regression', () => {
 
   it('falls back to yesterday-only when the last covered gap is older than the auto-catchup window (needs a deliberate manual decision)', async () => {
     const user = userEvent.setup();
-    const longAgo = isoAt(2025, 10, 1); // ~2 months before THU — far beyond the 14-day window
+    const longAgo = isoAt(2026, 9, 1); // ~2 months before THU — far beyond the 14-day window
     await setup(user, longAgo, longAgo, longAgo);
 
     expect((screen.getByLabelText('จากวันที่') as HTMLInputElement).value).toBe(SUN);
@@ -102,7 +102,7 @@ describe('smartHosxpCoveredFrom — catch-up default regression', () => {
 });
 
 describe('commitReconcile — continuity gap/overlap warning regression', () => {
-  beforeEach(() => vi.setSystemTime(bangkokNoon(2026, 0, 12))); // "today" = Monday
+  beforeEach(() => vi.setSystemTime(bangkokNoon(2026, 11, 14))); // "today" = Monday
   afterEach(() => vi.useRealTimers());
 
   it('warns about a real gap when "จากวันที่" is narrowed back, silently skipping real unreconciled days', async () => {
@@ -136,7 +136,7 @@ describe('commitReconcile — continuity gap/overlap warning regression', () => 
     const user = userEvent.setup();
     // Monday's own file already covered Fri-Sat-Sun; today (pinned to Tuesday for this one
     // case) should default straight to Monday with zero gap and zero overlap.
-    vi.setSystemTime(bangkokNoon(2026, 0, 13)); // "today" = Tuesday
+    vi.setSystemTime(bangkokNoon(2026, 11, 15)); // "today" = Tuesday
     await setup(user, MON, FRI, SUN);
 
     expect((screen.getByLabelText('จากวันที่') as HTMLInputElement).value).toBe(MON);
@@ -150,7 +150,7 @@ describe('commitReconcile — continuity gap/overlap warning regression', () => 
     const user = userEvent.setup();
     // Monday's own file already covered Fri-Sat-Sun; today (Tuesday) the admin mistakenly
     // widens "จากวันที่" back into Saturday — re-covering 2 days that are already accounted for.
-    vi.setSystemTime(bangkokNoon(2026, 0, 13)); // "today" = Tuesday
+    vi.setSystemTime(bangkokNoon(2026, 11, 15)); // "today" = Tuesday
     await setup(user, MON, FRI, SUN);
     fireEvent.change(screen.getByLabelText('จากวันที่'), { target: { value: SAT } });
 

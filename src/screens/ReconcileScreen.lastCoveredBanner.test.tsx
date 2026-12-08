@@ -17,11 +17,11 @@ function bangkokNoon(y: number, m: number, d: number): number {
 function isoAt(y: number, m: number, d: number): string {
   return [y, String(m + 1).padStart(2, '0'), String(d).padStart(2, '0')].join('-');
 }
-// 2026-01-08 is a real Thursday (same reference as AppContext.reconcileGaps.test.tsx).
-const THU = isoAt(2026, 0, 8);
-const SUN = isoAt(2026, 0, 11);
+// 2026-12-10 is a real Thursday (after the app launch day — earlier covered dates are ignored) (same reference as AppContext.reconcileGaps.test.tsx).
+const THU = isoAt(2026, 11, 10);
+const SUN = isoAt(2026, 11, 13);
 
-beforeEach(() => vi.setSystemTime(bangkokNoon(2026, 0, 12))); // "today" = Monday
+beforeEach(() => vi.setSystemTime(bangkokNoon(2026, 11, 14))); // "today" = Monday
 afterEach(() => vi.useRealTimers());
 
 const MED = {

@@ -33,7 +33,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, liveReconcileRows, lastReconcileCoveredToIso, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -3608,7 +3608,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // a busy stretch it can scroll out — then ONE cheap indexed read finds it (once per sign-in). See utils/selectors reconcileReminder().
   const fetchedReconcileRef = useRef(false);
   // LIVE rows only: a window that holds nothing but cancelled (reversed) reconciles proves no coverage, so the server fallback below must still run.
-  const windowHasReconcile = useMemo(() => liveReconcileRows(state.txs).length > 0, [state.txs]);
+  const windowHasReconcile = useMemo(() => lastReconcileCoveredToIso(state.txs) !== null, [state.txs]); // a window holding only an implausible (pre-launch) covered date proves nothing either
   useEffect(() => {
     if (state.authStatus !== 'signedIn') { fetchedReconcileRef.current = false; return; }
     if (!state.dbReady || windowHasReconcile || state.txs.length === 0 || fetchedReconcileRef.current) return;
@@ -6838,6 +6838,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (!raw.length) { toast('ไม่พบข้อมูลที่อ่านได้ในไฟล์นี้'); return; }
+      // A date older than the app itself (e.g. Buddhist year 2555 → 2012) is a mistake in the file, not a day to deduct for: ignore it so the
+      // pharmacist picks the real day, instead of the whole "missing days" arithmetic starting from 2012.
+      const staleFileRange = fileDateRange && !isPlausibleCoveredDay(fileDateRange.from) ? fileDateRange : null;
+      if (staleFileRange) fileDateRange = null;
       const rows = raw.map((r) => ({ name: r.name, qty: Math.round(r.qty), match: matchHosxpMed(state.meds, r.name) }));
       // Same smart default as processHosxp above (see smartHosxpCoveredFrom's own doc comment).
       // When the file states its own date range (a real HOSxP report prints it in the title rows),
@@ -6865,6 +6869,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toast('อ่านไฟล์ ' + file.name + ' แล้ว ' + rows.length + ' รายการ'
         + (zeroRows > 0 ? ' (ไฟล์ระบุจำนวน 0 อีก ' + zeroRows + ' รายการ = ไม่ได้จ่าย)' : '')
         + (skipped > 0 ? ' (ข้าม ' + skipped + ' แถวที่อ่านไม่ได้)' : '')
+        + (staleFileRange ? ' · ไฟล์ระบุวันที่ ' + staleFileRange.from + ' ซึ่งเก่ากว่าวันเริ่มใช้แอป — ไม่ใช้วันที่ในไฟล์ ให้เลือกวันที่เอง' : '')
         + (fileDateRange ? ' · ไฟล์ระบุวันที่ ' + fileDateRange.from + (fileDateRange.to !== fileDateRange.from ? ' ถึง ' + fileDateRange.to : '') : nameDayOk ? ' · ไฟล์ไม่ระบุวันที่ในเนื้อหา — ใส่วันที่ ' + nameDay + ' ตามชื่อไฟล์ให้ก่อน กรุณาตรวจและยืนยันวันที่' : ' · ไฟล์ไม่ระบุวันที่ — ตรวจช่วงวันที่เองให้ถูกต้อง')
         + ' — ตรวจสอบรายการด้านล่างก่อนตัดยอด');
     };
@@ -6930,6 +6935,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const coveredFromTs = new Date(state.hosxpCoveredFrom + 'T00:00:00+07:00').getTime();
     const coveredToTs = new Date(state.hosxpCoveredTo + 'T00:00:00+07:00').getTime();
     if (!(coveredFromTs <= coveredToTs)) { toast('วันที่เริ่มต้องไม่เกินวันที่สิ้นสุดของช่วงที่ครอบคลุม'); return; }
+    if (!isPlausibleCoveredDay(state.hosxpCoveredFrom)) { toast('วันที่เริ่มต้องไม่ก่อนวันเริ่มใช้แอป (' + APP_LIVE_FROM_ISO + ') — ตรวจวันที่ของไฟล์อีกครั้ง'); return; }
     // Identity gate: an attached FILE must be provably the one for this range — its own stated date equals the
     // covered range and that range is what is due — or the pharmacist explicitly confirmed the date.
     if (state.hosxpFileInfo) {
