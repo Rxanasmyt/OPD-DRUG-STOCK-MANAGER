@@ -1113,14 +1113,36 @@ export function boxBreakdownLabel(m: Pick<Med, 'packSize' | 'unit'>, qty: number
 // has no real packSize) stays rounding UP as before: that step is a round-number display
 // convenience, not a physical "can only move whole units of this size" constraint, so there's no
 // overfill risk there worth trading "never falls short" away for.
-export function suggestTransferQty(state: AppState, m: Med): number {
+/** What the shelf SHOULD be given to reach Max (rounded the way suggestTransferQty explains), before looking at what substock holds. */
+export function wantTransferQty(m: Med): number {
   const need = Math.max(0, m.parFloor - m.floor);
   if (need <= 0) return 0;
   const step = packStep(m);
-  const qty = m.packSize && m.packSize > 1
+  return m.packSize && m.packSize > 1
     ? Math.max(step, Math.round(need / step) * step)
     : Math.ceil(need / step) * step;
-  return Math.min(subQty(state, m.id), qty);
+}
+export function suggestTransferQty(state: AppState, m: Med): number {
+  return Math.min(subQty(state, m.id), wantTransferQty(m));
+}
+
+/**
+ * Drugs the "เติมตาม par" fill would include (shelf under its Min) whose substock CANNOT cover what they want — the fill quietly puts in
+ * only what exists, or nothing at all when substock is 0, so the list is how the screen says "these will not be filled completely".
+ * `gap` = how much is still missing after everything substock has is moved. Worst gap first.
+ */
+export function transferShortfalls(state: AppState): { med: Med; want: number; avail: number; gap: number }[] {
+  const out: { med: Med; want: number; avail: number; gap: number }[] = [];
+  for (const m of state.meds) {
+    if (!m.active || !usesSubstock(m) || isOnStockHold(m)) continue;
+    if (!(m.floor < floorMinOf(m))) continue;
+    const want = wantTransferQty(m);
+    if (want <= 0) continue;
+    const avail = subQty(state, m.id);
+    if (avail >= want) continue;
+    out.push({ med: m, want, avail, gap: want - avail });
+  }
+  return out.sort((a, b) => b.gap / Math.max(1, b.want) - a.gap / Math.max(1, a.want) || b.gap - a.gap);
 }
 
 // Real-world request: "อยากให้มีระบบตรวจชื่อยาจากใบ hosxp และชื่อยาจากแอพที่แม่นยำมากกว่านี้" — closes

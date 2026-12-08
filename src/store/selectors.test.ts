@@ -10,7 +10,7 @@ import {
   discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed,
   monthlyDaySplits, boxBreakdownLabel, halfOfMaxRounded, defaultFloorMin, isNewerVersionAvailable, hosxpMissReasons,
   isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays,
-  buildReconcileMonth, parseHosxpDayReport,
+  buildReconcileMonth, parseHosxpDayReport, transferShortfalls, wantTransferQty,
 } from './selectors';
 import { categoryLabel } from '../data/categories';
 import { DAY } from '../utils/format';
@@ -2057,5 +2057,38 @@ describe('subMin ≥ par is flagged', () => {
     const m = { id: 'm', code: 'c', name: 'n', unit: 'u', active: true, used30: 0, usedPrev30: 0, parFloor: 100, parSub: 500, subMin: 500, floor: 50 } as unknown as Med;
     expect(parAnomaliesFor(m, 4, 21).map((a) => a.code)).toContain('submin_ge_par');
     expect(parAnomaliesFor({ ...m, subMin: 200 } as Med, 4, 21).map((a) => a.code)).not.toContain('submin_ge_par');
+  });
+});
+
+describe('transferShortfalls — drugs the "เติมตาม par" fill cannot complete', () => {
+  const lot = (medId: string, qty: number) => ({ id: 'l' + medId, code: 'L' + medId, medId, lotNo: '1', exp: 0, qty, loc: 'x' });
+  const stateOf = (meds: Med[], lots: ReturnType<typeof lot>[]) => ({ meds, lots }) as unknown as AppState;
+  const low = { parFloor: 100, floor: 20, floorMin: 50 }; // below Min, wants 80 (step 10)
+
+  it('lists a drug below Min whose substock holds less than it wants, with the missing amount', () => {
+    const m = med({ id: 'a', ...low });
+    expect(wantTransferQty(m)).toBe(80);
+    const r = transferShortfalls(stateOf([m], [lot('a', 30)]));
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ want: 80, avail: 30, gap: 50 });
+  });
+  it('lists a drug with NO substock at all (the fill would silently skip it)', () => {
+    const r = transferShortfalls(stateOf([med({ id: 'a', ...low })], []));
+    expect(r[0]).toMatchObject({ avail: 0, gap: 80 });
+  });
+  it('leaves out drugs that substock fully covers, that are at/above Min, on hold, inactive, or have no substock stage', () => {
+    const meds = [
+      med({ id: 'covered', ...low }),
+      med({ id: 'above', parFloor: 100, floor: 60, floorMin: 50 }),
+      med({ id: 'inactive', ...low, active: false }),
+      med({ id: 'nosub', ...low, noSubstock: true }),
+    ];
+    expect(transferShortfalls(stateOf(meds, [lot('covered', 999), lot('above', 0), lot('inactive', 0)]))).toEqual([]);
+  });
+  it('sorts the worst proportional gap first', () => {
+    const a = med({ id: 'a', ...low });           // wants 80, has 40 → half missing
+    const b = med({ id: 'b', ...low });           // wants 80, has 0 → all missing
+    const r = transferShortfalls(stateOf([a, b], [lot('a', 40)]));
+    expect(r.map((x) => x.med.id)).toEqual(['b', 'a']);
   });
 });

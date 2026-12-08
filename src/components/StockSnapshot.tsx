@@ -26,7 +26,8 @@ function useCountTo(target: number, instant: boolean, ms = 520): number {
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [target, ms]); // eslint-disable-line react-hooks/exhaustive-deps -- `instant` is read at the moment the target changes, never a reason to restart
-  return shown;
+  // a real stock change shows the new number in THIS render, not one state-update later
+  return instant ? target : shown;
 }
 
 /** One side of the picture (หน้างาน or substock). `from` is what is on the shelf now, `to` what it becomes after the quantity being typed

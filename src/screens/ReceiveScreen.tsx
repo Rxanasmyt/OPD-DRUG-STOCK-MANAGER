@@ -332,6 +332,16 @@ export default function ReceiveScreen() {
                   ) : (
                     <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>ไม่มี substock · หน้างาน <Qty value={m.floor} tone={subTone(m.floor, m.parFloor)} size={11.5} /> · <span style={{ color: PAR_LABEL_COLOR.max, fontWeight: 700 }}>par {nf(m.parFloor)}</span></span>
                   )}
+                  {/* One thin bar for the number that matters here (substock vs par; the shelf vs Max when the drug has no substock) — the full two-tile card is kept for the "ควรเบิก" list, a search list stays light. */}
+                  {(() => {
+                    const stage = usesSubstock(m);
+                    const cur = stage ? sub(m.id) : m.floor, cap = stage ? m.parSub : m.parFloor;
+                    return cap > 0 ? (
+                      <div aria-hidden="true" className="bar-track" style={{ height: 4, background: 'var(--border-soft)', borderRadius: 2, marginTop: 5 }}>
+                        <div className="bar-fill" style={{ height: '100%', transform: 'scaleX(' + Math.max(3, Math.min(100, Math.round((cur / cap) * 100))) / 100 + ')', background: subTone(cur, cap), borderRadius: 2 }} />
+                      </div>
+                    ) : null;
+                  })()}
                   <div style={{ marginTop: 3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     {/* Bug fix (real-device report, mobile overlap): UsageRateBadge used to sit
                         in the title line above via marginLeft:auto — on a real phone a long drug
