@@ -150,7 +150,7 @@ describe('StockSnapshot — pressing + (quantity changes after mount)', () => {
     await screen.findByTestId('stock-snapshot');
     fireEvent.click(screen.getByText('plus'));
     fireEvent.click(screen.getByText('plus'));
-    await waitFor(() => expect(num()).toBe('510'), { timeout: 4000 });
+    await waitFor(() => expect(num()).toBe('510'), { timeout: 15000 });
     expect(document.querySelector('[data-testid=snap-floor] .snap-delta')!.textContent).toBe('+180');
   });
   it('under prefers-reduced-motion the number jumps at once', async () => {

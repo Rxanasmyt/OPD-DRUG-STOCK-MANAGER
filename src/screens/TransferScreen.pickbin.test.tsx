@@ -5,7 +5,7 @@
 // (substock)" column (see printTodayReplenishList's own pickBin). See TransferScreen.tsx's own
 // "Real-world request" comment on the new purple badge.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import TransferScreen from './TransferScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
@@ -33,8 +33,10 @@ describe('TransferScreen — substock pick-location badge regression', () => {
     fireCollection('lots', []);
 
     await screen.findByText(MED_WITH_SUBBIN.name);
-    expect(screen.getByText('หยิบ S12')).toBeInTheDocument();
-    expect(screen.getByText('C7')).toBeInTheDocument();
+    // the pick-from and destination shelves now live in the two snapshot tiles' titles (no separate chip row)
+    const snap = within(await screen.findByTestId('stock-snapshot'));
+    expect(snap.getByTestId('snap-sub').textContent).toContain('หยิบ S12');
+    expect(snap.getByTestId('snap-floor').textContent).toContain('ชั้น C7');
   });
 
   it('hides the pick-location badge for a med with no substock shelf code assigned yet', async () => {
@@ -47,7 +49,8 @@ describe('TransferScreen — substock pick-location badge regression', () => {
     await screen.findByText(MED_NO_SUBBIN.name);
     // The floor-destination badge still shows (there IS a floor bin) — only the pick-from
     // badge is conditional on binSub actually being set.
-    expect(screen.getByText('D8')).toBeInTheDocument();
-    expect(screen.queryByText(/^หยิบ /)).not.toBeInTheDocument();
+    const snap = within(await screen.findByTestId('stock-snapshot'));
+    expect(snap.getByTestId('snap-floor').textContent).toContain('ชั้น D8');
+    expect(snap.getByTestId('snap-sub').textContent).not.toContain('หยิบ');
   });
 });
