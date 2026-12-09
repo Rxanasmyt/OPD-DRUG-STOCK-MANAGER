@@ -34,3 +34,14 @@ describe('suggestPar — the real history sets a floor under Max and Min', () =>
     expect(b.historyMax).toBe(5000);
   });
 });
+
+import { roundToBoxOrStep } from './selectors';
+describe('roundToBoxOrStep — Max/par on whole boxes when the box is small next to them', () => {
+  it('rounds up to a box of 60 for 624 (not to 700); keeps the 1/10/100 step when the box is big', () => {
+    expect(roundToBoxOrStep(624, 60)).toBe(660);
+    expect(roundToBoxOrStep(624)).toBe(700);
+    expect(roundToBoxOrStep(62, 1000)).toBe(62);   // a 1,000-tablet box never inflates a slow drug (step 1 below 100)
+    expect(roundToBoxOrStep(320, 100)).toBe(400);  // box ≤ ⅓ → whole boxes
+    expect(roundToBoxOrStep(250, 100)).toBe(250);  // box > ⅓ → the plain step
+  });
+});

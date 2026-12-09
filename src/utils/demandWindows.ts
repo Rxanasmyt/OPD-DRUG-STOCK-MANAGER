@@ -11,8 +11,31 @@
 export const DEMAND_WINDOW_MAX = 20;
 /** Fewer business days of history than this → no figures (a percentile of a handful of windows means nothing). */
 export const DEMAND_MIN_HISTORY = 20;
-/** Only the most recent business days are used, so a drug's figures follow a real change in demand. */
-export const DEMAND_LOOKBACK_BDAYS = 65;
+/** Only the most recent business days are used, so a drug's figures follow a real change in demand. 40 business days ≈ 8 weeks: 13 weeks kept
+ * a busy run from the app's first weeks driving a shelf Max long after demand had settled (ACETYLCYSTEINE: Max 700 for ~60 sachets a day — the 4-day
+ * figure came from early October); the out-of-sample check that justified these figures used 22–27 days of history. */
+export const DEMAND_LOOKBACK_BDAYS = 40;
+/** A run of at least this many business days where a normally-used drug shows (almost) nothing is missing data, not zero use — see dropDataGaps. */
+export const DATA_GAP_MIN_BDAYS = 5;
+
+/** Removes stretches where a drug that is normally dispensed on most days suddenly shows (almost) nothing for DATA_GAP_MIN_BDAYS+ business days in a
+ * row — in the live history that is a period the HOSxP name was not matched to the drug (ACETYLCYSTEINE: 11 business days of 0 between days of
+ * 60–150), and counting it as zero pulls every average and percentile down. "Normally dispensed" = on ≥ 60 % of the other days; "almost nothing" =
+ * under 10 % of its median dispensing day. A drug that is genuinely used now and then keeps its zero days. */
+export function dropDataGaps(series: readonly number[]): number[] {
+  const nz = series.filter((v) => v > 0).sort((a, b) => a - b);
+  if (nz.length < 5) return series.slice();
+  const tiny = nz[Math.floor(nz.length / 2)]! * 0.1;
+  const runs: Array<[number, number]> = [];
+  for (let i = 0; i < series.length;) {
+    if (series[i]! <= tiny) { let j = i; while (j < series.length && series[j]! <= tiny) j++; if (j - i >= DATA_GAP_MIN_BDAYS) runs.push([i, j]); i = j; } else i++;
+  }
+  if (!runs.length) return series.slice();
+  const inRun = (i: number) => runs.some(([a, b]) => i >= a && i < b);
+  const rest = series.filter((_, i) => !inRun(i));
+  if (rest.length < 5 || rest.filter((v) => v > tiny).length / rest.length < 0.6) return series.slice();
+  return rest;
+}
 
 /** Linear-interpolated quantile (q in 0..1). */
 export function quantileLinear(values: readonly number[], q: number): number {
@@ -27,7 +50,7 @@ export function quantileLinear(values: readonly number[], q: number): number {
  * (rounded up to a whole unit), or null without DEMAND_MIN_HISTORY days. A window longer than the history repeats the longest available one scaled
  * by length, so the array is always complete. */
 export function demandP95ByWindow(series: readonly number[]): number[] | null {
-  const h = series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v));
+  const h = dropDataGaps(series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v)));
   if (h.length < DEMAND_MIN_HISTORY || !h.some((v) => v > 0)) return null;
   const out: number[] = [];
   for (let L = 1; L <= DEMAND_WINDOW_MAX; L++) {
@@ -48,8 +71,9 @@ export const RECENT_RATE_BDAYS = 10;
  * Real-world finding: demand rose through Oct–Dec 2026 and a 30-day average under-forecast the next 10 business days by 24 % (WAPE 27.5 %);
  * taking the higher of the 30-day rate and this one cut that to 14 % (WAPE 22.6 %) — "up fast, down slowly", the same rule the par blend uses. */
 export function recentDailyMean(series: readonly number[], n: number = RECENT_RATE_BDAYS): number | null {
-  if (series.length < n) return null;
-  const tail = series.slice(-n);
+  const clean = dropDataGaps(series.map((v) => Math.max(0, v)));
+  if (clean.length < n) return null;
+  const tail = clean.slice(-n);
   return Math.round((tail.reduce((a, b) => a + Math.max(0, b), 0) / n) * 100) / 100;
 }
 
