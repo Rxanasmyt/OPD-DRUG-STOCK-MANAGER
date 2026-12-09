@@ -83,3 +83,16 @@ describe('TConfirmScreen — FEFO preview skips expired lots like commitTransfer
     expect(screen.queryByText(/EXPIRED-LOT/)).not.toBeInTheDocument();
   });
 });
+
+describe('TConfirmScreen — stock card on the review screen', () => {
+  it('shows the drug\'s บัตรคุมยา (open for a small cart) with shelf / substock tabs, and it can be folded away', async () => {
+    const user = await setup();
+    const peek = await screen.findByTestId('stock-card-peek');
+    const toggle = screen.getByTestId('stock-card-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(peek).toHaveTextContent('หน้างาน (การใช้ยา)');
+    expect(peek).toHaveTextContent('substock');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+});

@@ -1,13 +1,42 @@
 import { StockSnapshot } from '../components/StockSnapshot';
 import { useApp } from '../store/AppContext';
 import { nf, thTime, lotLabel, expLabel } from '../utils/format';
-import { wardOf, isSharedMed } from '../store/selectors';
+import { wardOf, isSharedMed, usesSubstock } from '../store/selectors';
+import { useState } from 'react';
+import { MedMiniCard } from '../components/MedMiniCard';
 import { MedDot } from '../components/MedDot';
 import { HadTag } from '../components/Badge';
 import { medColor } from '../utils/color';
 import { StepIndicator, TRANSFER_STEPS } from '../components/StepIndicator';
 import { EmptyState } from '../components/EmptyState';
 import type { MedId } from '../types';
+
+function StockCardPeek({ medId, unit, hasSub, defaultOpen }: { medId: MedId; unit: string; hasSub: boolean; defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [side, setSide] = useState<'floor' | 'sub'>('floor');
+  const tab = (k: 'floor' | 'sub', label: string) => (
+    <button type="button" className="chip" aria-pressed={side === k} onClick={() => setSide(k)}
+      style={{ border: side === k ? '1px solid var(--green)' : '1px solid var(--border)', background: side === k ? 'var(--green-tint)' : 'var(--bg-card)', color: side === k ? 'var(--green)' : 'var(--ink)', fontSize: 11.5, fontWeight: 700, padding: '4px 10px', minHeight: 32, borderRadius: 999 }}>
+      {label}
+    </button>
+  );
+  return (
+    <div data-testid="stock-card-peek" style={{ marginTop: 2 }}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="stock-card-toggle"
+        style={{ border: 0, background: 'transparent', color: 'var(--green)', fontSize: 12, fontWeight: 700, padding: '6px 0', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>
+        📇 บัตรคุมยา <span className={'hold-caret' + (open ? ' hold-caret--open' : '')} aria-hidden="true">▾</span>
+      </button>
+      <div className={'collapse-body' + (open ? ' collapse-body--open' : '')}>
+        {open && (
+          <div style={{ minHeight: 0 }}>
+            {hasSub && <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>{tab('floor', 'หน้างาน (การใช้ยา)')}{tab('sub', 'substock')}</div>}
+            <MedMiniCard key={side} medId={medId} unit={unit} hasSub={hasSub && side === 'sub'} tailCount={6} showLabels />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function TConfirmScreen() {
   const { state, removeFromCart, startHadScan, commitTransfer, userName, roleLabel, go } = useApp();
@@ -128,6 +157,10 @@ export default function TConfirmScreen() {
             </div>
             {/* The last look before the stock really moves: shelf up / substock down by exactly this quantity, full row width. */}
             <div style={{ flex: '1 0 100%' }}><StockSnapshot compact med={m} mode="transfer" qty={qty} /></div>
+            {/* Real-world request: "อยากให้หน้าตรวจสอบขึ้นใบสต็อคให้เห็นภาพบัตรการใช้ยาของตัวนั้นๆด้วย" — the drug's own stock card (latest movements,
+                with the running balance) right on the confirm screen: shelf (= its dispensing/usage history) or substock. Open by default for a
+                small cart (≤ 3 drugs); one tap for a bigger one, so a 20-drug cart does not fire 20 ledger reads at once. */}
+            <div style={{ flex: '1 0 100%' }}><StockCardPeek medId={id} unit={m.unit} hasSub={usesSubstock(m)} defaultOpen={rows.length <= 3} /></div>
           </div>
         ))}
       </div>

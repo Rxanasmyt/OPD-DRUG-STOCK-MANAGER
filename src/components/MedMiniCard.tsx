@@ -28,6 +28,12 @@ const TYPE_META: Record<string, { icon: string; label: string }> = {
   receive_from_central: { icon: '📥', label: 'รับจากคลังใหญ่' },
   transfer_to_floor: { icon: '🚚', label: 'เติมหน้างาน' },
   expired: { icon: '🗑️', label: 'ตัดหมดอายุ' },
+  // floor-ledger types (บัตรหน้างาน / การใช้ยา)
+  reconcile_hosxp: { icon: '💊', label: 'จ่ายตาม HOSxP' },
+  adjust: { icon: '✏️', label: 'ปรับยอด' },
+  return: { icon: '↩️', label: 'คืนยา' },
+  damaged: { icon: '⚠️', label: 'ยาเสีย/ชำรุด' },
+  count: { icon: '🔢', label: 'นับสต็อก' },
 };
 
 /**
@@ -43,7 +49,7 @@ const TYPE_META: Record<string, { icon: string; label: string }> = {
  * receive/transfer action it's sitting inside. This is read-only decoration, not a dependency
  * of the surrounding workflow.
  */
-export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true }: { medId: MedId; unit: string; tailCount?: number; hasSub?: boolean }) {
+export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true, showLabels = false }: { medId: MedId; unit: string; tailCount?: number; hasSub?: boolean; /** print each movement's type in words (the confirm screen's stock-card peek) */ showLabels?: boolean }) {
   const { fetchSubstockLedger, fetchFloorLedger, goSubstockCardFor } = useApp();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -97,8 +103,9 @@ export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true }: { med
               style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 9px', borderBottom: i < tail.length - 1 ? '1px solid var(--border-soft)' : 0, fontSize: 11.5 }}
             >
               <span style={{ flex: 'none', fontSize: 12 }}>{meta ? meta.icon : '•'}</span>
-              <span className="muted" style={{ flex: 'none', width: 52 }}>{thDate(r.ts)}</span>
-              <span style={{ flex: 1, fontWeight: 700, color: r.qty > 0 ? 'var(--green)' : 'var(--red)' }}>{r.qty > 0 ? '+' : ''}{nf(r.qty)} {unit}</span>
+              <span className="muted" style={{ flex: 'none', width: showLabels ? 'auto' : 52, whiteSpace: showLabels ? 'nowrap' : undefined }}>{thDate(r.ts)}</span>
+              {showLabels && <span className="muted" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta ? meta.label : r.type}</span>}
+              <span style={{ flex: showLabels ? 'none' : 1, whiteSpace: showLabels ? 'nowrap' : undefined, fontWeight: 700, color: r.qty > 0 ? 'var(--green)' : 'var(--red)' }}>{r.qty > 0 ? '+' : ''}{nf(r.qty)} {unit}</span>
               <span className="muted" style={{ flex: 'none' }}>เหลือ {nf(r.balance)}</span>
             </div>
           );
