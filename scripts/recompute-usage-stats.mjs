@@ -103,6 +103,19 @@ function demandP95ByWindow(series) {
   return out;
 }
 
+const RECENT_RATE_BDAYS = 10;
+function recentDailyMean(series, n = RECENT_RATE_BDAYS) {
+  if (series.length < n) return null;
+  const tail = series.slice(-n);
+  return Math.round((tail.reduce((a, b) => a + Math.max(0, b), 0) / n) * 100) / 100;
+}
+function usableCalendar(days, drugsPerDay) {
+  const counts = days.map((d) => drugsPerDay.get(d) ?? 0).sort((a, b) => a - b);
+  if (!counts.length) return [];
+  const median = counts[Math.floor(counts.length / 2)];
+  return days.filter((d) => (drugsPerDay.get(d) ?? 0) >= median * 0.3);
+}
+
 // Hand-kept copy of src/utils/refillIntervals.ts (this script runs outside the Vite build) — src/scriptSelectorParity.test.ts keeps them identical.
 // Splits one HOSxP file's quantity over the BUSINESS days it covers by REFILL INTERVAL: the shelf is refilled on business mornings, so every weekend day belongs
 // to the weekday before it (a Fri–Sun file, attached on Monday, lands entirely on Friday). Shares add up to 1; days after `nowMs` are not counted.
@@ -337,6 +350,10 @@ async function main() {
     }
   }
 
+  // the business days the history is read on: every day a file covered, minus partial imports — same as analyzeWeekdayUsage()
+  const drugsPerDay = new Map();
+  byKeyDay.forEach((dm) => dm.forEach((q, iso) => { if (q > 0) drugsPerDay.set(iso, (drugsPerDay.get(iso) ?? 0) + 1); }));
+  const calendar = usableCalendar(Array.from(coveredBDays).sort(), drugsPerDay);
   let analyzed = 0;
   let patterned = 0;
   let peaksFound = 0;
@@ -403,10 +420,12 @@ async function main() {
     }
 
     // demand over N business days in a row (P95) — same as AppContext.tsx analyzeWeekdayUsage()
-    const calendar = Array.from(coveredBDays).sort();
-    const hist = demandP95ByWindow(calendar.map((iso) => (dayMap && dayMap.get(iso)) || 0));
+    const series = calendar.map((iso) => (dayMap && dayMap.get(iso)) || 0);
+    const hist = demandP95ByWindow(series);
+    const rec = recentDailyMean(series);
+    const recW = rec != null ? (rec !== m.recentDailyRate ? rec : undefined) : (m.recentDailyRate != null ? 'clear' : undefined);
     const histW = hist ? (JSON.stringify(hist) !== JSON.stringify(m.demandP95ByWindow ?? null) ? hist : undefined) : (m.demandP95ByWindow ? 'clear' : undefined);
-    if (weekday || peak || histW) writes.push({ id: m.id, weekday, peak, hist: histW });
+    if (weekday || peak || histW || recW !== undefined) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW });
   }
 
   for (let i = 0; i < writes.length; i += 400) {
@@ -428,6 +447,8 @@ async function main() {
       }
       if (w.hist === 'clear') fields.demandP95ByWindow = FieldValue.delete();
       else if (w.hist) fields.demandP95ByWindow = w.hist;
+      if (w.rec === 'clear') fields.recentDailyRate = FieldValue.delete();
+      else if (typeof w.rec === 'number') fields.recentDailyRate = w.rec;
       b.update(db.collection('meds').doc(w.id), fields);
     });
     await b.commit();

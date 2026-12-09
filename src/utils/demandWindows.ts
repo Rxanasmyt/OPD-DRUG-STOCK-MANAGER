@@ -41,3 +41,23 @@ export function demandP95ByWindow(series: readonly number[]): number[] | null {
   for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i]!, out[i - 1]!);
   return out;
 }
+
+/** How many of the latest business days the "recent rate" averages. */
+export const RECENT_RATE_BDAYS = 10;
+/** Mean demand per business day over the last RECENT_RATE_BDAYS days (zero days included), or null with less history.
+ * Real-world finding: demand rose through Oct–Dec 2026 and a 30-day average under-forecast the next 10 business days by 24 % (WAPE 27.5 %);
+ * taking the higher of the 30-day rate and this one cut that to 14 % (WAPE 22.6 %) — "up fast, down slowly", the same rule the par blend uses. */
+export function recentDailyMean(series: readonly number[], n: number = RECENT_RATE_BDAYS): number | null {
+  if (series.length < n) return null;
+  const tail = series.slice(-n);
+  return Math.round((tail.reduce((a, b) => a + Math.max(0, b), 0) / n) * 100) / 100;
+}
+
+/** Drops business days whose HOSxP import looks partial — fewer drugs with any dispensing than 30 % of the median day (live data: 28 Oct 2026 had
+ * 10 drugs against ~140 on a normal day). Such a day is missing data, not a day of zero use; counting it as zeros lowers every average and percentile. */
+export function usableCalendar(days: readonly string[], drugsPerDay: ReadonlyMap<string, number>): string[] {
+  const counts = days.map((d) => drugsPerDay.get(d) ?? 0).sort((a, b) => a - b);
+  if (!counts.length) return [];
+  const median = counts[Math.floor(counts.length / 2)]!;
+  return days.filter((d) => (drugsPerDay.get(d) ?? 0) >= median * 0.3);
+}
