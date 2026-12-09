@@ -2139,3 +2139,25 @@ describe('reconcile calendar — a normal day is "attached", only a short/odd fi
     expect(dedupeConsecutiveCounts([])).toEqual([]);
   });
 });
+
+describe('buildReconcileMonth — admin acknowledgements', () => {
+  const A = med({ id: 'a', name: 'Paracetamol 500mg', active: true, used30: 100, dispenseDays30: 20 });
+  const base = { monthIso: '2026-11', todayIso: '2026-11-19', regularMeds: [A], reports: [] as NonNullable<ReturnType<typeof parseHosxpDayReport>>[], deductedByDay: new Map<string, Set<string>>() };
+  const ack = (iso: string) => ({ iso, by: 'admin', ts: 1, note: 'x' });
+  it('a marked working day with no import shows as attached with the mark; unmarked days are unchanged', () => {
+    const days = buildReconcileMonth({ ...base, acks: [ack('2026-11-16')] });
+    const d = days.find((x) => x.dateIso === '2026-11-16')!;
+    expect(d.status).toBe('attached');
+    expect(d.acknowledged?.by).toBe('admin');
+    expect(days.find((x) => x.dateIso === '2026-11-17')!.status).toBe('missing');
+  });
+  it('a mark on a weekend or a future day changes nothing', () => {
+    const days = buildReconcileMonth({ ...base, acks: [ack('2026-11-15'), ack('2026-11-25')] });
+    expect(days.find((x) => x.dateIso === '2026-11-15')!.status).toBe('weekend');
+    expect(days.find((x) => x.dateIso === '2026-11-25')!.status).toBe('future');
+  });
+  it('a day that really has an import ignores the mark (the real data wins)', () => {
+    const days = buildReconcileMonth({ ...base, deductedByDay: new Map([['2026-11-17', new Set(['a'])]]), acks: [ack('2026-11-17')] });
+    expect(days.find((x) => x.dateIso === '2026-11-17')!.acknowledged).toBeUndefined();
+  });
+});

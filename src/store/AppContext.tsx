@@ -9,7 +9,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, usernameToEmail, normalizeUsername, USERNAME_RE } from '../firebase';
 import type {
-  AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, PendingReceive, Ward, DailyMetrics, UsageHistoryRecord, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
+  ReconcileAck, AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, PendingReceive, Ward, DailyMetrics, UsageHistoryRecord, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
 } from '../types';
 import { asMedId } from '../types';
 import { seedInitialData } from '../data/seedFirestore';
@@ -420,6 +420,7 @@ function freshState(): AppState {
     requireHadScan: true,
     lineNotifyCategories: null,
     hosxpIgnoredNames: [],
+    reconcileAcks: [],
 
     confirmDialog: null,
     promptDialog: null,
@@ -631,6 +632,8 @@ export interface AppCtx {
    * signal — see its own doc comment at the implementation. */
   clearMedPeakDay: (medId: MedId) => void;
   ignoreHosxpName: (fileText: string, ignore: boolean) => Promise<void>;
+  /** Admin: mark a working day as already reconciled (or undo) although no import is recorded under that date. Display only. */
+  ackReconcileDay: (iso: string, ack: boolean, note?: string) => Promise<void>;
   updateGlobalSettings: (patch: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: string[] | null }>) => void;
 
   // meds (formulary) management
@@ -1647,7 +1650,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // already has sane defaults, so a snapshot with no data simply leaves them as-is.
       subscribeSettings((snap) => {
         if (!snap.exists()) return;
-        const d = snap.data() as Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: unknown; hosxpIgnoredNames: unknown; usageStatsRecomputedAt: number; latestVersion: string; effectiveLeadTimeDays: number }>;
+        const d = snap.data() as Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: unknown; hosxpIgnoredNames: unknown; reconcileAcks: unknown; usageStatsRecomputedAt: number; latestVersion: string; effectiveLeadTimeDays: number }>;
         patch((st) => ({
           expiryWarnDays: typeof d.expiryWarnDays === 'number' ? d.expiryWarnDays : st.expiryWarnDays,
           parFloorCoverDays: typeof d.parFloorCoverDays === 'number' ? d.parFloorCoverDays : st.parFloorCoverDays,
@@ -1656,6 +1659,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           requireHadScan: typeof d.requireHadScan === 'boolean' ? d.requireHadScan : st.requireHadScan,
           lineNotifyCategories: d.lineNotifyCategories === null ? null : Array.isArray(d.lineNotifyCategories) ? d.lineNotifyCategories.filter((x): x is string => typeof x === 'string') : st.lineNotifyCategories,
           hosxpIgnoredNames: Array.isArray(d.hosxpIgnoredNames) ? d.hosxpIgnoredNames.filter((x): x is string => typeof x === 'string') : st.hosxpIgnoredNames,
+          reconcileAcks: Array.isArray(d.reconcileAcks)
+            ? d.reconcileAcks.filter((x): x is ReconcileAck => !!x && typeof (x as ReconcileAck).iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test((x as ReconcileAck).iso))
+              .map((x) => ({ iso: x.iso, by: String(x.by ?? ''), ts: Number.isFinite(x.ts) ? x.ts : 0, note: String(x.note ?? '') }))
+            : st.reconcileAcks,
           // Real-world request: "used30 ไม่มีการคำนวณใหม่อัตโนมัติ...ไม่มีสัญญาณเตือนว่าข้อมูลเก่า
           // แค่ไหนแล้ว" — written by recomputeUsageStats() (this file) and by the scheduled
           // scripts/recompute-usage-stats.mjs GitHub Actions job, whichever last ran. null until
@@ -5110,6 +5117,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }, [state.role, state.hosxpIgnoredNames, toast, toastErr, logAudit]);
 
+  const ackReconcileDay = useCallback(async (iso: string, ack: boolean, note?: string) => {
+    if (state.role !== 'admin') { toast('เฉพาะ Admin ทำเครื่องหมายวันได้'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
+    // An ack only explains a day with no import under its date; it never covers a day that really has none, so only past WORKING days can be marked.
+    if (ack && iso >= isoDate(Date.now())) { toast('ทำเครื่องหมายได้เฉพาะวันที่ผ่านมาแล้ว'); return; }
+    const cur = state.reconcileAcks;
+    const next = ack
+      ? [...cur.filter((a) => a.iso !== iso), { iso, by: userName(), ts: Date.now(), note: (note || 'ตัดยอดไปแล้วในไฟล์ที่บันทึกวันที่ผิด').slice(0, 200) }]
+      : cur.filter((a) => a.iso !== iso);
+    try {
+      await withTimeout(setDoc(settingsRef(), { reconcileAcks: next }, { merge: true }));
+      logAudit({ type: 'par_updated', note: (ack ? 'ทำเครื่องหมายว่าตัดยอด HOSxP แล้ว (ไฟล์บันทึกวันที่ผิด): ' : 'ยกเลิกเครื่องหมายตัดยอด HOSxP: ') + iso });
+      toast(ack ? 'ทำเครื่องหมายแล้ว — ปฏิทินจะไม่ขึ้นว่ายังไม่แนบสำหรับวันนี้' : 'ยกเลิกเครื่องหมายแล้ว');
+    } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+  }, [state.role, state.reconcileAcks, toast, toastErr, logAudit, userName]);
+
   const updateGlobalSettings = useCallback(async (patchFields: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: string[] | null }>) => {
     if (!canEditMeds) return;
     // Bug fix (data integrity): parFloorCoverDays/parSubCoverDays feed suggestPar()'s
@@ -7383,6 +7406,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (wd === 0 || wd === 6) continue; // Sun/Sat — this hospital never reconciles on a weekend
       const deducted = deductedByDay.get(dateIso);
       if (!deducted) {
+        if (state.reconcileAcks.some((a) => a.iso === dateIso)) continue; // an admin marked it as already reconciled (file saved under a wrong date)
         result.push({ dateIso, kind: 'missing' });
         continue;
       }
@@ -7396,7 +7420,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
     return result.sort((a, b) => b.dateIso.localeCompare(a.dateIso));
-  }, [state.meds]);
+  }, [state.meds, state.reconcileAcks]);
 
   // Calendar view of the same data: every day of one month, with WHY a regularly-dispensed med
   // got no deduction where that's known (parsed from the 'hosxp_day_report' audit entries
@@ -7419,8 +7443,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deductedByDay: collectDeductedByDay(snap.docs),
       regularMeds: state.meds.filter((m) => m.active && isRegularlyDispensed(m)),
       reports,
+      acks: state.reconcileAcks,
     });
-  }, [state.meds, state.authLog]);
+  }, [state.meds, state.authLog, state.reconcileAcks]);
 
   // ---------- usage-rate import (par) ----------
   // Lets a site whose formulary is too new to have 60 days of in-app HOSxP reconcile history
@@ -8126,7 +8151,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, ackReconcileDay, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
