@@ -193,7 +193,7 @@ service cloud.firestore {
                               'outOfStockSince', 'outOfStockReason', 'outOfStockExpectedReturn',
                               'weekdayPeakFactor', 'weekdayPeakDay', 'weekdayPeakOccurrences',
                               'weekdayPattern', 'peakDayQty', 'peakDayDate', 'peakDayP90Qty',
-                              'hosxpAliases', 'dispenseDays30', 'usageCv', 'whCode', 'reqCategory',
+                              'hosxpAliases', 'dispenseDays30', 'usageCv', 'demandP95ByWindow', 'whCode', 'reqCategory',
                               // resetAllQuantities (admin-only bulk wipe) writes
                               // {floor: 0, lastCountTs: deleteField(), lastSubCountTs: deleteField()} —
                               // deleted keys count as affected, so they must be listed here or the whole
@@ -240,6 +240,7 @@ service cloud.firestore {
                          && (!('hosxpAliases' in request.resource.data) || request.resource.data.hosxpAliases is list)
                          && (!('dispenseDays30' in request.resource.data) || isNonNegNum(request.resource.data.dispenseDays30))
                          && (!('usageCv' in request.resource.data) || isNonNegNum(request.resource.data.usageCv))
+                         && (!('demandP95ByWindow' in request.resource.data) || request.resource.data.demandP95ByWindow is list)
                          && (!('whCode' in request.resource.data) || request.resource.data.whCode is string)
                          && (!('reqCategory' in request.resource.data) || request.resource.data.reqCategory is string))
                     || (isActive() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['floor', 'lastCountTs', 'lastSubCountTs'])
@@ -259,7 +260,7 @@ service cloud.firestore {
                     || (isPharmOrAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                            'used30', 'usedPrev30', 'dispenseDays30', 'weekdayPeakFactor', 'weekdayPeakDay',
                            'weekdayPeakOccurrences', 'weekdayPattern', 'peakDayQty', 'peakDayDate',
-                           'peakDayP90Qty', 'usageCv'
+                           'peakDayP90Qty', 'usageCv', 'demandP95ByWindow'
                          ])
                         && (!('used30' in request.resource.data) || isNonNegNum(request.resource.data.used30))
                         && (!('usedPrev30' in request.resource.data) || isNonNegNum(request.resource.data.usedPrev30))
@@ -271,7 +272,8 @@ service cloud.firestore {
                         && (!('peakDayQty' in request.resource.data) || request.resource.data.peakDayQty is number)
                         && (!('peakDayDate' in request.resource.data) || request.resource.data.peakDayDate is string)
                         && (!('peakDayP90Qty' in request.resource.data) || isNonNegNum(request.resource.data.peakDayP90Qty))
-                        && (!('usageCv' in request.resource.data) || isNonNegNum(request.resource.data.usageCv)));
+                        && (!('usageCv' in request.resource.data) || isNonNegNum(request.resource.data.usageCv))
+                        && (!('demandP95ByWindow' in request.resource.data) || request.resource.data.demandP95ByWindow is list));
     }
     // ---- lots: any approved staff can read/write (receiving, FEFO transfer, scrap
     // all touch lots as part of normal day-to-day work, not just pharm/admin). Schema-checked
