@@ -15,6 +15,7 @@ import { WhRequestStatus } from '../components/WhRequestStatus';
 import type { Med, MedId } from '../types';
 import { asMedId } from '../types';
 import { REQ_CATEGORIES } from '../data/reqCategories';
+import MaxCompare from './MaxCompare';
 
 // The "ควรเบิกจากคลังใหญ่" sort order — a noSubstock med has no substock stage to rank by (see
 // needsReceive's doc comment below), so its floor/parFloor ratio stands in for it there.
@@ -201,6 +202,7 @@ export default function ReceiveScreen() {
           (ยังขึ้นในใบรวมทุกหมวดด้านล่าง) ไปตั้งหมวดได้ที่หน้ารายการยา → แก้ไขยา → "หมวดใบเบิก"
         </div>
       )}
+      <MaxCompare />
       <button
         onClick={printWarehouseRequestList}
         className="btn-outline"

@@ -2184,3 +2184,35 @@ export function summarizeCoveredRange(args: { fromIso: string; toIso: string; la
   }
   return { days, workdays, skippedBefore, shortOfYesterday, overlapDays };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Sheet Max vs. the Max the app derives from real usage
+// ---------------------------------------------------------------------------------------------
+// Real-world request: "ใช้ข้อมูล max จากชีท และ max จากการคำนวณในการใช้จริงในแอป มาเปรียบเทียบกัน".
+// The hospital's old Google-Sheet requisition had a hand-typed Max per drug (data/sheetMax.ts); the app
+// sizes its own par from HOSxP usage (suggestPar). The warehouse requisition asks for
+// "par − what is in substock", so the figure that does the same job as the sheet's Max is the substock
+// par (`sub`) — not floor + sub, which would count the shelf twice (checked against the sheet: median
+// sheet Max ÷ substock par ≈ 0.8, ÷ (floor+sub) ≈ 0.56).
+export type SheetMaxVerdict = 'sheet_low' | 'close' | 'sheet_high' | 'no_usage';
+export interface SheetMaxComparison {
+  sheetMax: number;
+  /** null while the med has no real usage statistics (suggestPar refuses to guess) */
+  appMax: number | null;
+  /** the substock par currently saved on the med (what the requisition really uses today) */
+  currentPar: number;
+  /** sheetMax ÷ appMax */
+  ratio: number | null;
+  verdict: SheetMaxVerdict;
+}
+export const SHEET_MAX_LOW_RATIO = 0.7;
+export const SHEET_MAX_HIGH_RATIO = 1.5;
+export function compareSheetMax(m: Med, sheetMax: number, floorCoverDays: number, subCoverDays: number): SheetMaxComparison {
+  const sug = suggestPar(m, floorCoverDays, subCoverDays);
+  const currentPar = usesSubstock(m) ? m.parSub : m.parFloor;
+  if (!sug) return { sheetMax, appMax: null, currentPar, ratio: null, verdict: 'no_usage' };
+  const appMax = usesSubstock(m) ? sug.sub : Math.max(sug.floor, sug.sub);
+  const ratio = appMax > 0 ? sheetMax / appMax : null;
+  const verdict: SheetMaxVerdict = ratio == null ? 'no_usage' : ratio < SHEET_MAX_LOW_RATIO ? 'sheet_low' : ratio > SHEET_MAX_HIGH_RATIO ? 'sheet_high' : 'close';
+  return { sheetMax, appMax, currentPar, ratio, verdict };
+}

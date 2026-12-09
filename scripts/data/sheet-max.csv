@@ -1,0 +1,296 @@
+medId,whCode,category,sheetNo,sheetName,max
+M029,1100002,tab,1,Acyclovir/Zocovin - PL,630
+M030,1100005,tab,2,ALBENdazole,100
+M036,1100009,tab,3,ALLOPURINOL,2500
+M040,1100014,tab,4,AMITRIPTYLINE,1000
+M041,1100013,tab,5,Amitriptyline,500
+M017,1100016,tab,6,10 mg. AMLODIPINE,7000
+M042,1100015,tab,7,AMlodipine,6000
+M065,1100023,tab,8,AUGMENTIN - PL,2000
+M044,1100022,tab,9,AMOXicillin,500
+M045,1100020,tab,10,AMOXICILlin,2000
+M060,1100029,tab,11,ASPIRIN Gr.V,30
+M059,1100030,tab,12,ASPIRIN Baby Tab.,7000
+M063,1100403,tab,13,Atorvastatin,3660
+M069,1100033,tab,14,Azithromycin- DUE,600
+M089,1100034,tab,15,betahistine,1000
+M096,2100395,tab,16,Bisoprolol,700
+M106,1100041,tab,17,calcium carbonate,2500
+M108,1100043,tab,18,CAPTOPRIL,50
+M019,1100388,tab,19,CARVEDILOL - PL,200
+M112,1100045,tab,20,Carvedilol - PL,900
+M120,1100050,tab,21,cetirizine,1000
+M151,1100059,tab,22,CPM -(PL),4000
+M154,1100061,tab,23,CPZ-CHLORPROMAZINE,1000
+M131,1100395,tab,24,Ciprofloxacin/CIPROCEP,300
+M133,1100062,tab,25,Clindamycin,400
+M421,1100063,tab,26,Plavix-Clopidogel,1000
+M139,1100064,tab,27,CLORAZEPATE - PL,3000
+M141,1100397,tab,28,Clotrimazole Troche-อม,100
+M147,1100068,tab,29,COLCHICINE - PL,1000
+M156,1100179,tab,30,Cytotec tab,30
+M135,1100384,tab,31,Clonazepam,500
+M137,1100385,tab,32,Clonazepam,500
+M177,1100071,tab,33,DEXTROMETHORPHAN - PL,1000
+M179,1100084,tab,34,DIAZEPAM - PL,500
+M180,1100085,tab,35,DIAZEPAM - PL,2000
+M182,1100086,tab,36,dIClOfenac,2000
+M184,1100088,tab,37,DICLOXACILLIN,500
+M185,1100089,tab,38,DICLOXacillin,1000
+M189,1100092,tab,39,DIGOXIN,50
+M190,1100093,tab,40,DIMENHYDRINATE,3000
+M196,1100095,tab,41,dOMperidone - PL,2000
+M199,1100098,tab,42,Doxazosin,5000
+M200,1100099,tab,43,DOXYCYCLINE - PL,300
+M018,1100101,tab,44,20 mg.ENALAPRIL,5000
+M212,1100102,tab,45,Enalapril,6000
+M103,1100103,tab,46,Cafergot - PL,150
+M217,2100011,tab,47,ERYTHROMYCIN STEARATE - PL,100
+M439,1100105,tab,48,R den - ETHINYLESTRADIOL+LEVONORGESTREL,700
+M225,1100420,tab,49,favipiravir cap,50
+M230,1100106,tab,50,FERROUS FUMARATE - PL,7000
+M236,1100150,tab,51,Fluconazole,50
+M238,1100108,tab,52,FLUOXetine - PL,4500
+M242,1100110,tab,53,FOLIC ACID - PL,3000
+M246,1100112,tab,54,Furosemide tab (Lasix) - PL,3000
+M023,1100391,tab,55,Furosemide tab (Lasix) - PL,200
+M248,1100113,tab,56,Gabapentin - DUE,3000
+M251,1100114,tab,57,Gemfibrozil-lopid,1000
+M256,1100118,tab,58,glipizide(Minidiab) - PL,15000
+M263,1100320,tab,59,Guafenesin (GG) เม็ด - PL,4000
+M267,1100123,tab,60,HALOPERIDOL(เหลือง)- PL,1000
+M266,1100124,tab,61,HALOPERIDOL(สีฟ้า) - PL,1000
+M279,1100129,tab,62,HYDRALAZINE-Apresoline - PL,6500
+M269,1100130,tab,63,HCTZ-HYDROCHLOROTHIAZIDE - PL,1500
+M283,1100134,tab,64,Hydroxyzine - ATARAX,1000
+M286,1100136,tab,65,Hyoscine tab (Buscopan),1000
+M288,1100141,tab,66,IBUPROFEN,2500
+M298,1100147,tab,67,ISOSORBIDE DINITRATE,1000
+M297,1100148,tab,68,ISOSORBIDE dinitrate (SL),400
+M299,1100149,tab,69,Isosorbide mononitrate,700
+M300,1100402,tab,70,Itraconazole,150
+M319,1100154,tab,71,levothyroxine-Elthroxin - PL,500
+M326,1100158,tab,73,loraZEPAM (ATIVAN) - PL,4000
+M329,1100159,tab,74,Losartan-tanzaril - PL,6000
+M334,1100413,tab,75,Manidipine,3500
+M341,1100168,tab,76,METFORMIN - PL,22000
+M342,1100169,tab,77,metformin - PL,1000
+M343,1100170,tab,78,methimazole - PL,1500
+M345,1100171,tab,79,methyldopa - PL,500
+M349,1100175,tab,80,meTOPROLOL - PL,1500
+M351,1100177,tab,81,meTRONIDAzole - PL,500
+M356,,tab,82,Molnupiravir,40
+M362,1100410,tab,83,Morphine 10 mg sr,60
+M363,1100407,tab,84,Morphine 30 mg sr,30
+M360,1100164,tab,85,Morphine 10 mg ir,300
+M373,1100186,tab,86,NAPROXEN,1500
+M375,1100188,tab,87,Nifedipine SR - PL,700
+M376,1100167,tab,88,NORETHISTERON(PRIMOLUT-N),200
+M377,1100189,tab,89,NORFLOXACIN,200
+M388,1100192,tab,90,OMEPRAZOLE - PL,12000
+M394,1100194,tab,91,Oseltamivir - PL,200
+M395,1100196,tab,92,oseltamivir - PL,1000
+M401,1100199,tab,93,paracetamol,1000
+M402,1100200,tab,94,PARACETAMOL,13000
+M407,1100202,tab,95,PENICILLIN V,50
+M409,1100203,tab,96,perphenazine - PL,500
+M411,1100204,tab,97,Perphenazine- PL,1000
+M414,1100207,tab,98,PHENOBARBITAL - PL,500
+M417,1100387,tab,99,Phenytoin,500
+M416,1100409,tab,100,Phenytoin (XR),2300
+M419,1100210,tab,101,Pioglitazone,2300
+M303,1100214,tab,102,KCl,1000
+M425,1100217,tab,103,PREDNISOLONE - PL,2500
+M433,1100322,tab,104,PROPRANOLOL - PL,1000
+M434,1100222,tab,105,PTU-PROPYLTHIOURACIL - PL,100
+M448,1100412,tab,106,Risperidone,500
+M449,1100230,tab,107,Risperidone,1000
+M452,1100231,tab,108,ROXITHROMYCIN(Rulid),100
+M456,1100323,tab,109,SALBUTAMOL-Ventolin - PL,300
+M459,1100404,tab,110,Sertraline,1200
+M462,1100241,tab,111,Simethicone (Air-X),2500
+M464,1100243,tab,112,SIMVASTATIN - PL,15000
+M467,1100244,tab,113,SODIUM BICARBONATE,3000
+M371,1100244,tab,114,NaCl tab,250
+M170,1100408,tab,115,Depakine chrono,210
+M472,1100255,tab,116,SPIRONOLACTONE (Aldactone) - PL,1000
+M073,1100261,tab,117,Bactrim - PL,50
+M497,1100267,tab,118,Theophylline CR,1000
+M501,2100019,tab,119,TOLPERISONE - NED,3000
+M504,1100268,tab,120,TRAMADOL HCl,2000
+M514,1100273,tab,121,Triferdine,1620
+M080,1100274,tab,122,BENZHEXOL,1000
+M081,1100275,tab,123,Benzhexol,1500
+M527,1100386,tab,124,vitamin A 25 000 u - vit A - PL,500
+M530,1100281,tab,125,VITAMIN B6 - PL,2000
+M529,1100279,tab,126,vitamin B complex - PL,5000
+M016,1100405,tab,127,Warfarin (สีส้ม),300
+M015,1100392,tab,128,WARFARIN (สีฟ้า),300
+M014,1100393,tab,129,WARFARIN (สีชมพู),200
+M541,1600291,tab,130,ขมิ้นชัน,2000
+M542,1600292,tab,131,ขิงแคปซูล,1500
+M566,1600318,tab,132,ยาตรีผลา,100
+M548,1600286,tab,133,เถาวัลย์เปรียง,1000
+M550,1600296,tab,134,ธรณีสันธะฆาต,200
+M569,1600297,tab,135,ยาบำรุงโลหิตตราธงทอง,100
+M562,1600287,tab,136,ยาแคปซูลเบญจกูลตราธงทอง,100
+M555,1600119,tab,137,ใบมะขามแขก,1000
+M563,1600298,tab,138,ยาแคปซูลประสะไพล,1000
+M570,1600299,tab,139,ยาปราบชมพูทวีป,100
+M557,1600288,tab,140,เพชรสังฆาต,1000
+M558,1600396,tab,141,ฟ้าทะลายโจร,100
+M551,1600306,tab,142,ธาตุบรรจบ,100
+M571,1600308,tab,143,ยาปลูกไฟธาตุตราธงทอง,100
+M573,1600309,tab,144,ยาหอมเทพจิตร,60
+M575,1600310,tab,145,ยาหอมนวโกฐตราโพธิ์ทอง,100
+M580,1600315,tab,146,สหัสธารา,600
+M564,1600317,tab,147,ยาแคปซูลห้าราก,100
+M026,2200002,liquid,1,ACETYLCYSTEINE (Fluimucil),2000
+M027,1200001,liquid,2,Activited Chaco,3
+M038,1200010,liquid,3,ALUM milk,160
+M066,1200017,liquid,4,Augmentin susp.-,67
+M047,1200021,liquid,5,AMOXICILLIN syrup,100
+M070,1200395,liquid,6,Azithromycin syrup,60
+M302,1200039,liquid,7,Cal.polystyrene(kalimate),100
+M111,2200008,liquid,8,Carbocysteine Syrup,150
+M331,1200044,liquid,10,M. CARMINATIVE,25
+M113,1200404,liquid,11,Cefalexin syrup,20
+M153,1200058,liquid,12,CPM Syrup,200
+M197,1200096,liquid,13,Domperidone susp.(Motilium),150
+M216,1200104,liquid,14,Erythromycin,5
+M231,1200107,liquid,15,FERROUS-CO(FER IN SOL),72
+M255,1200121,liquid,16,GG Guaifenesin,250
+M285,1200138,liquid,18,Hyoscine syr (Buscopan),20
+M287,1200139,liquid,19,IBUPROFEN,35
+M366,1200402,liquid,20,Mucillin,180
+M308,1200403,liquid,21,LACTULOSE - PL,48
+M336,1200165,liquid,22,meBENDAzole,20
+M357,1200180,liquid,23,MOM- MILK OF MAGNESIA 240 ml,25
+M385,1200397,liquid,24,Nystatin BP - PL*,5
+M393,1200100,liquid,25,ORS,3600
+M400,1200198,liquid,26,PARACETAMOL syrup,400
+M207,1200385,liquid,27,E.KCl ( ..60.....ซีซี),100
+M453,1200233,liquid,31,SALBUTAMOL - PL,150
+M463,1200242,liquid,32,simeTHICONE SUS.,40
+M075,1200260,liquid,33,Bactrim syrup - PL,20
+M560,1600304,liquid,34,ยาแก้ไอ มะขามป้อม,200
+M561,1600302,liquid,35,ยาเขียวหอม,2
+M568,1600307,liquid,36,ยาธาตุผสมอบเชย,3
+M480,1200406,liquid,37,Swiff 90 ml,4
+M272,1500328,external,1,HISTA-OPH (Antazolin+Tetryzolin),60
+M056,1300027,external,2,Aromatic ammonai,4
+M058,2300004,external,3,ASAFOETIDA TR. มหาหิงค์,24
+M051,1300240,external,4,Anoro,24
+M084,1300239,external,5,BENZYL BENZOATE,30
+M091,1300037,external,6,Betamethasone+Salicylic,36
+M090,1300035,external,7,BETAMETHASONE,40
+M101,1500038,external,8,Budesonide Inhaler,50
+M104,1300040,external,9,CALAMINE LOTION,100
+M121,1500055,external,10,CHLORAMPHENICOL EAR DROP,30
+M123,1500055,external,11,CHLORAMPHENICOL EYE OINTMENT,70
+M271,1300052,external,12,HIBISCRUB,2
+M124,1500051,external,13,Chlorhexidine mouth wash,36
+M140,1300066,external,14,Clotrimazole CREAM,180
+M143,1300067,external,15,Clotrimazole,15
+M254,1300116,external,16,GENTIAN VIOLET,2
+M258,1300405,external,17,Glicerine rectal supposition*,10
+M281,1300132,external,18,Hydrogen peroxide,1
+M086,1500145,external,19,berODUAL MDI (lpratropium+Fenoterol),80
+M085,1500146,external,20,Berodual NB (4 ml/NB),1155
+M536,1200396,external,21,Xylocaine viscous solution,3
+M387,1300191,external,22,OLIVE OIL,1
+M422,1500211,external,24,POLY-OPH,48
+M431,1300219,external,26,PROCTOSEDYL (R)*,60
+M454,1500232,external,27,Salbutamol MDI (ventolin MDI) - PL,60
+M455,1500235,external,28,Salbutamol Sulfate NB,1500
+M149,1300236,external,29,CONCON*-SALICYLIC ACID+LACTIC ACID,5
+M457,1500237,external,30,Seretide accuhaler 60 dose - PL,10
+M458,1500400,external,31,Seretide evohaler 100 dose - PL,50
+M461,1300240,external,32,SILVER SULFADIAZINE - PL,6
+M518,2300018,external,33,UNISON ENEMA 100 ml,60
+M516,2300025,external,34,UNISON ENEMA 20 ml,15
+M517,,external,35,UNISON ENEMA 10 ml,15
+M481,1500401,external,36,Sym bicort,10
+M496,1400276,external,37,Tertracaine*,2
+M512,1300392,external,38,TRIAMCINOLONE ORAL PASTE-KENALOG,50
+M513,1300270,external,39,TRIAMCINOLONE(5g) Cr.,30
+M509,1300271,external,40,TRIAMCINOLONE (5g) Cr.,100
+M519,1300406,external,41,urea,30
+M520,1100434,external,42,Utrogestan,90
+M535,1300284,external,43,Whitfieid s ointment,10
+M538,1300285,external,44,ZINC PASTE,48
+Z75zmCazqplkx6wWHDUD,3000082,external,45,KY Jelly,2
+M543,1600300,external,46,ครีมพญายอ,20
+M553,1600402,external,47,น้ำมันไพล,12
+M001,1400003,injection,1,Adenosine,12
+M002,1400004,injection,2,Adrenaline inj.,50
+M276,1400415,injection,3,Albumin 20 trcs ##,2
+zzEVrLxgxQkbs9NwkjfB,1400411,injection,4,Amikacin sulfate inj  ##,20
+M003,1400012,injection,5,Amiodarone hcl inj,12
+M043,1400018,injection,6,Amoxycillin + Clavulanic inj,80
+M049,1400024,injection,7,Ampicillin sod,50
+M064,1400031,injection,8,Atropine SO4,10
+waEvKsUdAKREuKxT3ApO,1400433,injection,10,Bemiparin inj. ##,4
+M107,1400091,injection,11,Calcium gluconate,10
+M114,1400046,injection,12,Cefazolin inj 1gm,50
+M116,1400047,injection,13,Cefotaxime sodium,50
+M117,1400048,injection,14,Ceftazidime inj 1gm,150
+M118,1400049,injection,15,Ceftriaxone sodium 1 g,900
+M152,1400057,injection,16,Chlorpheniramine maleate inj.,100
+M134,1400389,injection,17,Clindamycin inj,180
+M144,1400067,injection,18,Cloxacillin,50
+M174,1400070,injection,19,DEXAMETHASONE - PL,400
+M181,1400083,injection,20,DIAZEPAM Inj. - PL,50
+M183,1400087,injection,21,Diclofenac inj,10
+M188,1400091,injection,22,Digoxin inj,10
+M191,1400094,injection,23,Dimenhydrinate,100
+M004,1400097,injection,24,Dopamine - PL,10
+M202,1400266,injection,25,dt vaccine,50
+M239,1400109,injection,26,fluphenazine decaonate inj *,15
+M247,1400111,injection,27,FUROSEMIDE-Lasix inj. - PL.,200
+M245,1400327,injection,28,Furosemide,60
+M253,1400115,injection,29,Gentamicin,50
+M178,1400082,injection,30,glucose 50% in Water,20
+M264,1400125,injection,31,HALOPERIDOL - PL*,20
+M005,1400420,injection,32,Heparin,2
+M268,1400429,injection,33,Hepatitis B Immunoglobulin (HBIG) ##,2
+M270,,injection,34,Hepatitis B vaccine,20
+M052,1400127,injection,35,Human immunoglobulin ;Anti-d  ##,2
+M275,,injection,36,Human Rabies Immunoglobulin (HRIG)  ##,10
+M494,1400026,injection,37,Human tetanus immunoglobulin (TIG)  ##,2
+M277,1400128,injection,38,Hydralazine HCl - PL *,15
+M280,1400131,injection,39,HYDROCORTISONE - PL,100
+M284,1400137,injection,40,Hyoscine n-butylbromide inj,50
+M221,1400405,injection,41,Implanon(etonogestrel ),2
+M252,1400142,injection,42,Insulin ; Isophane (NPH),15
+M354,1400329,injection,43,Insulin Mixtard penfil ; 30/70*3 ml,130
+M443,1400143,injection,44,Insulin ; Regular RI (actrapid),15
+M353,1400144,injection,45,Insulin ; RI 30% + NPH 70% ; 10 ml,50
+M321,1400157,injection,46,Lidocaine 2% + Epinephrine (1:80 000) ;,2
+M320,1400155,injection,47,Lidocaine HCL 2% *,15
+M007,1400162,injection,48,Magnesium Sulfate,10
+M008,1400163,injection,49,Magnesium Sulfate,100
+IZbhwj58XwQr449iXIGH,1400172,injection,50,Meropenam inj.  ##,10
+M346,1400172,injection,51,Methylergometrine maleate (Methergine),30
+M348,1400174,injection,52,METOCLOPRAMIDE - PL,150
+M352,1400178,injection,53,METRONIDAZOLE - PL,25
+M009,1400181,injection,54,Morphine sulfate,50
+M372,1400185,injection,55,Naloxone inj (narcotan),2
+M010,1400416,injection,56,nicadipine inj,6
+M011,1400391,injection,57,Norepinephrine bitatrate inj (Levophed),10
+M389,1400193,injection,58,OMEPRAZOLE - PL,100
+M397,1400197,injection,59,OXYTOCIN-Syntocinon,30
+M012,1400205,injection,60,Pethidine HCl,50
+M418,1400209,injection,61,PHENYTOIN INJ.*,20
+Aweg7nEMI3lcHxHtBGwA,1400412,injection,62,Piperacillin + tazobactam inj(Tazocin) ##,10
+M006,1400212,injection,63,Potassium Chloride KCL inj,25
+M526,1400227,injection,64,VERORAB -  RABIES VACCINES - PL,40
+M214,1400430,injection,65,Rabies Immunoglobulin(ERIG),10
+M444,1400413,injection,66,Remdesivir inj ##,6
+M468,1400246,injection,67,Sodium Bicarbonate,5
+M013,1400259,injection,68,streptokinase inj,1
+M491,1400262,injection,69,Terbutaline sulfate inj.,50
+M505,1400269,injection,70,TRAMADOL HCl  INJ.,150
+M515,1400276,injection,71,Terbuculin ppd Test ##,2
+M071,1400280,injection,72,Vitamin B Complex inj,50
+M533,1400283,injection,73,Vitamin K1 *,30
