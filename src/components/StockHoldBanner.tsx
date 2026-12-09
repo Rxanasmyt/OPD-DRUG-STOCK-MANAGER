@@ -15,9 +15,12 @@ import { stockHoldDetail } from '../utils/format';
  *
  * Deliberately NOT dismissible-for-the-day like TransferScreen's own clinic/Friday banners —
  * those are one-time FYIs; an open stock hold is an ongoing operational fact someone should see
- * every time they're about to act on stock, for as long as it stays unresolved. Collapsible for
- * THIS view only (local state, resets on next visit) so it doesn't permanently crowd the screen
- * once read, without it ever silently going away "for the rest of today" the way those do.
+ * every time they're about to act on stock, for as long as it stays unresolved.
+ *
+ * UX (real screen at 390 px): opened by default the full list took ~280 px — most of the first screen — on Home, เติมหน้างาน and รับเข้า,
+ * pushing the actual task below the fold every single visit. It now starts collapsed to ONE line that still names the drugs (up to 3 chips
+ * + "+N"), so the reminder is never hidden, and expands with a short height animation (none under prefers-reduced-motion) for the details
+ * and the admin's "ยกเลิกสถานะ" buttons. Local state: every visit starts collapsed again.
  */
 /** "เหตุผล · ขาดตั้งแต่ … · คาดว่าจะมีของ … (เลยกำหนดแล้ว)" — parts that are blank are left out instead of printing a stray "-". */
 export function holdLine(m: { outOfStockReason?: string; outOfStockSince?: number; outOfStockExpectedReturn?: number }): string {
@@ -32,7 +35,7 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
   margin?: string;
 }) {
   const { state, endStockHold } = useApp();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const canResolve = state.role === 'admin';
   const held = state.meds.filter((m) => m.active && isOnStockHold(m));
   if (!held.length) return null;
@@ -41,14 +44,26 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
     <div style={{ margin, border: '1px solid var(--red)', background: 'var(--red-bg)', borderRadius: 10, overflow: 'hidden' }}>
       <button
         onClick={() => setCollapsed((v) => !v)}
-        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', border: 0, background: 'transparent', color: 'var(--red)', fontSize: 11.5, fontWeight: 600, textAlign: 'left' }}
+        aria-expanded={!collapsed}
+        data-testid="stock-hold-toggle"
+        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', border: 0, background: 'transparent', color: 'var(--red)', fontSize: 11.5, fontWeight: 600, textAlign: 'left', minHeight: 40 }}
       >
-        <span style={{ flex: 'none', fontSize: 14 }}>⏸</span>
-        <span style={{ flex: 1 }}>ยาขาดชั่วคราว {held.length} รายการ — รอดำเนินการจัดหา</span>
-        <span style={{ flex: 'none', fontSize: 11 }}>{collapsed ? 'ดูรายการ ▾' : 'ย่อ ▴'}</span>
+        <span style={{ flex: 'none', fontSize: 14 }} aria-hidden="true">⏸</span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          ยาขาดชั่วคราว {held.length} รายการ — รอดำเนินการจัดหา
+          {collapsed && (
+            <span className="hold-chips">
+              {held.slice(0, 3).map((m) => <span key={m.id} className="hold-chip">{m.name}</span>)}
+              {held.length > 3 && <span className="hold-chip hold-chip--more">+{held.length - 3}</span>}
+            </span>
+          )}
+        </span>
+        <span style={{ flex: 'none', fontSize: 11 }} className={'hold-caret' + (collapsed ? '' : ' hold-caret--open')} aria-hidden="true">▾</span>
+        <span className="sr-only">{collapsed ? 'ดูรายการ' : 'ย่อ'}</span>
       </button>
+      <div className={'collapse-body' + (collapsed ? '' : ' collapse-body--open')} aria-hidden={collapsed}>
       {!collapsed && (
-        <div style={{ padding: '0 12px 10px' }}>
+        <div style={{ padding: '0 12px 10px', minHeight: 0 }}>
           {held.map((m) => (
             <div key={m.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '7px 0', borderTop: '1px solid rgba(163,43,34,.15)' }}>
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -69,6 +84,7 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }

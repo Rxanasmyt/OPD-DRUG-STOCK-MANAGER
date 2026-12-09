@@ -16,7 +16,7 @@ import type { CSSProperties } from 'react';
  * pick action gated to "exactly one match" so ↵ commits it, same as it always could on a native
  * <select>; typing that still matches several/zero does nothing, so it never mis-picks. */
 export function SearchInput({
-  value, onChange, placeholder, style, inputStyle, autoFocus, onEnter,
+  value, onChange, placeholder, style, inputStyle, autoFocus, onEnter, ariaLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -25,6 +25,8 @@ export function SearchInput({
   inputStyle?: CSSProperties;
   autoFocus?: boolean;
   onEnter?: (() => void) | undefined;
+  /** Accessible name when the short placeholder is not the whole story. */
+  ariaLabel?: string | undefined;
 }) {
   return (
     <div style={{ position: 'relative', ...style }}>
@@ -33,6 +35,7 @@ export function SearchInput({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onEnter ? (e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } } : undefined}
         placeholder={placeholder}
+        aria-label={ariaLabel ?? placeholder}
         autoFocus={autoFocus}
         // Drug names are not dictionary words: phone autocorrect/auto-capitalise/predictive text rewrites "amlodipine" or splits Thai brand
         // names and a red spell-check squiggle appears under every result. Enter key shows "search" instead of a generic return arrow.

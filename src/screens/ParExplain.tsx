@@ -25,7 +25,7 @@ export function ParExplain({ med }: { med: Med }) {
 
   return (
     <details className="card" style={{ padding: '8px 12px', marginBottom: 9 }} data-testid="par-explain">
-      <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 36, display: 'flex', alignItems: 'center' }}>🔍 ทำไมได้เลขนี้ (ที่มาของค่าแนะนำ Min / Max / par)</summary>
+      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 36, display: 'flex', alignItems: 'center' }}>🔍 ทำไมได้เลขนี้ (ที่มาของค่าแนะนำ Min / Max / par)</summary>
       {!b ? (
         <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, padding: '6px 0' }}>ยานี้ยังไม่มียอดใช้ใน 30 วัน — ระบบจึงไม่แนะนำ par (ไม่เดาจากข้อมูลที่ไม่มี) ตัวเลขที่ตั้งไว้เป็นค่าที่คนตั้งเอง</div>
       ) : (

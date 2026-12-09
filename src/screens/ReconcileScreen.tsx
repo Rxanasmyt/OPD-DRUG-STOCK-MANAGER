@@ -785,7 +785,7 @@ export default function ReconcileScreen() {
       )}
 
       <details data-testid="reconcile-history" open={gapDays !== null && gapDays.length > 0} style={{ marginTop: 18 }}>
-        <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '10px 2px', minHeight: 44, display: 'flex', alignItems: 'center' }}>
+        <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '10px 2px', minHeight: 44, display: 'flex', alignItems: 'center' }}>
           ประวัติและการตรวจย้อนหลัง{gapDays !== null && gapDays.length > 0 ? ' — พบ ' + gapDays.length + ' วันที่ตัดไม่ครบ' : ''}
         </summary>
         <ReconcileCalendar onFixMed={goFixMed} />
