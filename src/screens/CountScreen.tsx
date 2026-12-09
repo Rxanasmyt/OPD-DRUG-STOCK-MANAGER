@@ -191,7 +191,7 @@ export default function CountScreen() {
 
       {/* The long explanations used to push the search box and the list a whole screen down. Same text, one tap away. */}
       <details data-testid="count-help" className="count-help" style={{ marginBottom: 10 }}>
-        <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--green)', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)</summary>
+        <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--green)', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)</summary>
       {loc === 'floor' ? (
         <div style={{ background: 'var(--green-tint)', borderRadius: 12, padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 8 }}>
           ฟังก์ชันเสริม — ใช้เมื่อสงสัยว่ายอดคลาดเคลื่อนมาก หรือเมื่อมีกำลังคนพอ ไม่จำเป็นต้องทำเป็นประจำ ("นำเข้า HOSxP" ในเมนูหลักเป็นวิธีหลักที่ใช้เวลาน้อยกว่า) นับของจริงแล้วกรอก ระบบจะแก้ยอดให้ตรงและบันทึกส่วนต่างลง discrepancy log ให้อัตโนมัติ

@@ -40,7 +40,7 @@ export default function RequisitionStatus() {
       </div>
       {(SHEET_ONLY.length > 0 || offInApp.length > 0) && (
         <details data-testid="requisition-gaps" style={{ fontSize: 12, color: 'var(--muted)' }}>
-          <summary style={{ cursor: 'pointer', minHeight: 32, display: 'flex', alignItems: 'center' }}>
+          <summary className="disclosure" style={{ cursor: 'pointer', minHeight: 32, display: 'flex', alignItems: 'center' }}>
             ใบเบิกเดิมมี {SHEET_ONLY.length + offInApp.length} รายการที่แอปพิมพ์ให้ไม่ได้ครบ — ดูรายการ
           </summary>
           <div style={{ lineHeight: 1.6, padding: '2px 2px 6px' }}>

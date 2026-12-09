@@ -375,7 +375,7 @@ export default function ReceiveScreen() {
         )}
         {overdueDeliveries.length > 0 && (
           <details data-testid="overdue-deliveries" open style={{ marginBottom: 9, border: '1px solid var(--red)', background: 'var(--red-bg)', borderRadius: 10, padding: '8px 10px' }}>
-            <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--red)' }}>📭 ค้างส่งจากคลังเกินกำหนด ({overdueDeliveries.length}) — ควรตามคลัง</summary>
+            <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--red)' }}>📭 ค้างส่งจากคลังเกินกำหนด ({overdueDeliveries.length}) — ควรตามคลัง</summary>
             <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
               {overdueDeliveries.slice(0, 15).map((m) => (
                 <div key={m.id} style={{ fontSize: 12.5 }}>

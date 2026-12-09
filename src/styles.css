@@ -1392,3 +1392,32 @@ td.pc-bal { font-weight: 600; }
 .tf-quiet { border: 0; background: transparent; color: var(--green); font-size: 12px; font-weight: 700; padding: 6px 9px; min-height: 36px; border-radius: 8px; white-space: nowrap; }
 .tf-quiet--muted { color: var(--muted); font-weight: 600; }
 .tf-quiet:active { background: var(--green-tint); }
+
+/* ---- Stock-hold banner (StockHoldBanner.tsx): one-line collapsed summary with drug chips, animated expand ---- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.hold-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.hold-chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 600;
+  color: var(--ink); background: var(--bg-card); border: 1px solid rgba(163,43,34,.22); border-radius: 999px; padding: 1px 8px; }
+.hold-chip--more { color: var(--red); }
+.hold-caret { display: inline-block; transition: transform .2s var(--ease-out, ease-out); }
+.hold-caret--open { transform: rotate(180deg); }
+.collapse-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .24s var(--ease-out, ease-out); }
+.collapse-body > * { overflow: hidden; }
+.collapse-body--open { grid-template-rows: 1fr; }
+.collapse-body--open > * { animation: fade .2s var(--ease-out, ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .collapse-body, .hold-caret { transition: none; }
+  .collapse-body--open > * { animation: none; }
+}
+
+/* ---- <details> disclosure caret: a summary with display:flex loses the browser's own ▶ marker, so these collapsible sections looked like
+   plain headings with nothing to tap. One shared caret that rotates when open (no motion under prefers-reduced-motion). ---- */
+summary.disclosure { list-style: none; }
+summary.disclosure::-webkit-details-marker { display: none; }
+summary.disclosure::after {
+  content: ''; flex: none; width: 7px; height: 7px; margin-left: auto; margin-right: 4px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translateY(-2px); opacity: .7; transition: transform .2s var(--ease-out, ease-out);
+}
+details[open] > summary.disclosure::after { transform: rotate(-135deg) translateY(-1px); }
+summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; gap: 6px; }
+@media (prefers-reduced-motion: reduce) { summary.disclosure::after { transition: none; } }

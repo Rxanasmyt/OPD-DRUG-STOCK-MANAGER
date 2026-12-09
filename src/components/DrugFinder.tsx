@@ -21,7 +21,7 @@ export function DrugFinder() {
   return (
     <div data-testid="drug-finder" style={{ marginBottom: 16 }}>
       <div style={{ display: 'flex', gap: 8 }}>
-        <SearchInput value={q} onChange={setQ} placeholder="ค้นหายา — ชื่อ · รหัส · ชั้นวาง (ดูหน้างาน/substock ทันที)" style={{ flex: 1, minWidth: 0 }} />
+        <SearchInput value={q} onChange={setQ} placeholder="ค้นหายา ชื่อ · รหัส · ชั้นวาง" ariaLabel="ค้นหายา — ชื่อ รหัส หรือชั้นวาง (ดูยอดหน้างาน/substock ทันที)" style={{ flex: 1, minWidth: 0 }} />
         <button onClick={() => openScanSearch('viewMed')} title="สแกน QR ค้นหายา" aria-label="สแกน QR ค้นหายา" className="btn-outline" style={{ flex: 'none', width: 48, borderRadius: 12, fontSize: 18 }}>▣</button>
       </div>
       {q.trim() && (
