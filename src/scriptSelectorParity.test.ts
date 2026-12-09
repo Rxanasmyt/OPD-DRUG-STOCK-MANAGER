@@ -161,3 +161,19 @@ describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () =
     }
   });
 });
+
+// demandWindows.ts ↔ the hand copy in scripts/recompute-usage-stats.mjs
+import { demandP95ByWindow as appDemand } from './utils/demandWindows';
+describe('recompute-usage-stats.mjs demandP95ByWindow matches src/utils/demandWindows.ts', () => {
+  const src = readFileSync('scripts/recompute-usage-stats.mjs', 'utf8');
+  const consts = src.match(/const DEMAND_WINDOW_MAX = \d+;\nconst DEMAND_MIN_HISTORY = \d+;\nconst DEMAND_LOOKBACK_BDAYS = \d+;/)![0];
+  const body = consts + '\n' + extractFn(src, 'quantileLinear') + '\n' + extractFn(src, 'demandP95ByWindow');
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  const scriptFn = new Function(body + '\nreturn demandP95ByWindow;')() as (s: number[]) => number[] | null;
+  it('same output on steady, lumpy, short and empty series', () => {
+    let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const cases: number[][] = [Array(10).fill(3), Array(30).fill(0), Array(40).fill(12)];
+    for (let k = 0; k < 40; k++) cases.push(Array.from({ length: 15 + Math.floor(rnd() * 80) }, () => (rnd() < 0.3 ? 0 : Math.round(rnd() * (rnd() < 0.1 ? 500 : 40)))));
+    for (const c of cases) expect(scriptFn(c)).toEqual(appDemand(c));
+  });
+});

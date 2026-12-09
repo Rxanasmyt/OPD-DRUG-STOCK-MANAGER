@@ -77,6 +77,32 @@ function coefficientOfVariation(values) {
   return Math.sqrt(variance) / mean;
 }
 
+// Hand-kept copy of src/utils/demandWindows.ts (this script runs outside the Vite build) — src/scriptSelectorParity.test.ts keeps them identical.
+const DEMAND_WINDOW_MAX = 20;
+const DEMAND_MIN_HISTORY = 20;
+const DEMAND_LOOKBACK_BDAYS = 65;
+function quantileLinear(values, q) {
+  const s = [...values].sort((a, b) => a - b);
+  if (!s.length) return 0;
+  const k = (s.length - 1) * Math.min(1, Math.max(0, q));
+  const f = Math.floor(k);
+  return s[f] + (s[Math.min(s.length - 1, f + 1)] - s[f]) * (k - f);
+}
+function demandP95ByWindow(series) {
+  const h = series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v));
+  if (h.length < DEMAND_MIN_HISTORY || !h.some((v) => v > 0)) return null;
+  const out = [];
+  for (let L = 1; L <= DEMAND_WINDOW_MAX; L++) {
+    if (L > h.length - 4) { out.push(Math.ceil((out[out.length - 1] / (L - 1)) * L)); continue; }
+    const sums = [];
+    let run = 0;
+    for (let i = 0; i < h.length; i++) { run += h[i]; if (i >= L) run -= h[i - L]; if (i >= L - 1) sums.push(run); }
+    out.push(Math.ceil(quantileLinear(sums, 0.95) - 1e-9));
+  }
+  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1]);
+  return out;
+}
+
 // Hand-kept copy of src/utils/refillIntervals.ts (this script runs outside the Vite build) — src/scriptSelectorParity.test.ts keeps them identical.
 // Splits one HOSxP file's quantity over the BUSINESS days it covers by REFILL INTERVAL: the shelf is refilled on business mornings, so every weekend day belongs
 // to the weekday before it (a Fri–Sun file, attached on Monday, lands entirely on Friday). Shares add up to 1; days after `nowMs` are not counted.
@@ -261,6 +287,8 @@ async function main() {
   const byKeyDay = new Map();
   // Per-CALENDAR-day shares (weekdays only) — what usageCv is measured on; byKeyDay above holds demand per REFILL INTERVAL for the peak / p90.
   const byKeyDayShare = new Map();
+  // every business day some HOSxP file covered (any drug) — the calendar a drug's zero days are counted on
+  const coveredBDays = new Set();
   for (const d of txSnap.docs) {
     const x = withLegacyReported(d.data());
     // Same type-filter restoration as Part 1 above.
@@ -302,6 +330,7 @@ async function main() {
     const totalQty = perDayQty * daysCovered;
     for (const { iso, share } of refillIntervalShares(fromIso, toIso, now)) {
       if (new Date(iso + 'T00:00:00+07:00').getTime() < peakCutoff) continue;
+      coveredBDays.add(iso);
       let dayMap = byKeyDay.get(key);
       if (!dayMap) { dayMap = new Map(); byKeyDay.set(key, dayMap); }
       dayMap.set(iso, (dayMap.get(iso) || 0) + totalQty * share);
@@ -373,7 +402,11 @@ async function main() {
       }
     }
 
-    if (weekday || peak) writes.push({ id: m.id, weekday, peak });
+    // demand over N business days in a row (P95) — same as AppContext.tsx analyzeWeekdayUsage()
+    const calendar = Array.from(coveredBDays).sort();
+    const hist = demandP95ByWindow(calendar.map((iso) => (dayMap && dayMap.get(iso)) || 0));
+    const histW = hist ? (JSON.stringify(hist) !== JSON.stringify(m.demandP95ByWindow ?? null) ? hist : undefined) : (m.demandP95ByWindow ? 'clear' : undefined);
+    if (weekday || peak || histW) writes.push({ id: m.id, weekday, peak, hist: histW });
   }
 
   for (let i = 0; i < writes.length; i += 400) {
@@ -393,6 +426,8 @@ async function main() {
         fields.peakDayQty = w.peak.qty; fields.peakDayDate = w.peak.date; fields.peakDayP90Qty = w.peak.p90;
         if (w.peak.cv !== undefined) fields.usageCv = w.peak.cv;
       }
+      if (w.hist === 'clear') fields.demandP95ByWindow = FieldValue.delete();
+      else if (w.hist) fields.demandP95ByWindow = w.hist;
       b.update(db.collection('meds').doc(w.id), fields);
     });
     await b.commit();
