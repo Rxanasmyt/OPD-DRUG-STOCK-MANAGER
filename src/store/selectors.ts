@@ -957,6 +957,12 @@ export function dailyUsageRate(m: Med): number {
 // วัน"), so every med row showing "~N หน่วย/วัน" shows the SAME number that justifies its own
 // Min/Max, not a second, subtly different usage figure someone would have to reconcile by hand.
 export function parSuggestionDailyRate(m: Med): number {
+  // the last 10 business days, when they run hotter than the month (see Med.recentDailyRate) — only for a drug that has a 30-day rate at all
+  const recent = m.used30 > 0 && typeof m.recentDailyRate === 'number' && Number.isFinite(m.recentDailyRate) ? m.recentDailyRate : 0;
+  return Math.max(monthlyDailyRate(m), recent);
+}
+/** The month-based part of parSuggestionDailyRate (before the recent-10-days override). */
+export function monthlyDailyRate(m: Med): number {
   if (!(m.usedPrev30 > 0)) return dailyUsageRate(m);
   // Monthly demand swings (a busy month, then a quiet one): the 70/30 recent-weighted blend reacts
   // quickly UPWARD to a rising month, but after a quiet month it falls BELOW the plain two-month
@@ -1635,7 +1641,7 @@ export interface ParBreakdown {
   floor: number; sub: number; min: number;
   used30: number; usedPrev30: number;
   /** how the monthly figure was formed: only one month, the 70/30 blend, or the plain 2-month average (after a quiet month) */
-  monthlyRule: 'single' | 'blend' | 'average';
+  monthlyRule: 'single' | 'blend' | 'average' | 'recent';
   rawDaily: number; daily: number; cappedByP90: boolean; p90: number | null;
   floorDays: number; subDays: number; hasSubstock: boolean;
   volatility: { manual: number; auto: number | null; effective: number };
@@ -1832,7 +1838,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   return {
     floor, sub, min,
     used30: m.used30, usedPrev30: m.usedPrev30 > 0 ? m.usedPrev30 : 0,
-    monthlyRule: !(m.usedPrev30 > 0) ? 'single' : (m.used30 * 0.7 + m.usedPrev30 * 0.3) >= (m.used30 + m.usedPrev30) / 2 ? 'blend' : 'average',
+    monthlyRule: rawDaily > monthlyDailyRate(m) ? 'recent' : !(m.usedPrev30 > 0) ? 'single' : (m.used30 * 0.7 + m.usedPrev30 * 0.3) >= (m.used30 + m.usedPrev30) / 2 ? 'blend' : 'average',
     rawDaily, daily, cappedByP90: m.peakDayP90Qty != null && rawDaily > m.peakDayP90Qty, p90: m.peakDayP90Qty ?? null,
     floorDays, subDays: subCoverDays, hasSubstock: usesSubstock(m),
     volatility: { manual: Number.isFinite(m.volatility) ? m.volatility : 1, auto: m.usageCv != null ? autoVolatilityFloor : null, effective: effectiveVolatility },

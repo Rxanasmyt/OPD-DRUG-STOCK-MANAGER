@@ -27,3 +27,16 @@ describe('demandP95ByWindow', () => {
     expect(quantileLinear([0, 10], 0.95)).toBeCloseTo(9.5);
   });
 });
+
+import { recentDailyMean, usableCalendar } from './demandWindows';
+describe('recentDailyMean / usableCalendar', () => {
+  it('mean of the last 10 business days, null with less', () => {
+    expect(recentDailyMean([1, 2, 3])).toBeNull();
+    expect(recentDailyMean([...Array(20).fill(0), ...Array(10).fill(7)])).toBe(7);
+  });
+  it('drops a partial-import day (far fewer drugs than a normal day)', () => {
+    const days = ['a', 'b', 'c', 'd', 'e'];
+    const n = new Map([['a', 140], ['b', 138], ['c', 10], ['d', 150], ['e', 145]]);
+    expect(usableCalendar(days, n)).toEqual(['a', 'b', 'd', 'e']);
+  });
+});

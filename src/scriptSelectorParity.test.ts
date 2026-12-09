@@ -177,3 +177,16 @@ describe('recompute-usage-stats.mjs demandP95ByWindow matches src/utils/demandWi
     for (const c of cases) expect(scriptFn(c)).toEqual(appDemand(c));
   });
 });
+
+import { recentDailyMean as appRecent, usableCalendar as appUsable } from './utils/demandWindows';
+describe('recompute-usage-stats.mjs recentDailyMean / usableCalendar match src/utils/demandWindows.ts', () => {
+  const src = readFileSync('scripts/recompute-usage-stats.mjs', 'utf8');
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  const f = new Function('const RECENT_RATE_BDAYS = 10;\n' + extractFn(src, 'recentDailyMean') + '\n' + extractFn(src, 'usableCalendar') + '\nreturn { recentDailyMean, usableCalendar };')() as { recentDailyMean: (s: number[]) => number | null; usableCalendar: (d: string[], m: Map<string, number>) => string[] };
+  it('same output', () => {
+    for (const s of [[1, 2], Array(12).fill(3.333), Array.from({ length: 30 }, (_, i) => (i * 7) % 11)]) expect(f.recentDailyMean(s)).toEqual(appRecent(s));
+    const days = ['a', 'b', 'c', 'd']; const m = new Map([['a', 100], ['b', 5], ['c', 90], ['d', 120]]);
+    expect(f.usableCalendar(days, m)).toEqual(appUsable(days, m));
+  });
+  it('the script declares the same window', () => { expect(src).toMatch(/const RECENT_RATE_BDAYS = 10;/); });
+});

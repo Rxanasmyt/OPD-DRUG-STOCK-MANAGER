@@ -2,7 +2,7 @@
 // Min/Max X over the last N business days, how many days would it have run out, and how much stock
 // would it have sat on?" Pure functions (no Firestore) — the screen feeds them the per-day demand.
 import type { Med } from '../types';
-import { demandP95ByWindow } from '../utils/demandWindows';
+import { demandP95ByWindow, recentDailyMean } from '../utils/demandWindows';
 import { suggestPar, parBreakdown, floorMinOf, percentile, coefficientOfVariation, usesSubstock } from './selectors';
 
 export interface PolicyResult {
@@ -92,7 +92,7 @@ export interface BacktestRow {
 const BDAYS_PER_MONTH = 21; // ≈ business days in 30 calendar days
 
 /** Rebuilds the usage statistics suggestPar() reads, from a slice of demand history. */
-function statsFrom(train: readonly number[]): Pick<Med, 'used30' | 'usedPrev30' | 'peakDayQty' | 'peakDayP90Qty' | 'usageCv' | 'demandP95ByWindow'> {
+function statsFrom(train: readonly number[]): Pick<Med, 'used30' | 'usedPrev30' | 'peakDayQty' | 'peakDayP90Qty' | 'usageCv' | 'demandP95ByWindow' | 'recentDailyRate'> {
   const last = train.slice(-BDAYS_PER_MONTH);
   const prev = train.slice(-2 * BDAYS_PER_MONTH, -BDAYS_PER_MONTH);
   const sum = (a: readonly number[]) => a.reduce((x, y) => x + Math.max(0, y), 0);
@@ -106,7 +106,8 @@ function statsFrom(train: readonly number[]): Pick<Med, 'used30' | 'usedPrev30' 
     peakDayP90Qty: days.length ? p90 : undefined,
     usageCv: cv,
     demandP95ByWindow: demandP95ByWindow(train) ?? undefined,
-  } as Pick<Med, 'used30' | 'usedPrev30' | 'peakDayQty' | 'peakDayP90Qty' | 'usageCv' | 'demandP95ByWindow'>;
+    recentDailyRate: recentDailyMean(train) ?? undefined,
+  } as Pick<Med, 'used30' | 'usedPrev30' | 'peakDayQty' | 'peakDayP90Qty' | 'usageCv' | 'demandP95ByWindow' | 'recentDailyRate'>;
 }
 
 /** Back-tests one med. With enough history the suggestion is built ONLY from the days before the test

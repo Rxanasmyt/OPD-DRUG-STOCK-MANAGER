@@ -51,7 +51,7 @@ import { type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqC
 import { whRequestRoundRef, type WhRequestRound, type WhRequestRoundLine } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { SHEET_ONLY } from '../data/sheetMax';
-import { demandP95ByWindow } from '../utils/demandWindows';
+import { demandP95ByWindow, recentDailyMean, usableCalendar } from '../utils/demandWindows';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { withTimeout, TimeoutError } from '../utils/timeout';
 import { readNotifyEnabled, writeNotifyEnabled, readLowStockNotifyEnabled, writeLowStockNotifyEnabled, requestPermission, currentPermission, maybeNotifyExpiring, maybeNotifyLowStock } from '../utils/notify';
@@ -4943,11 +4943,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
 
+      // the business days the history is read on: every day a file covered, minus partial imports (far fewer drugs than a normal day)
+      const drugsPerDay = new Map<string, number>();
+      byKeyDay.forEach((dm) => dm.forEach((q, iso) => { if (q > 0) drugsPerDay.set(iso, (drugsPerDay.get(iso) ?? 0) + 1); }));
+      const calendar = usableCalendar(Array.from(coveredBDays).sort(), drugsPerDay);
       const targets = state.meds.filter((m) => m.active);
       let analyzed = 0;
       let patterned = 0;
       let peaksFound = 0;
-      const writes: { id: string; weekday?: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined; peak?: { qty: number; date: string; p90: number; cv?: number } | 'clear' | undefined; hist?: number[] | 'clear' | undefined }[] = [];
+      const writes: { id: string; weekday?: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined; peak?: { qty: number; date: string; p90: number; cv?: number } | 'clear' | undefined; hist?: number[] | 'clear' | undefined; rec?: number | 'clear' | undefined }[] = [];
       for (const m of targets) {
         const key = dupNames.has(m.name) ? 'id:' + m.id : 'name:' + m.name;
         let weekday: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined;
@@ -5037,12 +5041,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         // demand over N business days in a row (P95) from the real history — see utils/demandWindows.ts
-        const calendar = Array.from(coveredBDays).sort();
-        const hist = demandP95ByWindow(calendar.map((iso) => dayMap?.get(iso) ?? 0));
+        const series = calendar.map((iso) => dayMap?.get(iso) ?? 0);
+        const hist = demandP95ByWindow(series);
+        const rec = recentDailyMean(series);
+        const recW: number | 'clear' | undefined = rec != null ? (rec !== m.recentDailyRate ? rec : undefined) : (m.recentDailyRate != null ? 'clear' : undefined);
         const histW: number[] | 'clear' | undefined = hist
           ? (JSON.stringify(hist) !== JSON.stringify(m.demandP95ByWindow ?? null) ? hist : undefined)
           : (m.demandP95ByWindow ? 'clear' : undefined);
-        if (weekday || peak || histW) writes.push({ id: m.id, weekday, peak, hist: histW });
+        if (weekday || peak || histW || recW !== undefined) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW });
       }
       if (!writes.length) {
         if (!opts?.silent) toast(analyzed > 0
@@ -5067,6 +5073,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
           if (w.hist === 'clear') fields.demandP95ByWindow = deleteField();
           else if (w.hist) fields.demandP95ByWindow = w.hist;
+          if (w.rec === 'clear') fields.recentDailyRate = deleteField();
+          else if (typeof w.rec === 'number') fields.recentDailyRate = w.rec;
           batch.update(medRef(w.id), fields);
         });
         await withTimeout(batch.commit());

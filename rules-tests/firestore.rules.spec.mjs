@@ -304,3 +304,11 @@ test('meds: demandP95ByWindow (usage history) — admin and pharm may write a li
   await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { demandP95ByWindow: 'x' }));
   await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { demandP95ByWindow: w }));
 });
+
+test('meds: recentDailyRate — admin and pharm may write a non-negative number or delete it; tech and bad values are refused', async () => {
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), { recentDailyRate: 12.5, demandP95ByWindow: [1, 2] }));
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/m1'), { recentDailyRate: 3 }));
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/m1'), { recentDailyRate: deleteField() }));
+  await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { recentDailyRate: -1 }));
+  await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { recentDailyRate: 3 }));
+});

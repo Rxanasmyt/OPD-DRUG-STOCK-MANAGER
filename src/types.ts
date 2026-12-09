@@ -269,6 +269,9 @@ export interface Med {
    * N = 1…20 (index N−1) — see utils/demandWindows.ts. suggestPar() keeps the shelf Max ≥ the figure for its own cover window and the shelf
    * Min ≥ the 2-day figure. Written by analyzeWeekdayUsage() / scripts/recompute-usage-stats.mjs; absent until 20 business days of history. */
   demandP95ByWindow?: number[] | undefined;
+  /** Mean demand per business day over the last 10 covered business days (utils/demandWindows.ts recentDailyMean). parSuggestionDailyRate()
+   * takes the higher of this and the 30-day rate, so a rising demand is followed within two weeks. */
+  recentDailyRate?: number | undefined;
   // Real-world request (follow-up): "แทนที่ volatility (พิมพ์มือ) ด้วยค่าคำนวณจากความแปรปรวนจริง" —
   // `volatility` above has always been a number an admin TYPES by hand (clampVolatility()'s own
   // doc comment, AppContext.tsx/selectors.ts), with nothing but their own impression of "how
