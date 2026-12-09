@@ -165,19 +165,23 @@ describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () =
 });
 
 // demandWindows.ts ↔ the hand copy in scripts/recompute-usage-stats.mjs
-import { demandP95ByWindow as appDemand } from './utils/demandWindows';
+import { demandP95ByWindow as appDemand, demandDayP90 as appDayP90, demandP95Long as appLong } from './utils/demandWindows';
 describe('recompute-usage-stats.mjs demandP95ByWindow matches src/utils/demandWindows.ts', () => {
   const src = readFileSync('scripts/recompute-usage-stats.mjs', 'utf8');
   const consts = src.match(/const DEMAND_WINDOW_MAX = \d+;\nconst DEMAND_MIN_HISTORY = \d+;\nconst DEMAND_LOOKBACK_BDAYS = \d+;\nconst DATA_GAP_MIN_BDAYS = \d+;/)![0];
-  const body = consts + '\n' + extractFn(src, 'dropDataGaps') + '\n' + extractFn(src, 'quantileLinear') + '\n' + extractFn(src, 'demandP95ByWindow');
+  const longConsts = src.match(/const DEMAND_LONG_WINDOW_MAX = \d+;\nconst DEMAND_LONG_MIN_HISTORY = \d+;\nconst DEMAND_LONG_LOOKBACK_BDAYS = \d+;/)![0];
+  const body = consts + '\n' + longConsts + '\n' + extractFn(src, 'dropDataGaps') + '\n' + extractFn(src, 'quantileLinear') + '\n' + extractFn(src, 'rollingP95') + '\n' + extractFn(src, 'demandP95ByWindow') + '\n' + extractFn(src, 'demandDayP90') + '\n' + extractFn(src, 'demandP95Long');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const scriptFn = new Function(body + '\nreturn demandP95ByWindow;')() as (s: number[]) => number[] | null;
+  const fns = new Function(body + '\nreturn { demandP95ByWindow, demandDayP90, demandP95Long };')() as { demandP95ByWindow: (s: number[]) => number[] | null; demandDayP90: (s: number[]) => number | null; demandP95Long: (s: number[]) => number[] | null };
+  const scriptFn = fns.demandP95ByWindow;
   it('same output on steady, lumpy, short and empty series', () => {
     let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
     const cases: number[][] = [Array(10).fill(3), Array(30).fill(0), Array(40).fill(12)];
     cases.push([60, 80, 70, 90, 0, 0, 0, 3, 0, 0, 75, 65, 85, 60, 80, 70, 90, 75, 65, 85, 70, 60]);
     for (let k = 0; k < 40; k++) cases.push(Array.from({ length: 15 + Math.floor(rnd() * 80) }, () => (rnd() < 0.3 ? 0 : Math.round(rnd() * (rnd() < 0.1 ? 500 : 40)))));
     for (const c of cases) expect(scriptFn(c)).toEqual(appDemand(c));
+    for (let k = 0; k < 20; k++) cases.push(Array.from({ length: 50 + Math.floor(rnd() * 120) }, () => (rnd() < 0.3 ? 0 : Math.round(rnd() * 60))));
+    for (const c of cases) { expect(fns.demandDayP90(c)).toEqual(appDayP90(c)); expect(fns.demandP95Long(c)).toEqual(appLong(c)); }
   });
 });
 

@@ -52,8 +52,13 @@ export function quantileLinear(values: readonly number[], q: number): number {
 export function demandP95ByWindow(series: readonly number[]): number[] | null {
   const h = dropDataGaps(series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v)));
   if (h.length < DEMAND_MIN_HISTORY || !h.some((v) => v > 0)) return null;
+  return rollingP95(h, DEMAND_WINDOW_MAX);
+}
+
+/** P95 of the rolling 1…maxW-day totals of an already-cleaned series (see demandP95ByWindow). */
+export function rollingP95(h: readonly number[], maxW: number): number[] {
   const out: number[] = [];
-  for (let L = 1; L <= DEMAND_WINDOW_MAX; L++) {
+  for (let L = 1; L <= maxW; L++) {
     if (L > h.length - 4) { out.push(Math.ceil((out[out.length - 1]! / (L - 1)) * L)); continue; }
     const sums: number[] = [];
     let run = 0;
@@ -63,6 +68,32 @@ export function demandP95ByWindow(series: readonly number[]): number[] | null {
   // a longer window can never need less than a shorter one
   for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i]!, out[i - 1]!);
   return out;
+}
+
+// Real-world request: "เกณฑ์ไหนถึงจะดีที่สุด" — the 90th percentile of a single business day's use (zero days included), same 40-business-day history
+// as demandP95ByWindow. suggestPar() keeps a substock-backed shelf Max ≥ P90 × its cover days and Min ≥ P90 × 2: the shelf is sized as if every day
+// until the next top-up were a busy one. Replayed out-of-sample on the real history (19 Oct – 8 Dec 2026, stats from the first 22 / 27 business days)
+// as an extra floor on top of the existing rules: shelf stockout days 7 → 6 for drugs dispensed on ≥ 90 % of days, 22 → 12 for 50–90 %,
+// 24 → 9 for 20–50 %, 51 → 43 for the rest, with fewer top-ups; shelf stock +8–27 %.
+/** P90 of one business day's demand over the last DEMAND_LOOKBACK_BDAYS days, or null with less than DEMAND_MIN_HISTORY days. */
+export function demandDayP90(series: readonly number[]): number | null {
+  const h = dropDataGaps(series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v)));
+  if (h.length < DEMAND_MIN_HISTORY || !h.some((v) => v > 0)) return null;
+  return Math.ceil(quantileLinear(h, 0.9) - 1e-9);
+}
+
+// Substock: P90 of one day × 24 days overstates a long cycle (busy and quiet days cancel out): on the real history it came to 1.9 × the average
+// 24-day use against 1.24 × for the busiest real 24-day stretch. The substock par is instead kept ≥ the P95 of real totals over its own cycle, which
+// needs a longer history to mean anything — absent until DEMAND_LONG_MIN_HISTORY business days (~3 months).
+/** Windows stored for the substock figure: 1…DEMAND_LONG_WINDOW_MAX business days. */
+export const DEMAND_LONG_WINDOW_MAX = 30;
+export const DEMAND_LONG_MIN_HISTORY = 60;
+export const DEMAND_LONG_LOOKBACK_BDAYS = 130;
+/** P95 of the rolling N-business-day totals (N = 1…DEMAND_LONG_WINDOW_MAX) over the last ~6 months, or null with under ~3 months of history. */
+export function demandP95Long(series: readonly number[]): number[] | null {
+  const h = dropDataGaps(series.slice(-DEMAND_LONG_LOOKBACK_BDAYS).map((v) => Math.max(0, v)));
+  if (h.length < DEMAND_LONG_MIN_HISTORY || !h.some((v) => v > 0)) return null;
+  return rollingP95(h, DEMAND_LONG_WINDOW_MAX);
 }
 
 /** How many of the latest business days the "recent rate" averages. */

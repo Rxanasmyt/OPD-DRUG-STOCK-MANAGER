@@ -106,8 +106,11 @@ function quantileLinear(values, q) {
 function demandP95ByWindow(series) {
   const h = dropDataGaps(series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v)));
   if (h.length < DEMAND_MIN_HISTORY || !h.some((v) => v > 0)) return null;
+  return rollingP95(h, DEMAND_WINDOW_MAX);
+}
+function rollingP95(h, maxW) {
   const out = [];
-  for (let L = 1; L <= DEMAND_WINDOW_MAX; L++) {
+  for (let L = 1; L <= maxW; L++) {
     if (L > h.length - 4) { out.push(Math.ceil((out[out.length - 1] / (L - 1)) * L)); continue; }
     const sums = [];
     let run = 0;
@@ -116,6 +119,19 @@ function demandP95ByWindow(series) {
   }
   for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1]);
   return out;
+}
+function demandDayP90(series) {
+  const h = dropDataGaps(series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v)));
+  if (h.length < DEMAND_MIN_HISTORY || !h.some((v) => v > 0)) return null;
+  return Math.ceil(quantileLinear(h, 0.9) - 1e-9);
+}
+const DEMAND_LONG_WINDOW_MAX = 30;
+const DEMAND_LONG_MIN_HISTORY = 60;
+const DEMAND_LONG_LOOKBACK_BDAYS = 130;
+function demandP95Long(series) {
+  const h = dropDataGaps(series.slice(-DEMAND_LONG_LOOKBACK_BDAYS).map((v) => Math.max(0, v)));
+  if (h.length < DEMAND_LONG_MIN_HISTORY || !h.some((v) => v > 0)) return null;
+  return rollingP95(h, DEMAND_LONG_WINDOW_MAX);
 }
 
 const RECENT_RATE_BDAYS = 10;
@@ -441,7 +457,11 @@ async function main() {
     const rec = recentDailyMean(series);
     const recW = rec != null ? (rec !== m.recentDailyRate ? rec : undefined) : (m.recentDailyRate != null ? 'clear' : undefined);
     const histW = hist ? (JSON.stringify(hist) !== JSON.stringify(m.demandP95ByWindow ?? null) ? hist : undefined) : (m.demandP95ByWindow ? 'clear' : undefined);
-    if (weekday || peak || histW || recW !== undefined) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW });
+    const p90 = demandDayP90(series);
+    const p90W = p90 != null ? (p90 !== m.demandDayP90 ? p90 : undefined) : (m.demandDayP90 != null ? 'clear' : undefined);
+    const long = demandP95Long(series);
+    const longW = long ? (JSON.stringify(long) !== JSON.stringify(m.demandP95Long ?? null) ? long : undefined) : (m.demandP95Long ? 'clear' : undefined);
+    if (weekday || peak || histW || recW !== undefined || p90W !== undefined || longW) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW, p90: p90W, long: longW });
   }
 
   for (let i = 0; i < writes.length; i += 400) {
@@ -465,6 +485,10 @@ async function main() {
       else if (w.hist) fields.demandP95ByWindow = w.hist;
       if (w.rec === 'clear') fields.recentDailyRate = FieldValue.delete();
       else if (typeof w.rec === 'number') fields.recentDailyRate = w.rec;
+      if (w.p90 === 'clear') fields.demandDayP90 = FieldValue.delete();
+      else if (typeof w.p90 === 'number') fields.demandDayP90 = w.p90;
+      if (w.long === 'clear') fields.demandP95Long = FieldValue.delete();
+      else if (w.long) fields.demandP95Long = w.long;
       b.update(db.collection('meds').doc(w.id), fields);
     });
     await b.commit();
