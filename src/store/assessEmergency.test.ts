@@ -1,0 +1,32 @@
+import { describe, it, expect } from 'vitest';
+import { assessEmergency } from './selectors';
+import type { Med } from '../types';
+
+// used30 300, no previous month → 10 units per calendar day; substock-backed
+const m = (o: Partial<Med> = {}) => ({ id: 'x', name: 'X', unit: 'เม็ด', active: true, noSubstock: false, parFloor: 50, parSub: 300, floor: 0, used30: 300, usedPrev30: 0, ...o }) as unknown as Med;
+const WED_9_DEC = Date.parse('2026-12-09T03:00:00Z'); // 10:00 Bangkok, between rounds (next round Mon 14 Dec)
+const MON_14_DEC = Date.parse('2026-12-14T01:00:00Z');
+
+describe('assessEmergency — will the stock on hand last until the next delivery lands?', () => {
+  it('between rounds: horizon = next round + 7 days; emergency only when on-hand < 1.3 × that', () => {
+    const a = assessEmergency(m({ floor: 20 }), 100, { now: WED_9_DEC });   // 120 on hand = 12 days
+    expect(a).toMatchObject({ horizonDays: 12, arrivalIso: '2026-12-21', basis: 'next-round', daysLeft: 12, emergency: true }); // 120 < 156
+    expect(assessEmergency(m({ floor: 20 }), 150, { now: WED_9_DEC }).emergency).toBe(false); // 170 ≥ 156
+  });
+  it('a stock under 40 % of par is NOT an emergency when it lasts until the delivery (the old rule said 🚨)', () => {
+    const a = assessEmergency(m({ floor: 50 }), 100, { now: MON_14_DEC }); // substock 100 < Min 120, but 150 on hand vs 7 × 1.3 × 10 = 91
+    expect(a).toMatchObject({ horizonDays: 7, emergency: false });
+  });
+  it('already ordered: only has to last until that delivery', () => {
+    const request = { printedAt: WED_9_DEC - 4 * 86400000, qty: 300, received: 0 }; // printed 5 Dec → lands 12 Dec
+    const a = assessEmergency(m({ floor: 10 }), 40, { now: WED_9_DEC, request });
+    expect(a).toMatchObject({ basis: 'ordered', horizonDays: 3, emergency: false }); // 50 ≥ 39
+  });
+  it('no usage statistics: falls back to the substock Min, unless already ordered', () => {
+    expect(assessEmergency(m({ used30: 0 }), 0, { now: WED_9_DEC })).toMatchObject({ basis: 'no-usage', emergency: true });
+    expect(assessEmergency(m({ used30: 0 }), 200, { now: WED_9_DEC }).emergency).toBe(false);
+  });
+  it('a drug on a supplier stock-hold is never an emergency requisition', () => {
+    expect(assessEmergency(m({ outOfStockSince: WED_9_DEC } as Partial<Med>), 0, { now: WED_9_DEC }).emergency).toBe(false);
+  });
+});

@@ -4,7 +4,7 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { DeficitBadge, UsageRateBadge } from '../components/Qty';
@@ -103,8 +103,9 @@ export default function HomeScreen() {
   const preGapDay = isPreGapDay(Date.now());
   const preGapCount = useMemo(() => (preGapDay ? meds.filter((m) => m.active && needsPreGapTopUp(m)).length : 0), [meds, preGapDay]);
   const needsWarehouse = useMemo(() => meds.filter((m) => needsWarehouseRequest(m, sub(m.id))), [meds, sub]);
-  // Substock below its Min (default 50% of par): prepare an EMERGENCY requisition instead of waiting for the normal round.
-  const belowSubMin = useMemo(() => meds.filter((m) => m.active && isBelowSubMin(m, sub(m.id)) && !isAwaitingRequest(state.whRequested[m.id], Date.now(), whLeadDaysOf(state.whLeadStats))), [meds, sub, state.whRequested, state.whLeadStats]);
+  // Emergency requisition: the stock on hand will not last until the next regular delivery lands (assessEmergency — not a fixed % of par,
+  // which every normally-used drug crosses a few days before each round).
+  const belowSubMin = useMemo(() => meds.filter((m) => m.active && assessEmergency(m, sub(m.id), { now: Date.now(), request: state.whRequested[m.id], leadDays: whLeadDaysOf(state.whLeadStats) }).emergency), [meds, sub, state.whRequested, state.whLeadStats]);
   // Requested from the warehouse, still owed, and past the normal delivery window → someone should chase it.
   const overdueDeliveries = useMemo(() => meds.filter((m) => m.active && isDeliveryOverdue(state.whRequested[m.id], Date.now(), whLeadDaysOf(state.whLeadStats))), [meds, state.whRequested, state.whLeadStats]);
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
@@ -241,7 +242,7 @@ export default function HomeScreen() {
           )}
           {belowSubMin.length > 0 && (
             <ChecklistRow
-              icon="🚨" label="เตรียมเบิกฉุกเฉิน (substock ต่ำกว่า Min)" value={belowSubMin.length + ' รายการ'}
+              icon="🚨" label="เตรียมเบิกฉุกเฉิน (จะหมดก่อนของรอบปกติมา)" value={belowSubMin.length + ' รายการ'}
               tone="var(--red)" onClick={() => go('receive')}
             />
           )}

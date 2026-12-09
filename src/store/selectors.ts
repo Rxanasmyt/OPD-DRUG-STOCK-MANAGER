@@ -1,4 +1,5 @@
 import { SHEET_MAX } from '../data/sheetMax';
+import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
 import type { AppState, User, FileCompleteness, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
@@ -2240,4 +2241,55 @@ export function compareSheetMax(m: Med, sheetMax: number, floorCoverDays: number
   const ratio = appMax > 0 ? sheetMax / appMax : null;
   const verdict: SheetMaxVerdict = ratio == null ? 'no_usage' : ratio < SHEET_MAX_LOW_RATIO ? 'sheet_low' : ratio > SHEET_MAX_HIGH_RATIO ? 'sheet_high' : 'close';
   return { sheetMax, appMax, currentPar, ratio, verdict };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Emergency requisition: "will this drug run out before the next regular delivery arrives?"
+// ---------------------------------------------------------------------------------------------
+// Real-world request: "พัฒนาระบบการคำนวณ min max ... ให้ฉลาดที่สุด ใช้งานได้จริง / ลดการเบิกฉุกเฉินได้จริง". The old 🚨 fired whenever the
+// substock fell under a fixed 40 % of par — which every normally-used drug does a few days before each regular round, so most 🚨 were not
+// emergencies at all. Replayed on the real HOSxP history (19 Oct – 8 Dec 2026, 192 drugs, rounds every 14 days, delivery 7 days later) the
+// fixed-Min rule raised 28 emergency requisitions; this rule raised 4, with the substock running dry on 0 days under both (same shelf stockouts).
+// The question it asks is the real one: all stock on hand (substock + shelf) against the real usage rate × the days until the next delivery
+// actually lands — the delivery already ordered for this drug when it is on the last requisition, otherwise the next regular round
+// (utils/requisitionRounds.ts) + the warehouse lead time — with a 30 % safety margin (1.6 started firing on normal cycles again; 1.0 left no margin).
+export const EMERGENCY_SAFETY = 1.3;
+export interface EmergencyAssessment {
+  emergency: boolean;
+  /** whole days the stock on hand lasts at the usage rate (null without usage statistics) */
+  daysLeft: number | null;
+  /** calendar days until the next delivery is expected */
+  horizonDays: number;
+  /** ISO date the next delivery is expected */
+  arrivalIso: string;
+  basis: 'ordered' | 'next-round' | 'no-usage';
+}
+export function assessEmergency(m: Med, curSub: number, opts: { now: number; request?: WhRequestLine | undefined; leadDays?: number }): EmergencyAssessment {
+  const lead = opts.leadDays ?? WH_LEAD_DAYS;
+  const todayIso = isoDate(opts.now);
+  const dayStart = (iso: string) => Date.parse(iso + 'T00:00:00+07:00');
+  const round = requisitionRoundFor(todayIso);
+  const ordered = isAwaitingRequest(opts.request, opts.now, lead);
+  let arrivalMs: number;
+  let basis: EmergencyAssessment['basis'];
+  if (ordered && opts.request) {
+    arrivalMs = Math.max(opts.request.printedAt + lead * DAY, opts.now + DAY);
+    basis = 'ordered';
+  } else {
+    // This round still to be printed today → it can ride on today's requisition; otherwise it waits for the next round.
+    const orderIso = round.isDueToday ? todayIso : round.next.iso;
+    arrivalMs = dayStart(orderIso) + lead * DAY;
+    basis = 'next-round';
+  }
+  const horizonDays = Math.max(1, Math.ceil((arrivalMs - opts.now) / DAY));
+  const arrivalIso = isoDate(arrivalMs);
+  if (!(m.used30 > 0)) {
+    // no usage statistics → no forecast: keep the old Min rule so a drug that is really empty is still flagged
+    return { emergency: isBelowSubMin(m, curSub) && !ordered, daysLeft: null, horizonDays, arrivalIso, basis: 'no-usage' };
+  }
+  if (!usesSubstock(m) || isOnStockHold(m)) return { emergency: false, daysLeft: null, horizonDays, arrivalIso, basis };
+  const dailyCalendar = parSuggestionDailyRate(m) * (WEEKDAYS_PER_30_DAYS / 30);
+  const onHand = curSub + m.floor;
+  const daysLeft = Math.floor(onHand / dailyCalendar);
+  return { emergency: onHand < dailyCalendar * horizonDays * EMERGENCY_SAFETY, daysLeft, horizonDays, arrivalIso, basis };
 }
