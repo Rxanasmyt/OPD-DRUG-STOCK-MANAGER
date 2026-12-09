@@ -202,3 +202,15 @@ export function stockHoldDetail(
     overdue,
   };
 }
+
+const TH_MONTH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+/** "4–7 ธ.ค. 2569" / "4 ธ.ย. 2569" / "28 พ.ย. – 3 ธ.ค. 2569" for an inclusive ISO date range (Buddhist-era year) — how a covered range is read back to a person. */
+export function thRangeLabelIso(fromIso: string, toIso: string): string {
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  if (!fy || !fm || !fd || !ty || !tm || !td) return fromIso + (toIso !== fromIso ? ' – ' + toIso : '');
+  if (fromIso === toIso) return `${fd} ${TH_MONTH_SHORT[fm - 1]} ${fy + 543}`;
+  if (fy === ty && fm === tm) return `${fd}–${td} ${TH_MONTH_SHORT[tm - 1]} ${ty + 543}`;
+  if (fy === ty) return `${fd} ${TH_MONTH_SHORT[fm - 1]} – ${td} ${TH_MONTH_SHORT[tm - 1]} ${ty + 543}`;
+  return `${fd} ${TH_MONTH_SHORT[fm - 1]} ${fy + 543} – ${td} ${TH_MONTH_SHORT[tm - 1]} ${ty + 543}`;
+}
