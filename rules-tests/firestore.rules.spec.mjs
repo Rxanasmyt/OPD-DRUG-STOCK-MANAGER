@@ -295,3 +295,12 @@ test('txs and returns: reads need an ACTIVE profile (pending/anonymous denied)',
   await assertFails(getDoc(doc(as('pending1'), 'returns/r1')));
   await assertSucceeds(getDoc(doc(as('tech1'), 'returns/r1')));
 });
+
+test('meds: demandP95ByWindow (usage history) — admin and pharm may write a list or delete it; tech and non-list values are refused', async () => {
+  const w = Array.from({ length: 20 }, (_, i) => (i + 1) * 3);
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), { peakDayQty: 9, peakDayP90Qty: 5, usageCv: 0.4, demandP95ByWindow: w }));
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/m1'), { demandP95ByWindow: w.map((x) => x + 1) }));
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/m1'), { demandP95ByWindow: deleteField() }));
+  await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { demandP95ByWindow: 'x' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { demandP95ByWindow: w }));
+});
