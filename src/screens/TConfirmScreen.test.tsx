@@ -85,13 +85,15 @@ describe('TConfirmScreen — FEFO preview skips expired lots like commitTransfer
 });
 
 describe('TConfirmScreen — stock card on the review screen', () => {
-  it('shows the drug\'s บัตรคุมยา (open for a small cart) with shelf / substock tabs, and it can be folded away', async () => {
+  it('shows the drug\'s บัตรคุมยา as the paper card (open for a small cart) with shelf / substock tabs, and it can be folded away', async () => {
     const user = await setup();
     const peek = await screen.findByTestId('stock-card-peek');
     const toggle = screen.getByTestId('stock-card-toggle');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(peek).toHaveTextContent('หน้างาน (การใช้ยา)');
     expect(peek).toHaveTextContent('substock');
+    // the paper card (or its loading placeholder / empty note) — never an error
+    await waitFor(() => expect(peek.querySelector('[data-testid=paper-ledger], .skeleton') || peek.textContent!.includes('ยังไม่มีประวัติ')).toBeTruthy());
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
