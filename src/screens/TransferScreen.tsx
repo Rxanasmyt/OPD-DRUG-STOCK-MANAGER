@@ -550,8 +550,11 @@ export default function TransferScreen() {
         <RecentMoves kind="transfer" />
       </div>
 
+      {/* Real-world report: "เมื่อกดบวกจะกดตรวจสอบ ต้องกดเลื่อนล่างสุด ซึ่งใช้งานยาก" — this bar was position:absolute at the bottom of the
+          whole (long) list, so after tapping + on a row near the top the "ตรวจสอบ →" button was a full scroll away. Sticky to the bottom of the
+          visible area (same as คืนยา's .rt-bar / the HOSxP commit bar): it rides above the tab bar wherever the list is scrolled. */}
       {cartIds.length > 0 && (
-        <div className="tf-bar" style={{ position: 'absolute', bottom: 66, display: 'flex', gap: 10, alignItems: 'center' }}>
+        <div className="tf-bar" data-testid="transfer-cart-bar" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <div className="muted" style={{ fontSize: 12.5, flex: 1, lineHeight: 1.35 }}>
             {cartIds.length} รายการ · {nf(cartIds.reduce((s, id) => s + state.cart[id], 0))} หน่วย
             {cartIds.some((id) => meds.find((m) => m.id === id)?.had) && (
