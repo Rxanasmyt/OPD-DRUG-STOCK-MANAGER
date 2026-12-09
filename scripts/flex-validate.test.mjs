@@ -103,6 +103,7 @@ describe('Flex messages obey LINE rules', () => {
   });
   it('HOSxP reminder and the failure alert', () => {
     expect(flexMessage(reminderMessage(NOW), 'hosxp')).toEqual([]);
+    expect(flexMessage(reminderMessage(NOW, { reconciledToday: true, lastCoveredTo: '2026-11-20', missing: { n: 2, first: '2026-11-23', last: '2026-11-24' } }), 'hosxp-short')).toEqual([]);
     expect(flexMessage(buildAlert({ ALERT_TITLE: 'x', ALERT_RUN_URL: 'https://github.com/a/b/actions/runs/1' }), 'alert')).toEqual([]);
     expect(flexMessage(alertFlex({ icon: 'x', title: 't', lines: ['l'] }), 'alertFlex')).toEqual([]);
   });

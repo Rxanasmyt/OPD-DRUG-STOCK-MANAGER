@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { needsReminder, bkkDayStart, reminderMessage, missingWorkdays } from './notify-hosxp-missing.mjs';
+import { needsReminder, bkkDayStart, reminderMessage, missingWorkdays, APP_LIVE_FROM_ISO } from './notify-hosxp-missing.mjs';
 import { buildAlert, main as alertMain } from './notify-alert.mjs';
 import { mophNotify, alertFlex } from './moph-notify.mjs';
 
@@ -222,5 +222,33 @@ describe('alreadySentToday for the monthly report: only the SAME month counts', 
     expect(await alreadySentToday(db(sentEarlier), 'monthly', { now, month: '2026-11' })).toBe(false);
     expect(await alreadySentToday(db({ ...sentEarlier, month: '2026-11' }), 'monthly', { now, month: '2026-11' })).toBe(true);
     expect(await alreadySentToday(db(sentEarlier), 'monthly', { now })).toBe(true); // no month asked → old behaviour
+  });
+});
+
+describe('HOSxP reminder — an import today that does not reach yesterday', () => {
+  const doneToday = [{ type: 'reconcile_hosxp', ts: WED - 3600000 }];
+  it('stays silent when the import covers up to yesterday (nothing outstanding)', () => {
+    expect(needsReminder({ txs: doneToday, now: WED, missing: { n: 0, first: null, last: null } }).reason).toBe('already-reconciled');
+  });
+  it('reminds when something was imported today but working days are still uncovered (e.g. a file saved under a wrong date)', () => {
+    const r = needsReminder({ txs: doneToday, now: WED, missing: { n: 2, first: '2026-11-23', last: '2026-11-24' } });
+    expect(r).toEqual({ remind: true, reason: 'covered-short' });
+  });
+  it('is unchanged when the caller passes no coverage information (old behaviour)', () => {
+    expect(needsReminder({ txs: doneToday, now: WED }).reason).toBe('already-reconciled');
+  });
+  it('weekend / holiday / off-hours still win over everything', () => {
+    expect(needsReminder({ txs: doneToday, now: SAT, missing: { n: 3, first: 'a', last: 'b' } }).remind).toBe(false);
+  });
+  it('the message says an import happened, which days are uncovered and the last covered day', () => {
+    const t = JSON.stringify(reminderMessage(WED, { round: 1, reconciledToday: true, lastCoveredTo: '2026-11-20', missing: { n: 2, first: '2026-11-23', last: '2026-11-24' } }));
+    expect(t).toContain('ตัดยอด HOSxP แล้ว แต่ยังไม่ครอบคลุมถึงเมื่อวาน');
+    expect(t).toContain('ค้าง 2 วันทำการ');
+    expect(t).toContain('20 พ.ย.');
+    expect(t).toContain('23 พ.ย. – 24 พ.ย.');
+  });
+  it('uses the same launch-day constant as the app', async () => {
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync('src/store/selectors.ts', 'utf8')).toContain("APP_LIVE_FROM_ISO = '" + APP_LIVE_FROM_ISO + "'");
   });
 });
