@@ -33,7 +33,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -180,7 +180,7 @@ function normBin(v: string): string {
 // spreadsheet actually understands) so a newly added type only ever needs a label added once,
 // in one place. Module-scope (not per-render state) since it's a pure constant.
 const EVENT_TYPE_LABEL: Record<string, string> = {
-  login: 'เข้าสู่ระบบ', user_registered: 'สมัครสมาชิก', user_approved: 'อนุมัติบัญชี', user_rejected: 'ปฏิเสธคำขอสมัคร', user_password_reset: 'รีเซ็ตรหัสผ่านผู้ใช้', user_role_changed: 'เปลี่ยนบทบาท', user_status_changed: 'เปิด/ปิดบัญชี', par_updated: 'ปรับ par level', qr_manual: 'กรอกรหัส QR ด้วยมือ',
+  login: 'เข้าสู่ระบบ', user_registered: 'สมัครสมาชิก', user_approved: 'อนุมัติบัญชี', user_rejected: 'ปฏิเสธคำขอสมัคร', user_password_reset: 'รีเซ็ตรหัสผ่านผู้ใช้', user_edited: 'แก้ไขข้อมูลบัญชี', user_role_changed: 'เปลี่ยนบทบาท', user_status_changed: 'เปิด/ปิดบัญชี', par_updated: 'ปรับ par level', qr_manual: 'กรอกรหัส QR ด้วยมือ',
   med_added: 'เพิ่มยาใหม่', med_edited: 'แก้ไขข้อมูลยา', med_status_changed: 'เปิด/ปิดใช้งานยา', med_deleted: 'ลบยาถาวร',
   receive_from_central: 'รับเข้า substock', receive_pending: 'รับเข้า (รออนุมัติ)', receive_rejected: 'ปฏิเสธคำขอรับเข้า', transfer_to_floor: 'เติมหน้างาน',
   adjust: 'ปรับยอด', return: 'คืนยา', damaged: 'ยาเสีย/ชำรุด', expired: 'ยาหมดอายุ', count: 'นับสต็อกหน้างาน', reconcile_hosxp: 'นำเข้า HOSxP',
@@ -634,6 +634,8 @@ export interface AppCtx {
   ignoreHosxpName: (fileText: string, ignore: boolean) => Promise<void>;
   /** Admin: mark a working day as already reconciled (or undo) although no import is recorded under that date. Display only. */
   ackReconcileDay: (iso: string, ack: boolean, note?: string) => Promise<void>;
+  /** Admin: edit another account's display name / department (names must stay unique). */
+  editUserProfile: (id: string, input: { name: string; dept: string }) => Promise<boolean>;
   updateGlobalSettings: (patch: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: string[] | null }>) => void;
 
   // meds (formulary) management
@@ -7816,6 +7818,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const u = state.users.find((x) => x.id === id);
     if (!u || u.role === role) return;
     if (id === state.myUid && !(await confirmAsync('คุณกำลังจะเปลี่ยนบทบาทของตัวเอง จาก ' + roleLabelFor(u.role) + ' เป็น ' + roleLabelFor(role) + ' — ยืนยันหรือไม่?'))) return;
+    // Granting or taking away Admin on SOMEONE ELSE's account is the most consequential thing on this screen (an Admin can manage every account, edit the
+    // formulary and reset data) — name the person and the change before doing it.
+    if (id !== state.myUid && (role === 'admin' || u.role === 'admin') && !(await confirmAsync(
+      role === 'admin'
+        ? 'ให้สิทธิ์ Admin แก่ ' + u.name + ' (@' + u.username + ')?\nAdmin จัดการบัญชีผู้ใช้ทุกคน แก้ไขข้อมูลยา และตั้งค่าระบบได้ทั้งหมด'
+        : 'ถอนสิทธิ์ Admin ของ ' + u.name + ' (@' + u.username + ') เป็น ' + roleLabelFor(role) + '?\nบัญชีนี้จะจัดการผู้ใช้อื่นและตั้งค่าระบบไม่ได้อีก (มีผลเมื่อเปิดแอปครั้งถัดไป)'))) return;
     try {
       let fromRole = u.role;
       await lastAdminGuardedWrite(id, (trx, live) => {
@@ -7833,6 +7841,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastErr(e, 'เปลี่ยนบทบาทไม่สำเร็จ');
     }
   }, [state.role, state.users, state.myUid, lastAdminGuardedWrite, logAudit, toast, toastErr, confirmAsync]);
+
+  // Admin: edit another account's display name and department. The display name is the only identity history rows carry (`by`), so two accounts must
+  // never share one; the old name is remembered (User.previousNames) so the account's activity counts keep adding up. Past history rows keep the name
+  // they were written with — they are append-only.
+  const editUserProfile = useCallback(async (id: string, input: { name: string; dept: string }): Promise<boolean> => {
+    if (state.role !== 'admin') { toast('เฉพาะ Admin แก้ไขข้อมูลบัญชีได้'); return false; }
+    const u = state.users.find((x) => x.id === id);
+    if (!u) return false;
+    const name = normalizeDisplayName(input.name);
+    const dept = normalizeDisplayName(input.dept);
+    if (name.length < 2 || name.length > 60) { toast('ชื่อต้องยาว 2–60 ตัวอักษร'); return false; }
+    if (dept.length < 1 || dept.length > 40) { toast('แผนก/หน่วยงานต้องยาว 1–40 ตัวอักษร'); return false; }
+    const clash = state.users.find((x) => x.id !== id && displayNameKey(x.name) === displayNameKey(name));
+    if (clash) { toast('มีบัญชีอื่นใช้ชื่อนี้อยู่แล้ว (@' + clash.username + ') — ใช้ชื่อซ้ำไม่ได้ เพราะประวัติเก็บเฉพาะชื่อ'); return false; }
+    if (name === u.name && dept === u.dept) { toast('ไม่มีการเปลี่ยนแปลง'); return true; }
+    try {
+      await runTx(async (trx) => {
+        const snap = await trx.get(userRef(id));
+        if (!snap.exists()) throw new Error('not-found');
+        const cur = snap.data() as { name?: string; previousNames?: unknown };
+        const before = Array.isArray(cur.previousNames) ? cur.previousNames.filter((x): x is string => typeof x === 'string') : [];
+        const prev = [...before.filter((n) => n !== name), ...(cur.name && cur.name !== name && !before.includes(cur.name) ? [cur.name] : [])].slice(-10);
+        trx.update(userRef(id), { name, dept, previousNames: prev });
+      });
+      logAudit({ type: 'user_edited', note: 'แก้ไขข้อมูลบัญชี @' + u.username + ': ' + [name !== u.name ? 'ชื่อ "' + u.name + '" → "' + name + '"' : '', dept !== u.dept ? 'แผนก "' + u.dept + '" → "' + dept + '"' : ''].filter(Boolean).join(' · ') });
+      toast('บันทึกข้อมูลของ ' + name + ' แล้ว');
+      return true;
+    } catch (e) {
+      toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+      return false;
+    }
+  }, [state.role, state.users, runTx, logAudit, toast, toastErr]);
 
   const toggleUserActive = useCallback(async (id: string) => {
     // Bug fix: see the same guard in setUserRole above — this had no client-side role check
@@ -8151,7 +8191,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, ackReconcileDay, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,

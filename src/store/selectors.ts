@@ -1833,6 +1833,25 @@ export function userStatusOf(u: Pick<User, 'active' | 'approvedAt' | 'disabledAt
 
 export interface UserActivity { logins: number; lastActionTs: number | null; actions: number }
 
+/** A display name as stored: runs of whitespace collapsed, trimmed. */
+export function normalizeDisplayName(s: string): string {
+  return String(s ?? '').replace(/\s+/g, ' ').trim();
+}
+/** Case/space-insensitive key — two accounts must never share one (history rows carry only the name). */
+export function displayNameKey(s: string): string {
+  return normalizeDisplayName(s).toLowerCase();
+}
+/** Activity for one account: its current name plus every earlier name it carried (history rows keep the name that was current when they were written). */
+export function activityForUser(map: ReadonlyMap<string, UserActivity>, u: { name: string; previousNames?: readonly string[] | undefined }): UserActivity | undefined {
+  const parts = [u.name, ...(u.previousNames ?? [])].map((n) => map.get(n)).filter((a): a is UserActivity => !!a);
+  if (!parts.length) return undefined;
+  return parts.reduce<UserActivity>((acc, a) => ({
+    logins: acc.logins + a.logins,
+    actions: acc.actions + a.actions,
+    lastActionTs: a.lastActionTs == null ? acc.lastActionTs : acc.lastActionTs == null ? a.lastActionTs : Math.max(acc.lastActionTs, a.lastActionTs),
+  }), { logins: 0, actions: 0, lastActionTs: null });
+}
+
 /** Per-user activity derived from the live (capped) auth log + tx feed, matched by display name
  * (the only identity those rows carry). It describes the recent window, not all time. */
 export function userActivityByName(

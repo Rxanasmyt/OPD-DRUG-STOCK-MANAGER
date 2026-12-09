@@ -10,7 +10,7 @@ import {
   discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed,
   monthlyDaySplits, boxBreakdownLabel, halfOfMaxRounded, defaultFloorMin, isNewerVersionAvailable, hosxpMissReasons,
   isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays,
-  buildReconcileMonth, parseHosxpDayReport, dedupeConsecutiveCounts, transferShortfalls, wantTransferQty, lastReconcileCoveredToIso, effectiveLastCoveredTo, isPlausibleCoveredDay, APP_LIVE_FROM_ISO,
+  buildReconcileMonth, parseHosxpDayReport, dedupeConsecutiveCounts, normalizeDisplayName, displayNameKey, activityForUser, transferShortfalls, wantTransferQty, lastReconcileCoveredToIso, effectiveLastCoveredTo, isPlausibleCoveredDay, APP_LIVE_FROM_ISO,
 } from './selectors';
 import { categoryLabel } from '../data/categories';
 import { DAY } from '../utils/format';
@@ -2159,5 +2159,23 @@ describe('buildReconcileMonth — admin acknowledgements', () => {
   it('a day that really has an import ignores the mark (the real data wins)', () => {
     const days = buildReconcileMonth({ ...base, deductedByDay: new Map([['2026-11-17', new Set(['a'])]]), acks: [ack('2026-11-17')] });
     expect(days.find((x) => x.dateIso === '2026-11-17')!.acknowledged).toBeUndefined();
+  });
+});
+
+describe('account display names', () => {
+  it('normalizeDisplayName collapses whitespace; displayNameKey ignores case and spacing', () => {
+    expect(normalizeDisplayName('  ภก.อัสมา   คำเจริญ ')).toBe('ภก.อัสมา คำเจริญ');
+    expect(displayNameKey('Kim   LEE')).toBe(displayNameKey(' kim lee '));
+    expect(displayNameKey('Kim Lee')).not.toBe(displayNameKey('Kim Leeds'));
+  });
+  it('activityForUser adds up the current name and every earlier name', () => {
+    const map = new Map([
+      ['อัสมา คำเจริญ', { logins: 2, actions: 10, lastActionTs: 500 }],
+      ['อัสมา', { logins: 1, actions: 4, lastActionTs: 900 }],
+      ['คนอื่น', { logins: 9, actions: 9, lastActionTs: 1 }],
+    ]);
+    expect(activityForUser(map, { name: 'ภก.อัสมา', previousNames: ['อัสมา', 'อัสมา คำเจริญ'] })).toEqual({ logins: 3, actions: 14, lastActionTs: 900 });
+    expect(activityForUser(map, { name: 'ไม่มีใคร' })).toBeUndefined();
+    expect(activityForUser(map, { name: 'คนอื่น' })).toEqual({ logins: 9, actions: 9, lastActionTs: 1 });
   });
 });

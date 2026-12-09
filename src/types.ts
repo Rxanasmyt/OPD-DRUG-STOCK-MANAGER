@@ -465,13 +465,15 @@ export interface User {
   mustChangePassword?: boolean;
   passwordResetAt?: number | null;
   passwordResetBy?: string | null;
+  /** Earlier display names (newest last, max 10) — kept when an admin renames the account so the activity counts that older history rows carry under the old name still add up. */
+  previousNames?: string[];
 }
 
 export type AuthStatus = 'loading' | 'signedOut' | 'pendingApproval' | 'signedIn';
 export type AuthMode = 'login' | 'register';
 
 export type AuditType =
-  | 'login' | 'user_registered' | 'user_approved' | 'user_rejected' | 'user_password_reset' | 'user_role_changed' | 'user_status_changed' | 'par_updated'
+  | 'login' | 'user_registered' | 'user_approved' | 'user_rejected' | 'user_password_reset' | 'user_role_changed' | 'user_status_changed' | 'user_edited' | 'par_updated'
   | 'receive_rejected'
   // Formulary management (see MedsScreen/AppContext.tsx addMed/updateMedFull/toggleMedActive/
   // deleteMed) and the manual-QR-entry fallback (qrDecodedImpl) — both log via the same
