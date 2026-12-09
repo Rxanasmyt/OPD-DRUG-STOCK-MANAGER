@@ -290,7 +290,13 @@ vi.mock('firebase/firestore', () => ({
     lastTransactionReads = reads;
     allTransactionLogs.push({ reads, writes });
     const result = await fn({
-      get: vi.fn(async (target: { path: string }) => { reads.push(target.path); return readSeededDoc(target.path); }),
+      // The real SDK rejects a read issued after the transaction's first write (code 'invalid-argument') — enforced here so a read-after-write bug
+      // (real incident: demoting / disabling another Admin always failed) cannot pass the tests while failing in production.
+      get: vi.fn(async (target: { path: string }) => {
+        if (writes.length > 0) throw Object.assign(new Error('Firestore transactions require all reads to be executed before all writes.'), { code: 'invalid-argument' });
+        reads.push(target.path);
+        return readSeededDoc(target.path);
+      }),
       update: vi.fn((target: { path: string }, data: Record<string, unknown>) => { writes.push({ kind: 'update', path: target.path, data }); }),
       set: vi.fn((target: { path: string }, data: Record<string, unknown>) => { writes.push({ kind: 'set', path: target.path, data }); }),
     });

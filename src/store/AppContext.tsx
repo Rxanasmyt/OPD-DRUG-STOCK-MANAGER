@@ -7782,7 +7782,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const targetData = targetSnap.data() as { role?: Role; active?: boolean } | undefined;
       if (!targetData) throw new Error('not-found');
       const live = { role: (targetData.role ?? 'tech') as Role, active: !!targetData.active };
-      const reducesAdmins = apply(trx, live);
+      // Real bug (reported: "เปลี่ยนบทบาทไม่สำเร็จ (invalid-argument)" on every attempt to demote or disable another Admin): Firestore requires ALL reads of a
+      // transaction to come BEFORE its first write, but `apply` writes the target and THEN this function re-reads the other admins to recount — so any
+      // change that reduces the admin count was rejected by the SDK itself. The callers' writes are therefore buffered here and only flushed after the
+      // recount (writes of a non-reducing change flush right away, same as before).
+      const queued: Array<() => void> = [];
+      const buffered = {
+        get: trx.get.bind(trx),
+        update: (...a: unknown[]) => { queued.push(() => (trx.update as (...x: unknown[]) => unknown)(...a)); return buffered; },
+        set: (...a: unknown[]) => { queued.push(() => (trx.set as (...x: unknown[]) => unknown)(...a)); return buffered; },
+        delete: (...a: unknown[]) => { queued.push(() => (trx.delete as (...x: unknown[]) => unknown)(...a)); return buffered; },
+      } as unknown as Transaction;
+      const reducesAdmins = apply(buffered, live);
       if (reducesAdmins) {
         // Bug fix: `adminIds` (the list of WHO to re-check) is still a plain getDocs query run
         // outside this transaction, so it can be stale by commit time — but the fix isn't
@@ -7804,6 +7815,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         if (activeAdmins <= 1) throw new Error('last-admin');
       }
+      for (const w of queued) w();
     });
   }, [runTx]);
 

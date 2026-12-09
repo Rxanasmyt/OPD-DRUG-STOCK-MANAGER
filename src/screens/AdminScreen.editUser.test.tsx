@@ -5,17 +5,20 @@ import { screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AdminScreen from './AdminScreen';
 import ConfirmDialog from '../components/ConfirmDialog';
+import Toast from '../components/Toast';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
 
 const NOW = Date.now();
 const U = (id: string, over: Record<string, unknown> = {}) => ({ id, role: 'pharm', name: 'ชื่อ ' + id, username: id, dept: 'เภสัชกรรม', active: true, createdAt: 1, lastLogin: NOW, ...over });
 async function setup(users: Record<string, unknown>[]) {
-  renderWithApp(<><AdminScreen /><ConfirmDialog /></>);
+  renderWithApp(<><AdminScreen /><ConfirmDialog /><Toast /></>);
   await signInAs('boss', { role: 'admin', name: 'ผู้ดูแลหลัก', username: 'boss' });
   await waitFor(() => expect(hasListener('users')).toBe(true));
   fireCollection('users', [U('boss', { role: 'admin', name: 'ผู้ดูแลหลัก' }), ...users]);
-  for (const u of users) { const { id, ...rest } = u as { id: string }; seedDoc('users/' + id, rest); }
+  // the last-admin guard re-reads every account returned by the admin query (seedCollection) inside the transaction (seedDoc)
+  seedCollection('users', [U('boss', { role: 'admin', name: 'ผู้ดูแลหลัก' }), ...users].filter((u) => (u as { role: string }).role === 'admin'));
+  for (const u of [U('boss', { role: 'admin', name: 'ผู้ดูแลหลัก' }), ...users]) { const { id, ...rest } = u as { id: string }; seedDoc('users/' + id, rest); }
 }
 
 describe('AdminScreen — edit another account', () => {
@@ -84,5 +87,34 @@ describe('AdminScreen — taking away Admin from another account', () => {
     const buttons = screen.getAllByRole('button').filter((b) => b.closest('[role=alertdialog]'));
     await user.click(buttons[buttons.length - 1]!); // the confirm button
     await waitFor(() => expect(getLastTransactionWrites().some((w) => w.path === 'users/nasreen' && (w.data as { role?: string }).role === 'pharm')).toBe(true));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByText(/เปลี่ยนบทบาทไม่สำเร็จ|เปลี่ยนสถานะไม่สำเร็จ|invalid-argument/)).toBeNull(); // the real bug surfaced as this toast
+  });
+  it('disabling another Admin works too (this used to fail with invalid-argument: a read after the first write)', async () => {
+    const user = userEvent.setup();
+    await setup([U('nasreen', { role: 'admin', name: 'นัสรีน' })]);
+    const card = (await screen.findByText('นัสรีน')).closest('div')!.parentElement!.parentElement!.parentElement!;
+    fireEvent.click(Array.from(card.querySelectorAll('button')).find((b) => /ปิดใช้งานบัญชี/.test(b.getAttribute('aria-label') ?? ''))!);
+    await waitFor(() => expect(getLastTransactionWrites().some((w) => w.path === 'users/nasreen' && (w.data as { active?: boolean }).active === false)).toBe(true));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByText(/เปลี่ยนบทบาทไม่สำเร็จ|เปลี่ยนสถานะไม่สำเร็จ|invalid-argument/)).toBeNull();
+    void user;
+  });
+  it('the last active Admin cannot be demoted or disabled', async () => {
+    renderWithApp(<><AdminScreen /><ConfirmDialog /><Toast /></>);
+    await signInAs('boss', { role: 'admin', name: 'ผู้ดูแลหลัก', username: 'boss' });
+    await waitFor(() => expect(hasListener('users')).toBe(true));
+    fireCollection('users', [U('boss', { role: 'admin', name: 'ผู้ดูแลหลัก' }), U('nasreen', { role: 'admin', name: 'นัสรีน', active: false })]);
+    seedCollection('users', [U('boss', { role: 'admin', name: 'ผู้ดูแลหลัก' }), U('nasreen', { role: 'admin', name: 'นัสรีน', active: false })]);
+    seedDoc('users/boss', { role: 'admin', name: 'ผู้ดูแลหลัก', username: 'boss', dept: 'x', active: true });
+    seedDoc('users/nasreen', { role: 'admin', name: 'นัสรีน', username: 'nasreen', dept: 'x', active: false });
+    // only boss is an ACTIVE admin: disabling boss himself is refused (confirm first, then the guard)
+    const card = (await screen.findByText('ผู้ดูแลหลัก')).closest('div')!.parentElement!.parentElement!.parentElement!;
+    fireEvent.click(Array.from(card.querySelectorAll('button')).find((b) => /ปิดใช้งานบัญชี/.test(b.getAttribute('aria-label') ?? ''))!);
+    await screen.findByRole('alertdialog');
+    const buttons = screen.getAllByRole('button').filter((b) => b.closest('[role=alertdialog]'));
+    fireEvent.click(buttons[buttons.length - 1]!);
+    await screen.findByText(/Admin ที่ใช้งานอยู่คนสุดท้าย/);
+    expect(getLastTransactionWrites().some((w) => w.path === 'users/boss')).toBe(false);
   });
 });
