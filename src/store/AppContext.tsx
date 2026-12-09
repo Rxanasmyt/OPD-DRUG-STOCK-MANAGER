@@ -51,7 +51,7 @@ import { type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqC
 import { whRequestRoundRef, type WhRequestRound, type WhRequestRoundLine } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { SHEET_ONLY } from '../data/sheetMax';
-import { demandP95ByWindow, recentDailyMean, usableCalendar } from '../utils/demandWindows';
+import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { withTimeout, TimeoutError } from '../utils/timeout';
 import { readNotifyEnabled, writeNotifyEnabled, readLowStockNotifyEnabled, writeLowStockNotifyEnabled, requestPermission, currentPermission, maybeNotifyExpiring, maybeNotifyLowStock } from '../utils/notify';
@@ -4951,7 +4951,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let analyzed = 0;
       let patterned = 0;
       let peaksFound = 0;
-      const writes: { id: string; weekday?: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined; peak?: { qty: number; date: string; p90: number; cv?: number } | 'clear' | undefined; hist?: number[] | 'clear' | undefined; rec?: number | 'clear' | undefined }[] = [];
+      const writes: { id: string; weekday?: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined; peak?: { qty: number; date: string; p90: number; cv?: number } | 'clear' | undefined; hist?: number[] | 'clear' | undefined; rec?: number | 'clear' | undefined; p90?: number | 'clear' | undefined; long?: number[] | 'clear' | undefined }[] = [];
       for (const m of targets) {
         const key = dupNames.has(m.name) ? 'id:' + m.id : 'name:' + m.name;
         let weekday: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined;
@@ -5048,7 +5048,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const histW: number[] | 'clear' | undefined = hist
           ? (JSON.stringify(hist) !== JSON.stringify(m.demandP95ByWindow ?? null) ? hist : undefined)
           : (m.demandP95ByWindow ? 'clear' : undefined);
-        if (weekday || peak || histW || recW !== undefined) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW });
+        const p90 = demandDayP90(series);
+        const p90W: number | 'clear' | undefined = p90 != null ? (p90 !== m.demandDayP90 ? p90 : undefined) : (m.demandDayP90 != null ? 'clear' : undefined);
+        const long = demandP95Long(series);
+        const longW: number[] | 'clear' | undefined = long
+          ? (JSON.stringify(long) !== JSON.stringify(m.demandP95Long ?? null) ? long : undefined)
+          : (m.demandP95Long ? 'clear' : undefined);
+        if (weekday || peak || histW || recW !== undefined || p90W !== undefined || longW) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW, p90: p90W, long: longW });
       }
       if (!writes.length) {
         if (!opts?.silent) toast(analyzed > 0
@@ -5075,6 +5081,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           else if (w.hist) fields.demandP95ByWindow = w.hist;
           if (w.rec === 'clear') fields.recentDailyRate = deleteField();
           else if (typeof w.rec === 'number') fields.recentDailyRate = w.rec;
+          if (w.p90 === 'clear') fields.demandDayP90 = deleteField();
+          else if (typeof w.p90 === 'number') fields.demandDayP90 = w.p90;
+          if (w.long === 'clear') fields.demandP95Long = deleteField();
+          else if (w.long) fields.demandP95Long = w.long;
           batch.update(medRef(w.id), fields);
         });
         await withTimeout(batch.commit());

@@ -312,3 +312,13 @@ test('meds: recentDailyRate — admin and pharm may write a non-negative number 
   await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { recentDailyRate: -1 }));
   await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { recentDailyRate: 3 }));
 });
+
+test('meds: demandDayP90 / demandP95Long — admin and pharm may write or delete them; tech and bad values are refused', async () => {
+  const long = Array.from({ length: 30 }, (_, i) => (i + 1) * 10);
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), { demandDayP90: 120, demandP95Long: long }));
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/m1'), { demandDayP90: 80, demandP95Long: long.map((x) => x + 1) }));
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/m1'), { demandDayP90: deleteField(), demandP95Long: deleteField() }));
+  await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { demandDayP90: -1 }));
+  await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { demandP95Long: 5 }));
+  await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { demandDayP90: 3 }));
+});

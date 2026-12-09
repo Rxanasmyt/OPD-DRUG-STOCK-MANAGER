@@ -272,6 +272,12 @@ export interface Med {
   /** Mean demand per business day over the last 10 covered business days (utils/demandWindows.ts recentDailyMean). parSuggestionDailyRate()
    * takes the higher of this and the 30-day rate, so a rising demand is followed within two weeks. */
   recentDailyRate?: number | undefined;
+  /** 90th percentile of one business day's demand (zero days included) over the same history as demandP95ByWindow — utils/demandWindows.ts
+   * demandDayP90. suggestPar() keeps a substock-backed shelf Max ≥ this × the shelf cover days and its Min ≥ this × 2. */
+  demandDayP90?: number | undefined;
+  /** Like demandP95ByWindow but over ~6 months and windows 1…30 business days (utils/demandWindows.ts demandP95Long); absent until ~3 months of
+   * history. suggestPar() keeps the substock par ≥ the figure for the substock cycle. */
+  demandP95Long?: number[] | undefined;
   // Real-world request (follow-up): "แทนที่ volatility (พิมพ์มือ) ด้วยค่าคำนวณจากความแปรปรวนจริง" —
   // `volatility` above has always been a number an admin TYPES by hand (clampVolatility()'s own
   // doc comment, AppContext.tsx/selectors.ts), with nothing but their own impression of "how
