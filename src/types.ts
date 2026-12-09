@@ -969,6 +969,8 @@ export interface AppState {
    * refreshWhRequested() on Home/Receive; empty until then. Used so "below Min" does not shout 🚨 for a drug already requested and awaited. */
   whRequested: Record<string, { printedAt: number; qty: number; received: number }>;
   whRequestedFetchedAt: number | null;
+  /** newest printedAt across the 4 requisition-round docs (null = never printed / not loaded) — unlike whRequested it also counts a sheet where every qty was 0 */
+  whRoundPrintedAt: number | null;
   /** Measured delivery lead time of the warehouse (print → first receipt), from the 4 round docs; null until a round has been received. */
   whLeadStats: { n: number; avg: number; p90: number; max: number } | null;
   /** newest reconcile_hosxp coveredTo read straight from Firestore when the live 300-row txs window no longer contains one (null = not fetched yet / none found) */

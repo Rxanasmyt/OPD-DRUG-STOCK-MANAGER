@@ -5,7 +5,7 @@ import { compareSheetMax, effectiveSubCoverDays, type SheetMaxComparison, type S
 import { SHEET_MAX } from '../data/sheetMax';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 import { downloadCsv } from '../utils/csv';
-import { nf } from '../utils/format';
+import { nf, isoDate } from '../utils/format';
 import type { Med } from '../types';
 
 // Real-world request: "ใช้ข้อมูล max จากชีท และ max จากการคำนวณในการใช้จริงในแอป มาเปรียบเทียบกัน" —
@@ -54,7 +54,7 @@ export default function MaxCompare() {
   const exportCsv = async () => {
     const header = ['หมวด', 'ลำดับในชีต', 'รายการยา', 'หน่วย', 'Max ชีต', 'Max จากการใช้จริงในแอป', 'par ที่ตั้งไว้ในแอปตอนนี้', 'ชีต ÷ แอป', 'ผล'];
     const body = rows.map((r) => [CAT_LABEL[r.category] ?? r.category, r.sheetNo, r.med.name, r.med.unit, r.cmp.sheetMax, r.cmp.appMax ?? '', r.cmp.currentPar, r.cmp.ratio == null ? '' : Math.round(r.cmp.ratio * 100) / 100, VERDICT[r.cmp.verdict].short]);
-    const outcome = await downloadCsv([header, ...body], 'เทียบ-Max-ชีต-กับแอป_' + new Date().toISOString().slice(0, 10) + '.csv');
+    const outcome = await downloadCsv([header, ...body], 'เทียบ-Max-ชีต-กับแอป_' + isoDate(Date.now()) + '.csv');
     toast(outcome === 'saved' ? 'ดาวน์โหลดตารางเทียบ Max แล้ว' : outcome === 'declined' ? 'ยกเลิกการดาวน์โหลด' : 'ดาวน์โหลดไม่สำเร็จ');
   };
 

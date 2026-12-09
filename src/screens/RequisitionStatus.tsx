@@ -13,7 +13,8 @@ export default function RequisitionStatus() {
   const today = isoDate(Date.now());
   const info = useMemo(() => requisitionRoundFor(today), [today]);
   const dueStart = Date.parse(info.current.iso + 'T00:00:00+07:00');
-  const printedThisRound = Object.values(state.whRequested).some((r) => r.printedAt >= dueStart);
+  // newest print across the 4 sheets (also true when every quantity on it was 0); the per-med map is only the fallback for a state loaded without it
+  const printedThisRound = (state.whRoundPrintedAt != null && state.whRoundPrintedAt >= dueStart) || Object.values(state.whRequested).some((r) => r.printedAt >= dueStart);
 
   const offInApp = useMemo(() => {
     const byId = new Map(state.meds.map((m) => [m.id as string, m]));

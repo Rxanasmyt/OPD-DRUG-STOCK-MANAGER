@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
-import { nf, digitsOnly, stockHoldDetail } from '../utils/format';
+import { nf, isoDate, digitsOnly, stockHoldDetail } from '../utils/format';
 import { holdLine } from '../components/StockHoldBanner';
 import { downloadCsv } from '../utils/csv';
 import { MED_LIST_HEADER, medListRows } from '../utils/medListCsv';
@@ -600,7 +600,7 @@ export default function MedsScreen() {
         </button>
         <button
           onClick={async () => {
-            const outcome = await downloadCsv([MED_LIST_HEADER, ...medListRows(state.meds)], 'รายชื่อยาในแอป_' + new Date().toISOString().slice(0, 10) + '.csv');
+            const outcome = await downloadCsv([MED_LIST_HEADER, ...medListRows(state.meds)], 'รายชื่อยาในแอป_' + isoDate(Date.now()) + '.csv');
             toast(outcome === 'saved' ? 'ดาวน์โหลดรายชื่อยา ' + nf(state.meds.length) + ' รายการแล้ว' : outcome === 'declined' ? 'ยกเลิกการบันทึกไฟล์' : 'ดาวน์โหลดไม่สำเร็จ');
           }}
           className="btn-outline"
