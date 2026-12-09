@@ -169,12 +169,15 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
   }
   expiring.sort((a, b) => a.days - b.days);
   const subQty = (id) => subByMed.get(id) || 0;
+  // Same as selectors.ts shelfSurplus()/subSupplyOf(): shelf stock above its Max counts as substock supply when judging whether the warehouse must send more.
+  const surplusOf = (m) => (usesSubstock(m) && (m.parFloor || 0) > 0 ? Math.max(0, (m.floor || 0) - m.parFloor) : 0);
+  const supplyOf = (m) => subQty(m.id) + surplusOf(m);
   const hadOf = new Map(active.map((m) => [m.id, !!m.had]));
   const belowMinAll = active.filter((m) => !isOnStockHold(m) && (m.floor || 0) < floorMinOf(m))
     .map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: floorMinOf(m) }));
-  const belowSubParAll = active.filter((m) => !isOnStockHold(m) && (usesSubstock(m) ? subQty(m.id) < (m.parSub || 0) : (m.floor || 0) < (m.parFloor || 0)))
+  const belowSubParAll = active.filter((m) => !isOnStockHold(m) && (usesSubstock(m) ? supplyOf(m) < (m.parSub || 0) : (m.floor || 0) < (m.parFloor || 0)))
     .map((m) => usesSubstock(m)
-      ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: subQty(m.id), ref: m.parSub || 0, urgent: subQty(m.id) < subMinOf(m) && !isAwaitingDelivery(requestedAt[m.id], now, leadDays) }
+      ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: supplyOf(m), ref: m.parSub || 0, urgent: supplyOf(m) < subMinOf(m) && !isAwaitingDelivery(requestedAt[m.id], now, leadDays) }
       : { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: m.parFloor || 0 });
   const emergencyAll = active
     .filter((m) => !isOnStockHold(m) && monthlyUse(m) > 0)
@@ -187,7 +190,7 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
     .map((x) => ({
       id: x.m.id, name: x.m.name, unit: x.m.unit, bin: binOf(x.m), onHand: x.onHand, cover: Math.max(0, Math.floor(x.cover)), level: urgencyLevel(Math.max(0, Math.floor(x.cover))),
       // enough to carry the drug through the horizon plus a week of lead time, never less than topping substock up to par
-      needQty: Math.max(0, Math.ceil(x.daily * (horizonDays + 7) - x.onHand), (usesSubstock(x.m) ? (x.m.parSub || 0) - subQty(x.m.id) : 0)),
+      needQty: Math.max(0, Math.ceil(x.daily * (horizonDays + 7) - x.onHand), (usesSubstock(x.m) ? (x.m.parSub || 0) - supplyOf(x.m) : 0)),
     }));
   const zeroFloorAll = active.filter((m) => needsZeroFloorCheck(m, now)).map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m) }));
 

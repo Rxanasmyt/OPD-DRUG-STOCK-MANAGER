@@ -483,3 +483,17 @@ describe('substock Min — 🚨 emergency marker inside "ต่ำกว่า p
     expect(overdue.belowSubPar.map((r) => !!r.urgent)).toEqual([true]);
   });
 });
+
+describe('notify-low-stock — shelf surplus counts as substock supply (like selectors.shelfSurplus)', () => {
+  const NOW = Date.parse('2026-11-25T03:00:00Z');
+  const base = { active: true, unit: 'เม็ด', parFloor: 90, parSub: 130, used30: 90, usedPrev30: 0, noSubstock: false };
+  // empty substock, but the shelf holds 560 against a Max of 90 → 470 surplus covers the 130 par
+  const meds = [{ ...base, id: 's', name: 'SHELF HEAVY', floor: 560 }, { ...base, id: 't', name: 'TRULY EMPTY', floor: 40 }];
+  const r = buildReport({ meds, lots: [], now: NOW, horizonDays: 7 });
+  it('does not list a drug whose shelf surplus already covers its substock par, but still lists a really short one', () => {
+    const names = [...r.emergency, ...r.zeroFloor, ...r.belowMin, ...r.belowSubPar].map((x) => x.name);
+    expect(names).not.toContain('SHELF HEAVY');
+    expect(names).toContain('TRULY EMPTY');
+    expect(r.belowSubPar.map((x) => x.name)).not.toContain('SHELF HEAVY');
+  });
+});

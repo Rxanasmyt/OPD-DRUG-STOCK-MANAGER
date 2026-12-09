@@ -206,7 +206,7 @@ export function subMinOf(m: Med): number {
 /** Substock has dropped below its Min. Only for a med that really has a substock stage, a par, and is not on a supplier stock-hold (nothing to
  * requisition while the warehouse itself has none). Whether it is ALSO already on its way is isAwaitingDelivery()'s job. */
 export function isBelowSubMin(m: Med, curSub: number): boolean {
-  return usesSubstock(m) && m.parSub > 0 && !isOnStockHold(m) && curSub < subMinOf(m);
+  return usesSubstock(m) && m.parSub > 0 && !isOnStockHold(m) && subSupplyOf(m, curSub) < subMinOf(m);
 }
 
 /** The drug was on the last printed requisition (qty > 0) less than WH_LEAD_DAYS (+2 days of slack) ago — the delivery is still expected, so
@@ -300,9 +300,21 @@ export function needsZeroFloorCheck(m: Med, now: number = Date.now()): boolean {
   return true;
 }
 
+/** Stock sitting on the shelf ABOVE its Max (live data: 75 of 212 substock drugs hold > 1.5× Max there — counts recorded the whole stock on the floor and
+ * left the substock at 0). The shelf cannot refill itself from that surplus, but it is real stock that will feed the shelf the moment it drops below Min, so
+ * for every "does the central warehouse need to send more?" question it counts as substock supply. Without it a drug with 187 days on the shelf and an empty
+ * substock was requested at full par and flagged 🚨 "prepare an emergency requisition". 0 for a drug with no substock stage or no shelf Max. */
+export function shelfSurplus(m: Med): number {
+  return usesSubstock(m) && m.parFloor > 0 ? Math.max(0, m.floor - m.parFloor) : 0;
+}
+/** What the warehouse request must be judged against: the substock balance plus the shelf surplus. */
+export function subSupplyOf(m: Med, curSub: number): number {
+  return curSub + shelfSurplus(m);
+}
+
 export function needsWarehouseRequest(m: Med, curSub: number): boolean {
   if (isOnStockHold(m)) return false;
-  return usesSubstock(m) ? curSub < m.parSub : m.floor < m.parFloor;
+  return usesSubstock(m) ? subSupplyOf(m, curSub) < m.parSub : m.floor < m.parFloor;
 }
 
 /** ISO date (YYYY-MM-DD) of the most recent 'reconcile_hosxp' transaction, or null if there
