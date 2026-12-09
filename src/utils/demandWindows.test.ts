@@ -40,3 +40,19 @@ describe('recentDailyMean / usableCalendar', () => {
     expect(usableCalendar(days, n)).toEqual(['a', 'b', 'd', 'e']);
   });
 });
+
+import { dropDataGaps } from './demandWindows';
+describe('dropDataGaps — a normally-used drug vanishing for days is missing data', () => {
+  it('removes a 5+ day near-zero run from a daily drug, keeps the rest', () => {
+    const s = [60, 80, 70, 90, 0, 0, 0, 3, 0, 0, 75, 65, 85];
+    expect(dropDataGaps(s)).toEqual([60, 80, 70, 90, 75, 65, 85]);
+  });
+  it('keeps zero days of a drug that is only used now and then', () => {
+    const s = [0, 0, 10, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 9, 0, 0, 11, 0, 8];
+    expect(dropDataGaps(s)).toEqual(s);
+  });
+  it('a short dip (< 5 days) is real and stays', () => {
+    const s = [60, 80, 0, 0, 0, 0, 70, 90, 75, 65];
+    expect(dropDataGaps(s)).toEqual(s);
+  });
+});

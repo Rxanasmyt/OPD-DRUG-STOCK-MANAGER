@@ -1107,6 +1107,14 @@ export function roundStep(v: number, packSize?: number): number {
  * depending on how big Max is). Shared by suggestTransferQty() below (เติมยาหน้างาน) and the
  * central-warehouse requisition list (printWarehouseRequestList, AppContext.tsx) so a product's
  * box size is honored everywhere a quantity gets suggested, not just one screen. */
+/** Rounds a Max / par figure UP to a whole box when the box is small next to it (≤ ⅓ of the figure — refilling and ordering really happen in
+ * boxes), otherwise to roundStep()'s 1/10/100 step. The ⅓ guard keeps a big box from inflating a slow drug (a 1,000-tablet box for 30 a month).
+ * Real case: ACETYLCYSTEINE (60 sachets/box) — 624 used to become 700 (step 100); now 660 (11 boxes). */
+export function roundToBoxOrStep(v: number, packSize?: number): number {
+  if (packSize && packSize > 1 && v > 0 && packSize <= v / 3) return Math.ceil(v / packSize) * packSize;
+  return roundStep(v);
+}
+
 export function packStep(m: Med): number {
   if (m.packSize && m.packSize > 1) return m.packSize;
   return m.parFloor >= 500 ? 100 : m.parFloor >= 100 ? 10 : 1;
@@ -1668,6 +1676,8 @@ export function suggestPar(m: Med, floorCoverDays: number, subCoverDays: number)
 export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: number, opts: { legacyShelfBuffer?: boolean } = {}): ParBreakdown | null {
   if (!(m.used30 > 0)) return null; // ไม่มีสถิติการใช้จริง ห้ามแนะนำ par (roundStep(0) จะได้ 1 เสมอ ทำให้ค่าแนะนำผิดเพี้ยน)
   const rawDaily = parSuggestionDailyRate(m);
+  // Max / par land on whole boxes when the box is small next to them (staff fill shelves and order in boxes) — otherwise the coarse 1/10/100 step
+  const boxRound = (v: number) => roundToBoxOrStep(v, m.packSize);
   // Bug fix (real-world report, follow-up — METFORMIN - PL 500 mg. AGAIN, same drug): the
   // peakDayP90Qty clamp above only ever protects the PEAK-day component of Max (peakFloor). It
   // does nothing for the AVERAGED-rate component (avgFloor below) — and that average comes
@@ -1763,7 +1773,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // sized off the calendar-day rate, exactly like the substock par below. The weekday-only rate over 21+ days overstated that need by ~30/19.95 ≈ 1.5x (the same
   // day-unit mix-up the METFORMIN fix removed from the substock par). A shelf WITH a substock keeps the weekday rate over its few weekday-refill days.
   const floorRate = usesSubstock(m) ? daily : daily * (WEEKDAYS_PER_30_DAYS / 30);
-  const avgFloor = roundStep(floorRate * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
+  const avgFloor = boxRound(floorRate * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
   // Real-world report (METFORMIN - PL 500 mg., AGAIN): "par substock ดูเยอะเกินความจำเป็นมั้ยครับ
   // อัตราการใช้เฉลี่ย 994.9เม็ด/วัน ถ้า25วัน ก็ 24872.5 เองครับ รู้สึกว่าเลขไม่สมเหตุสมผล" — confirmed
   // the live SUGGESTED sub par (not just a stale stored one) really did land near 2.3x that naive
@@ -1789,15 +1799,15 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // sqrt(floorDays/subDays) for the substock stage; the shelf (floor) number is untouched, and a med with no substock stage
   // (floorDays === subDays) gets the factor 1, i.e. identical to before.
   const subVolatility = 1 + (effectiveVolatility - 1) * Math.sqrt(Math.min(1, floorDays / Math.max(1, subCoverDays)));
-  const avgSub = roundStep(dailyCalendar * subCoverDays * subVolatility * stockoutBoost);
+  const avgSub = boxRound(dailyCalendar * subCoverDays * subVolatility * stockoutBoost);
   const peakBasis = m.peakDayP90Qty ?? m.peakDayQty;
-  const peakFloor = peakBasis ? roundStep(peakBasis) : 0;
+  const peakFloor = peakBasis ? boxRound(peakBasis) : 0;
   // Real history (utils/demandWindows.ts): the shelf must hold what was actually used over its own cover window on a busy run of days (P95),
   // and must be refilled before less than a busy 2-day run is left. Business-day windows: a substock-backed shelf covers floorDays business days;
   // a no-substock shelf lives off the warehouse cycle (calendar days → × 5/7).
   const hist = Array.isArray(m.demandP95ByWindow) && m.demandP95ByWindow.length >= DEMAND_WINDOW_MAX ? m.demandP95ByWindow : null;
   const histWindow = Math.min(DEMAND_WINDOW_MAX, Math.max(1, Math.round(usesSubstock(m) ? floorDays : floorDays * 5 / 7)));
-  const historyMax = hist && hist[histWindow - 1]! > 0 ? roundStep(hist[histWindow - 1]!) : null;
+  const historyMax = hist && hist[histWindow - 1]! > 0 ? boxRound(hist[histWindow - 1]!) : null;
   const historyMin = hist && hist[1]! > 0 ? hist[1]! : null;
   const floor = Math.max(avgFloor, peakFloor, historyMax ?? 0);
   // A substock par below the shelf's own par can't refill the shelf even once — keep sub >= floor for a med that has a substock stage.

@@ -166,13 +166,14 @@ describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () =
 import { demandP95ByWindow as appDemand } from './utils/demandWindows';
 describe('recompute-usage-stats.mjs demandP95ByWindow matches src/utils/demandWindows.ts', () => {
   const src = readFileSync('scripts/recompute-usage-stats.mjs', 'utf8');
-  const consts = src.match(/const DEMAND_WINDOW_MAX = \d+;\nconst DEMAND_MIN_HISTORY = \d+;\nconst DEMAND_LOOKBACK_BDAYS = \d+;/)![0];
-  const body = consts + '\n' + extractFn(src, 'quantileLinear') + '\n' + extractFn(src, 'demandP95ByWindow');
+  const consts = src.match(/const DEMAND_WINDOW_MAX = \d+;\nconst DEMAND_MIN_HISTORY = \d+;\nconst DEMAND_LOOKBACK_BDAYS = \d+;\nconst DATA_GAP_MIN_BDAYS = \d+;/)![0];
+  const body = consts + '\n' + extractFn(src, 'dropDataGaps') + '\n' + extractFn(src, 'quantileLinear') + '\n' + extractFn(src, 'demandP95ByWindow');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const scriptFn = new Function(body + '\nreturn demandP95ByWindow;')() as (s: number[]) => number[] | null;
   it('same output on steady, lumpy, short and empty series', () => {
     let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
     const cases: number[][] = [Array(10).fill(3), Array(30).fill(0), Array(40).fill(12)];
+    cases.push([60, 80, 70, 90, 0, 0, 0, 3, 0, 0, 75, 65, 85, 60, 80, 70, 90, 75, 65, 85, 70, 60]);
     for (let k = 0; k < 40; k++) cases.push(Array.from({ length: 15 + Math.floor(rnd() * 80) }, () => (rnd() < 0.3 ? 0 : Math.round(rnd() * (rnd() < 0.1 ? 500 : 40)))));
     for (const c of cases) expect(scriptFn(c)).toEqual(appDemand(c));
   });
@@ -182,7 +183,7 @@ import { recentDailyMean as appRecent, usableCalendar as appUsable } from './uti
 describe('recompute-usage-stats.mjs recentDailyMean / usableCalendar match src/utils/demandWindows.ts', () => {
   const src = readFileSync('scripts/recompute-usage-stats.mjs', 'utf8');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const f = new Function('const RECENT_RATE_BDAYS = 10;\n' + extractFn(src, 'recentDailyMean') + '\n' + extractFn(src, 'usableCalendar') + '\nreturn { recentDailyMean, usableCalendar };')() as { recentDailyMean: (s: number[]) => number | null; usableCalendar: (d: string[], m: Map<string, number>) => string[] };
+  const f = new Function('const RECENT_RATE_BDAYS = 10;\nconst DATA_GAP_MIN_BDAYS = 5;\n' + extractFn(src, 'dropDataGaps') + '\n' + extractFn(src, 'recentDailyMean') + '\n' + extractFn(src, 'usableCalendar') + '\nreturn { recentDailyMean, usableCalendar };')() as { recentDailyMean: (s: number[]) => number | null; usableCalendar: (d: string[], m: Map<string, number>) => string[] };
   it('same output', () => {
     for (const s of [[1, 2], Array(12).fill(3.333), Array.from({ length: 30 }, (_, i) => (i * 7) % 11)]) expect(f.recentDailyMean(s)).toEqual(appRecent(s));
     const days = ['a', 'b', 'c', 'd']; const m = new Map([['a', 100], ['b', 5], ['c', 90], ['d', 120]]);

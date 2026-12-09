@@ -80,7 +80,22 @@ function coefficientOfVariation(values) {
 // Hand-kept copy of src/utils/demandWindows.ts (this script runs outside the Vite build) — src/scriptSelectorParity.test.ts keeps them identical.
 const DEMAND_WINDOW_MAX = 20;
 const DEMAND_MIN_HISTORY = 20;
-const DEMAND_LOOKBACK_BDAYS = 65;
+const DEMAND_LOOKBACK_BDAYS = 40;
+const DATA_GAP_MIN_BDAYS = 5;
+function dropDataGaps(series) {
+  const nz = series.filter((v) => v > 0).sort((a, b) => a - b);
+  if (nz.length < 5) return series.slice();
+  const tiny = nz[Math.floor(nz.length / 2)] * 0.1;
+  const runs = [];
+  for (let i = 0; i < series.length;) {
+    if (series[i] <= tiny) { let j = i; while (j < series.length && series[j] <= tiny) j++; if (j - i >= DATA_GAP_MIN_BDAYS) runs.push([i, j]); i = j; } else i++;
+  }
+  if (!runs.length) return series.slice();
+  const inRun = (i) => runs.some(([a, b]) => i >= a && i < b);
+  const rest = series.filter((_, i) => !inRun(i));
+  if (rest.length < 5 || rest.filter((v) => v > tiny).length / rest.length < 0.6) return series.slice();
+  return rest;
+}
 function quantileLinear(values, q) {
   const s = [...values].sort((a, b) => a - b);
   if (!s.length) return 0;
@@ -89,7 +104,7 @@ function quantileLinear(values, q) {
   return s[f] + (s[Math.min(s.length - 1, f + 1)] - s[f]) * (k - f);
 }
 function demandP95ByWindow(series) {
-  const h = series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v));
+  const h = dropDataGaps(series.slice(-DEMAND_LOOKBACK_BDAYS).map((v) => Math.max(0, v)));
   if (h.length < DEMAND_MIN_HISTORY || !h.some((v) => v > 0)) return null;
   const out = [];
   for (let L = 1; L <= DEMAND_WINDOW_MAX; L++) {
@@ -105,8 +120,9 @@ function demandP95ByWindow(series) {
 
 const RECENT_RATE_BDAYS = 10;
 function recentDailyMean(series, n = RECENT_RATE_BDAYS) {
-  if (series.length < n) return null;
-  const tail = series.slice(-n);
+  const clean = dropDataGaps(series.map((v) => Math.max(0, v)));
+  if (clean.length < n) return null;
+  const tail = clean.slice(-n);
   return Math.round((tail.reduce((a, b) => a + Math.max(0, b), 0) / n) * 100) / 100;
 }
 function usableCalendar(days, drugsPerDay) {
