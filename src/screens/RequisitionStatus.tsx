@@ -14,7 +14,11 @@ export default function RequisitionStatus() {
   const info = useMemo(() => requisitionRoundFor(today), [today]);
   const dueStart = Date.parse(info.current.iso + 'T00:00:00+07:00');
   // newest print across the 4 sheets (also true when every quantity on it was 0); the per-med map is only the fallback for a state loaded without it
-  const printedThisRound = (state.whRoundPrintedAt != null && state.whRoundPrintedAt >= dueStart) || Object.values(state.whRequested).some((r) => r.printedAt >= dueStart);
+  // every category sheet must be printed for the round to count as done — printing only the tablets used to show ✓ for the whole round
+  const printedCats = REQ_CATEGORIES.filter((c) => (state.whRoundPrintedByCat[c.id] ?? 0) >= dueStart);
+  const missingCats = REQ_CATEGORIES.filter((c) => !printedCats.includes(c));
+  const printedThisRound = missingCats.length === 0;
+  const partlyPrinted = printedCats.length > 0 && !printedThisRound;
 
   const offInApp = useMemo(() => {
     const byId = new Map(state.meds.map((m) => [m.id as string, m]));
@@ -25,7 +29,7 @@ export default function RequisitionStatus() {
   }, [state.meds]);
   const catLabel = (id: string) => REQ_CATEGORIES.find((c) => c.id === id)?.label ?? id;
 
-  const tone = printedThisRound ? 'green' : info.daysSinceDue === 0 ? 'amber' : 'red';
+  const tone = printedThisRound ? 'green' : info.daysSinceDue === 0 || partlyPrinted ? 'amber' : 'red';
   const bg = tone === 'green' ? 'var(--green-tint)' : tone === 'amber' ? 'var(--amber-bg)' : 'var(--red-bg)';
   const color = tone === 'green' ? 'var(--green)' : tone === 'amber' ? 'var(--amber-ink)' : 'var(--red)';
   const nextLabel = thDateWithWeekday(info.next.iso) + ' (รอบที่ ' + info.next.round + ')';
@@ -34,6 +38,8 @@ export default function RequisitionStatus() {
       <div data-testid="requisition-round" data-tone={tone} style={{ background: bg, color, borderRadius: 10, padding: '8px 11px', fontSize: 12.5, fontWeight: 600, lineHeight: 1.55, marginBottom: 6 }}>
         {printedThisRound
           ? <>✓ พิมพ์ใบเบิกรอบที่ {info.current.round} ของรอบนี้แล้ว · รอบถัดไป {nextLabel} อีก {info.daysToNext} วัน</>
+          : partlyPrinted
+            ? <>◐ พิมพ์ใบเบิกรอบที่ {info.current.round} แล้ว {printedCats.length}/{REQ_CATEGORIES.length} หมวด — ยังไม่พิมพ์: {missingCats.map((c) => c.label.replace(/^\S+\s/, '')).join(', ')} · รอบถัดไป {nextLabel}</>
           : info.daysSinceDue === 0
             ? <>📅 วันนี้ถึงรอบเบิกที่ {info.current.round} — กดพิมพ์ใบเบิกทั้ง 4 หมวดด้านล่าง</>
             : <>⚠ รอบเบิกที่ {info.current.round} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่เห็นการพิมพ์ใบเบิก · รอบถัดไป {nextLabel}</>}
