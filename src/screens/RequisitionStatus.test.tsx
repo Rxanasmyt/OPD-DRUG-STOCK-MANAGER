@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc } from '../test-utils/firebaseTestDouble';
 
 const base = { code: 'MED-0001', unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, parSub: 500, parFloor: 100, floor: 10, bin: 'A1', used30: 0, usedPrev30: 0, volatility: 0 };
 
@@ -21,5 +21,16 @@ describe('Receive — สถานะรอบเบิก + รายการ�
     expect(gaps).toHaveTextContent('Levetiracetam');
     expect(gaps).toHaveTextContent('ปิดใช้งานในแอป');
     expect(gaps).toHaveTextContent('ALLOPURINOL 100 mg');
+  });
+
+  it('counts a sheet printed this round even when every quantity on it was 0 (no med lines to remember)', async () => {
+    seedDoc('whRequestRounds/tab', { printedAt: Date.now(), printedBy: 'x', lines: {} });
+    renderWithApp(<ReceiveScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...base, id: 'M029', name: 'Acyclovir 400 mg', active: true }]);
+    fireCollection('lots', []); fireCollection('pendingReceives', []);
+    await waitFor(() => expect(screen.getByTestId('requisition-round')).toHaveAttribute('data-tone', 'green'));
+    expect(screen.getByTestId('requisition-round')).toHaveTextContent('พิมพ์ใบเบิกรอบที่');
   });
 });
