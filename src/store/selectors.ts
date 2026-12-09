@@ -1443,13 +1443,22 @@ export function parseHosxpDayReport(note: string, ts: number): HosxpDayReport | 
  *  - typical size: how many drugs recent comparable days deducted.
  * 'incomplete' when the file has materially fewer drugs than usual, or far more absences than chance
  * explains; 'complete' when both look normal; 'unknown' when there's no baseline to compare. */
+/** A file covering several days (Mon file for Fri–Sun) shows up as consecutive days with the SAME drug count; counted once per file, not once per day,
+ * or one big catch-up file drags the "typical size" baseline up and makes every normal single-day file look short. */
+export function dedupeConsecutiveCounts(counts: number[]): number[] {
+  return counts.filter((n, i) => i === 0 || n !== counts[i - 1]);
+}
+
 export function assessFileCompleteness(args: {
   deductedCount: number; actualAbsent: number; regularMeds: Med[]; recentDeductedCounts: number[];
 }): FileCompleteness {
   const { deductedCount, actualAbsent, regularMeds, recentDeductedCounts } = args;
   let expectedAbsent = 0, variance = 0;
   for (const m of regularMeds) {
-    const p = typeof m.dispenseDays30 === 'number' ? Math.min(1, Math.max(0, m.dispenseDays30 / 21)) : 0.7;
+    // dispenseDays30 counts CALENDAR days (a Monday file covering Fri–Sun counts all three), so its base is the 30-day window, not the ~21 business days —
+    // dividing by 21 over-stated how often each drug moves and under-predicted the normal "no row today" count (20 expected vs ~47 real on a normal day),
+    // which flagged nearly every real file as incomplete.
+    const p = typeof m.dispenseDays30 === 'number' ? Math.min(1, Math.max(0, m.dispenseDays30 / 30)) : 0.7;
     expectedAbsent += 1 - p; variance += p * (1 - p);
   }
   const sorted = recentDeductedCounts.slice().sort((a, b) => a - b);
@@ -1480,7 +1489,7 @@ export function buildReconcileMonth(args: {
   const out: ReconcileMonthDay[] = [];
   // deducted-drug counts of the earlier attached days of this month — the baseline for "is today's file a normal size"
   const firstOfMonth = monthIso + '-01';
-  const recentCounts: number[] = Array.from(deductedByDay.keys()).filter((k) => k < firstOfMonth).sort().slice(-10).map((k) => deductedByDay.get(k)!.size);
+  const recentCounts: number[] = dedupeConsecutiveCounts(Array.from(deductedByDay.keys()).filter((k) => k < firstOfMonth).sort().map((k) => deductedByDay.get(k)!.size)).slice(-10);
   for (let d = 1; d <= daysInMonth; d++) {
     const dateIso = monthIso + '-' + String(d).padStart(2, '0');
     const wd = new Date(dateIso + 'T12:00:00+07:00').getUTCDay();
@@ -1497,8 +1506,11 @@ export function buildReconcileMonth(args: {
       .filter((m) => !deducted.has(m.id))
       .map((m) => ({ med: m, reason: (covering?.reasons.get(m.name) ?? 'unknown') as DayMissKind }));
     const completeness = assessFileCompleteness({ deductedCount: deducted.size, actualAbsent: missing.length, regularMeds, recentDeductedCounts: recentCounts.slice(-10) });
-    recentCounts.push(deducted.size);
-    out.push({ dateIso, status: missing.length ? 'partial' : 'attached', deductedCount: deducted.size, missing, unmatchedNames: covering?.unmatchedNames ?? [], completeness });
+    if (recentCounts[recentCounts.length - 1] !== deducted.size) recentCounts.push(deducted.size);
+    // 'attached' = nothing missing, or the file demonstrably looks complete (a normal number of drugs, and no more absences than chance explains). A few
+    // regularly-dispensed drugs with no row is normal (not dispensed that day) — it used to turn EVERY day amber, so the calendar could never show "แนบแล้ว".
+    // 'unknown' (no baseline to compare with) stays amber: never claim complete without evidence.
+    out.push({ dateIso, status: missing.length && completeness.verdict !== 'complete' ? 'partial' : 'attached', deductedCount: deducted.size, missing, unmatchedNames: covering?.unmatchedNames ?? [], completeness });
   }
   return out;
 }
