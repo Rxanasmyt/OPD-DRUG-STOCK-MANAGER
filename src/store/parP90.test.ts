@@ -55,3 +55,15 @@ describe('suggestPar — substock par ≥ P95 of real use over its cycle', () =>
     expect(suggestPar(m({ demandP95Long: [1, 2, 3] }), 4, 24)).toEqual(suggestPar(m(), 4, 24));
   });
 });
+
+describe('suggestPar — the P90 floor is capped at 1.25 × the real busiest run', () => {
+  it('a clinic-day drug (P90 far above the real 4-day run) gets at most 1.25 × that run', () => {
+    // real busiest 4 days = 400, 2 days = 250; P90 of one day = 212 → uncapped 848 / 424
+    const hist = Array.from({ length: 20 }, (_, i) => (i === 0 ? 212 : i === 1 ? 250 : i === 2 ? 330 : 400 + (i - 3) * 50));
+    const b = parBreakdown(m({ demandDayP90: 212, demandP95ByWindow: hist }), 4, 24)!;
+    expect(b.p90Max).toBe(500);
+    expect(b.floor).toBe(500);
+    expect(b.p90Min).toBe(320); // min(424, 312.5) → rounded up
+    expect(b.min).toBeLessThan(b.floor);
+  });
+});
