@@ -59,7 +59,10 @@ function subMinOf(m) {
   if (raw <= 0) return 0;
   const step = raw >= 500 ? 100 : raw >= 100 ? 10 : raw >= 10 ? 5 : 1;
   const half = Math.min(Math.round(raw / step) * step, m.parSub - 1);
-  return m.parSub >= 1 ? Math.max(1, half) : half;
+  // never below the shelf's own Min (same as selectors.ts subMinOf)
+  const shelfMin = usesSubstock(m) && (m.parFloor || 0) > 0 ? floorMinOf(m) : 0;
+  const v = Math.min(m.parSub - 1, Math.max(half, shelfMin));
+  return m.parSub >= 1 ? Math.max(1, v) : v;
 }
 function floorMinOf(m) {
   // Same as selectors.ts: a stored Min <= 0 means "never set"; the fallback is floored at 1 for Max >= 1
