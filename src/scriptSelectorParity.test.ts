@@ -131,14 +131,16 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
 });
 
 describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () => {
-  const { subMinOf: scriptSubMin, isAwaitingDelivery: scriptAwaiting, whLeadDaysFromSamples: scriptLead } = load('scripts/notify-low-stock.mjs', ['subMinOf', 'isAwaitingDelivery', 'whLeadDaysFromSamples']) as { subMinOf: (m: Med) => number; isAwaitingDelivery: (t: number | undefined, now: number, lead?: number) => boolean; whLeadDaysFromSamples: (xs: number[]) => number };
+  const { subMinOf: scriptSubMin, isAwaitingDelivery: scriptAwaiting, whLeadDaysFromSamples: scriptLead } = load('scripts/notify-low-stock.mjs', ['subMinOf', 'floorMinOf', 'usesSubstock', 'isAwaitingDelivery', 'whLeadDaysFromSamples']) as { subMinOf: (m: Med) => number; isAwaitingDelivery: (t: number | undefined, now: number, lead?: number) => boolean; whLeadDaysFromSamples: (xs: number[]) => number };
   it('agrees for every par substock 0…1200 (+ larger) × unset / valid / too-high / zero / negative stored Min', () => {
     const bad: string[] = [];
     for (const par of MAXES) {
       for (const stored of [undefined, 0, 1, Math.floor(par / 3), par, par + 1, 500, -3]) {
-        const m = { parSub: par, ...(stored !== undefined ? { subMin: stored } : {}) } as unknown as Med;
+        for (const shelf of [undefined, { parFloor: Math.floor(par / 2), floorMin: Math.floor(par / 2) - 1 }, { parFloor: par, floorMin: par }, { parFloor: 40 }]) {
+        const m = { parSub: par, ...(shelf ?? {}), ...(stored !== undefined ? { subMin: stored } : {}) } as unknown as Med;
         const a = scriptSubMin(m), b = subMinOf(m);
         if (a !== b) bad.push('par ' + par + ' stored ' + stored + ': script ' + a + ' vs app ' + b);
+        }
         if (bad.length > 5) break;
       }
     }

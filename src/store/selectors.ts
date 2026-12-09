@@ -204,7 +204,11 @@ export function subMinOf(m: Med): number {
   if (raw <= 0) return 0;
   const step = raw >= 500 ? 100 : raw >= 100 ? 10 : raw >= 10 ? 5 : 1;
   const half = Math.min(Math.round(raw / step) * step, m.parSub - 1); // strictly below a positive par
-  return m.parSub >= 1 ? Math.max(1, half) : half;
+  // Never below the shelf's own Min (live audit: 8 lumpy drugs had a substock Min under the shelf Min — the substock could look "fine" while it
+  // could not even cover the next shelf refill). Still strictly below par.
+  const shelfMin = usesSubstock(m) && m.parFloor > 0 ? floorMinOf(m) : 0;
+  const v = Math.min(m.parSub - 1, Math.max(half, shelfMin));
+  return m.parSub >= 1 ? Math.max(1, v) : v;
 }
 
 /** Substock has dropped below its Min. Only for a med that really has a substock stage, a par, and is not on a supplier stock-hold (nothing to

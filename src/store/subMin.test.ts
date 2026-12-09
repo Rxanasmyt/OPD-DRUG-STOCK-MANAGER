@@ -9,11 +9,18 @@ const med = (o: Partial<Med>): Med => ({
 
 describe('substock Min', () => {
   it('defaults to 40% of par substock, never 0 for a par ≥ 1', () => {
-    expect(subMinOf(med({ parSub: 1000 }))).toBe(400);
-    expect(subMinOf(med({ parSub: 100 }))).toBe(40);
-    expect(subMinOf(med({ parSub: 10 }))).toBe(4); // raw 4 (< 10 → step 1)
-    expect(subMinOf(med({ parSub: 1 }))).toBe(1);
-    expect(subMinOf(med({ parSub: 0 }))).toBe(0);
+    // a small shelf (Max 2 → shelf Min 1), so only the 40 % rule is in play here
+    expect(subMinOf(med({ parSub: 1000, parFloor: 2 }))).toBe(400);
+    expect(subMinOf(med({ parSub: 100, parFloor: 2 }))).toBe(40);
+    expect(subMinOf(med({ parSub: 10, parFloor: 2 }))).toBe(4); // raw 4 (< 10 → step 1)
+    expect(subMinOf(med({ parSub: 1, parFloor: 2 }))).toBe(1);
+    expect(subMinOf(med({ parSub: 0, parFloor: 2 }))).toBe(0);
+  });
+  it('is never below the shelf\'s own Min (live audit: 8 lumpy drugs had substock Min < shelf Min), but stays below par', () => {
+    expect(subMinOf(med({ parSub: 180, parFloor: 150, floorMin: 126 }))).toBe(126); // 40 % would be 70
+    expect(subMinOf(med({ parSub: 130, parFloor: 130, floorMin: 129 }))).toBe(129);
+    expect(subMinOf(med({ parSub: 100, parFloor: 200, floorMin: 150 }))).toBe(99);  // never reaches par
+    expect(subMinOf(med({ parSub: 180, parFloor: 150, floorMin: 126, noSubstock: true }))).toBe(70); // no substock stage → plain 40 %
   });
   it('honours a stored Min (even 0), but falls back when it exceeds par', () => {
     expect(subMinOf(med({ parSub: 1000, subMin: 300 }))).toBe(300);
