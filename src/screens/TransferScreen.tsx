@@ -78,6 +78,11 @@ function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | und
 // no reason. Hoisted to module scope so it's computed exactly once, ever.
 const routeGroups = ROUTES.map((r) => ({ key: r.id, label: routeGroupLabel(r.id) }));
 
+/** Length of the longest whitespace-separated word — a name with one long word cannot wrap between words. */
+function longestWord(name: string): number {
+  return name.split(/\s+/).reduce((n, w) => Math.max(n, w.length), 0);
+}
+
 export default function TransferScreen() {
   const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
@@ -361,15 +366,17 @@ export default function TransferScreen() {
                 return (
                   <div
                     key={m.id}
-                    className="card row-interactive"
+                    className="card row-interactive tf-head-wrap"
                     {...rowToCard(m.id)}
                     style={{
                       padding: '11px 12px 11px 14px', marginBottom: 8, borderColor: inCart ? 'var(--green)' : 'var(--border)',
                       borderLeft: '4px solid ' + medColor(m.code), animation: 'pop .22s var(--ease-out) both', animationDelay: Math.min(i, 10) * 18 + 'ms', cursor: 'pointer',
                     }}
                   >
-                    <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                      <div style={{ minWidth: 0, flex: 1 }}>
+                    {/* tf-head: on a narrow card (≤ 320 px; ≤ 350 px when the name has a word of 11+ letters, which is where 390 px phones broke) the qty stepper drops under the name instead of squeezing a drug
+                        name into ~120 px, where a single long word (ACETYLCYSTEINE) was broken mid-word — see .tf-head in styles.css. */}
+                    <div className={'tf-head' + (longestWord(m.name) >= 11 ? ' tf-head--longword' : '')} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                      <div className="tf-head-name" style={{ minWidth: 0, flex: 1 }}>
                         {/* Bug fix (real-device report, mobile overlap): this title line had no
                             flexWrap — a long drug name plus the bin badges next to it could add
                             up to more than the column's own width, and since a flex item defaults
@@ -387,7 +394,7 @@ export default function TransferScreen() {
                       {/* stopPropagation here (not per-button) since it also covers the plain qty
                           <input> in between, which has no click handler of its own to wrap — a tap to
                           focus it and type a quantity must never also fire the row's own onClick. */}
-                      <div onClick={(e) => e.stopPropagation()} style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div className="tf-head-qty" onClick={(e) => e.stopPropagation()} style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
                         {/* Bug fix (accessibility): these two were 40px, under the 44px minimum touch
                             target — tapped repeatedly per line item while building a transfer, unlike
                             every other actionable button on this screen (scan/clear/print/submit),
