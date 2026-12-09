@@ -4,7 +4,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, isDeliveryOverdue, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
 import { WardBadge } from '../components/WardBadge';
@@ -55,7 +55,9 @@ export default function ReceiveScreen() {
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
   // The delivery window follows the warehouse's MEASURED lead time (p90 of the last rounds) once known, else the told 7 days.
   const leadDays = whLeadDaysOf(state.whLeadStats);
-  const isEmergency = (m: Med) => isBelowSubMin(m, sub(m.id)) && !isAwaitingRequest(state.whRequested[m.id], Date.now(), leadDays);
+  // 🚨 = the stock on hand will not last until the next delivery lands (assessEmergency) — not merely "under 40 % of par".
+  const emergencyOf = (m: Med) => assessEmergency(m, sub(m.id), { now: Date.now(), request: state.whRequested[m.id], leadDays });
+  const isEmergency = (m: Med) => emergencyOf(m).emergency;
   // Receiving a delivery is a run of drugs: cursor goes back to the search box when a drug is added / its sheet closes (see useRefocusSearch).
   const searchRowRef = useRef<HTMLDivElement>(null);
   useRefocusSearch(searchRowRef, !!state.recvMed);
@@ -115,7 +117,7 @@ export default function ReceiveScreen() {
     ? state.meds
         .filter((m) => m.active && needsWarehouseRequest(m, sub(m.id)))
         // below-Min (emergency) rows first, then the most depleted
-        .sort((a, b) => (Number(isBelowSubMin(b, sub(b.id)) && !isAwaitingRequest(state.whRequested[b.id], Date.now(), leadDays)) - Number(isBelowSubMin(a, sub(a.id)) && !isAwaitingRequest(state.whRequested[a.id], Date.now(), leadDays))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
+        .sort((a, b) => (Number(isEmergency(b)) - Number(isEmergency(a))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
     : [];
   const needsReceive = needsReceiveAll.slice(0, 20);
   // Asked for, still owed, and past the normal delivery window — oldest request first (the ones to chase first).
@@ -400,16 +402,25 @@ export default function ReceiveScreen() {
                       <WardBadge med={m} />
                       {m.whCode && <span className="muted" style={{ fontSize: 11 }}>· รหัสคลัง {m.whCode}</span>}
                       {recvItemCountByMed[m.id] > 0 && <span className="muted" style={{ fontSize: 11 }}>· เพิ่มแล้ว {recvItemCountByMed[m.id]} lot</span>}
-                      {isEmergency(m) && (
-                        <span data-testid="below-submin" title={'substock ต่ำกว่า Min (' + nf(subMinOf(m)) + ' ' + m.unit + ')'} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
-                          🚨 ต่ำกว่า Min — เตรียมเบิกฉุกเฉิน
-                        </span>
-                      )}
-                      {isBelowSubMin(m, sub(m.id)) && !isEmergency(m) && (
-                        <span data-testid="awaiting-delivery" title={'อยู่ในใบขอเบิกรอบล่าสุดแล้ว — ถ้าเกิน ' + (leadDays + 2) + ' วันแล้วของยังไม่มา จะกลับเป็น 🚨'} style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
-                          ⏳ ขอเบิกแล้ว รอของ
-                        </span>
-                      )}
+                      {(() => {
+                        const e = emergencyOf(m);
+                        if (e.emergency) return (
+                          <span data-testid="below-submin" title={'ของที่มีอยู่ (substock + หน้างาน) จะหมดก่อนของรอบปกติมาถึง ' + thDate(Date.parse(e.arrivalIso + 'T00:00:00+07:00'))} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
+                            🚨 {e.daysLeft != null ? 'พอใช้อีก ~' + e.daysLeft + ' วัน · ของรอบปกติมาใน ' + e.horizonDays + ' วัน' : 'ต่ำกว่า Min'} — เตรียมเบิกฉุกเฉิน
+                          </span>
+                        );
+                        if (isBelowSubMin(m, sub(m.id)) && isAwaitingRequest(state.whRequested[m.id], Date.now(), leadDays)) return (
+                          <span data-testid="awaiting-delivery" title={'อยู่ในใบขอเบิกรอบล่าสุดแล้ว — ถ้าเกิน ' + (leadDays + 2) + ' วันแล้วของยังไม่มา จะกลับมาประเมินใหม่'} style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
+                            ⏳ ขอเบิกแล้ว รอของ
+                          </span>
+                        );
+                        if (isBelowSubMin(m, sub(m.id))) return (
+                          <span data-testid="below-min-ok" title={'substock ต่ำกว่า Min (' + nf(subMinOf(m)) + ' ' + m.unit + ') แต่ของที่มีพอใช้จนของรอบปกติมา'} style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
+                            ต่ำกว่า Min · พอใช้ถึงรอบเบิก{e.daysLeft != null ? ' (~' + e.daysLeft + ' วัน)' : ''}
+                          </span>
+                        );
+                        return null;
+                      })()}
                     </MedNameBar>
                     {/* The same two-tile picture as the scan/confirm sheets. A noSubstock med shows only its shelf (the number that decides whether it goes on the warehouse request — see needsReceive's doc comment). */}
                     <div style={{ marginTop: 7 }}><StockSnapshot compact med={m} mode="view" qty={0} /></div>

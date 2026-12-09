@@ -123,19 +123,48 @@ function needsZeroFloorCheck(m, now) {
 /** Pure: everything the notification says, computed from already-read data. Exported for tests. */
 // Emergency requisition: the warehouse is requisitioned about every 2 weeks and stock arrives ~1 week after the request, so a drug
 // whose TOTAL on-hand (shelf + substock) will run out before the next regular delivery cannot wait for the normal round.
-// `horizonDays` = how far ahead to look: default 7 days (a drug that will run out within a week is flagged); a hospital can change it
-// with REQ_HORIZON_DAYS, or set NEXT_DELIVERY_DATE to look exactly as far as the next regular delivery.
+// `horizonDays` = days until the next regular delivery lands — by default worked out from the requisition schedule (1st working day of week 1/3 +
+// the measured warehouse lead time, see daysToNextRegularDelivery); REQ_HORIZON_DAYS or NEXT_DELIVERY_DATE still override it. A drug is flagged when
+// its stock on hand lasts less than 1.3 × that (EMERGENCY_SAFETY) — or 1.3 × the days until ITS own already-ordered delivery.
 // Daily use is the calendar-day average of the same blended monthly figure the app's par suggestion uses.
 function monthlyUse(m) {
   const cur = m.used30 || 0; const prev = m.usedPrev30 || 0;
   return prev > 0 ? Math.max(cur * 0.7 + prev * 0.3, (cur + prev) / 2) : cur;
 }
 
+// Same rule as src/utils/requisitionRounds.ts (keep in sync): regular requisitions go out on the first working day of week 1 and week 3 of every
+// month (Monday-based weeks that have a working day inside the month). Returns the calendar days from `now` until the next regular delivery lands
+// (that requisition day + the warehouse lead time) — the default emergency horizon when NEXT_DELIVERY_DATE / REQ_HORIZON_DAYS are not set.
+export function requisitionDueIsos(y, m) {
+  const last = new Date(Date.UTC(y, m, 0, 12)).getUTCDate();
+  const firsts = []; let lastWeekStart = -999;
+  for (let d = 1; d <= last; d++) {
+    const w = new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay();
+    if (w === 0 || w === 6) continue;
+    const ws = d - ((w + 6) % 7);
+    if (ws !== lastWeekStart) { firsts.push(d); lastWeekStart = ws; }
+  }
+  const iso = (d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return [iso(firsts[0]), iso(firsts[2])];
+}
+export function daysToNextRegularDelivery(now, leadDays = 7) {
+  const DAYMS = 86400000;
+  const today = new Date(now + 7 * 3600000).toISOString().slice(0, 10);
+  const [y, m] = today.split('-').map(Number);
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const dues = [...requisitionDueIsos(y, m), ...requisitionDueIsos(ny, nm)];
+  const orderIso = dues.find((d) => d >= today);
+  const arrival = Date.parse(orderIso + 'T00:00:00+07:00') + leadDays * DAYMS;
+  return Math.max(1, Math.ceil((arrival - now) / DAYMS));
+}
+// Same as selectors.ts EMERGENCY_SAFETY / assessEmergency(): emergency = stock on hand will not last 1.3 × the days until the next delivery lands.
+export const EMERGENCY_SAFETY = 1.3;
+
 /** Urgency ladder for the emergency list, by whole days of cover left. */
 export function urgencyLevel(coverDays) {
   if (coverDays <= 1) return { n: 1, label: 'วิกฤต', sub: 'หมดวันนี้–พรุ่งนี้', ink: '#B71C1C', bg: '#FFCDD2', dot: '🔴' };
   if (coverDays <= 3) return { n: 2, label: 'เร่งด่วนมาก', sub: 'หมดใน 2–3 วัน', ink: '#D84315', bg: '#FFE0B2', dot: '🟠' };
-  return { n: 3, label: 'เร่งด่วน', sub: 'หมดใน 4–7 วัน', ink: '#9A5B00', bg: '#FFF8C4', dot: '🟡' };
+  return { n: 3, label: 'เร่งด่วน', sub: 'หมดก่อนของรอบปกติมา', ink: '#9A5B00', bg: '#FFF8C4', dot: '🟡' };
 }
 
 // Which drug categories the LINE stock alert covers. Chosen by an admin in the app (หน้าตั้งค่า → meta/settings.lineNotifyCategories); ids are the
@@ -186,7 +215,9 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
       const onHand = (m.floor || 0) + subQty(m.id);
       return { m, daily, onHand, cover: onHand / daily };
     })
-    .filter((x) => x.cover <= horizonDays)
+    // a drug already on the last requisition waits only for THAT delivery (printedAt + lead), not for the next regular round
+    .map((x) => ({ ...x, horizon: isAwaitingDelivery(requestedAt[x.m.id], now, leadDays) ? Math.max(1, Math.min(horizonDays, Math.ceil((requestedAt[x.m.id] + leadDays * 86400000 - now) / 86400000))) : horizonDays }))
+    .filter((x) => x.cover < x.horizon * EMERGENCY_SAFETY)
     .map((x) => ({
       id: x.m.id, name: x.m.name, unit: x.m.unit, bin: binOf(x.m), onHand: x.onHand, cover: Math.max(0, Math.floor(x.cover)), level: urgencyLevel(Math.max(0, Math.floor(x.cover))),
       // enough to carry the drug through the horizon plus a week of lead time, never less than topping substock up to par
@@ -232,7 +263,7 @@ const SECTIONS = [
   { key: 'emergency', icon: '🚨', color: '#B71C1C', title: 'เบิกฉุกเฉิน — จะหมดก่อนถึงรอบเบิกปกติ', fmt: (r) => `${r.level.dot} ${r.level.label} · เหลือใช้ ~${r.cover} วัน · คงเหลือ ${nf(r.onHand)} ${r.unit} · ควรขอ ~${nf(r.needQty)}`, valueText: (r) => `${r.level.label} · ~${r.cover} วัน` },
   { key: 'belowMin', icon: '🔴', color: '#C62828', title: 'ต่ำกว่าจุดต้องเติม (Min) — ควรเติมวันนี้', fmt: (r) => `${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${nf(r.cur)}/${nf(r.ref)}` },
   { key: 'zeroFloor', icon: '0️⃣', color: '#6A1B9A', title: 'ยอดหน้างานเป็น 0 — ควรนับจริง', fmt: () => 'ยังไม่ได้นับวันนี้', valueText: () => '0' },
-  { key: 'belowSubPar', icon: '🟡', color: '#B26A00', title: 'ต่ำกว่า par — ควรเบิกจากคลังใหญ่ (🚨 = ต่ำกว่า Min เตรียมเบิกฉุกเฉิน)', fmt: (r) => `${r.urgent ? '🚨 ' : ''}${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${r.urgent ? '🚨 ' : ''}${nf(r.cur)}/${nf(r.ref)}` },
+  { key: 'belowSubPar', icon: '🟡', color: '#B26A00', title: 'ต่ำกว่า par — ควรเบิกจากคลังใหญ่ (⚠ = ต่ำกว่า Min แต่ยังพอถึงของรอบปกติ — เบิกตามรอบ)', fmt: (r) => `${r.urgent ? '⚠ ' : ''}${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${r.urgent ? '⚠ ' : ''}${nf(r.cur)}/${nf(r.ref)}` },
   { key: 'expiring', icon: '⏳', color: '#E65100', title: 'ใกล้หมดอายุ', fmt: (r) => `${r.lotNo ? 'lot ' + r.lotNo + ' · ' : ''}${nf(r.qty)} ${r.unit} · ${r.days < 0 ? 'หมดอายุแล้ว ' + Math.abs(r.days) + ' วัน' : 'อีก ' + r.days + ' วัน'}` },
 ];
 
@@ -396,7 +427,7 @@ function sectionBubble(sec, report, rowsPerCard = ROWS_PER_CARD) {
       { type: 'text', text: sec.icon, size: 'xxl', flex: 0, gravity: 'center' },
       { type: 'box', layout: 'vertical', margin: 'md', flex: 1, contents: [
         { type: 'text', text: `${t.label} · ${rows.length} รายการ`, color: '#FFFFFF', weight: 'bold', size: 'md', wrap: true },
-        { type: 'text', text: key === 'expiring' ? `ภายใน ${report.expiryWarnDays} วัน · ${t.sub}` : key === 'emergency' ? `เหลือใช้ไม่เกิน ${report.horizonDays} วัน · เรียงตามความเร่งด่วน` : t.sub, color: '#FFFFFFD9', size: 'xs', wrap: true },
+        { type: 'text', text: key === 'expiring' ? `ภายใน ${report.expiryWarnDays} วัน · ${t.sub}` : key === 'emergency' ? `ของไม่พอถึงของรอบปกติ (อีก ${report.horizonDays} วัน) · เรียงตามความเร่งด่วน` : t.sub, color: '#FFFFFFD9', size: 'xs', wrap: true },
       ] },
     ] },
     body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: body },
@@ -503,7 +534,8 @@ export async function main() {
 
     // Days until the next regular warehouse delivery: NEXT_DELIVERY_DATE (YYYY-MM-DD, set as a repo variable) when given and in the
     // future, else REQ_HORIZON_DAYS, else 7.
-    let horizonDays = Number(process.env.REQ_HORIZON_DAYS) > 0 ? Number(process.env.REQ_HORIZON_DAYS) : 7;
+    // null → computed below from the requisition schedule (next regular round + the measured warehouse lead time)
+    let horizonDays = Number(process.env.REQ_HORIZON_DAYS) > 0 ? Number(process.env.REQ_HORIZON_DAYS) : null;
     const nd = process.env.NEXT_DELIVERY_DATE;
     if (nd && /^\d{4}-\d{2}-\d{2}$/.test(nd)) {
       const diff = Math.ceil((Date.parse(nd + 'T00:00:00+07:00') - Date.now()) / DAY_MS);
@@ -521,6 +553,8 @@ export async function main() {
         for (const [medId, line] of Object.entries(r.lines || {})) if (line && line.qty > (line.receivedQty || 0) && typeof r.printedAt === 'number') requestedAt[medId] = Math.max(requestedAt[medId] || 0, r.printedAt); // still owed (not fully received)
       }
     } catch (e) { console.error('could not read whRequestRounds (🚨 shown without the awaiting-delivery check):', e.message || e); }
+    const leadDaysMeasured = whLeadDaysFromSamples(leadSamples);
+    if (horizonDays == null) horizonDays = daysToNextRegularDelivery(Date.now(), leadDaysMeasured);
     const report = buildReport({ meds, lots, scope, expiryWarnDays, horizonDays, requestedAt, leadDays: whLeadDaysFromSamples(leadSamples), usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });
     if (report.empty) {
       console.log('Nothing below par today — skipping notification (no alert fatigue for a clean day).');

@@ -469,10 +469,10 @@ describe('substock Min — 🚨 emergency marker inside "ต่ำกว่า p
   const sub = (id, name, parSub, qty) => ({ med: { id, name, unit: 'เม็ด', active: true, parFloor: 100, floor: 100, parSub }, lot: { id: 'l' + id, medId: id, qty, exp: Date.now() + 400 * 86400000 } });
   it('marks below-Min rows urgent and lists them before rows that are only under par', () => {
     const a = sub('a', 'ยา A', 1000, 800); // under par, above Min (400) → normal round
-    const b = sub('b', 'ยา B', 1000, 200); // below Min → 🚨
+    const b = sub('b', 'ยา B', 1000, 200); // below Min → ⚠ (a real "runs out before the delivery" case goes to the 🚨 emergency card instead)
     const rep = buildReport({ meds: [a.med, b.med], lots: [a.lot, b.lot], now: Date.now() });
     expect(rep.belowSubPar.map((r) => [r.id, !!r.urgent])).toEqual([['b', true], ['a', false]]);
-    expect(buildText(rep)).toContain('🚨');
+    expect(buildText(rep)).toContain('⚠');
   });
   it('a below-Min drug already on the last printed requisition (≤ 9 days ago) is NOT urgent; overdue it is again', () => {
     const b = sub('b', 'ยา B', 1000, 200);
@@ -495,5 +495,24 @@ describe('notify-low-stock — shelf surplus counts as substock supply (like sel
     expect(names).not.toContain('SHELF HEAVY');
     expect(names).toContain('TRULY EMPTY');
     expect(r.belowSubPar.map((x) => x.name)).not.toContain('SHELF HEAVY');
+  });
+});
+
+describe('notify-low-stock — emergency horizon follows the requisition schedule', () => {
+  it('days to the next regular delivery: between rounds → next round + lead; on a round day → today + lead', async () => {
+    const { daysToNextRegularDelivery, requisitionDueIsos } = await import('./notify-low-stock.mjs');
+    expect(requisitionDueIsos(2026, 12)).toEqual(['2026-12-01', '2026-12-14']);
+    // Wed 9 Dec 2026 10:00 Bangkok → next round Mon 14 Dec, + 7 → 21 Dec = 12 days (11.9 rounded up)
+    expect(daysToNextRegularDelivery(Date.parse('2026-12-09T03:00:00Z'), 7)).toBe(12);
+    // the round day itself → it goes out today → 7 days
+    expect(daysToNextRegularDelivery(Date.parse('2026-12-14T01:00:00Z'), 7)).toBe(7);
+  });
+  it('a drug already on the last requisition only has to last until that delivery', () => {
+    const NOW = Date.parse('2026-12-09T03:00:00Z');
+    const m = { id: 'w', name: 'WAITING', active: true, unit: 'เม็ด', parFloor: 10, parSub: 0, noSubstock: true, used30: 300, usedPrev30: 0, floor: 60 }; // 10/day → 6 days
+    const far = buildReport({ meds: [m], lots: [], now: NOW, horizonDays: 12 });
+    expect(far.emergency.map((e) => e.name)).toEqual(['WAITING']);           // 6 days < 12 × 1.3
+    const ordered = buildReport({ meds: [m], lots: [], now: NOW, horizonDays: 12, requestedAt: { w: NOW - 4 * 86400000 } }); // arrives in 3 days
+    expect(ordered.emergency.map((e) => e.name)).toEqual([]);                 // 6 days ≥ 3 × 1.3
   });
 });

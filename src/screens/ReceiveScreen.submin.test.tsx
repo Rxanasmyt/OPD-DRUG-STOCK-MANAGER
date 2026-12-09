@@ -44,4 +44,14 @@ describe('Receive — substock Min', () => {
     expect(await screen.findByTestId('below-submin')).toBeInTheDocument();
     un2();
   });
+
+  it('below Min but enough on hand to reach the next regular delivery → "พอใช้ถึงรอบเบิก", not 🚨', async () => {
+    renderWithApp(<ReceiveScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    // substock 100 < Min 200, but it uses ~1 a day (used30 30) → 110 on hand lasts far beyond the next delivery
+    fireCollection('meds', [{ ...LOW, used30: 30 }]); fireCollection('lots', [lot('a', 'm1', 100)]); fireCollection('pendingReceives', []);
+    expect(await screen.findByTestId('below-min-ok')).toHaveTextContent('พอใช้ถึงรอบเบิก');
+    expect(screen.queryByTestId('below-submin')).not.toBeInTheDocument();
+  });
 });
