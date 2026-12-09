@@ -22,6 +22,16 @@ function ExplainHarness() {
 }
 
 describe('ParExplain', () => {
+  it('says when the P90 × days figure was capped at 1.25 × the real busiest run (the shown numbers must add up)', async () => {
+    renderWithApp(<ExplainHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    const hist = Array.from({ length: 20 }, (_, i) => 100 * (i + 1)); // busiest run: 100 a day
+    fireCollection('meds', [MED({ used30: 60, usedPrev30: 0, demandDayP90: 300, demandP95ByWindow: hist })]);
+    fireCollection('lots', []);
+    const box = await screen.findByTestId('par-explain');
+    expect(box).toHaveTextContent('จำกัดไม่เกิน 1.25 เท่าของยอดใช้จริง');
+  });
   it('shows each step of the suggestion and the current-vs-suggested table', async () => {
     renderWithApp(<ExplainHarness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ', username: 'test' });
