@@ -24,7 +24,7 @@ describe('Receive — สถานะรอบเบิก + รายการ�
   });
 
   it('counts a sheet printed this round even when every quantity on it was 0 (no med lines to remember)', async () => {
-    seedDoc('whRequestRounds/tab', { printedAt: Date.now(), printedBy: 'x', lines: {} });
+    for (const c of ['tab', 'liquid', 'injection', 'external']) seedDoc('whRequestRounds/' + c, { printedAt: Date.now(), printedBy: 'x', lines: {} });
     renderWithApp(<ReceiveScreen />);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
@@ -32,5 +32,18 @@ describe('Receive — สถานะรอบเบิก + รายการ�
     fireCollection('lots', []); fireCollection('pendingReceives', []);
     await waitFor(() => expect(screen.getByTestId('requisition-round')).toHaveAttribute('data-tone', 'green'));
     expect(screen.getByTestId('requisition-round')).toHaveTextContent('พิมพ์ใบเบิกรอบที่');
+  });
+
+  it('only some category sheets printed this round → not done: says how many and which are still missing', async () => {
+    seedDoc('whRequestRounds/tab', { printedAt: Date.now(), printedBy: 'x', lines: {} });
+    seedDoc('whRequestRounds/liquid', { printedAt: Date.now(), printedBy: 'x', lines: {} });
+    renderWithApp(<ReceiveScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...base, id: 'M029', name: 'Acyclovir 400 mg', active: true }]);
+    fireCollection('lots', []); fireCollection('pendingReceives', []);
+    await waitFor(() => expect(screen.getByTestId('requisition-round')).toHaveTextContent('2/4 หมวด'));
+    expect(screen.getByTestId('requisition-round')).toHaveAttribute('data-tone', 'amber');
+    expect(screen.getByTestId('requisition-round')).toHaveTextContent(/ยังไม่พิมพ์: ฉีด, /);
   });
 });

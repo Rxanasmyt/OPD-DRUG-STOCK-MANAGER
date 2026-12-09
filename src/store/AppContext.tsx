@@ -370,7 +370,7 @@ function freshState(): AppState {
     recvNo: genDefaultRecvNo(), recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
     pendingReceives: [],
 
-    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
+    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
@@ -2032,7 +2032,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cart: {}, authUsername: '', authPassword: '',
       search: '', filter: 'low', wardFilter: 'all',
         recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
+      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
@@ -2672,7 +2672,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (ok) {
       const newLines: Record<string, WhRequestRoundLine> = {};
       items.forEach((m, i) => { newLines[m.id] = { qty: rows[i].qty, curBalanceAtPrint: rows[i].curBalance ?? 0 }; });
-      try { const printedAt = Date.now(); await withTimeout(setDoc(whRequestRoundRef(category), { printedAt, printedBy: userName(), lines: newLines, ...(leadHistory.length ? { leadHistory } : {}) })); patch({ whRoundPrintedAt: printedAt }); } catch { /* non-critical — see comment above */ }
+      try { const printedAt = Date.now(); await withTimeout(setDoc(whRequestRoundRef(category), { printedAt, printedBy: userName(), lines: newLines, ...(leadHistory.length ? { leadHistory } : {}) })); setState((st) => ({ ...st, whRoundPrintedAt: printedAt, whRoundPrintedByCat: { ...st.whRoundPrintedByCat, [category]: printedAt } })); } catch { /* non-critical — see comment above */ }
     }
     toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
@@ -3744,9 +3744,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const out: Record<string, { printedAt: number; qty: number; received: number }> = {};
       const leadSamples: number[] = [];
       let newestPrint: number | null = null;
-      for (const sn of snaps) {
+      const byCat: Record<string, number> = {};
+      for (const [ci, sn] of snaps.entries()) {
         if (!sn.exists()) continue;
         const r = sn.data() as WhRequestRound;
+        if (typeof r.printedAt === 'number') byCat[REQ_CATEGORIES[ci]!.id] = r.printedAt;
         if (typeof r.printedAt === 'number' && (newestPrint == null || r.printedAt > newestPrint)) newestPrint = r.printedAt;
         if (Array.isArray(r.leadHistory)) leadSamples.push(...r.leadHistory);
         if (typeof r.firstReceivedAt === 'number' && typeof r.printedAt === 'number' && r.firstReceivedAt > r.printedAt) leadSamples.push(Math.round(((r.firstReceivedAt - r.printedAt) / DAY) * 10) / 10);
@@ -3755,7 +3757,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!out[medId] || r.printedAt > out[medId].printedAt) out[medId] = { printedAt: r.printedAt, qty: line.qty, received: Math.max(0, line.receivedQty ?? 0) };
         }
       }
-      patch({ whRequested: out, whRoundPrintedAt: newestPrint, whLeadStats: whLeadStatsOf(leadSamples) });
+      patch({ whRequested: out, whRoundPrintedAt: newestPrint, whRoundPrintedByCat: byCat, whLeadStats: whLeadStatsOf(leadSamples) });
     } catch { /* non-critical: without it the alert just shows 🚨 for a drug that may already be on order */ }
   }, [state.whRequestedFetchedAt, patch]);
 
