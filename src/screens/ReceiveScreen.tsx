@@ -16,6 +16,7 @@ import type { Med, MedId } from '../types';
 import { asMedId } from '../types';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 import MaxCompare from './MaxCompare';
+import RequisitionStatus from './RequisitionStatus';
 
 // The "ควรเบิกจากคลังใหญ่" sort order — a noSubstock med has no substock stage to rank by (see
 // needsReceive's doc comment below), so its floor/parFloor ratio stands in for it there.
@@ -183,6 +184,7 @@ export default function ReceiveScreen() {
           โดยข้อมูลจากการปริ้นแบบเดิมยังครบ" — the hospital's own 4 paper sheets (ยาเม็ด/ยาน้ำ/ยาฉีด/
           ยาใช้ภายนอก), each submitted as its own document. See
           printWarehouseRequestByCategory's own doc comment (AppContext.tsx). */}
+      <RequisitionStatus />
       <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ — รอบ 2 สัปดาห์ (แยกตามหมวดเดิม)</div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
         {REQ_CATEGORIES.map((c) => (

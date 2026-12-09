@@ -1,3 +1,4 @@
+import { SHEET_MAX } from '../data/sheetMax';
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
 import type { AppState, User, FileCompleteness, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
@@ -88,7 +89,19 @@ export function effectiveRouteOf(m: Med): RouteType {
  * a new heuristic). Callers that print/group by it treat undefined as its own visible bucket
  * (reqCategoryLabel(undefined) already reads "ยังไม่ระบุหมวด") rather than something to infer. */
 export function reqCategoryOf(m: Med): ReqCategory | undefined {
-  return m.reqCategory;
+  // Fallback: a med the old Google-Sheet requisition already listed keeps that sheet's own category until someone sets one on
+  // the med itself (data/sheetMax.ts, keyed by med id) — so the 4 printed sheets are complete without writing anything to the DB.
+  return m.reqCategory ?? SHEET_MAX[m.id]?.category;
+}
+
+/** Position of `m` in the old sheet's own row order (its category's "No." column), or undefined when the sheet never listed it. */
+export function sheetOrderOf(m: Med): number | undefined {
+  return SHEET_MAX[m.id]?.sheetNo;
+}
+
+/** The warehouse code to print for `m`: its own whCode, else the code the old sheet printed for it. */
+export function requisitionCodeOf(m: Med): string | undefined {
+  return m.whCode || SHEET_MAX[m.id]?.whCode || undefined;
 }
 
 /** Shelf/bin code to display for `m` when looking at it from ward `w` — the IPD-side code on

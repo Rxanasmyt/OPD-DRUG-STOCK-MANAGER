@@ -451,6 +451,8 @@ export function printPickListSheet(
   // those are still outstanding. Optional: only the two replenish/requisition callers pass
   // this; the cart-based ใบจัดยาเติมชั้น doesn't.
   heldRows: HeldRow[] = [],
+  // Requisition sheet only: an empty "อนุมัติ" column for the warehouse to write what it actually released (the old sheet had one).
+  extra: { approveCol?: boolean } = {},
 ): boolean {
   // `order` (when any row sets it) sorts first, bin-order as the tie-break for the rest — a row
   // with no `order` (never set, by either of the two bin-sorted callers, or a stray row this
@@ -474,7 +476,8 @@ export function printPickListSheet(
   // Only printWarehouseRequestByCategory sets this (see PickListRow.carryOver's own doc
   // comment) — same "additive, optional column" pattern as showWhCode above.
   const showCarryOver = sorted.some((r) => r.carryOver);
-  const colCount = 3 + (showPickBin ? 1 : 0) + (showParCols ? 2 : 0) + (showWhCode ? 1 : 0) + (showCarryOver ? 1 : 0) + 2; // ลำดับ, ชั้น, [หยิบจาก], [รหัสคลัง], รายการยา, [Par, คงเหลือ], [ยาที่ค้าง], จำนวน, ✓
+  const approveCol = !!extra.approveCol;
+  const colCount = 3 + (approveCol ? 1 : 0) + (showPickBin ? 1 : 0) + (showParCols ? 2 : 0) + (showWhCode ? 1 : 0) + (showCarryOver ? 1 : 0) + 2; // ลำดับ, ชั้น, [หยิบจาก], [รหัสคลัง], รายการยา, [Par, คงเหลือ], [ยาที่ค้าง], จำนวน, ✓
   const qtyCell = (r: PickListRow) => showParCols && r.boxes
     ? `<td class="qty"><span class="qtybox">${r.boxes.toLocaleString('en-US')} กล่อง</span> <span class="qtysub">(${r.qty.toLocaleString('en-US')} ${escapeHtml(r.unit)})</span></td>`
     : `<td class="qty">${r.qty.toLocaleString('en-US')} ${escapeHtml(r.unit)}</td>`;
@@ -487,6 +490,7 @@ export function printPickListSheet(
       ${showParCols ? `<td class="par">${r.par != null ? (typeof r.par === 'number' ? r.par.toLocaleString('en-US') : escapeHtml(r.par)) : '—'}</td><td class="curbal">${r.curBalance != null ? r.curBalance.toLocaleString('en-US') : '—'}</td>` : ''}
       ${showCarryOver ? `<td class="carryover">${r.carryOver ? r.carryOver.toLocaleString('en-US') : '—'}</td>` : ''}
       ${qtyCell(r)}
+      ${approveCol ? '<td class="approve"></td>' : ''}
       <td class="check">☐</td>
     </tr>`;
 
@@ -615,6 +619,7 @@ export function printPickListSheet(
   /* ยาที่ค้าง (printWarehouseRequestByCategory only — see PickListRow.carryOver's own doc
      comment) — a small flag number, amber like .note above since it's the same "worth a
      second look, not an error" severity. */
+  .approve { width: 22mm; }
   .carryover { width: 16mm; text-align: right; font-weight: 700; color: #a15c00; }
   .pickbinsub { font-size: 7pt; color: #667; font-weight: 400; margin-top: 0.3mm; white-space: normal; }
   /* Real-world request: "อยากให้ชื่อรายการยามีความเด่น เพื่อป้องกันการหยิบยาผิด" — the drug name is
@@ -696,7 +701,7 @@ export function printPickListSheet(
       <div class="pair"><div class="k">วันที่จัดพิมพ์เอกสาร</div><div class="v">${escapeHtml(new Date(now).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }))}</div></div>
     </div>
     <table class="rows">
-      <thead><tr><th class="n">ลำดับ</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยาคลัง</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th><th class="check">✓</th></tr></thead>
+      <thead><tr><th class="n">ลำดับ</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยาคลัง</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th>${approveCol ? '<th class="approve">อนุมัติ</th>' : ''}<th class="check">✓</th></tr></thead>
       <tbody>${body}</tbody>
     </table>
     ${heldRows.length ? `<div class="heldsection">

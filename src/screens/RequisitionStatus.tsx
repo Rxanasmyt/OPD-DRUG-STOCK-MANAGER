@@ -1,0 +1,57 @@
+import { useMemo } from 'react';
+import { useApp } from '../store/AppContext';
+import { requisitionRoundFor } from '../utils/requisitionRounds';
+import { SHEET_MAX, SHEET_ONLY } from '../data/sheetMax';
+import { REQ_CATEGORIES } from '../data/reqCategories';
+import { isoDate, thDateWithWeekday } from '../utils/format';
+
+// Real-world request: the requisition is printed on the first working day of week 1 and week 3 of every month, and the app must replace the old
+// Google Sheet completely. This panel (above the 4 print buttons) shows which round is open and whether it has been printed, and lists what the
+// printed sheets cannot cover by themselves: sheet lines no drug in the app matches, and drugs the sheet listed that are switched off in the app.
+export default function RequisitionStatus() {
+  const { state } = useApp();
+  const today = isoDate(Date.now());
+  const info = useMemo(() => requisitionRoundFor(today), [today]);
+  const dueStart = Date.parse(info.current.iso + 'T00:00:00+07:00');
+  const printedThisRound = Object.values(state.whRequested).some((r) => r.printedAt >= dueStart);
+
+  const offInApp = useMemo(() => {
+    const byId = new Map(state.meds.map((m) => [m.id as string, m]));
+    return Object.entries(SHEET_MAX)
+      .filter(([id]) => { const m = byId.get(id); return !!m && !m.active; })
+      .map(([id, s]) => ({ name: byId.get(id)!.name, category: s.category, sheetNo: s.sheetNo }))
+      .sort((a, b) => a.category.localeCompare(b.category) || a.sheetNo - b.sheetNo);
+  }, [state.meds]);
+  const catLabel = (id: string) => REQ_CATEGORIES.find((c) => c.id === id)?.label ?? id;
+
+  const tone = printedThisRound ? 'green' : info.daysSinceDue === 0 ? 'amber' : 'red';
+  const bg = tone === 'green' ? 'var(--green-tint)' : tone === 'amber' ? 'var(--amber-bg)' : 'var(--red-bg)';
+  const color = tone === 'green' ? 'var(--green)' : tone === 'amber' ? 'var(--amber-ink)' : 'var(--red)';
+  const nextLabel = thDateWithWeekday(info.next.iso) + ' (รอบที่ ' + info.next.round + ')';
+  return (
+    <div data-testid="requisition-status" style={{ marginBottom: 8 }}>
+      <div data-testid="requisition-round" data-tone={tone} style={{ background: bg, color, borderRadius: 10, padding: '8px 11px', fontSize: 12.5, fontWeight: 600, lineHeight: 1.55, marginBottom: 6 }}>
+        {printedThisRound
+          ? <>✓ พิมพ์ใบเบิกรอบที่ {info.current.round} ของรอบนี้แล้ว · รอบถัดไป {nextLabel} อีก {info.daysToNext} วัน</>
+          : info.daysSinceDue === 0
+            ? <>📅 วันนี้ถึงรอบเบิกที่ {info.current.round} — กดพิมพ์ใบเบิกทั้ง 4 หมวดด้านล่าง</>
+            : <>⚠ รอบเบิกที่ {info.current.round} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่เห็นการพิมพ์ใบเบิก · รอบถัดไป {nextLabel}</>}
+      </div>
+      {(SHEET_ONLY.length > 0 || offInApp.length > 0) && (
+        <details data-testid="requisition-gaps" style={{ fontSize: 12, color: 'var(--muted)' }}>
+          <summary style={{ cursor: 'pointer', minHeight: 32, display: 'flex', alignItems: 'center' }}>
+            ใบเบิกเดิมมี {SHEET_ONLY.length + offInApp.length} รายการที่แอปพิมพ์ให้ไม่ได้ครบ — ดูรายการ
+          </summary>
+          <div style={{ lineHeight: 1.6, padding: '2px 2px 6px' }}>
+            {SHEET_ONLY.length > 0 && (
+              <div><b>ไม่มียานี้ในแอป ({SHEET_ONLY.length})</b> — พิมพ์เป็นแถวให้กรอกเอง: {SHEET_ONLY.map((s) => s.name.trim()).join(' · ')}</div>
+            )}
+            {offInApp.length > 0 && (
+              <div><b>ปิดใช้งานในแอป ({offInApp.length})</b> — ไม่ขึ้นในใบเบิก เปิดใช้งานที่หน้ารายการยาถ้ายังต้องเบิก: {offInApp.map((o) => o.name + ' (' + catLabel(o.category).replace(/^\S+\s/, '') + ')').join(' · ')}</div>
+            )}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}

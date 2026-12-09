@@ -33,7 +33,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { requisitionCodeOf, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -50,6 +50,8 @@ import type { RouteType } from '../data/routes';
 import { type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
 import { whRequestRoundRef, type WhRequestRound, type WhRequestRoundLine } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
+import { SHEET_ONLY } from '../data/sheetMax';
+import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { withTimeout, TimeoutError } from '../utils/timeout';
 import { readNotifyEnabled, writeNotifyEnabled, readLowStockNotifyEnabled, writeLowStockNotifyEnabled, requestPermission, currentPermission, maybeNotifyExpiring, maybeNotifyLowStock } from '../utils/notify';
 import { hapticSuccess, hapticError } from '../utils/haptic';
@@ -2557,7 +2559,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // drug's own คลังยาใหญ่ code — the number warehouse staff actually look items up by, not
       // this app's internal m.code (see Med.whCode's own doc comment, types.ts). Optional —
       // printPickListSheet only shows the column at all once at least one row sets it.
-      return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty, unit: m.unit, par, curBalance, boxes, route: effectiveRouteOf(m), whCode: m.whCode };
+      return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty, unit: m.unit, par, curBalance, boxes, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m) };
     });
     const heldRows = heldMeds.map((m) => ({
       name: m.name,
@@ -2619,8 +2621,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // guessed into the middle of the real sheet's sequence.
     rows.forEach((r, i) => {
       delete r.route;
+      // The old sheet's own "No." (data/sheetMax.ts) is the order staff know; a med the sheet never listed falls back to its whCode's position, after every sheet row.
+      const no = sheetOrderOf(items[i]);
       const code = items[i].whCode;
-      if (code && code in WAREHOUSE_SHEET_ORDER) r.order = WAREHOUSE_SHEET_ORDER[code];
+      if (no != null) r.order = no;
+      else if (code && code in WAREHOUSE_SHEET_ORDER) r.order = 1000 + WAREHOUSE_SHEET_ORDER[code];
     });
     // Best-effort: a failed read just means no carryover shows this round (same as a
     // never-before-printed category) rather than blocking the print itself.
@@ -2648,11 +2653,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const carry = Math.max(0, prev.qty - received);
       if (carry > 0) r.carryOver = carry;
     });
+    // Lines the old sheet had that no drug in the app matches: printed as hand-fill rows (qty 0, the sheet's own Max as the reference) so nothing
+    // the old requisition asked for is silently dropped. They sit after `items` in `rows`, so the per-med mappings above/below are untouched.
+    for (const so of SHEET_ONLY) {
+      if (so.category !== category) continue;
+      rows.push({ bin: '—', name: so.name.trim(), qty: 0, unit: so.unit, par: so.max, whCode: so.whCode || undefined, order: so.sheetNo, note: 'ไม่มียานี้ในแอป — ตรวจนับและกรอกเอง' });
+    }
+    const roundInfo = requisitionRoundFor(isoDate(Date.now()));
     const ok = printPickListSheet(
       rows, 'ใบขอเบิกจากคลังใหญ่ — ' + reqCategoryLabel(category),
-      'รายการยาทั้งหมดในหมวดนี้ — จำนวนที่ควรเบิกคำนวณจากปริมาณคงคลังเทียบกับเกณฑ์มาตรฐาน (Par); 0 หมายถึงยังไม่ต้องเบิกเพิ่ม',
+      'รอบที่ ' + roundInfo.current.round + ' วันที่ ' + thDate(Date.now()) + ' — จำนวนที่ควรเบิกคำนวณจากปริมาณคงคลังเทียบกับเกณฑ์มาตรฐาน (Par) ของแอป; 0 หมายถึงยังไม่ต้องเบิกเพิ่ม',
       { bin: 'ชั้นวาง substock', qty: 'จำนวนที่ควรเบิก' }, { printedBy: userName() },
-      ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], heldRows,
+      ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], heldRows, { approveCol: true },
     );
     if (ok) {
       const newLines: Record<string, WhRequestRoundLine> = {};

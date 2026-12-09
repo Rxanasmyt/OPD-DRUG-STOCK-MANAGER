@@ -2221,8 +2221,9 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
     const first = rows.find((r) => r.name === SHEET_FIRST.name);
     const second = rows.find((r) => r.name === SHEET_SECOND.name);
-    expect(first?.order).toBe(0);
-    expect(second?.order).toBe(1);
+    // m30/m31 are not in the sheet table (data/sheetMax.ts, which wins by med id) — they fall back to their whCode's position, offset after every sheet row
+    expect(first?.order).toBe(1000);
+    expect(second?.order).toBe(1001);
     expect((first?.order ?? Infinity)).toBeLessThan(second?.order ?? Infinity);
     // route must be cleared on every row — a per-category sheet never re-groups by route on top
     // of the category split (see printWarehouseRequestByCategory's own comment).
