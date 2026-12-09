@@ -73,7 +73,8 @@ export function boxBreakdown(amount: number, packSize: number | undefined, unit?
   const u = unit || '';
   return boxes > 0
     ? nf(boxes) + ' กล่อง' + (rem > 0 ? ' + ' + nf(rem) + ' ' + u : '')
-    : nf(rem) + ' ' + u + ' (ไม่ครบ 1 กล่อง — กล่องละ ' + nf(packSize) + ')';
+    // every caller already prints the amount and unit right before this note — repeating them read "ต้องเติม 40 Amp (40 Amp (ไม่ครบ…))" and ran off a phone screen
+    : 'ไม่ครบ 1 กล่อง — กล่องละ ' + nf(packSize);
 }
 
 /**
@@ -94,7 +95,7 @@ export function DeficitBadge({ amount, unit, urgent, packSize }: { amount: numbe
   // deficit itself isn't guaranteed to land on a clean multiple of packSize.
   const boxNote = boxBreakdown(amount, packSize, unit);
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, background: bg, color: tone, fontWeight: 800, fontSize: 11, padding: '2.5px 8px', borderRadius: 20, whiteSpace: 'nowrap' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, background: bg, color: tone, fontWeight: 800, fontSize: 11, padding: '2.5px 8px', borderRadius: 20, maxWidth: '100%', overflowWrap: 'anywhere' }}>
       ▲ ต้องเติม {nf(amount)}{unit ? ' ' + unit : ''}{boxNote ? ' (' + boxNote + ')' : ''}
     </span>
   );
