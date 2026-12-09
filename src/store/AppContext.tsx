@@ -6925,7 +6925,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // No date inside the file → pre-fill from a date in the FILE NAME (real exports are saved as "..._20-11-69.xls").
       // Still unverified (hosxpFileInfo.dateRange stays null), so the pharmacist must tick the confirmation.
       const nameDay = useFileRange ? null : detectDateFromFilename(file.name);
-      const nameDayOk = !!nameDay && nameDay < isoDate(Date.now());
+      // a filename like "4-7-12.xls" (meant: 4–7 Dec) reads as 4 Jul 2012 — a day before the app went live is never a real covered day (the 4–7 Dec 2026 batch was saved as 2012-07-04)
+      const nameDayOk = !!nameDay && nameDay < isoDate(Date.now()) && isPlausibleCoveredDay(nameDay);
       const coveredFrom = useFileRange ? fileDateRange!.from : nameDayOk ? nameDay! : '';
       const coveredTo = useFileRange ? fileDateRange!.to : nameDayOk ? nameDay! : '';
       const totalQty = rows.reduce((s, r) => s + r.qty, 0);

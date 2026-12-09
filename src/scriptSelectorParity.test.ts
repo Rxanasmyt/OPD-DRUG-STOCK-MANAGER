@@ -81,8 +81,8 @@ import { suggestPar, parAnomalies } from './store/selectors';
 describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts match the app', () => {
   const src = readFileSync('scripts/collect-daily-metrics.mjs', 'utf8');
   const constOf = (name: string) => { const m = new RegExp('^const ' + name + ' = ([^;]+);', 'm').exec(src); if (!m) throw new Error('const ' + name + ' not found'); return m[1]!; };
-  const names = ['usesSubstock', 'roundStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'parSuggestionDailyRate', 'suggestPar', 'parAnomalyCounts'];
-  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP'];
+  const names = ['usesSubstock', 'roundStep', 'roundToBoxOrStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'monthlyDailyRate', 'parSuggestionDailyRate', 'suggestPar', 'parAnomalyCounts'];
+  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP', 'DEMAND_WINDOW_MAX', 'DEMAND_LONG_WINDOW_MAX', 'P90_HISTORY_CAP'];
   const body = consts.map((c) => 'const ' + c + ' = ' + constOf(c) + ';').join('\n') + '\n' + names.map((n) => extractFn(src, n)).join('\n');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const scriptFns = new Function(body + '\nreturn { suggestPar, parAnomalyCounts };')() as {
@@ -106,6 +106,11 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
     if (r() > 0.6) m.weekdayPeakFactor = pick([1.15, 1.4, 2, 3]);
     if (r() > 0.7) m.recentStockoutDays30 = pick([0, 2, 3, 8]);
     if (r() > 0.9) m.outOfStockSince = 1;
+    if (r() > 0.6) m.packSize = pick([1, 10, 30, 100, 500]);
+    if (r() > 0.5) m.recentDailyRate = pick([0, 2, 40, 600]);
+    if (r() > 0.4) { const base = pick([1, 8, 60, 400]); m.demandP95ByWindow = Array.from({ length: 20 }, (_, k) => Math.ceil(base * (k + 1) * (1 + r()))).map((v, k, a) => Math.max(v, k ? a[k - 1]! : 0)); }
+    if (r() > 0.4) m.demandDayP90 = pick([0, 1, 15, 120, 900]);
+    if (r() > 0.6) { const base = pick([2, 30, 300]); m.demandP95Long = Array.from({ length: 30 }, (_, k) => base * (k + 1)); }
     return m as unknown as Med;
   };
   const meds = (() => { const r = rng(20261203); return Array.from({ length: 4000 }, (_, i) => randomMed(r, i)); })();
