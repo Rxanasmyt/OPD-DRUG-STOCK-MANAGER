@@ -51,6 +51,7 @@ import { type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqC
 import { whRequestRoundRef, type WhRequestRound, type WhRequestRoundLine } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { SHEET_ONLY } from '../data/sheetMax';
+import { demandP95ByWindow } from '../utils/demandWindows';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { withTimeout, TimeoutError } from '../utils/timeout';
 import { readNotifyEnabled, writeNotifyEnabled, readLowStockNotifyEnabled, writeLowStockNotifyEnabled, requestPermission, currentPermission, maybeNotifyExpiring, maybeNotifyLowStock } from '../utils/notify';
@@ -4887,6 +4888,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Per-CALENDAR-day shares (even split over the covered days, weekdays only) — what the day-to-day variability (usageCv) and the weekday
       // pattern are measured on. `byKeyDay` above instead holds demand per REFILL INTERVAL (a Fri–Sun file all on Friday) for the peak / p90.
       const byKeyDayShare = new Map<string, Map<string, number>>();
+      // every business day some HOSxP file covered (any drug) — the calendar a drug's zero days are counted on (a day no file covered is not a zero)
+      const coveredBDays = new Set<string>();
       snap.docs.forEach((d) => {
         const x = withLegacyReported(d.data() as { type?: string; name?: string; medId?: string; qty?: number; reportedQty?: number; note?: string; ts?: number; coveredFrom?: string; coveredTo?: string });
         // fetchTxsAfter() no longer filters by type server-side — see this function's own
@@ -4933,6 +4936,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const totalQty = perDayQty * daysCovered;
         for (const { iso, share } of refillIntervalShares(fromIso, toIso, now)) {
           if (new Date(iso + 'T00:00:00+07:00').getTime() < peakCutoff) continue;
+          coveredBDays.add(iso);
           let dayMap = byKeyDay.get(key);
           if (!dayMap) { dayMap = new Map<string, number>(); byKeyDay.set(key, dayMap); }
           dayMap.set(iso, (dayMap.get(iso) || 0) + totalQty * share);
@@ -4943,7 +4947,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let analyzed = 0;
       let patterned = 0;
       let peaksFound = 0;
-      const writes: { id: string; weekday?: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined; peak?: { qty: number; date: string; p90: number; cv?: number } | 'clear' | undefined }[] = [];
+      const writes: { id: string; weekday?: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined; peak?: { qty: number; date: string; p90: number; cv?: number } | 'clear' | undefined; hist?: number[] | 'clear' | undefined }[] = [];
       for (const m of targets) {
         const key = dupNames.has(m.name) ? 'id:' + m.id : 'name:' + m.name;
         let weekday: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined;
@@ -5032,7 +5036,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        if (weekday || peak) writes.push({ id: m.id, weekday, peak });
+        // demand over N business days in a row (P95) from the real history — see utils/demandWindows.ts
+        const calendar = Array.from(coveredBDays).sort();
+        const hist = demandP95ByWindow(calendar.map((iso) => dayMap?.get(iso) ?? 0));
+        const histW: number[] | 'clear' | undefined = hist
+          ? (JSON.stringify(hist) !== JSON.stringify(m.demandP95ByWindow ?? null) ? hist : undefined)
+          : (m.demandP95ByWindow ? 'clear' : undefined);
+        if (weekday || peak || histW) writes.push({ id: m.id, weekday, peak, hist: histW });
       }
       if (!writes.length) {
         if (!opts?.silent) toast(analyzed > 0
@@ -5055,6 +5065,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             fields.peakDayQty = w.peak.qty; fields.peakDayDate = w.peak.date; fields.peakDayP90Qty = w.peak.p90;
             if (w.peak.cv !== undefined) fields.usageCv = w.peak.cv;
           }
+          if (w.hist === 'clear') fields.demandP95ByWindow = deleteField();
+          else if (w.hist) fields.demandP95ByWindow = w.hist;
           batch.update(medRef(w.id), fields);
         });
         await withTimeout(batch.commit());

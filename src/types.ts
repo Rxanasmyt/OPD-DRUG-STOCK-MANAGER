@@ -265,6 +265,10 @@ export interface Med {
   // analyzeWeekdayUsage() run since it shipped — self-corrects within about a day, same
   // "noisier-but-never-invisible" transition every other field like this in this app uses).
   peakDayP90Qty?: number | undefined;
+  /** From real HOSxP history (last ~13 weeks, by refill interval): the 95th percentile of the total used over N business days in a row, for
+   * N = 1…20 (index N−1) — see utils/demandWindows.ts. suggestPar() keeps the shelf Max ≥ the figure for its own cover window and the shelf
+   * Min ≥ the 2-day figure. Written by analyzeWeekdayUsage() / scripts/recompute-usage-stats.mjs; absent until 20 business days of history. */
+  demandP95ByWindow?: number[] | undefined;
   // Real-world request (follow-up): "แทนที่ volatility (พิมพ์มือ) ด้วยค่าคำนวณจากความแปรปรวนจริง" —
   // `volatility` above has always been a number an admin TYPES by hand (clampVolatility()'s own
   // doc comment, AppContext.tsx/selectors.ts), with nothing but their own impression of "how
