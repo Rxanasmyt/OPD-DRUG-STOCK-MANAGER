@@ -4,7 +4,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { usesSubstock, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, isAwaitingRequest, isDeliveryOverdue, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
 import { WardBadge } from '../components/WardBadge';
@@ -332,7 +332,7 @@ export default function ReceiveScreen() {
                       which of the two paths someone used to reach the same drug decided which
                       (correct or misleading) number they saw. */}
                   {usesSubstock(m) ? (
-                    <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>substock <Qty value={sub(m.id)} tone={subTone(sub(m.id), m.parSub)} size={11.5} /> · <span style={{ color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>par {nf(m.parSub)}</span></span>
+                    <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>substock <Qty value={sub(m.id)} tone={subTone(sub(m.id), m.parSub)} size={11.5} /> · <span style={{ color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>par {nf(m.parSub)}</span>{shelfSurplus(m) > 0 && <span data-testid="shelf-surplus" style={{ color: 'var(--amber-ink)' }}> · ชั้นมีเกิน Max {nf(shelfSurplus(m))} (นับเป็นของสำรองแล้ว)</span>}</span>
                   ) : (
                     <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>ไม่มี substock · หน้างาน <Qty value={m.floor} tone={subTone(m.floor, m.parFloor)} size={11.5} /> · <span style={{ color: PAR_LABEL_COLOR.max, fontWeight: 700 }}>par {nf(m.parFloor)}</span></span>
                   )}
@@ -414,7 +414,7 @@ export default function ReceiveScreen() {
                     {/* The same two-tile picture as the scan/confirm sheets. A noSubstock med shows only its shelf (the number that decides whether it goes on the warehouse request — see needsReceive's doc comment). */}
                     <div style={{ marginTop: 7 }}><StockSnapshot compact med={m} mode="view" qty={0} /></div>
                     {(() => {
-                      const need = Math.max(0, usesSubstock(m) ? m.parSub - sub(m.id) : m.parFloor - m.floor);
+                      const need = Math.max(0, usesSubstock(m) ? m.parSub - subSupplyOf(m, sub(m.id)) : m.parFloor - m.floor);
                       const note = boxRequestNote(m, need);
                       return note ? <span className="muted" style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--amber-ink)' }}>{note}</span> : null;
                     })()}

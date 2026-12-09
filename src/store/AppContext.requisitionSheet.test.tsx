@@ -69,4 +69,22 @@ describe('printWarehouseRequestByCategory — replaces the Google Sheet', () => 
     expect(call[2]).toMatch(/^รอบที่ [12] วันที่ /);
     expect(call[7]).toEqual({ approveCol: true });
   });
+
+  it('counts the shelf surplus (floor above Max) as supply: the printed balance includes it, the quantity shrinks, and the row says so', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<Harness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    // ALLOPURINOL: par 600 / shelf Max 100, but the shelf holds 350 → surplus 250, substock empty
+    fireCollection('meds', [{ ...ALLOPURINOL, floor: 350 }]);
+    await waitFor(() => expect(hasListener('lots')).toBe(true));
+    fireCollection('lots', []);
+    const before = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'print-tab' }));
+    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(before));
+    const row = vi.mocked(printModule.printPickListSheet).mock.calls[before]![0].find((r) => r.name.startsWith('ALLOPURINOL'))!;
+    expect(row.curBalance).toBe(250);
+    expect(row.qty).toBe(350); // 600 − 250, rounded to the usual step
+    expect(row.note).toMatch(/ของเกิน Max บนชั้นหน้างาน 250/);
+  });
 });
