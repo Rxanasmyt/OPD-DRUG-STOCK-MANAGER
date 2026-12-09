@@ -1,25 +1,45 @@
 import { StockSnapshot } from '../components/StockSnapshot';
 import { useApp } from '../store/AppContext';
-import { nf, thTime, lotLabel, expLabel } from '../utils/format';
+import { nf, thTime, lotLabel, expLabel, fiscalYear } from '../utils/format';
 import { wardOf, isSharedMed, usesSubstock } from '../store/selectors';
-import { useState } from 'react';
-import { MedMiniCard } from '../components/MedMiniCard';
+import { useEffect, useRef, useState } from 'react';
+import { PaperLedger, type LedgerRow } from '../components/PaperLedger';
 import { MedDot } from '../components/MedDot';
 import { HadTag } from '../components/Badge';
 import { medColor } from '../utils/color';
 import { StepIndicator, TRANSFER_STEPS } from '../components/StepIndicator';
 import { EmptyState } from '../components/EmptyState';
-import type { MedId } from '../types';
+import type { Med, MedId } from '../types';
 
-function StockCardPeek({ medId, unit, hasSub, defaultOpen }: { medId: MedId; unit: string; hasSub: boolean; defaultOpen: boolean }) {
+/** The drug's own stock card drawn as the real paper บัตรคุมยา (components/PaperLedger) — the last few entries, shelf or substock side. */
+function PaperPeek({ med, hasSub }: { med: Med; hasSub: boolean }) {
+  const { fetchSubstockLedger, fetchFloorLedger, goSubstockCardFor } = useApp();
+  const [rows, setRows] = useState<LedgerRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  // the fetch functions change identity on every meds snapshot — a ref keeps this from reloading on unrelated stock updates (same as MedMiniCard)
+  const fetchRef = useRef(hasSub ? fetchSubstockLedger : fetchFloorLedger);
+  fetchRef.current = hasSub ? fetchSubstockLedger : fetchFloorLedger;
+  useEffect(() => {
+    let alive = true;
+    setRows(null); setFailed(false);
+    fetchRef.current(med.id).then((r) => { if (alive) setRows(r.slice(-PEEK_ROWS)); }).catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [med.id, hasSub]);
+  if (failed) return <div className="muted" style={{ fontSize: 11.5, padding: '6px 2px' }}>เปิดบัตรคุมยาไม่ได้ตอนนี้ (ออฟไลน์?) — ไม่กระทบการเติมหน้างาน</div>;
+  if (!rows) return <div className="skeleton" style={{ height: 180, borderRadius: 4 }} />;
+  if (!rows.length) return <div className="muted" style={{ fontSize: 11.5, padding: '6px 2px' }}>ยานี้ยังไม่มีประวัติ{hasSub ? ' substock' : 'หน้างาน'}</div>;
+  return (
+    <div>
+      <PaperLedger rows={rows} med={med} hasSub={hasSub} yearLabel={String(fiscalYear() % 100).padStart(2, '0')} minLines={PEEK_ROWS + 2} />
+      <button type="button" onClick={() => goSubstockCardFor(med.id)} style={{ border: 0, background: 'transparent', color: 'var(--green)', fontSize: 11.5, fontWeight: 700, padding: '8px 2px 0', minHeight: 32 }}>ดูบัตรคุมยาเต็ม →</button>
+    </div>
+  );
+}
+const PEEK_ROWS = 6;
+
+function StockCardPeek({ med, hasSub, defaultOpen }: { med: Med; hasSub: boolean; defaultOpen: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   const [side, setSide] = useState<'floor' | 'sub'>('floor');
-  const tab = (k: 'floor' | 'sub', label: string) => (
-    <button type="button" className="chip" aria-pressed={side === k} onClick={() => setSide(k)}
-      style={{ border: side === k ? '1px solid var(--green)' : '1px solid var(--border)', background: side === k ? 'var(--green-tint)' : 'var(--bg-card)', color: side === k ? 'var(--green)' : 'var(--ink)', fontSize: 11.5, fontWeight: 700, padding: '4px 10px', minHeight: 32, borderRadius: 999 }}>
-      {label}
-    </button>
-  );
   return (
     <div data-testid="stock-card-peek" style={{ marginTop: 2 }}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="stock-card-toggle"
@@ -29,8 +49,13 @@ function StockCardPeek({ medId, unit, hasSub, defaultOpen }: { medId: MedId; uni
       <div className={'collapse-body' + (open ? ' collapse-body--open' : '')}>
         {open && (
           <div style={{ minHeight: 0 }}>
-            {hasSub && <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>{tab('floor', 'หน้างาน (การใช้ยา)')}{tab('sub', 'substock')}</div>}
-            <MedMiniCard key={side} medId={medId} unit={unit} hasSub={hasSub && side === 'sub'} tailCount={6} showLabels />
+            {hasSub && (
+              <div className="pcard-toggle" role="group" aria-label="ด้านของบัตร" style={{ marginBottom: 8 }}>
+                <button type="button" aria-pressed={side === 'floor'} onClick={() => setSide('floor')}>หน้างาน (การใช้ยา)</button>
+                <button type="button" aria-pressed={side === 'sub'} onClick={() => setSide('sub')}>substock</button>
+              </div>
+            )}
+            <PaperPeek key={side} med={med} hasSub={hasSub && side === 'sub'} />
           </div>
         )}
       </div>
@@ -160,7 +185,7 @@ export default function TConfirmScreen() {
             {/* Real-world request: "อยากให้หน้าตรวจสอบขึ้นใบสต็อคให้เห็นภาพบัตรการใช้ยาของตัวนั้นๆด้วย" — the drug's own stock card (latest movements,
                 with the running balance) right on the confirm screen: shelf (= its dispensing/usage history) or substock. Open by default for a
                 small cart (≤ 3 drugs); one tap for a bigger one, so a 20-drug cart does not fire 20 ledger reads at once. */}
-            <div style={{ flex: '1 0 100%' }}><StockCardPeek medId={id} unit={m.unit} hasSub={usesSubstock(m)} defaultOpen={rows.length <= 3} /></div>
+            <div style={{ flex: '1 0 100%' }}><StockCardPeek med={m} hasSub={usesSubstock(m)} defaultOpen={rows.length <= 3} /></div>
           </div>
         ))}
       </div>
