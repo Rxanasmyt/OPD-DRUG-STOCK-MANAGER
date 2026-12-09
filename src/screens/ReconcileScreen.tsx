@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
+import { summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
-import { nf, thDate, isoDate, bangkokWeekday } from '../utils/format';
+import { nf, thDate, isoDate, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import type { HosxpMatch, Med, MedId, ReconcileGapDay, ReconcileMonthDay } from '../types';
 import { Badge } from '../components/Badge';
 import ReconcileCalendar, { ReconcileDayDetail } from './ReconcileCalendar';
@@ -189,6 +189,7 @@ export default function ReconcileScreen() {
   const dueFrom = smartHosxpCoveredFrom(state.txs, dueYesterday);
   const dateStatus = state.hosxpFileInfo ? hosxpDateCheck(state.hosxpFileInfo.dateRange, state.hosxpCoveredFrom, state.hosxpCoveredTo, dueFrom, dueYesterday) : 'verified';
   const dateBlocked = !!state.hosxpFileInfo && dateStatus !== 'verified' && !state.hosxpDateConfirmed;
+  const rangeSummary = coveredValid ? summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo: effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), yesterdayIso: dueYesterday }) : null;
   const dueLabel = dueFrom === dueYesterday ? thDateWithWeekday(dueYesterday) : thDateWithWeekday(dueFrom) + ' – ' + thDateWithWeekday(dueYesterday);
   // Quantities far above what the drug normally moves over this period (wrong-range file, wrong unit, typo).
   const businessDays = weekdaysInRange(state.hosxpCoveredFrom, state.hosxpCoveredTo);
@@ -510,6 +511,18 @@ export default function ReconcileScreen() {
           </div>
         );
       })()}
+
+      {reconcileRows.length > 0 && rangeSummary && (
+        <div data-testid="range-summary" style={{ background: rangeSummary.shortOfYesterday ? 'var(--amber-bg)' : 'var(--green-tint)', color: rangeSummary.shortOfYesterday ? 'var(--amber-ink)' : 'var(--green)', borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 13, lineHeight: 1.6, fontWeight: 700 }}>
+          <div>📅 ไฟล์นี้จะตัดยอดของ {thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)} · {rangeSummary.days} วัน ({rangeSummary.workdays} วันทำการ)</div>
+          {rangeSummary.shortOfYesterday && (
+            <div data-testid="range-short-warning" style={{ fontSize: 12.5, fontWeight: 600 }}>
+              ⚠ ช่วงนี้จบก่อนเมื่อวาน — ยังเหลือ {rangeSummary.shortOfYesterday.workdays} วันทำการที่ไม่ได้ตัด ({thRangeLabelIso(rangeSummary.shortOfYesterday.fromIso, rangeSummary.shortOfYesterday.toIso)})
+              {rangeSummary.shortOfYesterday.hasHoliday ? ' มีวันหยุดคั่น — ถ้าไฟล์เป็นของช่วงวันหยุดยาวรวมวันเหล่านั้น ให้ขยายช่วงวันที่ให้ครบก่อนตัดยอด' : ''}
+            </div>
+          )}
+        </div>
+      )}
 
       {reconcileRows.length > 0 && (
         <ReconcileStatusCard

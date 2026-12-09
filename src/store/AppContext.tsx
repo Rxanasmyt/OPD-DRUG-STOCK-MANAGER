@@ -33,8 +33,8 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
-import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday } from '../utils/format';
+import { summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
 import { encodeQr, parseQr } from '../utils/qr';
@@ -7043,12 +7043,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // resume — that is a continuation of an already-confirmed run); the message escalates when the
     // date the file states disagrees with the chosen range, or when this exact file (same
     // fingerprint) was already committed before. Legacy paste batches (no file info) are unchanged.
+    // Plain-language read-back of what this import will deduct for ("ไฟล์นี้จะตัดของ 4–7 ธ.ค. 2569 · 4 วัน (2 วันทำการ)") plus the ways the range can be
+    // wrong (shorter than what is outstanding, starting too late, overlapping) — asked on EVERY fresh import, file or pasted text.
+    const rangeSummary = summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo: effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), yesterdayIso: isoDate(Date.now() - DAY) });
+    const rangeReadback = '📅 จะตัดยอดของวันที่ ' + thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo) + (rangeSummary ? ' · ' + rangeSummary.days + ' วัน (' + rangeSummary.workdays + ' วันทำการ)' : '');
+    const rangeWarnings: string[] = [];
+    if (rangeSummary?.shortOfYesterday) {
+      const sy = rangeSummary.shortOfYesterday;
+      rangeWarnings.push('⚠ ช่วงนี้จบก่อนเมื่อวาน — ยังเหลือ ' + sy.workdays + ' วันทำการที่ไม่ได้ตัด (' + thRangeLabelIso(sy.fromIso, sy.toIso) + ')'
+        + (sy.hasHoliday ? ' มีวันหยุดคั่น: ถ้าไฟล์นี้เป็นของช่วงวันหยุดยาวที่รวมวันเหล่านั้น ให้กลับไปขยาย "ถึงวันที่" ก่อน' : ''));
+    }
     const fileInfo = state.hosxpFileInfo;
     if (fileInfo && !isResuming) {
-      const range = state.hosxpCoveredFrom === state.hosxpCoveredTo
-        ? thDate(coveredFromTs) : thDate(coveredFromTs) + ' ถึง ' + thDate(coveredToTs);
       const lines: string[] = [
-        'ตัดยอดหน้างานจากไฟล์ "' + fileInfo.name + '" (' + nf(fileInfo.rowCount) + ' รายการ) สำหรับวันที่ ' + range + ' ใช่ไหม?',
+        'ตัดยอดหน้างานจากไฟล์ "' + fileInfo.name + '" (' + nf(fileInfo.rowCount) + ' รายการ)',
+        rangeReadback,
+        ...rangeWarnings,
+        'ใช่ไหม?',
       ];
       const mismatch = !!fileInfo.dateRange && (fileInfo.dateRange.from !== state.hosxpCoveredFrom || fileInfo.dateRange.to !== state.hosxpCoveredTo);
       if (fileInfo.dateRange) {

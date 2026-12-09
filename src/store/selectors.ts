@@ -2129,3 +2129,58 @@ export function reconcileReminder(lastCoveredTo: string | null, nowTs: number): 
 export function effectiveLastCoveredTo(txs: Tx[], fetched: { coveredTo: string | null; uncertain: boolean } | null): string | null {
   return lastReconcileCoveredToIso(txs) ?? (fetched && !fetched.uncertain && isPlausibleCoveredDay(fetched.coveredTo) ? fetched.coveredTo : null);
 }
+
+
+// ---------------------------------------------------------------------------------------------
+// "What will this file actually deduct for?" — the plain-language read-back shown before a HOSxP import is committed, and the checks that catch a
+// range that is shorter / later / earlier than what is outstanding. Pure (ISO 'YYYY-MM-DD' in, counts out). Weekends carry no files of their own in
+// this hospital (a Monday file covers Fri–Sun), so an uncovered stretch made only of Sat/Sun is never a problem.
+// ---------------------------------------------------------------------------------------------
+export interface CoveredRangeSummary {
+  /** calendar days in the chosen range (inclusive) */
+  days: number;
+  /** Mon–Fri days in it, minus the holidays passed in */
+  workdays: number;
+  /** working days between the last covered day and the chosen start that no file covers (the range starts too late) */
+  skippedBefore: { workdays: number; fromIso: string; toIso: string } | null;
+  /** working days between the chosen end and yesterday that stay uncovered (the range stops short of yesterday) */
+  shortOfYesterday: { workdays: number; fromIso: string; toIso: string; hasHoliday: boolean } | null;
+  /** calendar days the range shares with what the last import already covered (would be deducted twice) */
+  overlapDays: number;
+}
+function addDaysIso(iso: string, n: number): string { return new Date(Date.parse(iso + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10); }
+function workdaysBetween(fromIso: string, toIso: string, holidays: readonly string[]): number {
+  let n = 0;
+  for (let d = fromIso; d <= toIso; d = addDaysIso(d, 1)) { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); if (wd !== 0 && wd !== 6 && !holidays.includes(d)) n++; }
+  return n;
+}
+export function summarizeCoveredRange(args: { fromIso: string; toIso: string; lastCoveredTo: string | null; yesterdayIso: string; holidays?: readonly string[] }): CoveredRangeSummary | null {
+  const { fromIso, toIso, lastCoveredTo, yesterdayIso } = args;
+  const holidays = args.holidays ?? [];
+  if (!fromIso || !toIso || fromIso > toIso) return null;
+  const days = Math.round((Date.parse(toIso + 'T12:00:00Z') - Date.parse(fromIso + 'T12:00:00Z')) / DAY) + 1;
+  const workdays = workdaysBetween(fromIso, toIso, holidays);
+  let skippedBefore: CoveredRangeSummary['skippedBefore'] = null;
+  let overlapDays = 0;
+  if (lastCoveredTo) {
+    const next = addDaysIso(lastCoveredTo, 1);
+    if (fromIso > next) {
+      const w = workdaysBetween(next, addDaysIso(fromIso, -1), holidays);
+      if (w > 0) skippedBefore = { workdays: w, fromIso: next, toIso: addDaysIso(fromIso, -1) };
+    } else if (fromIso <= lastCoveredTo) {
+      const end = toIso < lastCoveredTo ? toIso : lastCoveredTo;
+      overlapDays = Math.round((Date.parse(end + 'T12:00:00Z') - Date.parse(fromIso + 'T12:00:00Z')) / DAY) + 1;
+    }
+  }
+  let shortOfYesterday: CoveredRangeSummary['shortOfYesterday'] = null;
+  if (toIso < yesterdayIso) {
+    const a = addDaysIso(toIso, 1);
+    const w = workdaysBetween(a, yesterdayIso, holidays);
+    if (w > 0) {
+      let hasHoliday = false;
+      for (let d = a; d <= yesterdayIso; d = addDaysIso(d, 1)) { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); if (wd === 0 || wd === 6 || holidays.includes(d)) { hasHoliday = true; break; } }
+      shortOfYesterday = { workdays: w, fromIso: a, toIso: yesterdayIso, hasHoliday };
+    }
+  }
+  return { days, workdays, skippedBefore, shortOfYesterday, overlapDays };
+}
