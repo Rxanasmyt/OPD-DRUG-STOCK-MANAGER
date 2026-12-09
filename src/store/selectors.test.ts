@@ -10,7 +10,7 @@ import {
   discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed,
   monthlyDaySplits, boxBreakdownLabel, halfOfMaxRounded, defaultFloorMin, isNewerVersionAvailable, hosxpMissReasons,
   isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays,
-  buildReconcileMonth, parseHosxpDayReport, transferShortfalls, wantTransferQty, lastReconcileCoveredToIso, effectiveLastCoveredTo, isPlausibleCoveredDay, APP_LIVE_FROM_ISO,
+  buildReconcileMonth, parseHosxpDayReport, dedupeConsecutiveCounts, transferShortfalls, wantTransferQty, lastReconcileCoveredToIso, effectiveLastCoveredTo, isPlausibleCoveredDay, APP_LIVE_FROM_ISO,
 } from './selectors';
 import { categoryLabel } from '../data/categories';
 import { DAY } from '../utils/format';
@@ -1934,14 +1934,14 @@ describe('assessFileCompleteness — is a HOSxP file complete, or are the absent
     id: 'm' + days + Math.random(), code: 'C', name: 'x', unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true,
     parSub: 0, parFloor: 10, floor: 5, bin: 'A', used30: 100, usedPrev30: 100, volatility: 1, dispenseDays30: days,
   }) as unknown as import('../types').Med;
-  // 40 regular drugs dispensed on ~14 of 21 business days → ~13 expected absent on a normal day
+  // 40 regular drugs dispensed on 14 of the 30 calendar days of the window → ~21 expected absent on a normal day
   const meds = Array.from({ length: 40 }, () => mk(14));
 
   it('a normal-sized file with about the expected number of absent drugs is "complete"', async () => {
     const { assessFileCompleteness } = await import('./selectors');
-    const r = assessFileCompleteness({ deductedCount: 150, actualAbsent: 14, regularMeds: meds, recentDeductedCounts: [148, 152, 150, 149, 151] });
+    const r = assessFileCompleteness({ deductedCount: 150, actualAbsent: 22, regularMeds: meds, recentDeductedCounts: [148, 152, 150, 149, 151] });
     expect(r.verdict).toBe('complete');
-    expect(r.expectedAbsent).toBe(13);
+    expect(r.expectedAbsent).toBe(21);
   });
 
   it('a file with materially fewer drugs than usual is "incomplete"', async () => {
@@ -2110,5 +2110,32 @@ describe('reconcile covered dates before the app existed', () => {
   it('a fetched server row older than the app is ignored too', () => {
     expect(effectiveLastCoveredTo([], { coveredTo: '2012-07-04', uncertain: false })).toBeNull();
     expect(effectiveLastCoveredTo([], { coveredTo: '2026-12-04', uncertain: false })).toBe('2026-12-04');
+  });
+});
+
+describe('reconcile calendar — a normal day is "attached", only a short/odd file is "partial"', () => {
+  // 60 regular drugs, each dispensed on 20 of the 30 calendar days → ~20 absent on a normal day
+  const regular = Array.from({ length: 60 }, (_, i) => med({ id: 'r' + i, name: 'Drug ' + i, active: true, used30: 100, dispenseDays30: 20 }));
+  const ids = (n: number, from = 0) => new Set(regular.slice(from, from + n).map((m) => m.id as string));
+  const base = { monthIso: '2026-11', todayIso: '2026-11-30', regularMeds: regular, reports: [] as NonNullable<ReturnType<typeof parseHosxpDayReport>>[] };
+  const history = () => new Map<string, Set<string>>([
+    ['2026-10-26', ids(40)], ['2026-10-27', ids(41)], ['2026-10-28', ids(39)], ['2026-10-29', ids(40)], ['2026-10-30', ids(42)],
+  ]);
+  it('a file of the usual size with the usual handful of drugs absent is attached (not amber)', () => {
+    const by = history(); by.set('2026-11-02', ids(40));
+    const d = buildReconcileMonth({ ...base, deductedByDay: by }).find((x) => x.dateIso === '2026-11-02')!;
+    expect(d.missing.length).toBe(20);
+    expect(d.completeness?.verdict).toBe('complete');
+    expect(d.status).toBe('attached');
+  });
+  it('a file with far fewer drugs than usual stays partial', () => {
+    const by = history(); by.set('2026-11-02', ids(25));
+    const d = buildReconcileMonth({ ...base, deductedByDay: by }).find((x) => x.dateIso === '2026-11-02')!;
+    expect(d.completeness?.verdict).toBe('incomplete');
+    expect(d.status).toBe('partial');
+  });
+  it('one multi-day catch-up file counts once in the "typical size" baseline, not once per day it covers', () => {
+    expect(dedupeConsecutiveCounts([40, 41, 60, 60, 60, 60, 60, 38])).toEqual([40, 41, 60, 38]);
+    expect(dedupeConsecutiveCounts([])).toEqual([]);
   });
 });
