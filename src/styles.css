@@ -1421,3 +1421,18 @@ summary.disclosure::after {
 details[open] > summary.disclosure::after { transform: rotate(-135deg) translateY(-1px); }
 summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; gap: 6px; }
 @media (prefers-reduced-motion: reduce) { summary.disclosure::after { transition: none; } }
+
+/* ---- เติมหน้างาน row head: name + qty stepper. The stepper is ~170 px; on a narrow card the name column fell to ~120 px and a long one-word
+   drug name broke mid-word. A container query (the card's own width, not the viewport) moves the stepper under the name only when needed. ---- */
+.tf-head-wrap { container-type: inline-size; }
+@container (max-width: 320px) {
+  .tf-head { flex-wrap: wrap; }
+  .tf-head-name { flex-basis: 100% !important; }
+  .tf-head-qty { margin-left: auto; }
+}
+/* a name with one long word (≥ 11 letters) needs ~145 px it cannot wrap into — on a 390 px phone the stepper left it ~139 px */
+@container (max-width: 350px) {
+  .tf-head--longword { flex-wrap: wrap; }
+  .tf-head--longword .tf-head-name { flex-basis: 100% !important; }
+  .tf-head--longword .tf-head-qty { margin-left: auto; }
+}
