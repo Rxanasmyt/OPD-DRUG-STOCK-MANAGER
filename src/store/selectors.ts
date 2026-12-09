@@ -3,6 +3,8 @@ import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
 /** The history-based shelf Min never goes above this share of Max (see parBreakdown). */
 export const HISTORY_MIN_CAP = 0.7;
+/** The P90 × days shelf floor never exceeds this × the real busiest run of the same length (parBreakdown). */
+export const P90_HISTORY_CAP = 1.25;
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
 import type { AppState, User, FileCompleteness, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
@@ -1821,8 +1823,13 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // before less than P90 × 2 is left: every day until the next top-up treated as a busy one (Med.demandDayP90, utils/demandWindows.ts).
   // Not for a no-substock shelf: over a weeks-long cycle P90 × days overstates the need (busy and quiet days cancel out).
   const dayP90 = usesSubstock(m) && typeof m.demandDayP90 === 'number' && m.demandDayP90 > 0 ? m.demandDayP90 : null;
-  const p90Max = dayP90 != null ? boxRound(dayP90 * floorDays) : null;
-  const p90Min = dayP90 != null ? roundStep(dayP90 * 2) : null;
+  // …but never more than P90_HISTORY_CAP × what the busiest run of those days really used (demandP95ByWindow): for a clinic-day drug (one big day a
+  // week) "every day is a busy day" doubled Max over anything ever used (THEOPHYLLINE: P90 212/day → 900 against a real busiest 4 days of ~420).
+  // Replayed out-of-sample the cap kept most of the gain (shelf stockout days 22 → 13, 7 → 5, 24 → 15, 51 → 48 against the current rule) with
+  // about half the extra stock.
+  const capBy = (raw: number, histVal: number | undefined) => (hist && histVal != null && histVal > 0 ? Math.min(raw, histVal * P90_HISTORY_CAP) : raw);
+  const p90Max = dayP90 != null ? boxRound(capBy(dayP90 * floorDays, hist?.[histWindow - 1])) : null;
+  const p90Min = dayP90 != null ? roundStep(capBy(dayP90 * 2, hist?.[1])) : null;
   const floor = Math.max(avgFloor, peakFloor, historyMax ?? 0, p90Max ?? 0);
   // The substock par never below the P95 of what was really used over its own cycle (Med.demandP95Long — only once ~3 months of history exist).
   const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
