@@ -852,9 +852,14 @@ export interface ReconcileResult {
   undone: boolean;
 }
 
+/** An admin's note that a working day WAS reconciled even though the history has no import under its date. Never changes stock or any statistic. */
+export interface ReconcileAck { iso: string; by: string; ts: number; note: string }
+
 export interface ReconcileMonthDay {
   dateIso: string;
   status: ReconcileMonthStatus;
+  /** Set when this day is shown as attached only because an admin marked it (see ReconcileAck). */
+  acknowledged?: ReconcileAck;
   /** How many distinct meds received a HOSxP deduction covering this day. */
   deductedCount: number;
   /** Regularly-dispensed meds with no deduction this day, each with the best-known reason. */
@@ -1124,6 +1129,8 @@ export interface AppState {
   // HOSxP file names the admin marked "ไม่ตามสต็อก — ข้ามทุกวัน" (normalised keys, meta/settings.hosxpIgnoredNames). Only consulted for
   // rows that match NO med, so it can never hide a drug the app does track.
   hosxpIgnoredNames: string[];
+  /** Days an admin marked "ตัดยอดไปแล้ว" although no import is recorded under that date (e.g. a long-holiday file saved under a wrong date). Display only — meta/settings.reconcileAcks. */
+  reconcileAcks: ReconcileAck[];
   // When used30/usedPrev30 (the par-suggestion inputs) were last recomputed from real HOSxP
   // dispensing history — by recomputeUsageStats() (this app) or the scheduled
   // scripts/recompute-usage-stats.mjs job, whichever ran last. null means neither has ever run.

@@ -1,5 +1,5 @@
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
-import type { AppState, User, FileCompleteness, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay } from '../types';
+import type { AppState, User, FileCompleteness, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
 import { DAY, daysUntil, isoDate, nf, bangkokWeekday } from '../utils/format';
 import { UNCATEGORIZED, DRUG_CATEGORIES, categoryLabel } from '../data/categories';
@@ -1482,8 +1482,11 @@ export function buildReconcileMonth(args: {
   deductedByDay: Map<string, Set<string>>;
   regularMeds: Med[];
   reports: HosxpDayReport[];
+  /** Days an admin marked as already reconciled (no import recorded under their date) — shown as attached, with the mark attached. */
+  acks?: ReconcileAck[];
 }): ReconcileMonthDay[] {
   const { monthIso, todayIso, deductedByDay, regularMeds, reports } = args;
+  const ackByDay = new Map((args.acks ?? []).map((a) => [a.iso, a] as const));
   const [y, mo] = monthIso.split('-').map(Number);
   const daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate();
   const out: ReconcileMonthDay[] = [];
@@ -1498,6 +1501,8 @@ export function buildReconcileMonth(args: {
     const deducted = deductedByDay.get(dateIso);
     if (dateIso === todayIso && !deducted) { out.push({ dateIso, status: 'today', deductedCount: 0, missing: [], unmatchedNames: [] }); continue; }
     if (!deducted) {
+      const ack = ackByDay.get(dateIso);
+      if (ack && !isWeekend) { out.push({ dateIso, status: 'attached', deductedCount: 0, missing: [], unmatchedNames: [], acknowledged: ack }); continue; }
       out.push({ dateIso, status: isWeekend ? 'weekend' : 'missing', deductedCount: 0, missing: [], unmatchedNames: [] });
       continue;
     }

@@ -117,7 +117,7 @@ export default function ReconcileCalendar({ onFixMed }: { onFixMed: (id: MedId) 
               }}
             >
               <span>{Number(dateIso.slice(8))}</span>
-              {d && d.status === 'attached' && <span style={{ fontSize: 11 }}>✓</span>}
+              {d && d.status === 'attached' && <span style={{ fontSize: 11 }}>✓{d.acknowledged ? '*' : ''}</span>}
               {d && d.status === 'partial' && <span style={{ fontSize: 11 }}>{d.missing.length}!</span>}
               {d && d.status === 'missing' && <span style={{ fontSize: 11 }}>✗</span>}
             </button>
@@ -125,7 +125,7 @@ export default function ReconcileCalendar({ onFixMed }: { onFixMed: (id: MedId) 
         })}
       </div>
       <div className="muted" style={{ fontSize: 11, marginTop: 8, lineHeight: 1.6 }}>
-        ✓ แนบแล้ว · เลข! = จำนวนยาปกติจ่ายที่ไม่ถูกตัด · ✗ ยังไม่แนบ · เสาร์-อาทิตย์ที่ไม่มีไฟล์ไม่นับว่าขาด (ไฟล์วันจันทร์ที่ครอบคลุมศุกร์-อาทิตย์จะทำให้ทั้งสามวันขึ้นว่าแนบแล้ว) · แตะวันที่เพื่อดูรายละเอียด
+        ✓ แนบแล้ว (✓* = Admin ทำเครื่องหมายว่าตัดแล้ว) · เลข! = จำนวนยาปกติจ่ายที่ไม่ถูกตัด · ✗ ยังไม่แนบ · เสาร์-อาทิตย์ที่ไม่มีไฟล์ไม่นับว่าขาด (ไฟล์วันจันทร์ที่ครอบคลุมศุกร์-อาทิตย์จะทำให้ทั้งสามวันขึ้นว่าแนบแล้ว) · แตะวันที่เพื่อดูรายละเอียด
       </div>
 
       {selectedDay && <ReconcileDayDetail day={selectedDay} onFixMed={onFixMed} />}
@@ -136,18 +136,37 @@ export default function ReconcileCalendar({ onFixMed }: { onFixMed: (id: MedId) 
 /** Per-day detail: which regularly-dispensed meds were not deducted and WHY (with a jump to fix the
  * med name). Shared by the month calendar and the "ตรวจสอบความครบถ้วน" list on ReconcileScreen. */
 export function ReconcileDayDetail({ day, onFixMed }: { day: ReconcileMonthDay; onFixMed: (id: MedId) => void }) {
+  const { state, ackReconcileDay } = useApp();
+  const isAdmin = state.role === 'admin';
+  const ackBtn = { marginTop: 8, minHeight: 40, padding: '8px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 700 } as const;
   return (
     <div style={{ marginTop: 12, borderTop: '1px solid var(--border-soft)', paddingTop: 10 }} data-testid="reconcile-day-detail">
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>{Number(day.dateIso.slice(8))} {TH_MONTHS[Number(day.dateIso.slice(5, 7)) - 1]} {Number(day.dateIso.slice(0, 4)) + 543} — {STATUS_STYLE[day.status].label}</div>
           {day.status === 'missing' && (
             <div style={{ fontSize: 12.5, lineHeight: 1.6, color: 'var(--red)' }}>ยังไม่มีการแนบไฟล์ HOSxP ที่ครอบคลุมวันนี้ — ยาทุกตัวของวันนี้ยังไม่ถูกตัดยอด ให้ดึงรายงานการใช้ยาของวันนี้จาก HOSxP แล้วแนบด้านบน (ระบุช่วงวันที่ให้ตรงกับวันนี้)</div>
           )}
+          {day.status === 'missing' && isAdmin && (
+            <button type="button" data-testid="ack-day" onClick={() => void ackReconcileDay(day.dateIso, true)} className="btn-outline" style={ackBtn}>
+              ✓ ทำเครื่องหมายว่าตัดยอดวันนี้ไปแล้ว (ไฟล์ถูกบันทึกเป็นวันอื่น)
+            </button>
+          )}
           {day.status === 'weekend' && <div className="muted" style={{ fontSize: 12.5 }}>วันหยุดสุดสัปดาห์ — ไม่ต้องแนบไฟล์แยก (ไฟล์วันจันทร์ครอบคลุมศุกร์-อาทิตย์ได้)</div>}
-          {(day.status === 'attached' || day.status === 'partial') && (
+          {day.acknowledged && (
+            <div data-testid="ack-note" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+              <div style={{ color: 'var(--green)', fontWeight: 600 }}>ทำเครื่องหมายว่าตัดยอดแล้ว — ไม่มีไฟล์ที่บันทึกวันที่ตรงกับวันนี้</div>
+              <div className="muted">โดย {day.acknowledged.by || '—'}{day.acknowledged.ts ? ' · ' + new Date(day.acknowledged.ts).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'Asia/Bangkok' }) : ''} · {day.acknowledged.note}</div>
+              <div className="muted">เป็นเพียงบันทึกเพื่อการแสดงผล — ไม่เปลี่ยนยอดสต็อกหรือสถิติการใช้ยา</div>
+              {isAdmin && <button type="button" data-testid="unack-day" onClick={() => void ackReconcileDay(day.dateIso, false)} className="btn-outline" style={ackBtn}>ยกเลิกเครื่องหมาย</button>}
+            </div>
+          )}
+          {!day.acknowledged && (day.status === 'attached' || day.status === 'partial') && (
             <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>ตัดยอดแล้ว {day.deductedCount} รายการยา</div>
           )}
           {day.completeness && day.status === 'partial' && <CompletenessBanner c={day.completeness} deducted={day.deductedCount} />}
-          {day.status === 'attached' && <div style={{ fontSize: 12.5, color: 'var(--green)' }}>ยาที่ปกติมีการจ่ายถูกตัดยอดครบทุกตัว</div>}
+          {day.status === 'attached' && !day.acknowledged && day.missing.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--green)' }}>ยาที่ปกติมีการจ่ายถูกตัดยอดครบทุกตัว</div>}
+          {day.status === 'attached' && !day.acknowledged && day.missing.length > 0 && (
+            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>ไฟล์ดูครบตามปกติ — ยาที่ไม่มีแถวด้านล่างน่าจะไม่ได้จ่ายในวันนี้ (ตรวจเฉพาะตัวที่สงสัย)</div>
+          )}
           {day.missing.length > 0 && (
             <>
               <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>ยาที่ปกติมีการจ่ายแต่ยังไม่ถูกตัดยอดในวันนี้ ({day.missing.length} รายการ) และสาเหตุ</div>

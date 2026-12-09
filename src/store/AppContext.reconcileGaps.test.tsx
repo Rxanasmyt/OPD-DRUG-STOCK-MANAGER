@@ -22,7 +22,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, seedCollection, hasListener } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, fireDoc, seedCollection, hasListener } from '../test-utils/firebaseTestDouble';
 import type { ReconcileGapDay } from '../types';
 
 const DAY = 86400000;
@@ -98,6 +98,16 @@ describe('fetchReconcileGaps — missed-day and per-day leak detection regressio
     await user.click(screen.getByRole('button', { name: 'run' }));
     await waitFor(() => expect(screen.getByTestId('gap-' + isoDay(2))).toHaveTextContent('missing'));
     expect(screen.queryByTestId('gap-' + isoDay(1))).not.toBeInTheDocument();
+  });
+
+  it('a missing day an admin marked as already reconciled (file saved under a wrong date) is left out of the list', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<GapsHarness days={2} />);
+    await setup([MED_A]);
+    seedCollection('txs', [{ type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 1 * DAY }]);
+    fireDoc('meta/settings', { reconcileAcks: [{ iso: isoDay(2), by: 'admin', ts: NOW, note: 'x' }] });
+    await user.click(screen.getByRole('button', { name: 'run' }));
+    await waitFor(() => expect(screen.getByTestId('gap-count')).toHaveTextContent('0'));
   });
 
   it('a day whose only deduction was cancelled ("ย้อนการตัดยอด HOSxP" reversal row) is "missing" again, so the app asks for the file once more', async () => {
