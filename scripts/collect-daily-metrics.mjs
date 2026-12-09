@@ -77,11 +77,23 @@ function clampVolatility(v) {
 const STOCKOUT_FEEDBACK_MIN_DAYS = 3;
 const STOCKOUT_FEEDBACK_FACTOR = 1.3;
 const SHELF_AUTO_VOLATILITY_CAP = 1.5;
-function parSuggestionDailyRate(m) {
+const DEMAND_WINDOW_MAX = 20;
+const DEMAND_LONG_WINDOW_MAX = 30;
+const P90_HISTORY_CAP = 1.25;
+function monthlyDailyRate(m) {
   if (!(m.usedPrev30 > 0)) return m.used30 / WEEKDAYS_PER_30_DAYS;
   const blended = m.used30 * 0.7 + m.usedPrev30 * 0.3;
   const average = (m.used30 + m.usedPrev30) / 2;
   return Math.max(blended, average) / WEEKDAYS_PER_30_DAYS;
+}
+// the higher of the monthly rate and the last-10-business-days rate (Med.recentDailyRate) — selectors.ts
+function parSuggestionDailyRate(m) {
+  const recent = m.used30 > 0 && typeof m.recentDailyRate === 'number' && Number.isFinite(m.recentDailyRate) ? m.recentDailyRate : 0;
+  return Math.max(monthlyDailyRate(m), recent);
+}
+function roundToBoxOrStep(v, packSize) {
+  if (packSize && packSize > 1 && v > 0 && packSize <= v / 3) return Math.ceil(v / packSize) * packSize;
+  return roundStep(v);
 }
 function suggestPar(m, floorCoverDays, subCoverDays) {
   if (!(m.used30 > 0)) return null;
@@ -98,14 +110,25 @@ function suggestPar(m, floorCoverDays, subCoverDays) {
   const shelfVolatility = usesSubstock(m) ? Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, Math.min(autoVolatilityFloor, SHELF_AUTO_VOLATILITY_CAP)) : effectiveVolatility;
   const shelfBuffer = usesSubstock(m) ? Math.max(shelfVolatility, peakOnce(floorDays)) : shelfVolatility * peakOnce(floorDays);
   const floorRate = usesSubstock(m) ? daily : daily * (WEEKDAYS_PER_30_DAYS / 30); // a shelf with no substock is sized on calendar days (selectors.ts)
-  const avgFloor = roundStep(floorRate * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
+  const boxRound = (v) => roundToBoxOrStep(v, m.packSize);
+  const avgFloor = boxRound(floorRate * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
   const dailyCalendar = daily * (WEEKDAYS_PER_30_DAYS / 30);
   const subVolatility = 1 + (effectiveVolatility - 1) * Math.sqrt(Math.min(1, floorDays / Math.max(1, subCoverDays)));
-  const avgSub = roundStep(dailyCalendar * subCoverDays * subVolatility * stockoutBoost);
+  const avgSub = boxRound(dailyCalendar * subCoverDays * subVolatility * stockoutBoost);
   const peakBasis = m.peakDayP90Qty ?? m.peakDayQty;
-  const peakFloor = peakBasis ? roundStep(peakBasis) : 0;
-  const floor = Math.max(avgFloor, peakFloor);
-  const sub = usesSubstock(m) ? Math.max(avgSub, peakFloor, floor) : Math.max(avgSub, peakFloor);
+  const peakFloor = peakBasis ? boxRound(peakBasis) : 0;
+  // real-history floors (Med.demandP95ByWindow / demandDayP90 / demandP95Long) — selectors.ts parBreakdown
+  const hist = Array.isArray(m.demandP95ByWindow) && m.demandP95ByWindow.length >= DEMAND_WINDOW_MAX ? m.demandP95ByWindow : null;
+  const histWindow = Math.min(DEMAND_WINDOW_MAX, Math.max(1, Math.round(usesSubstock(m) ? floorDays : floorDays * 5 / 7)));
+  const historyMax = hist && hist[histWindow - 1] > 0 ? boxRound(hist[histWindow - 1]) : null;
+  const dayP90 = usesSubstock(m) && typeof m.demandDayP90 === 'number' && m.demandDayP90 > 0 ? m.demandDayP90 : null;
+  const capBy = (raw, histVal) => (hist && histVal != null && histVal > 0 ? Math.min(raw, histVal * P90_HISTORY_CAP) : raw);
+  const p90Max = dayP90 != null ? boxRound(capBy(dayP90 * floorDays, hist ? hist[histWindow - 1] : undefined)) : null;
+  const floor = Math.max(avgFloor, peakFloor, historyMax ?? 0, p90Max ?? 0);
+  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
+  const longWindow = Math.min(DEMAND_LONG_WINDOW_MAX, Math.max(1, Math.round(subCoverDays * 5 / 7)));
+  const historySub = long && long[longWindow - 1] > 0 ? boxRound(long[longWindow - 1]) : null;
+  const sub = usesSubstock(m) ? Math.max(avgSub, peakFloor, floor, historySub ?? 0) : Math.max(avgSub, peakFloor, historySub ?? 0);
   return { floor, sub };
 }
 function parAnomalyCounts(meds, floorCoverDays, subCoverDays) {
