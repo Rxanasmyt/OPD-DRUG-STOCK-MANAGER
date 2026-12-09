@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { thDate, thTime } from '../utils/format';
-import { userStatusOf, userActivityByName } from '../store/selectors';
+import { userStatusOf, userActivityByName, activityForUser, displayNameKey, normalizeDisplayName } from '../store/selectors';
 import type { AdminTab, AuditFilter, MedCountTsIssue, Role, User } from '../types';
 import { EmptyState } from '../components/EmptyState';
 import { SearchInput } from '../components/SearchInput';
 import { QrCode } from '../components/QrCode';
 import { Badge } from '../components/Badge';
+import { BottomSheet } from '../components/BottomSheet';
 
 const ADMIN_TABS: [AdminTab, string][] = [['users', 'ผู้ใช้งาน'], ['audit', 'Audit log']];
 const ROLES: Role[] = ['pharm', 'tech', 'admin'];
@@ -22,7 +23,7 @@ function initialsOf(name: string): string {
   return (cleaned[0] || name[0] || '?').toUpperCase();
 }
 const AUDIT_FILTERS: [AuditFilter, string][] = [['all', 'ทั้งหมด'], ['users', 'บัญชีผู้ใช้'], ['stock', 'สต็อก/ธุรกรรม']];
-const USER_TYPES = ['login', 'idle_logout', 'user_registered', 'user_approved', 'user_rejected', 'user_password_reset', 'user_role_changed', 'user_status_changed'];
+const USER_TYPES = ['login', 'idle_logout', 'user_registered', 'user_approved', 'user_rejected', 'user_password_reset', 'user_role_changed', 'user_status_changed', 'user_edited'];
 const TYPE_LABEL: Record<string, string> = {
   login: 'เข้าสู่ระบบ', idle_logout: 'ออกจากระบบอัตโนมัติ (ไม่มีการใช้งานนาน)', user_registered: 'สมัครสมาชิก', user_approved: 'อนุมัติบัญชี', user_rejected: 'ปฏิเสธคำขอสมัคร', user_password_reset: 'รีเซ็ตรหัสผ่านผู้ใช้', user_role_changed: 'เปลี่ยนบทบาท', user_status_changed: 'เปิด/ปิดบัญชี', par_updated: 'ปรับ par level', qr_manual: 'กรอกรหัส QR ด้วยมือ',
   med_added: 'เพิ่มยาใหม่', med_edited: 'แก้ไขข้อมูลยา', med_status_changed: 'เปิด/ปิดใช้งานยา', med_deleted: 'ลบยาถาวร',
@@ -31,6 +32,7 @@ const TYPE_LABEL: Record<string, string> = {
   ward_move_out: 'ย้ายชั้นวาง (ต้นทาง)', ward_move_in: 'ย้ายชั้นวาง (ปลายทาง)',
   stock_ledger_reset: 'รีเซ็ตบัตรสต็อกยาทุกตัว',
   quantity_reset: 'รีเซ็ตจำนวนยาทุกตัวเป็น 0',
+  user_edited: 'แก้ไขข้อมูลบัญชี',
   stock_hold_started: 'ทำเครื่องหมายยาขาดชั่วคราว', stock_hold_ended: 'ยกเลิกยาขาดชั่วคราว',
   stock_drift_detected: 'ตรวจพบความเพี้ยนของยอดคงคลัง (ตรวจสอบอัตโนมัติ)',
   med_data_repair: 'ซ่อมแซมข้อมูลวันที่นับสต็อกที่เสีย',
@@ -57,7 +59,7 @@ const APP_URL = window.location.origin + import.meta.env.BASE_URL;
 
 export default function AdminScreen() {
   const {
-    state, setAdminTab, setAuditFilter, setUserRole, toggleUserActive, rejectUser, fetchTempPassword, clearTempPassword, exportAudit, roleLabelOf, toast,
+    state, setAdminTab, setAuditFilter, setUserRole, editUserProfile, toggleUserActive, rejectUser, fetchTempPassword, clearTempPassword, exportAudit, roleLabelOf, toast,
     setHistoryFrom, setHistoryTo, searchHistory, clearHistorySearch, resetAllStockLedgers, resetAllQuantities,
     scanMedCountTsIssues, repairMedCountTsIssues,
   } = useApp();
@@ -65,6 +67,17 @@ export default function AdminScreen() {
   const [userQuery, setUserQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all');
   const [inactiveOpen, setInactiveOpen] = useState(false);
+  // Edit another account's display name / department
+  const [editing, setEditing] = useState<User | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDept, setEditDept] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const openEdit = (u: User) => { setEditing(u); setEditName(u.name); setEditDept(u.dept); };
+  const saveEdit = async () => {
+    if (!editing || savingEdit) return;
+    setSavingEdit(true);
+    try { if (await editUserProfile(editing.id, { name: editName, dept: editDept })) setEditing(null); } finally { setSavingEdit(false); }
+  };
   // "Forgot password" help panel: Firebase only lets a server change someone else's password, and
   // this project has no Cloud Functions — so the reset is a manually-run GitHub Action (see
   // docs/ADMIN_PASSWORD_RESET.md). This panel gives the admin the username to paste and the link.
@@ -252,6 +265,33 @@ export default function AdminScreen() {
               )}
             </div>
 
+            <BottomSheet open={!!editing} onClose={() => setEditing(null)} title={editing ? 'แก้ไขข้อมูลบัญชี @' + editing.username : undefined}>
+              {editing && (() => {
+                const nm = normalizeDisplayName(editName);
+                const clash = state.users.find((x) => x.id !== editing.id && displayNameKey(x.name) === displayNameKey(nm));
+                const bad = nm.length < 2 || nm.length > 60 || normalizeDisplayName(editDept).length < 1 || !!clash;
+                const depts = Array.from(new Set(state.users.map((x) => x.dept).filter(Boolean)));
+                return (
+                  <div style={{ paddingBottom: 6 }}>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>ชื่อที่แสดงในแอป</label>
+                    <input value={editName} onChange={(e) => setEditName(e.target.value)} aria-label="ชื่อที่แสดงในแอป" maxLength={80} placeholder="เช่น ภก.สมชาย ใจดี" style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', fontSize: 16, minHeight: 46 }} />
+                    {clash && <div role="alert" style={{ color: 'var(--red)', fontSize: 12, marginTop: 4 }}>มีบัญชีอื่นใช้ชื่อนี้อยู่แล้ว (@{clash.username}) — ใช้ชื่อซ้ำไม่ได้</div>}
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, margin: '12px 0 4px' }}>แผนก / หน่วยงาน</label>
+                    <input value={editDept} onChange={(e) => setEditDept(e.target.value)} aria-label="แผนก / หน่วยงาน" list="admin-dept-list" maxLength={60} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', fontSize: 16, minHeight: 46 }} />
+                    <datalist id="admin-dept-list">{depts.map((d) => <option key={d} value={d} />)}</datalist>
+                    <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginTop: 10 }}>
+                      ใช้ชื่อรูปแบบเดียวกันทั้งทีม (เช่น คำนำหน้า + ชื่อ + นามสกุล) · ชื่อใหม่ใช้กับรายการที่ทำต่อจากนี้ รายการเก่าในประวัติยังแสดงชื่อเดิม แต่ตัวเลขกิจกรรมของบัญชีนี้รวมให้ · username (@{editing.username}) ใช้เข้าสู่ระบบ ไม่เปลี่ยนตาม
+                      {editing.previousNames && editing.previousNames.length > 0 && <div style={{ marginTop: 4 }}>ชื่อเดิมที่เคยใช้: {editing.previousNames.join(', ')}</div>}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+                      <button type="button" onClick={() => setEditing(null)} className="btn-outline" style={{ flex: 1, minHeight: 46, borderRadius: 10, fontSize: 14, fontWeight: 600 }}>ยกเลิก</button>
+                      <button type="button" data-testid="save-user-edit" onClick={() => void saveEdit()} disabled={bad || savingEdit} className="btn-primary" style={{ flex: 2, minHeight: 46, borderRadius: 10, fontSize: 14, fontWeight: 700 }}>{savingEdit ? 'กำลังบันทึก…' : 'บันทึก'}</button>
+                    </div>
+                  </div>
+                );
+              })()}
+            </BottomSheet>
+
             {resetHelp && (
               <div role="dialog" aria-label="วิธีรีเซ็ตรหัสผ่าน" className="card" style={{ padding: 13, marginBottom: 16, border: '1px solid var(--amber)', background: 'var(--amber-bg)', animation: 'fade .18s var(--ease-out)' }} data-testid="reset-help">
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--amber-ink)', marginBottom: 6 }}>🔑 รีเซ็ตรหัสผ่านของ {resetHelp.name} (@{resetHelp.username})</div>
@@ -308,6 +348,12 @@ export default function AdminScreen() {
                 ))}
               </div>
             )}
+            {countByRole('admin') >= 2 && (
+              <div data-testid="admin-summary" style={{ marginBottom: 9, padding: '9px 12px', borderRadius: 10, background: 'var(--red-bg)', color: 'var(--red)', fontSize: 12, lineHeight: 1.65 }}>
+                <b>Admin ที่ใช้งานอยู่ {countByRole('admin')} บัญชี:</b> {approvedAll.filter((u) => u.role === 'admin').map((u) => u.name + (u.id === state.myUid ? ' (คุณ)' : '')).join(' · ')}
+                <div style={{ color: 'var(--ink)', opacity: 0.8 }}>ถอนสิทธิ์บัญชีที่ไม่จำเป็นได้โดยกดปุ่มบทบาทอื่นในการ์ดของบัญชีนั้น (ต้องเหลือ Admin อย่างน้อย 1 คนเสมอ)</div>
+              </div>
+            )}
             <div className="card stagger" style={{ overflow: 'hidden' }}>
               {approved.map((u) => {
                 const isMe = u.id === state.myUid;
@@ -328,7 +374,7 @@ export default function AdminScreen() {
                         {u.lastLogin ? thDate(u.lastLogin) : 'ยังไม่เคยเข้าระบบ'}
                       </span>
                     </div>
-                    <UserActivityLine u={u} act={activity.get(u.name)} staleMs={STALE_MS} />
+                    <UserActivityLine u={u} act={activityForUser(activity, u)} staleMs={STALE_MS} />
                     <div style={{ display: 'flex', gap: 7, alignItems: 'center', flexWrap: 'wrap' }}>
                       {ROLES.map((r) => {
                         const active = u.role === r;
@@ -341,6 +387,9 @@ export default function AdminScreen() {
                           triggers — so this destructive-ish action (deactivates someone else's
                           account) used to be unreadable at a glance. Text label now, not just
                           an icon; aria-label kept for screen readers. */}
+                      <button type="button" data-testid={'edit-user-' + u.username} onClick={() => openEdit(u)} aria-label={'แก้ไขชื่อและแผนก ' + u.name} className="btn-outline" style={{ flex: '1 1 100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '9px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}>
+                        <span aria-hidden="true">✏️</span> แก้ไขชื่อ / แผนก
+                      </button>
                       {!isMe && (
                         <button onClick={() => openResetHelp(u)} aria-label={'รีเซ็ตรหัสผ่าน ' + u.name} className="btn-outline" style={{ flex: '1 1 100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, marginTop: 4 }}>
                           <span aria-hidden="true">🔑</span> รีเซ็ตรหัสผ่าน (ลืมรหัส)
