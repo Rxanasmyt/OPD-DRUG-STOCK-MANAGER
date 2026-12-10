@@ -45,7 +45,9 @@ export default function CountScreen() {
     tabIndex: 0,
     className: 'row-interactive',
     onClick: () => goSubstockCardFor(medId),
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goSubstockCardFor(medId); } },
+    // Only the row itself — Enter/Space typed inside the row's count fields bubbles up here too, and used to throw the
+    // counter onto the stock card mid-count (Enter on a phone keypad is the "next" key). Those keys belong to the field.
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goSubstockCardFor(medId); } },
     title: 'ดูบัตรสต็อกยานี้',
   });
   const [loc, setLoc] = useState<Loc>('floor');
@@ -172,84 +174,106 @@ export default function CountScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, q, catTab, scope, sort, typedSet, loc]);
 
+  // Per-place figures for the switch at the top: how much of each place was counted in 30 days, and how many typed-but-unsaved
+  // rows each place is holding — so a count left half-typed on the other tab is visible without switching to it.
+  const placeStats = useMemo(() => {
+    const now = Date.now();
+    const stat = (l: Loc) => {
+      const list = state.meds.filter((m) => m.active && (l === 'floor' || usesSubstock(m)));
+      const ids = new Set<string>(list.map((m) => m.id as string));
+      const inputs = l === 'floor' ? state.countInputs : state.subCountInputs;
+      const recent = list.filter((m) => { const ts = l === 'floor' ? m.lastCountTs : m.lastSubCountTs; return !!ts && now - ts < 30 * DAY; }).length;
+      const pending = Object.keys(inputs).filter((id) => ids.has(id) && inputs[id] !== '' && !isNaN(parseInt(inputs[id]!, 10))).length;
+      return { total: list.length, recent, pending };
+    };
+    return { floor: stat('floor'), sub: stat('sub') };
+  }, [state.meds, state.countInputs, state.subCountInputs]);
+  // Enter on the keypad ("ถัดไป") walks to the next count field down the list — กล่อง → เศษ → next drug — so a whole shelf can
+  // be typed without reaching for the screen between rows. The last field just closes the keyboard.
+  const focusNext = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const all = Array.from(document.querySelectorAll<HTMLInputElement>('[data-count-field]'));
+    const next = all[all.indexOf(e.currentTarget) + 1];
+    if (next) { next.focus(); next.select(); } else e.currentTarget.blur();
+  };
   const countedEver = useMemo(() => active.filter((m) => !!lastTsOf(m)).length, [active, loc]); // eslint-disable-line react-hooks/exhaustive-deps
   const countedRecently = useMemo(() => active.filter((m) => { const ts = lastTsOf(m); return ts && Date.now() - ts < 30 * DAY; }).length, [active, loc]); // eslint-disable-line react-hooks/exhaustive-deps
-  const chip = (on: boolean) => ({ border: on ? '1px solid var(--green)' : '1px solid var(--border)', background: on ? 'var(--green)' : 'var(--bg-card)', color: on ? 'var(--ink-soft)' : 'var(--ink)' });
+  const chip = (on: boolean) => ({ border: on ? '1px solid var(--loc)' : '1px solid var(--border)', background: on ? 'var(--loc)' : 'var(--bg-card)', color: on ? '#fff' : 'var(--ink)', transition: 'background .2s, border-color .2s, color .2s' });
+  const pct = Math.round((countedRecently / Math.max(1, active.length)) * 100);
 
   return (
-    <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
-      <div style={{ display: 'flex', gap: 7, marginBottom: 10 }}>
-        <button className="chip" style={{ ...chip(loc === 'floor'), flex: 1, minHeight: 40 }} onClick={() => setLoc('floor')}>นับหน้างาน (floor)</button>
-        <button className="chip" style={{ ...chip(loc === 'sub'), flex: 1, minHeight: 40 }} onClick={() => setLoc('sub')}>นับ substock</button>
+    <div className="count-screen" data-loc={loc} style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
+      {/* Which place is being counted — one big two-way switch, stuck to the top while the list scrolls, in that place's own colour
+          (หน้างาน = teal, substock = amber, as everywhere else in the app; the whole screen follows it, see .count-screen in styles.css). */}
+      <div className="loc-switch" role="group" aria-label="เลือกที่ที่กำลังนับ" data-testid="loc-switch">
+        <span className="loc-switch__pill" aria-hidden="true" />
+        {(['floor', 'sub'] as const).map((l) => {
+          const st = placeStats[l];
+          return (
+            <button key={l} type="button" className="loc-switch__btn" aria-pressed={loc === l} aria-label={l === 'floor' ? 'นับหน้างาน (floor)' : 'นับ substock'} onClick={() => setLoc(l)} data-testid={'loc-' + l}>
+              <span className="loc-switch__icon" aria-hidden="true">{l === 'floor' ? '🏥' : '📦'}</span>
+              <span className="loc-switch__text">
+                <b>{l === 'floor' ? 'หน้างาน' : 'Substock'}</b>
+                <small>{l === 'floor' ? 'ชั้นจ่ายยา' : 'คลังย่อย'} · {nf(st.recent)}/{nf(st.total)}</small>
+              </span>
+              {st.pending > 0 && <span className="loc-switch__badge" data-testid={'loc-pending-' + l} title={'กรอกไว้ยังไม่บันทึก ' + st.pending + ' รายการ'}>{nf(st.pending)} ค้าง</span>}
+            </button>
+          );
+        })}
       </div>
-      <div className="eg-scope" data-loc={loc} data-testid="count-scope" role="status">
-        <span aria-hidden="true">{loc === 'floor' ? '🏥' : '📦'}</span>
-        <span>กำลังนับ <b>{loc === 'floor' ? 'หน้างาน (ชั้นจ่ายยา)' : 'substock (คลังย่อย)'}</b> — ตัวเลขที่กรอกจะกลายเป็นยอด{loc === 'floor' ? 'หน้างาน' : ' substock'}ของแต่ละยา ตรวจให้ตรงกับที่ที่กำลังนับอยู่</span>
+      <div key={'scope-' + loc} className="eg-scope" data-loc={loc} data-testid="count-scope" role="status">
+        <div className="count-scope__head">
+          <span className="count-scope__icon" aria-hidden="true">{loc === 'floor' ? '🏥' : '📦'}</span>
+          <div style={{ minWidth: 0 }}>
+            <div className="count-scope__title">กำลังนับ <b>{loc === 'floor' ? 'หน้างาน (ชั้นจ่ายยา)' : 'substock (คลังย่อย)'}</b></div>
+            <div className="count-scope__sub">ตัวเลขที่กรอกจะกลายเป็นยอด{loc === 'floor' ? 'หน้างาน' : ' substock'}ของแต่ละยา — ตรวจให้แน่ใจว่ายืนอยู่ที่{loc === 'floor' ? 'ชั้นหน้างาน' : 'คลัง substock'}จริง</div>
+          </div>
+        </div>
+        {/* Coverage bar — a cycle count is a long-running job, not a one-sitting task, so the screen answers "how far through
+            the formulary are we?" for the place being counted. 30 วัน is the same window the usage stats use elsewhere. */}
+        <div className="count-scope__prog">
+          <div className="count-scope__prog-row"><span>ความคืบหน้า · นับใน 30 วันล่าสุด</span><span><b>{nf(countedRecently)}</b> / {nf(active.length)} รายการ ({pct}%)</span></div>
+          <div className="count-scope__track"><div className="count-scope__fill" style={{ transform: 'scaleX(' + Math.max(2, pct) / 100 + ')' }} /></div>
+        </div>
       </div>
-
-
 
       {/* The long explanations used to push the search box and the list a whole screen down. Same text, one tap away. */}
-      <details data-testid="count-help" className="count-help" style={{ marginBottom: 10 }}>
-        <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--green)', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)</summary>
+      <details data-testid="count-help" className="count-help" style={{ margin: '10px 0' }}>
+        <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--loc)', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)</summary>
       {loc === 'floor' ? (
-        <div style={{ background: 'var(--green-tint)', borderRadius: 12, padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 8 }}>
+        <div className="count-help-body">
           ฟังก์ชันเสริม — ใช้เมื่อสงสัยว่ายอดคลาดเคลื่อนมาก หรือเมื่อมีกำลังคนพอ ไม่จำเป็นต้องทำเป็นประจำ ("นำเข้า HOSxP" ในเมนูหลักเป็นวิธีหลักที่ใช้เวลาน้อยกว่า) นับของจริงแล้วกรอก ระบบจะแก้ยอดให้ตรงและบันทึกส่วนต่างลง discrepancy log ให้อัตโนมัติ
         </div>
       ) : (
-        <div style={{ background: 'var(--amber-bg)', borderRadius: 12, padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 8 }}>
+        <div className="count-help-body">
           นับของจริงในคลังย่อย substock (ไม่ใช่บนชั้นหน้างาน) ระบบจะเทียบกับผลรวม lot ที่มีอยู่ — ถ้านับได้{'น้อยกว่า'}จะตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน ถ้านับได้{'มากกว่า'}จะลงเป็น lot ใหม่แบบ "ปรับยอด" (ยังไม่ทราบวันหมดอายุจริง จนกว่าจะแก้ไข) — เหมาะมากสำหรับตั้งยอดเริ่มต้นตอนเปลี่ยนจากกระดาษมาเป็นแอพ
         </div>
       )}
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 4 }}>
-        ยาที่ตั้ง “จำนวนต่อกล่อง” ไว้แล้ว (หน้าจัดการรายการยา) นับเป็นกล่อง: กรอก <b>จำนวนกล่อง</b> + <b>จำนวนหน่วยที่เหลือนอกกล่อง</b> (เช่น 3 กล่อง + 5 เม็ด) ระบบรวมเป็นจำนวนหน่วยให้ — ยาที่ยังไม่ตั้งขนาดกล่องจะกรอกเป็นจำนวนหน่วยตามปกติ
+        ยาที่ตั้ง “จำนวนต่อกล่อง” ไว้แล้ว (หน้าจัดการรายการยา) นับเป็นกล่อง: กรอก <b>จำนวนกล่อง</b> + <b>จำนวนหน่วยที่เหลือนอกกล่อง</b> (เช่น 3 กล่อง + 5 เม็ด) ระบบรวมเป็นจำนวนหน่วยให้ — ยาที่ยังไม่ตั้งขนาดกล่องจะกรอกเป็นจำนวนหน่วยตามปกติ · กด <b>Enter / ถัดไป</b> บนแป้นพิมพ์เพื่อไปช่องถัดไปได้ทันที
       </div>
       </details>
-
-      {/* Coverage bar — a cycle count is a long-running job, not a one-sitting task, so the
-          screen has to answer "how far through the formulary are we?" without anyone tallying
-          it by hand. 30 วัน is the same window used for the usage stats elsewhere in the app. */}
-      <div className="card" style={{ padding: '11px 13px', marginBottom: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 7, gap: 8 }}>
-          <span style={{ fontSize: 12.5, fontWeight: 700 }}>ความคืบหน้าการนับ</span>
-          <span className="muted" style={{ fontSize: 11.5 }}>นับใน 30 วันล่าสุด {nf(countedRecently)} / {nf(active.length)} รายการ</span>
-        </div>
-        <div className="bar-track" style={{ height: 6, background: 'var(--border-soft)', borderRadius: 3 }}>
-          <div className="bar-fill" style={{ height: '100%', transform: 'scaleX(' + Math.max(2, Math.round((countedRecently / Math.max(1, active.length)) * 100)) / 100 + ')', background: 'var(--green)', borderRadius: 3 }} />
-        </div>
-      </div>
 
       <SearchInput value={q} onChange={setQ} placeholder="ค้นหาชื่อยา" style={{ marginBottom: 9 }} />
 
       <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginBottom: 8, overflowX: 'auto', paddingBottom: 2 }}>
-        <button className="chip" style={{ ...chip(sort === 'stale'), flex: 'none' }} onClick={() => setSort('stale')}>เรียงตามที่ค้างนานสุด</button>
-        <button className="chip" style={{ ...chip(sort === 'bin'), flex: 'none' }} onClick={() => setSort('bin')}>เรียงตามชั้นวาง</button>
-        <button className="chip" style={{ ...chip(sort === 'name'), flex: 'none' }} onClick={() => setSort('name')}>เรียงตามชื่อยา</button>
+        <button className="chip" aria-pressed={sort === 'stale'} style={{ ...chip(sort === 'stale'), flex: 'none' }} onClick={() => setSort('stale')}>เรียงตามที่ค้างนานสุด</button>
+        <button className="chip" aria-pressed={sort === 'bin'} style={{ ...chip(sort === 'bin'), flex: 'none' }} onClick={() => setSort('bin')}>เรียงตามชั้นวาง</button>
+        <button className="chip" aria-pressed={sort === 'name'} style={{ ...chip(sort === 'name'), flex: 'none' }} onClick={() => setSort('name')}>เรียงตามชื่อยา</button>
       </div>
       <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginBottom: 8, overflowX: 'auto', paddingBottom: 2 }}>
-        <button className="chip" style={{ ...chip(scope === 'all'), flex: 'none' }} onClick={() => setScope('all')}>ทั้งหมด</button>
-        <button className="chip" style={{ ...chip(scope === 'never'), flex: 'none' }} onClick={() => setScope('never')}>ยังไม่เคยนับ ({nf(active.length - countedEver)})</button>
+        <button className="chip" aria-pressed={scope === 'all'} style={{ ...chip(scope === 'all'), flex: 'none' }} onClick={() => setScope('all')}>ทั้งหมด</button>
+        <button className="chip" aria-pressed={scope === 'never'} style={{ ...chip(scope === 'never'), flex: 'none' }} onClick={() => setScope('never')}>ยังไม่เคยนับ ({nf(active.length - countedEver)})</button>
         {loc === 'floor' && (
-          <button className="chip" data-testid="zero-chip" style={{ ...chip(scope === 'zero'), flex: 'none', ...(zeroCount > 0 && scope !== 'zero' ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)' } : {}) }} onClick={() => setScope('zero')}>⚠ ยอด 0 ควรนับจริง ({nf(zeroCount)})</button>
+          <button className="chip" data-testid="zero-chip" aria-pressed={scope === 'zero'} style={{ ...chip(scope === 'zero'), flex: 'none', ...(zeroCount > 0 && scope !== 'zero' ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)' } : {}) }} onClick={() => setScope('zero')}>⚠ ยอด 0 ควรนับจริง ({nf(zeroCount)})</button>
         )}
-        <button className="chip" style={{ ...chip(scope === 'typed'), flex: 'none' }} onClick={() => setScope('typed')}>ที่กรอกไว้ ({nf(typedIds.length)})</button>
+        <button className="chip" aria-pressed={scope === 'typed'} style={{ ...chip(scope === 'typed'), flex: 'none' }} onClick={() => setScope('typed')}>ที่กรอกไว้ ({nf(typedIds.length)})</button>
       </div>
       <CategoryPicker value={catTab} onChange={setCatTab} counts={catCounts} total={Object.values(catCounts).reduce((a, b) => a + b, 0)} />
 
-      {typedIds.length > 0 && (
-        <button
-          onClick={commitAll}
-          disabled={!!state.busy[allBusyKey]}
-          className="btn-primary"
-          style={{ width: '100%', padding: '12px 14px', borderRadius: 11, fontSize: 13.5, fontWeight: 700, minHeight: 48, marginBottom: 12, opacity: state.busy[allBusyKey] ? 0.7 : 1 }}
-        >
-          {state.busy[allBusyKey]
-            ? 'กำลังบันทึก…'
-            : `บันทึกยอดนับ${locLabel} ที่กรอกไว้ทั้งหมด (${nf(typedIds.length)} รายการ` + (typedDiffCount > 0 ? ` · มีส่วนต่าง ${nf(typedDiffCount)})` : ' · ตรงกับระบบทุกรายการ)')}
-        </button>
-      )}
-
-      <div className="card stagger" style={{ overflow: 'hidden' }}>
+      <div key={'list-' + loc} className="card stagger count-list" style={{ overflow: 'hidden', marginTop: 10 }}>
         {meds.map((m) => {
           const typed = countInputs[m.id] ?? '';
           const parsed = parseInt(typed, 10);
@@ -306,7 +330,7 @@ export default function CountScreen() {
             setInput(m.id, total);
           };
           return (
-            <div key={m.id} {...rowToCard(m.id)} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', background: has ? 'var(--green-tint)' : undefined, cursor: 'pointer' }}>
+            <div key={m.id} {...rowToCard(m.id)} className="row-interactive count-row" data-typed={has} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   {/* Bug fix (real-device report, mobile overlap): no flexWrap here — a long
@@ -317,7 +341,7 @@ export default function CountScreen() {
                   <MedNameBar name={m.name} code={m.code} style={{ alignItems: 'center' }}>
                     {/* Shown regardless of sort — useful context any time, essential while
                         walking shelf order (sort === 'bin') to confirm you're at the right spot. */}
-                    {binOf(m) && <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-tint)', borderRadius: 6, padding: '1px 6px' }}>{binOf(m)}</span>}
+                    {binOf(m) && <span className="count-bin">{binOf(m)}</span>}
                   </MedNameBar>
                   <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
                     ระบบคำนวณ {nf(sysQty)} {m.unit}{boxCapable && <> (กล่องละ {nf(m.packSize as number)} {m.unit})</>} · <span style={stale ? { color: 'var(--amber-ink)', fontWeight: 700 } : undefined}>นับล่าสุด {daysSince === null ? 'ยังไม่เคยนับ' : daysSince <= 0 ? 'วันนี้' : daysSince + ' วันก่อน'}</span>
@@ -367,7 +391,12 @@ export default function CountScreen() {
                             inputMode="numeric"
                             aria-label={'จำนวนกล่องที่นับได้ ' + m.name}
                             placeholder="0"
-                            style={{ width: 52, border: '1px solid var(--border)', borderRadius: 9, padding: '9px 4px', fontSize: 16, fontWeight: 600, textAlign: 'center', minHeight: 42 }}
+                            className="count-input"
+                            data-count-field
+                            enterKeyHint="next"
+                            onKeyDown={focusNext}
+                            onFocus={(e) => e.currentTarget.select()}
+                            style={{ width: 54 }}
                           />
                           <span className="muted" style={{ fontSize: 11 }}>กล่อง</span>
                         </label>
@@ -378,7 +407,12 @@ export default function CountScreen() {
                             inputMode="numeric"
                             aria-label={'จำนวนที่เหลือนอกกล่องที่นับได้ ' + m.name}
                             placeholder="0"
-                            style={{ width: 52, border: '1px solid var(--border)', borderRadius: 9, padding: '9px 4px', fontSize: 16, fontWeight: 600, textAlign: 'center', minHeight: 42 }}
+                            className="count-input"
+                            data-count-field
+                            enterKeyHint="next"
+                            onKeyDown={focusNext}
+                            onFocus={(e) => e.currentTarget.select()}
+                            style={{ width: 54 }}
                           />
                           <span className="muted" style={{ fontSize: 11, maxWidth: 56, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.unit}</span>
                         </label>
@@ -395,13 +429,19 @@ export default function CountScreen() {
                       // Bug fix (mobile fit): under 16px, iOS Safari zooms the whole page in the
                       // moment this field is focused — a real problem on a screen meant for
                       // walking the shelf and typing a count into row after row quickly.
-                      style={{ width: 78, flex: 'none', border: '1px solid var(--border)', borderRadius: 9, padding: '9px 6px', fontSize: 16, fontWeight: 600, textAlign: 'center', minHeight: 42 }}
+                      className="count-input"
+                      data-count-field
+                      enterKeyHint="next"
+                      onKeyDown={focusNext}
+                      onFocus={(e) => e.currentTarget.select()}
+                      style={{ width: 80, flex: 'none', padding: '9px 6px' }}
                     />
                   )}
                   <button
                     disabled={!has || !!state.busy[oneBusyKey(m.id)]}
                     onClick={() => commitOne(m.id)}
-                    style={{ flex: 'none', border: 0, background: has ? 'var(--green)' : 'var(--border-strong)', color: has ? 'var(--ink-soft)' : 'var(--ink)', padding: '9px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 42, opacity: state.busy[oneBusyKey(m.id)] ? 0.7 : 1 }}
+                    className="count-save"
+                    style={{ opacity: state.busy[oneBusyKey(m.id)] ? 0.7 : 1 }}
                   >
                     {state.busy[oneBusyKey(m.id)] ? '…' : 'บันทึก'}
                   </button>
@@ -415,6 +455,19 @@ export default function CountScreen() {
         {meds.length === 0 && <EmptyState icon="🔢" title="ไม่พบยาตามเงื่อนไขนี้" sub="ลองเปลี่ยนคำค้นหา หมวดกลุ่มยา หรือตัวกรองด้านบน" />}
       </div>
       {meds.length >= 150 && <div className="muted" style={{ fontSize: 11.5, textAlign: 'center', marginTop: 10 }}>แสดง 150 รายการแรกตามลำดับที่เลือก — ค้นหาหรือกรองเพิ่มเพื่อดูรายการอื่น</div>}
+      {/* Batch save floats at the bottom in the place's colour while rows are typed — reachable from anywhere in a long list. */}
+      {typedIds.length > 0 && (
+        <button
+          onClick={commitAll}
+          disabled={!!state.busy[allBusyKey]}
+          className="count-bar"
+          data-testid="count-bar"
+        >
+          {state.busy[allBusyKey]
+            ? 'กำลังบันทึก…'
+            : `บันทึกยอดนับ${locLabel} ที่กรอกไว้ทั้งหมด (${nf(typedIds.length)} รายการ` + (typedDiffCount > 0 ? ` · มีส่วนต่าง ${nf(typedDiffCount)})` : ' · ตรงกับระบบทุกรายการ)')}
+        </button>
+      )}
       <RecentCounts />
     </div>
   );
