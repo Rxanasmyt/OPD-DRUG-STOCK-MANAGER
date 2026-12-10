@@ -2332,6 +2332,9 @@ export interface EmergencyAssessment {
   /** ISO date the next delivery is expected */
   arrivalIso: string;
   basis: 'ordered' | 'next-round' | 'no-usage';
+  /** Emergency requisitions only: how much to ask for so the stock lasts until the REGULAR delivery after the one it bridges to, at today's
+   * rate (never less than topping the substock up to par). 0 when not an emergency or without usage statistics. */
+  emergencyQty: number;
 }
 export function assessEmergency(m: Med, curSub: number, opts: { now: number; request?: WhRequestLine | undefined; leadDays?: number }): EmergencyAssessment {
   const lead = opts.leadDays ?? WH_LEAD_DAYS;
@@ -2354,11 +2357,27 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
   const arrivalIso = isoDate(arrivalMs);
   if (!(m.used30 > 0)) {
     // no usage statistics → no forecast: keep the old Min rule so a drug that is really empty is still flagged
-    return { emergency: isBelowSubMin(m, curSub) && !ordered, daysLeft: null, horizonDays, arrivalIso, basis: 'no-usage' };
+    const em = isBelowSubMin(m, curSub) && !ordered;
+    return { emergency: em, daysLeft: null, horizonDays, arrivalIso, basis: 'no-usage', emergencyQty: em ? Math.max(0, m.parSub - subSupplyOf(m, curSub)) : 0 };
   }
-  if (!usesSubstock(m) || isOnStockHold(m)) return { emergency: false, daysLeft: null, horizonDays, arrivalIso, basis };
+  if (!usesSubstock(m) || isOnStockHold(m)) return { emergency: false, daysLeft: null, horizonDays, arrivalIso, basis, emergencyQty: 0 };
   const dailyCalendar = parSuggestionDailyRate(m) * (WEEKDAYS_PER_30_DAYS / 30);
   const onHand = curSub + m.floor;
   const daysLeft = Math.floor(onHand / dailyCalendar);
-  return { emergency: onHand < dailyCalendar * horizonDays * EMERGENCY_SAFETY, daysLeft, horizonDays, arrivalIso, basis };
+  const emergency = onHand < dailyCalendar * horizonDays * EMERGENCY_SAFETY;
+  // Real-world request: "ลดการเบิกฉุกเฉิน" — asking only for "up to par" repeated the emergency for a drug whose use had jumped (par still sized on
+  // the old rate): the next regular order, again sized on that par, fell short too. Ask for enough to reach the regular delivery AFTER the one
+  // this emergency bridges to, at today's rate. Full-chain replay on the real history (see EMERGENCY_SAFETY): emergency requisitions 39 → 21
+  // (15 business days) and 48 → 33 (20), same days without stock for patients, substock +2 %.
+  let emergencyQty = 0;
+  if (emergency) {
+    const orderIso = ordered ? todayIso : round.isDueToday ? todayIso : round.next.iso;
+    const followIso = requisitionRoundFor(orderIso).next.iso;
+    const followArrival = dayStart(followIso) + lead * DAY;
+    const outstanding = ordered && opts.request ? Math.max(0, opts.request.qty - opts.request.received) : 0;
+    const cover = Math.ceil(dailyCalendar * Math.ceil((followArrival - opts.now) / DAY)) - onHand - outstanding;
+    const raw = Math.max(0, cover, m.parSub - subSupplyOf(m, curSub));
+    emergencyQty = m.packSize && m.packSize > 1 && raw > 0 ? Math.ceil(raw / m.packSize) * m.packSize : Math.ceil(raw);
+  }
+  return { emergency, daysLeft, horizonDays, arrivalIso, basis, emergencyQty };
 }
