@@ -1,9 +1,9 @@
 // scripts/notify-low-stock.mjs keeps its own copy of the requisition round dates and the emergency horizon (it runs outside the Vite build) — keep them identical to utils/requisitionRounds.ts / assessEmergency().
 import { it, expect } from 'vitest';
 import { requisitionDueDates } from './utils/requisitionRounds';
-import { assessEmergency } from './store/selectors';
+import { assessEmergency, EMERGENCY_SAFETY } from './store/selectors';
 // @ts-expect-error untyped script
-import { requisitionDueIsos, daysToNextRegularDelivery } from '../scripts/notify-low-stock.mjs';
+import { requisitionDueIsos, daysToNextRegularDelivery, EMERGENCY_SAFETY as SCRIPT_SAFETY } from '../scripts/notify-low-stock.mjs';
 it('round dates (2026–2030) and the emergency horizon (every 5 h over 2 years) match the app', () => {
   const bad: string[] = [];
   for (let y = 2026; y <= 2030; y++) for (let m = 1; m <= 12; m++) {
@@ -16,4 +16,5 @@ it('round dates (2026–2030) and the emergency horizon (every 5 h over 2 years)
     if (a !== b) { bad.push(new Date(t).toISOString() + ' app ' + a + ' script ' + b); if (bad.length > 5) break; }
   }
   expect(bad).toEqual([]);
+  expect(SCRIPT_SAFETY).toBe(EMERGENCY_SAFETY);
 });

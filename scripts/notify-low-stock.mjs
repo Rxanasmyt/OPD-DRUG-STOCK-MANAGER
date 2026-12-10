@@ -128,7 +128,7 @@ function needsZeroFloorCheck(m, now) {
 // whose TOTAL on-hand (shelf + substock) will run out before the next regular delivery cannot wait for the normal round.
 // `horizonDays` = days until the next regular delivery lands — by default worked out from the requisition schedule (1st working day of week 1/3 +
 // the measured warehouse lead time, see daysToNextRegularDelivery); REQ_HORIZON_DAYS or NEXT_DELIVERY_DATE still override it. A drug is flagged when
-// its stock on hand lasts less than 1.3 × that (EMERGENCY_SAFETY) — or 1.3 × the days until ITS own already-ordered delivery.
+// its stock on hand lasts less than that (EMERGENCY_SAFETY 1.0) — or less than the days until ITS own already-ordered delivery.
 // Daily use is the calendar-day average of the same blended monthly figure the app's par suggestion uses.
 function monthlyUse(m) {
   const cur = m.used30 || 0; const prev = m.usedPrev30 || 0;
@@ -160,8 +160,8 @@ export function daysToNextRegularDelivery(now, leadDays = 7) {
   const arrival = Date.parse(orderIso + 'T00:00:00+07:00') + leadDays * DAYMS;
   return Math.max(1, Math.ceil((arrival - now) / DAYMS));
 }
-// Same as selectors.ts EMERGENCY_SAFETY / assessEmergency(): emergency = stock on hand will not last 1.3 × the days until the next delivery lands.
-export const EMERGENCY_SAFETY = 1.3;
+// Same as selectors.ts EMERGENCY_SAFETY / assessEmergency(): emergency = stock on hand will not last the days until the next delivery lands.
+export const EMERGENCY_SAFETY = 1.0;
 
 /** Urgency ladder for the emergency list, by whole days of cover left. */
 export function urgencyLevel(coverDays) {

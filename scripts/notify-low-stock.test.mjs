@@ -244,12 +244,12 @@ describe('notify-low-stock — emergency requisition (runs out before next deliv
 describe('notify-low-stock — emergency urgency levels', () => {
   const NOW = Date.parse('2026-11-25T03:00:00Z');
   const mk = (id, name, onHand) => ({ id, name, active: true, unit: 'เม็ด', parFloor: 10, parSub: 0, noSubstock: true, used30: 300, usedPrev30: 0, floor: onHand }); // 10/day
-  it('ladders by days of cover: ≤1 วิกฤต, 2–3 เร่งด่วนมาก, 4–7 เร่งด่วน; >7 days is not flagged', () => {
-    const r = buildReport({ meds: [mk('a', 'D0', 5), mk('b', 'D2', 25), mk('c', 'D5', 55), mk('d', 'D7', 70), mk('e', 'D9', 95)], lots: [], now: NOW });
+  it('ladders by days of cover: ≤1 วิกฤต, 2–3 เร่งด่วนมาก, then เร่งด่วน until the delivery; lasting until it lands is not flagged', () => {
+    const r = buildReport({ meds: [mk('a', 'D0', 5), mk('b', 'D2', 25), mk('c', 'D5', 55), mk('d', 'D6', 65), mk('f', 'D7', 70), mk('e', 'D9', 95)], lots: [], now: NOW });
     expect(r.horizonDays).toBe(7);
     expect(r.emergency.map((e) => [e.name, e.level.label])).toEqual([
-      ['D0', 'วิกฤต'], ['D2', 'เร่งด่วนมาก'], ['D5', 'เร่งด่วน'], ['D7', 'เร่งด่วน'],
-    ]);
+      ['D0', 'วิกฤต'], ['D2', 'เร่งด่วนมาก'], ['D5', 'เร่งด่วน'], ['D6', 'เร่งด่วน'],
+    ]); // D7 lasts exactly the 7 days until the delivery (EMERGENCY_SAFETY 1.0)
   });
   it('level labels appear in the text and the flex summary', () => {
     const r = buildReport({ meds: [mk('a', 'D0', 5), mk('b', 'D2', 25)], lots: [], now: NOW });
