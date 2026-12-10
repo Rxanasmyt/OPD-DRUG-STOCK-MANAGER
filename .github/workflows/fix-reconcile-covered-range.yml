@@ -1,0 +1,42 @@
+name: Fix Reconcile Covered Range
+
+# One-off repair of a HOSxP reconcile batch saved under the wrong covered dates (scripts/fix-reconcile-covered-range.mjs).
+# Dry run unless "apply" is ticked. Only coveredFrom/coveredTo change; stock quantities are never touched.
+on:
+  workflow_dispatch:
+    inputs:
+      bad_from: { description: 'Wrong coveredFrom saved (e.g. 2012-07-04)', required: true, type: string }
+      bad_to: { description: 'Wrong coveredTo saved', required: true, type: string }
+      new_from: { description: 'Correct coveredFrom', required: true, type: string }
+      new_to: { description: 'Correct coveredTo', required: true, type: string }
+      batch_date: { description: 'Bangkok date the batch was saved (YYYY-MM-DD)', required: true, type: string }
+      expect_count: { description: 'Number of rows expected (refuses on mismatch)', required: false, type: string }
+      apply: { description: 'Tick to write (otherwise dry run)', required: false, type: boolean, default: false }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fix-reconcile-covered-range
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/fix-reconcile-covered-range.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
+          BAD_FROM: ${{ inputs.bad_from }}
+          BAD_TO: ${{ inputs.bad_to }}
+          NEW_FROM: ${{ inputs.new_from }}
+          NEW_TO: ${{ inputs.new_to }}
+          BATCH_DATE: ${{ inputs.batch_date }}
+          EXPECT_COUNT: ${{ inputs.expect_count }}
+          APPLY: ${{ inputs.apply }}

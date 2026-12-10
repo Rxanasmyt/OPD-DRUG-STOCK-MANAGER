@@ -36,6 +36,7 @@ const TYPE_LABEL: Record<string, string> = {
   stock_hold_started: 'ทำเครื่องหมายยาขาดชั่วคราว', stock_hold_ended: 'ยกเลิกยาขาดชั่วคราว',
   stock_drift_detected: 'ตรวจพบความเพี้ยนของยอดคงคลัง (ตรวจสอบอัตโนมัติ)',
   med_data_repair: 'ซ่อมแซมข้อมูลวันที่นับสต็อกที่เสีย',
+  reconcile_range_fixed: 'แก้ช่วงวันที่ของรอบตัดยอด HOSxP (สคริปต์ดูแลระบบ)',
 };
 // commitCount (floor) and commitSubCount (substock) both log type:'count' — TYPE_LABEL alone
 // can't tell them apart (one key, one label), so this reads the row's loc too, the same
