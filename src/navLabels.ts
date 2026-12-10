@@ -14,7 +14,8 @@ export const TAB = {
 } as const;
 
 export const MENU = {
-  adjust: 'คืนยา / ยาเสีย / ยาหมดอายุ',
+  returns: 'คืนยา',
+  adjust: 'ยาเสีย / ยาหมดอายุ',
   count: 'นับสต็อกหน้างาน และ substock',
   meds: 'จัดการรายการยา',
   par: 'par อัตโนมัติ & เกณฑ์แจ้งเตือน',
@@ -26,7 +27,7 @@ export const MENU = {
 
 /** screen → id of the UserManual section that documents it (null: transient screen, no manual entry needed). */
 export const SCREEN_MANUAL: Record<Screen, string | null> = {
-  login: 'start', home: 'map', transfer: 'transfer', tconfirm: 'transfer', done: null, receive: 'receive', adjust: 'adjust',
+  login: 'start', home: 'map', transfer: 'transfer', tconfirm: 'transfer', done: null, receive: 'receive', adjust: 'adjust', returns: 'adjust',
   report: 'cards', labels: 'cards', settings: 'settings', more: 'map', count: 'count', reconcile: 'hosxp', admin: 'admin',
   meds: 'admin', substockcard: 'cards',
 };

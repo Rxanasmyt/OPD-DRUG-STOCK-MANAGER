@@ -11,7 +11,7 @@ import { SkeletonList } from '../../components/Skeleton';
 import { chip, ExecStat } from './shared';
 import { takeDashDeepLink } from '../../utils/deepLink';
 import {
-  defaultPeriod, fetchSpan, insightsOf, labelOf, listPeriods, monthShortTh, monthsOf, pctChange, periodKey, previousPeriod, rangeOf, shortLabelOf, summarize, yearAgoPeriod,
+  defaultPeriod, fetchSpan, insightsOf, returnPatterns, labelOf, listPeriods, monthShortTh, monthsOf, pctChange, periodKey, previousPeriod, rangeOf, shortLabelOf, summarize, yearAgoPeriod,
   type Period, type PeriodKind, type PeriodSummary,
 } from '../../utils/returnsDashboard';
 
@@ -68,7 +68,7 @@ function BarRow({ label, value, share, color, sub }: { label: string; value: str
   );
 }
 
-export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, toast, nowMs = Date.now() }: { fetchRecords: (from: string, to: string) => Promise<DrugReturnRecord[]>; fetchDispensed?: ((months: string[]) => Promise<DispensedMonth[]>) | undefined; toast: (t: string) => void; nowMs?: number }) {
+export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses, toast, nowMs = Date.now() }: { fetchRecords: (from: string, to: string) => Promise<DrugReturnRecord[]>; fetchDispensed?: ((months: string[]) => Promise<DispensedMonth[]>) | undefined; /** baht written off as ยาเสีย / ยาหมดอายุ in [from, to] (ISO dates) */ fetchLosses?: ((from: string, to: string) => Promise<{ damaged: number; expired: number }>) | undefined; toast: (t: string) => void; nowMs?: number }) {
   const nowYm = isoDate(nowMs).slice(0, 7);
   const [period, setPeriod] = useState<Period>(() => {
     const dl = takeDashDeepLink();
@@ -117,6 +117,15 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, toast, nowMs
   const rates = useMemo(() => (records && dispensed ? computeReturnRates(records, dispensed, monthsOf(period)) : null), [records, dispensed, period]);
   const prevRates = useMemo(() => (records && dispensed ? computeReturnRates(records, dispensed, monthsOf(prevP)) : null), [records, dispensed, prevP]);
   const insights = useMemo(() => (cur ? insightsOf(cur, prev, yoy, period) : []), [cur, prev, yoy, period]);
+  const patterns = useMemo(() => (records ? returnPatterns(records, period) : null), [records, period]);
+  const [losses, setLosses] = useState<{ damaged: number; expired: number } | null>(null);
+  useEffect(() => {
+    if (!fetchLosses) { setLosses(null); return; }
+    let alive = true; setLosses(null);
+    const r = rangeOf(period);
+    fetchLosses(r.from, r.to).then((x) => { if (alive) setLosses(x); }).catch(() => { if (alive) setLosses(null); });
+    return () => { alive = false; };
+  }, [fetchLosses, period]);
 
   const range = rangeOf(period);
   const today = isoDate(nowMs);
@@ -157,6 +166,32 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, toast, nowMs
             <ExecStat label="ชนิดยาที่ถูกคืน" value={nf(cur.drugs)} note="ไม่นับรายการที่ยกเลิก" />
             <ExecStat label="จำนวนยารวม (คละหน่วย)" value={nf(cur.qty)} note="ดูเป็นภาพรวมเท่านั้น" />
           </div>
+
+          {losses && (
+            <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-saved-lost">
+              <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>นำกลับมาใช้ได้ เทียบกับ สูญเสีย</div>
+              <div className="grid-2" style={{ gap: 8 }}>
+                <div className="dash-sl dash-sl--saved"><small>↩️ ยาคืนที่นำกลับเข้าชั้น</small><b>{nf(cur.value)}</b><small>บาท — ไม่ต้องเบิกใหม่</small></div>
+                <div className="dash-sl dash-sl--lost"><small>🗑 ยาเสีย + ยาหมดอายุ</small><b>{nf(Math.round(losses.damaged + losses.expired))}</b><small>บาท (เสีย {nf(Math.round(losses.damaged))} · หมดอายุ {nf(Math.round(losses.expired))})</small></div>
+              </div>
+              <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>มูลค่าคิดจากราคาปัจจุบันในรายการยา · ยาคืนทุกรายการถูกบันทึกกลับเข้าชั้นจ่ายยา</div>
+            </div>
+          )}
+
+          {patterns && (patterns.oftenReturned.length > 0 || patterns.repeatPatients.length > 0) && (
+            <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-patterns">
+              <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 6 }}>รูปแบบที่ควรดู</div>
+              {patterns.oftenReturned.length > 0 && <>
+                <div className="muted" style={{ fontSize: 12, margin: '4px 0' }}>💊 ยาที่ถูกคืนจากผู้ป่วยหลายคน (≥ 5 คน) — อาจสั่ง/จ่ายเกินความจำเป็น</div>
+                <ul className="dash-pat-list">{patterns.oftenReturned.map((x) => <li key={x.medId}><b>{x.name}</b> · {nf(x.patients)} ผู้ป่วย · {nf(x.times)} ครั้ง · {nf(x.value)} บาท</li>)}</ul>
+              </>}
+              {patterns.repeatPatients.length > 0 && <>
+                {/* no HN on this executive page (patient identifiers stay on the คืนยา screen, where the per-HN history is shown to the pharmacist) */}
+                <div className="muted" style={{ fontSize: 12, margin: '8px 0 4px' }}>👤 ผู้ป่วย {nf(patterns.repeatPatients.length)} รายมาคืนยาซ้ำ (≥ 3 วัน) — ดูประวัติราย HN ได้ที่หน้าคืนยา</div>
+                <ul className="dash-pat-list">{patterns.repeatPatients.map((x, i) => <li key={i}>ผู้ป่วยรายที่ {i + 1} · {nf(x.visits)} วัน · {nf(x.items)} รายการ · {nf(x.value)} บาท · คืนบ่อยสุด: {x.topMed}</li>)}</ul>
+              </>}
+            </div>
+          )}
 
           <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-compare">
             <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>เปรียบเทียบ</div>

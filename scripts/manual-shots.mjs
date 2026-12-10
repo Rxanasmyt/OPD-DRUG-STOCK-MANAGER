@@ -154,7 +154,8 @@ const probe = async (label) => console.log('PROBE', label, JSON.stringify(await 
 if (process.env.PROBE) {
   await nav('เติมหน้างาน'); await probe('transfer');
   await nav('รับเข้า'); await probe('receive');
-  await more('คืนยา / ยาเสีย'); await probe('adjust');
+  await nav('เพิ่มเติม'); await page.click('[data-testid="more-returns"]'); await page.waitForTimeout(800); await probe('returns');
+  await more('ยาเสีย / ยาหมดอายุ'); await probe('adjust');
   await more('นับสต็อกหน้างาน และ substock'); await probe('count');
 }
 // --- เติมหน้างาน: เลือกยา → ตรวจสอบ → เสร็จสิ้น
@@ -190,8 +191,7 @@ await page.locator('button:has-text("รับเข้า substock")').last().c
 await page.waitForTimeout(1200); await shot('08f-receive-done');
 await probe('receive-done');
 // --- ปรับยอด/คืนยา
-await more('คืนยา / ยาเสีย');
-await page.locator('main button:has-text("คืนยา")').first().click(); await page.waitForTimeout(800);
+await nav('เพิ่มเติม'); await page.click('[data-testid="more-returns"]'); await page.waitForTimeout(800);
 await page.fill('input[placeholder="เช่น 1234567"]', '6611111');
 await page.waitForTimeout(400); await shot('11b-adjust-return');
 await page.fill('input[placeholder="ค้นหาชื่อยา"]', 'PARACETAMOL'); await page.waitForTimeout(500);
@@ -214,7 +214,7 @@ await page.evaluate(() => document.querySelector('[data-testid=today-returns]')?
 await shot('11e-return-today');
 // --- เพิ่มเติม และหน้าย่อย
 await nav('เพิ่มเติม'); await shot('10-more');
-for (const [id, label] of [['11-adjust', 'คืนยา / ยาเสีย'], ['12-count', 'นับสต็อกหน้างาน และ substock'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
+for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมดอายุ'], ['12-count', 'นับสต็อกหน้างาน และ substock'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
   await more(label); await shot(id);
 }
 // --- บัตรคุมยาแบบบัตรกระดาษ: ยาตัวอย่างที่มีประวัติรับ-จ่าย (ใส่ประวัติสมมติชั่วคราว แล้วคืนค่าเดิม)

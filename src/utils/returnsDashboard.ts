@@ -151,3 +151,32 @@ export function insightsOf(cur: PeriodSummary, prev: PeriodSummary | null, yoy: 
   }
   return out;
 }
+
+// ---- Patterns worth a look (real request: "แจ้งเตือนรูปแบบผิดปกติ") — pure, from the period's live return records ----
+export interface ReturnPatterns {
+  /** drugs returned by many different patients (≥ minPatients) — possibly prescribed/dispensed more than needed */
+  oftenReturned: { medId: string; name: string; unit: string; patients: number; times: number; value: number }[];
+  /** patients (HN) who came back to return drugs on ≥ minVisits different days */
+  repeatPatients: { hn: string; visits: number; items: number; value: number; topMed: string }[];
+}
+export function returnPatterns(records: DrugReturnRecord[], p: Period, opts: { minPatients?: number; minVisits?: number } = {}): ReturnPatterns {
+  const minPatients = opts.minPatients ?? 5, minVisits = opts.minVisits ?? 3;
+  const set = new Set(monthsOf(p));
+  const live = liveReturnRecords(records.filter((r) => set.has((r.date || '').slice(0, 7))));
+  const meds = new Map<string, { name: string; unit: string; hns: Set<string>; times: number; value: number }>();
+  const hns = new Map<string, { days: Set<string>; items: number; value: number; med: Map<string, number> }>();
+  for (const r of live) {
+    const m = meds.get(r.medId) ?? { name: r.medName, unit: r.unit, hns: new Set<string>(), times: 0, value: 0 };
+    m.hns.add(r.hn); m.times++; m.value += r.value; meds.set(r.medId, m);
+    const h = hns.get(r.hn) ?? { days: new Set<string>(), items: 0, value: 0, med: new Map<string, number>() };
+    h.days.add(r.date); h.items++; h.value += r.value; h.med.set(r.medName, (h.med.get(r.medName) ?? 0) + 1); hns.set(r.hn, h);
+  }
+  return {
+    oftenReturned: [...meds.entries()].filter(([, m]) => m.hns.size >= minPatients)
+      .map(([medId, m]) => ({ medId, name: m.name, unit: m.unit, patients: m.hns.size, times: m.times, value: Math.round(m.value) }))
+      .sort((a, b) => b.patients - a.patients || b.value - a.value).slice(0, 10),
+    repeatPatients: [...hns.entries()].filter(([, h]) => h.days.size >= minVisits)
+      .map(([hn, h]) => ({ hn, visits: h.days.size, items: h.items, value: Math.round(h.value), topMed: [...h.med.entries()].sort((a, b) => b[1] - a[1])[0]![0] }))
+      .sort((a, b) => b.visits - a.visits || b.value - a.value).slice(0, 10),
+  };
+}

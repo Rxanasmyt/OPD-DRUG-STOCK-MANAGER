@@ -625,7 +625,7 @@ export interface PendingReceive {
 }
 
 export type Screen =
-  | 'login' | 'home' | 'transfer' | 'tconfirm' | 'done' | 'receive' | 'adjust'
+  | 'login' | 'home' | 'transfer' | 'tconfirm' | 'done' | 'receive' | 'adjust' | 'returns'
   | 'report' | 'labels' | 'settings' | 'more' | 'count' | 'reconcile' | 'admin' | 'meds' | 'substockcard';
 
 export type AdjType = 'adjust' | 'return' | 'damaged' | 'expired';

@@ -40,7 +40,7 @@ describe('UserManual', () => {
     const opened: string[] = [];
     render(<LoginFlow onOpen={(s) => opened.push(s)} />);
     screen.getByTestId('flow-return').click();
-    expect(opened).toEqual(['adjust']);
+    expect(opened).toEqual(['returns']); // คืนยา has its own screen
   });
 });
 

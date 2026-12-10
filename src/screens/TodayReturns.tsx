@@ -12,7 +12,7 @@ export default function TodayReturns() {
   const [open, setOpen] = useState(false);
   useEffect(() => { void refreshTodayReturns(); }, [refreshTodayReturns]);
 
-  const { groups, totalValue, count } = useMemo(() => {
+  const { groups, totalValue, count, patients } = useMemo(() => {
     const cancelled = reversedIds(state.todayReturns);
     const originals = state.todayReturns.filter((r) => !isReversalReason(r.reason));
     const byHn = new Map<string, typeof originals>();
@@ -22,6 +22,7 @@ export default function TodayReturns() {
       groups: Array.from(byHn.entries()).map(([hn, rows]) => ({ hn, rows, cancelled })),
       totalValue: live.reduce((s, r) => s + r.value, 0),
       count: live.length,
+      patients: new Set(live.map((r) => r.hn)).size,
     };
   }, [state.todayReturns]);
 
@@ -31,7 +32,8 @@ export default function TodayReturns() {
     <section className="rt-today card" data-testid="today-returns">
       <button type="button" className="rt-today-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span aria-hidden="true">🧾</span>
-        <span className="rt-today-title"><b>รายการคืนวันนี้</b><small>{nf(count)} รายการ · {nf(Math.round(totalValue))} บาท — ลงผิดกด “ยกเลิก” ได้ที่นี่</small></span>
+        <span className="rt-today-title"><b>รายการคืนวันนี้</b><small>{nf(count)} รายการ · {nf(patients)} ผู้ป่วย — ลงผิดกด “ยกเลิก” ได้ที่นี่</small></span>
+        <span className="rt-today-value" data-testid="today-returns-value"><b>{nf(Math.round(totalValue))}</b><small>บาท</small></span>
         <span className="rt-chev" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
       {open && (

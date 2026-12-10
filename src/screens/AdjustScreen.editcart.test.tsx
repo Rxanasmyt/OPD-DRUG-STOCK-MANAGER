@@ -100,7 +100,9 @@ describe('คืนยา — เหตุผลที่ใช้บ่อย�
     await user.type(await screen.findByPlaceholderText('ค้นหาชื่อยา'), MED2.name);
     await user.click(await screen.findByText(MED2.name));
     const quick = await screen.findByTestId('quick-reasons');
-    await user.click(within(quick).getByRole('button', { name: 'ใช้บ่อย: Non-compliance' }));
-    expect(within(quick).getByRole('button', { name: 'ใช้บ่อย: Non-compliance' })).toHaveAttribute('data-active', '1');
+    await user.click(within(quick).getByRole('button', { name: 'Non-compliance' }));
+    expect(within(quick).getByRole('button', { name: 'Non-compliance' })).toHaveAttribute('data-active', '1');
+    // shown once: the full list no longer repeats a reason that is already in the quick row
+    expect(screen.getAllByRole('button', { name: 'Non-compliance' })).toHaveLength(1);
   });
 });

@@ -119,3 +119,9 @@ export async function fetchLatestReconcileRow(): Promise<{ coveredTo: string; ts
   const pick = same.find((x) => (x.reason ?? '').startsWith('ย้อนการตัดยอด')) ?? newest;
   return { coveredTo: newest.coveredTo, ts: pick.ts ?? 0, reason: pick.reason ?? '' };
 }
+
+/** Every ยาเสีย / ยาหมดอายุ write-off ever logged — a single-field `in` query (no composite index); small by nature. The returns dashboard's
+ * "นำกลับมาใช้ได้ เทียบกับ สูญเสีย" card filters the period client-side. */
+export function fetchLossTxs() {
+  return getDocs(query(txsCollection(), where('type', 'in', ['damaged', 'expired'])));
+}

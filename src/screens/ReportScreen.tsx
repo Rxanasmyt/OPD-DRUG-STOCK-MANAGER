@@ -2,6 +2,7 @@ import { useApp } from '../store/AppContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { subQty, daysUntil, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, topUsageByMed, usageByCategory, usageByMonth, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes, discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed } from '../store/selectors';
 import { nf, isoDate, fiscalYearStartIso, DAY } from '../utils/format';
+import { fetchLossTxs } from '../store/repositories/txsRepo';
 import { takeReturnsDeepLink } from '../utils/deepLink';
 import { monthRange, type ReturnsView } from '../utils/returnsSummary';
 import type { DailyMetrics, UsageHistoryRecord, ParAdjustmentRecord, DrugReturnRecord, Tx, MedId } from '../types';
@@ -26,6 +27,20 @@ export default function ReportScreen() {
     state, setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary, goSubstockCardFor, fetchExecTxsThisMonth,
     fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, fetchStockAsOf, exportStockAsOfCsv, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, userName, toast,
   } = useApp();
+  // ยาเสีย + ยาหมดอายุ in baht for the returns dashboard's "นำกลับมาใช้ได้ เทียบกับ สูญเสีย" card (current list price; reversals net out by sign)
+  const medsRef = useRef(state.meds); medsRef.current = state.meds;
+  const fetchLosses = useMemo(() => async (from: string, to: string) => {
+    const snap = await fetchLossTxs();
+    const price = new Map(medsRef.current.map((m) => [m.id as string, m.price || 0]));
+    let damaged = 0, expired = 0;
+    for (const d of snap.docs) {
+      const t = d.data() as Tx; const day = isoDate(t.ts);
+      if (day < from || day > to) continue;
+      const v = -(t.qty || 0) * (price.get(String(t.medId ?? '')) ?? 0);
+      if (t.type === 'damaged') damaged += v; else expired += v;
+    }
+    return { damaged: Math.max(0, damaged), expired: Math.max(0, expired) };
+  }, []);
   // Discrepancy log had no way to narrow it down — always the same fixed most-recent-30 slice
   // of state.txs, with no type filter and no way to find one specific drug's history, unlike
   // AdminScreen's audit log right next door which has both. Same underlying data (the live
@@ -562,7 +577,7 @@ export default function ReportScreen() {
           />
         )}
 
-        {state.reportTab === 'rdash' && <ReturnsDashboardTab fetchRecords={fetchDrugReturns} fetchDispensed={fetchDispensedMonths} toast={toast} />}
+        {state.reportTab === 'rdash' && <ReturnsDashboardTab fetchRecords={fetchDrugReturns} fetchDispensed={fetchDispensedMonths} fetchLosses={fetchLosses} toast={toast} />}
 
         {state.reportTab === 'returns' && (
           <ReturnsTab
