@@ -1468,3 +1468,29 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
   .emergency-badge { animation: none; }
   .health-seg { transition: none !important; }
 }
+
+/* ---- คืนยา as its own screen (real request: แยกจากยาเสีย/ยาหมดอายุ ต้องเด่น) ---- */
+.more-hero { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; border: 0; border-radius: 16px; padding: 16px 16px; margin-bottom: 16px; min-height: 76px;
+  background: var(--grad-brand); color: var(--ink-soft); box-shadow: 0 10px 24px -14px rgba(var(--green-rgb), .8); cursor: pointer; }
+.more-hero-ico { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 22px; background: rgba(255, 255, 255, .18); }
+.more-hero-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.more-hero-txt b { font-size: 17px; font-weight: 800; }
+.more-hero-txt small { font-size: 12px; opacity: .85; line-height: 1.35; }
+.more-hero-go { flex: none; font-size: 18px; font-weight: 800; }
+/* today's returns: the money is the headline */
+.rt-today-value { flex: none; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; margin-right: 4px; }
+.rt-today-value b { font-size: 19px; font-weight: 800; color: var(--green); font-variant-numeric: tabular-nums; }
+.rt-today-value small { font-size: 10.5px; color: var(--muted); }
+/* full reason list folds under the quick row */
+.rt-reasons-more { font-size: 12px; font-weight: 700; color: var(--muted); min-height: 36px; display: flex; align-items: center; cursor: pointer; }
+/* per-HN history */
+.hn-history { border: 1px solid var(--border-soft); background: var(--bg-subtle); border-radius: 10px; padding: 6px 10px; margin-bottom: 9px; font-size: 12px; }
+.hn-history summary { cursor: pointer; font-weight: 700; min-height: 32px; display: flex; align-items: center; flex-wrap: wrap; }
+.hn-history-flag { color: var(--amber-ink); }
+.hn-history ul { margin: 4px 0 2px; padding-left: 18px; line-height: 1.55; }
+.dash-sl { border-radius: 12px; padding: 10px 11px; display: flex; flex-direction: column; gap: 2px; }
+.dash-sl b { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.dash-sl small { font-size: 11px; color: var(--muted); line-height: 1.35; }
+.dash-sl--saved { background: var(--green-tint); } .dash-sl--saved b { color: var(--green); }
+.dash-sl--lost { background: var(--red-bg); } .dash-sl--lost b { color: var(--red); }
+.dash-pat-list { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }

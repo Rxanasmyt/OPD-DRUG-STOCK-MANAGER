@@ -54,7 +54,8 @@ const TITLES: Record<Screen, [string, string]> = {
   tconfirm: ['ตรวจสอบก่อนยืนยัน', 'FEFO'],
   done: ['สำเร็จ', 'บันทึกลง audit trail แล้ว'],
   receive: ['รับยาเข้า substock', 'ใบเบิกจากคลังยาใหญ่'],
-  adjust: ['คืนยา / ยาเสีย / ยาหมดอายุ', 'ทุกรายการต้องระบุเหตุผล'],
+  adjust: ['ยาเสีย / ยาหมดอายุ', 'ทุกรายการต้องระบุเหตุผล'],
+  returns: ['คืนยา', 'ผู้ป่วยคืน · ระบุ HN และเหตุผล'],
   report: ['รายงาน', 'สำหรับ PTC / CQI'],
   labels: ['ระบบฉลาก QR', 'ตัวยา · lot · ชั้นวาง'],
   settings: ['ตั้งค่า', 'par level และเกณฑ์แจ้งเตือน'],
@@ -69,9 +70,9 @@ const TITLES: Record<Screen, [string, string]> = {
 // Screens that already put .work-screen / .home-screen on their own root.
 const OWN_STYLE: Screen[] = ['home', 'transfer', 'reconcile'];
 // Few-card screens where frosted glass is cheap.
-const GLASS_SCREENS: Screen[] = ['more', 'adjust', 'settings', 'admin', 'labels', 'tconfirm', 'done'];
+const GLASS_SCREENS: Screen[] = ['more', 'adjust', 'returns', 'settings', 'admin', 'labels', 'tconfirm', 'done'];
 
-const CAN_BACK: Screen[] = ['tconfirm', 'adjust', 'report', 'labels', 'settings', 'count', 'reconcile', 'admin', 'meds', 'substockcard'];
+const CAN_BACK: Screen[] = ['tconfirm', 'adjust', 'returns', 'report', 'labels', 'settings', 'count', 'reconcile', 'admin', 'meds', 'substockcard'];
 // Bug fix (real-world request, screenshotted from a real device: "อยากให้ดูดีกว่านี้มากๆๆ") —
 // these five used to be plain Unicode geometric/arrow symbols (▤ ⇄ ⇩ ⬓ ≡), each from a
 // different Unicode symbol block with its own stroke weight/style — on an actual phone this
@@ -369,7 +370,8 @@ function Screens({ screen }: { screen: Screen }) {
     case 'tconfirm': return <TConfirmScreen />;
     case 'done': return <DoneScreen />;
     case 'receive': return <ReceiveScreen />;
-    case 'adjust': return <AdjustScreen />;
+    case 'adjust': return <AdjustScreen only="loss" />;
+    case 'returns': return <AdjustScreen only="return" />;
     case 'report': return <ReportScreen />;
     case 'labels': return <LabelsScreen />;
     case 'settings': return <SettingsScreen />;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { HnReturnHistory } from '../components/HnReturnHistory';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
 import { subQty, daysUntil, toneFor, subTone } from '../store/selectors';
@@ -51,7 +52,8 @@ const QTY_LABEL: Record<Exclude<AdjType, 'expired'>, string> = {
   damaged: 'จำนวนที่ตัดออก (จะลบออกจากยอด)',
 };
 
-export default function AdjustScreen() {
+/** `only`: "return" = the dedicated คืนยา screen (daily work, its own menu entry); "loss" = ยาเสีย / ยาหมดอายุ. Omitted = all three (tests). */
+export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}) {
   const {
     state, pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, scrapLot, scrapFloorLot, go,
     goSubstockCardFor,
@@ -59,6 +61,13 @@ export default function AdjustScreen() {
   // After a drug is added to the return list / committed, the cursor returns to this search box for the next drug (see useRefocusSearch).
   const adjSearchRef = useRef<HTMLDivElement>(null);
   useRefocusSearch(adjSearchRef, !!state.adjMed);
+  // each screen opens on its own kind of entry (the two used to share one screen and one type picker)
+  useEffect(() => {
+    if (only === 'return' && state.adjType !== 'return') pickAdjType('return');
+    if (only === 'loss' && (state.adjType === 'return' || state.adjType == null)) pickAdjType('damaged');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [only]);
+  const types = only === 'return' ? [] : only === 'loss' ? TYPES.filter(([t]) => t !== 'return') : TYPES;
   const meds = state.meds.filter((m) => m.active);
   const adjMed = state.adjMed ? meds.find((m) => m.id === state.adjMed) : null;
   // OPD/IPD ward tabs removed — one combined picker across the whole formulary.
@@ -137,21 +146,21 @@ export default function AdjustScreen() {
 
   return (
     <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
-      <div className="grid-2" style={{ marginBottom: 13 }}>
-        {TYPES.map(([t, label, sub], idx) => {
+      {types.length > 0 && <div className="grid-2" style={{ marginBottom: 13 }}>
+        {types.map(([t, label, sub], idx) => {
           const active = state.adjType === t;
           return (
             <button
               key={t}
               onClick={() => { setCustomReasonOpen(false); pickAdjType(t); }}
-              style={{ ...(idx === TYPES.length - 1 && TYPES.length % 2 === 1 ? { gridColumn: '1 / -1' } : {}), border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)', padding: '13px 12px', borderRadius: 12, textAlign: 'left', minHeight: 64 }}
+              style={{ ...(idx === types.length - 1 && types.length % 2 === 1 ? { gridColumn: '1 / -1' } : {}), border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)', padding: '13px 12px', borderRadius: 12, textAlign: 'left', minHeight: 64 }}
             >
               <div style={{ fontSize: 14.5, fontWeight: 600 }}>{label}</div>
               <div style={{ fontSize: 11.5, opacity: 0.72, lineHeight: 1.35 }}>{sub}</div>
             </button>
           );
         })}
-      </div>
+      </div>}
 
       {state.adjType === 'expired' && (
         <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 13 }}>
@@ -258,6 +267,8 @@ export default function AdjustScreen() {
               continue." Same EmptyState component this file already uses for the scrap-rows
               list (see its own import), so the guidance reads as a natural part of the app
               instead of a bolted-on tooltip. */}
+          {state.adjType === 'return' && state.adjHn.trim() && <HnReturnHistory hn={state.adjHn} />}
+
           {state.adjType === 'return' && !state.adjHn.trim() && (
             <EmptyState icon="🧾" title="กรอก HN ผู้ป่วยก่อน" sub="กรอกครั้งเดียวต่อผู้ป่วย 1 คน แล้วค้นหา/เลือกยาที่จะคืนต่อได้เลย — คืนได้หลายตัวภายใต้ HN เดียวกัน" />
           )}
@@ -410,14 +421,17 @@ export default function AdjustScreen() {
                   <div className="rt-rg-chips">
                     {quickReasons.map((r) => {
                       const active = !customReasonOpen && state.adjReason === r;
-                      return <button key={'q-' + r} type="button" aria-label={'ใช้บ่อย: ' + r} onClick={() => { setCustomReasonOpen(false); setAdjReason(r); }} className="rt-chip" data-active={active ? '1' : '0'}>{r}</button>;
+                      return <button key={'q-' + r} type="button" onClick={() => { setCustomReasonOpen(false); setAdjReason(r); }} className="rt-chip" data-active={active ? '1' : '0'}>{r}</button>;
                     })}
                   </div>
                 </div>
               )}
               {state.adjType === 'return' ? (
-                <div className="rt-reasons" role="group" aria-label="เหตุผลการคืนยา">
-                  {RETURN_REASON_GROUPS.map((g) => (
+                // the quick row already offers today's common reasons — the full list below skips them (each reason used to show twice)
+                <div className="rt-reasons" data-testid="all-reasons">
+                  {quickReasons.length > 0 && <div className="rt-reasons-more">เหตุผลอื่น</div>}
+                  <div role="group" aria-label="เหตุผลการคืนยา">
+                  {RETURN_REASON_GROUPS.map((g) => ({ ...g, reasons: g.reasons.filter((r) => !quickReasons.includes(r)) })).filter((g) => g.reasons.length > 0).map((g) => (
                     <div key={g.key} className="rt-rg">
                       <div className="rt-rg-h"><span aria-hidden="true">{g.icon}</span> {g.label}</div>
                       <div className="rt-rg-chips">
@@ -433,6 +447,7 @@ export default function AdjustScreen() {
                     <div className="rt-rg-chips">
                       <button type="button" onClick={() => { setCustomReasonOpen(true); setAdjReason(''); }} className="rt-chip" data-active={customReasonOpen ? '1' : '0'}>อื่นๆ</button>
                     </div>
+                  </div>
                   </div>
                 </div>
               ) : (

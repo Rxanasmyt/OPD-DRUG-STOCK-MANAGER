@@ -14,6 +14,13 @@ export async function fetchDrugReturnsByDateRange(fromDate: string, toDate: stri
   return snap.docs.map((d) => ({ ...(d.data() as DrugReturnRecord), id: d.id }));
 }
 
+/** Every returns doc of one patient (HN) — a single-field equality query (no composite index); the caller filters the date window. Used by the
+ * คืนยา screen's "ผู้ป่วยรายนี้เคยคืนยา" history, so a pharmacist sees a pattern (the same chronic drug coming back every month). */
+export async function fetchDrugReturnsByHn(hn: string): Promise<DrugReturnRecord[]> {
+  const snap = await getDocs(query(collection(db, 'returns'), where('hn', '==', hn)));
+  return snap.docs.map((d) => ({ ...(d.data() as DrugReturnRecord), id: d.id }));
+}
+
 /** A fresh auto-id ref for one new returns doc — writeReturnBatch() trx.set()s one of these per
  * returned item, inside the same transaction as its matching `txs`/`meds` writes. */
 export function newDrugReturnRef(): DocumentReference {

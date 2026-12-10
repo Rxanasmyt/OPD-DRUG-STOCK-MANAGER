@@ -34,7 +34,7 @@ export default function MoreScreen() {
     {
       title: 'งานประจำวัน',
       items: [
-        { icon: '⚖️', label: MENU.adjust, sub: 'ผู้ป่วยคืน · ยาเสีย/ชำรุด · ตัดหมดอายุ — บันทึกเหตุผลทุกครั้ง', screen: 'adjust' },
+        { icon: '🗑', label: MENU.adjust, sub: 'ยาเสีย/ชำรุด · ตัดหมดอายุ — บันทึกเหตุผลทุกครั้ง', screen: 'adjust' },
         { icon: '🔢', label: MENU.count, sub: 'ใช้เมื่อสงสัยยอดคลาดเคลื่อน — ไม่บังคับ', screen: 'count' },
       ],
     },
@@ -61,6 +61,13 @@ export default function MoreScreen() {
 
   return (
     <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
+      {/* คืนยา is daily work at the dispensing counter — its own screen and the first, biggest thing here (real request: "ต้องแยกออกจากยาเสีย/ยาหมดอายุ
+          ... ต้องมีความเด่น") */}
+      <button type="button" data-testid="more-returns" onClick={() => go('returns')} className="more-hero press-spring">
+        <span className="more-hero-ico" aria-hidden="true">↩️</span>
+        <span className="more-hero-txt"><b>{MENU.returns}</b><small>ผู้ป่วยคืน / เหลือจากหน่วยงาน — กรอก HN แล้วเลือกยาที่คืน</small></span>
+        <span className="more-hero-go" aria-hidden="true">→</span>
+      </button>
       {groups.map((g) => (
         <div key={g.title} style={{ marginBottom: 16 }}>
           <div className="section-eyebrow" style={{ fontSize: 11.5, margin: '0 3px 7px' }}>{g.title.toUpperCase()}</div>
