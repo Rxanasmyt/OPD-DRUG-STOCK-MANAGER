@@ -18,3 +18,18 @@ it('round dates (2026–2030) and the emergency horizon (every 5 h over 2 years)
   expect(bad).toEqual([]);
   expect(SCRIPT_SAFETY).toBe(EMERGENCY_SAFETY);
 });
+
+// @ts-expect-error untyped script
+import { daysToFollowingDelivery } from '../scripts/notify-low-stock.mjs';
+import { requisitionRoundFor } from './utils/requisitionRounds';
+it('LINE emergency quantity uses the same "regular delivery after the next one" as the app', () => {
+  const bad: string[] = [];
+  for (let t = Date.parse('2026-01-01T01:00:00Z'); t < Date.parse('2027-12-31T00:00:00Z'); t += 7 * 3600000) {
+    const iso = new Date(t + 7 * 3600000).toISOString().slice(0, 10);
+    const r = requisitionRoundFor(iso); const orderIso = r.isDueToday ? iso : r.next.iso;
+    const follow = Date.parse(requisitionRoundFor(orderIso).next.iso + 'T00:00:00+07:00') + 7 * 86400000;
+    const app = Math.max(1, Math.ceil((follow - t) / 86400000));
+    if (app !== daysToFollowingDelivery(t, 7)) { bad.push(iso + ' app ' + app + ' script ' + daysToFollowingDelivery(t, 7)); if (bad.length > 4) break; }
+  }
+  expect(bad).toEqual([]);
+});

@@ -160,6 +160,18 @@ export function daysToNextRegularDelivery(now, leadDays = 7) {
   const arrival = Date.parse(orderIso + 'T00:00:00+07:00') + leadDays * DAYMS;
   return Math.max(1, Math.ceil((arrival - now) / DAYMS));
 }
+// Days until the regular delivery AFTER the next one — the emergency request asks for enough to reach it (selectors.ts assessEmergency emergencyQty).
+export function daysToFollowingDelivery(now, leadDays = 7) {
+  const DAYMS = 86400000;
+  const today = new Date(now + 7 * 3600000).toISOString().slice(0, 10);
+  const [y, m] = today.split('-').map(Number);
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const ny2 = nm === 12 ? ny + 1 : ny, nm2 = nm === 12 ? 1 : nm + 1;
+  const dues = [...requisitionDueIsos(y, m), ...requisitionDueIsos(ny, nm), ...requisitionDueIsos(ny2, nm2)];
+  const k = dues.findIndex((d) => d >= today);
+  const arrival = Date.parse(dues[k + 1] + 'T00:00:00+07:00') + leadDays * DAYMS;
+  return Math.max(1, Math.ceil((arrival - now) / DAYMS));
+}
 // Same as selectors.ts EMERGENCY_SAFETY / assessEmergency(): emergency = stock on hand will not last the days until the next delivery lands.
 export const EMERGENCY_SAFETY = 1.0;
 
@@ -211,6 +223,7 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
     .map((m) => usesSubstock(m)
       ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: supplyOf(m), ref: m.parSub || 0, urgent: supplyOf(m) < subMinOf(m) && !isAwaitingDelivery(requestedAt[m.id], now, leadDays) }
       : { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: m.parFloor || 0 });
+  const followDays = Math.max(horizonDays + 7, daysToFollowingDelivery(now, leadDays));
   const emergencyAll = active
     .filter((m) => !isOnStockHold(m) && monthlyUse(m) > 0)
     .map((m) => {
@@ -223,8 +236,8 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
     .filter((x) => x.cover < x.horizon * EMERGENCY_SAFETY)
     .map((x) => ({
       id: x.m.id, name: x.m.name, unit: x.m.unit, bin: binOf(x.m), onHand: x.onHand, cover: Math.max(0, Math.floor(x.cover)), level: urgencyLevel(Math.max(0, Math.floor(x.cover))),
-      // enough to carry the drug through the horizon plus a week of lead time, never less than topping substock up to par
-      needQty: Math.max(0, Math.ceil(x.daily * (horizonDays + 7) - x.onHand), (usesSubstock(x.m) ? (x.m.parSub || 0) - supplyOf(x.m) : 0)),
+      // enough to reach the regular delivery AFTER the one this emergency bridges to (same as the app's assessEmergency emergencyQty), never less than topping substock up to par
+      needQty: Math.max(0, Math.ceil(x.daily * followDays - x.onHand), (usesSubstock(x.m) ? (x.m.parSub || 0) - supplyOf(x.m) : 0)),
     }));
   const zeroFloorAll = active.filter((m) => needsZeroFloorCheck(m, now)).map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m) }));
 

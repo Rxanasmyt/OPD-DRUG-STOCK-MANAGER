@@ -30,3 +30,18 @@ describe('assessEmergency — will the stock on hand last until the next deliver
     expect(assessEmergency(m({ outOfStockSince: WED_9_DEC } as Partial<Med>), 0, { now: WED_9_DEC }).emergency).toBe(false);
   });
 });
+
+describe('assessEmergency — how much to ask for in an emergency', () => {
+  it('enough to reach the regular delivery AFTER the next one at today\'s rate, not just "up to par"', () => {
+    // Wed 9 Dec: next round Mon 14 Dec → lands 21 Dec; the round after (Fri 1 Jan, first weekday of January) → lands 8 Jan = 30 days at 10/day = 300
+    const a = assessEmergency(m({ floor: 10, parSub: 120 }), 50, { now: WED_9_DEC });
+    expect(a.emergency).toBe(true);
+    expect(a.emergencyQty).toBe(300 - 60);
+    expect(a.emergencyQty).toBeGreaterThan(120 - 50); // the old "up to par" figure
+  });
+  it('never less than topping the substock up to par; rounded up to whole boxes; 0 when not an emergency', () => {
+    expect(assessEmergency(m({ floor: 10, parSub: 2000 }), 50, { now: WED_9_DEC }).emergencyQty).toBe(1950);
+    expect(assessEmergency(m({ floor: 10, parSub: 120, packSize: 100 } as Partial<Med>), 50, { now: WED_9_DEC }).emergencyQty).toBe(300);
+    expect(assessEmergency(m({ floor: 200 }), 150, { now: WED_9_DEC }).emergencyQty).toBe(0);
+  });
+});
