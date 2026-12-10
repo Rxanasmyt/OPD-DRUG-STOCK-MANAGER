@@ -34,6 +34,22 @@ function shortUnit(unit: string): string {
   return unit.replace(/\s*\(.*\)\s*$/, '').trim() || unit;
 }
 
+/** Live "how many more boxes" guide for the qty stepper (+ adds one box — packStep). Never fills anything by itself. */
+function pressGuide(m: { packSize?: number | undefined; parFloor: number; unit: string }, inCart: number, need: number, subQty: number): { text: string; tone: 'todo' | 'done' | 'over' } {
+  const step = m.packSize && m.packSize > 1 ? m.packSize : m.parFloor >= 500 ? 100 : m.parFloor >= 100 ? 10 : 1;
+  const boxed = !!m.packSize && m.packSize > 1;
+  const word = boxed ? 'กล่อง' : 'ครั้ง';
+  const target = Math.min(need, subQty);
+  const unit = shortUnit(m.unit);
+  if (inCart > need) return { text: '⚠ เกิน Max ' + nf(inCart - need) + ' ' + unit + ' — กด − ลดได้', tone: 'over' };
+  const left = target - inCart;
+  if (left <= 0) return { text: target < need ? '✓ หมด substock แล้ว (' + nf(target) + ' ' + unit + ')' : '✓ ครบถึง Max แล้ว', tone: 'done' };
+  const presses = Math.floor(left / step);
+  const rest = left - presses * step;
+  if (presses === 0) return { text: 'ขาดอีก ' + nf(rest) + ' ' + unit + (boxed ? ' (ไม่ครบกล่อง — พิมพ์จำนวนเองได้)' : ''), tone: 'todo' };
+  return { text: 'กด + อีก ' + nf(presses) + ' ' + word + (rest > 0 ? ' (+' + nf(rest) + ' ' + unit + ')' : '') + (inCart === 0 ? ' ถึง Max' : ''), tone: 'todo' };
+}
+
 function readDismissedToday(key: string): boolean {
   try { return sessionStorage.getItem(key) === isoDate(Date.now()); } catch { return false; }
 }
@@ -49,7 +65,7 @@ function dismissToday(key: string) {
 // number the moment someone taps in to type a value by hand (that compact string isn't itself
 // parseable back into a number), and back to the box label on blur. A non-boxed med (no
 // packSize) just shows the plain number always — nothing to translate into boxes for.
-function CartQtyInput({ med, value, onChange, hint }: { med: { packSize?: number | undefined; unit: string; name: string }; value: number; onChange: (v: string) => void; hint?: number }) {
+function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | undefined; unit: string; name: string }; value: number; onChange: (v: string) => void }) {
   const [focused, setFocused] = useState(false);
   const boxed = !!med.packSize && med.packSize > 1;
   const label = boxed && !focused ? boxBreakdownLabel(med, value, true) : undefined;
@@ -63,9 +79,6 @@ function CartQtyInput({ med, value, onChange, hint }: { med: { packSize?: number
         onBlur={() => setFocused(false)}
         onChange={(e) => onChange(digitsOnly(e.target.value))}
         inputMode="numeric"
-        // the amount the shelf needs, as a faint hint in the empty field (tap the "ต้องเติม" chip, or + , to use it)
-        placeholder={hint && hint > 0 ? nf(hint) : undefined}
-        className="tf-qty-input"
         aria-label={'จำนวน ' + med.name}
         // Bug fix (mobile fit): under 16px, iOS Safari zooms the whole page in on focus — this is
         // the highest-traffic numeric field on the busiest screen in the app (walking the shelf,
@@ -411,7 +424,7 @@ export default function TransferScreen() {
                           <button onClick={() => goReceiveFor(m.id)} className="btn-outline press-spring" title="ยานี้ไม่มี substock — รับเข้าแล้วขึ้นหน้างานทันที" aria-label={'รับเข้า ' + m.name} style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, minHeight: 44, border: '1px solid var(--amber)', color: 'var(--amber-ink)' }}>รับเข้า</button>
                         ) : (<>
                         <button onClick={() => bump(m.id, -1)} aria-label={'ลดจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>−</button>
-                        <CartQtyInput med={m} value={state.cart[m.id] || 0} onChange={(v) => setCartQty(m.id, v)} hint={usesSubstock(m) ? Math.min(Math.max(0, m.parFloor - m.floor), sub(m.id)) : 0} />
+                        <CartQtyInput med={m} value={state.cart[m.id] || 0} onChange={(v) => setCartQty(m.id, v)} />
                         <button onClick={() => bump(m.id, 1, { step: true })} aria-label={'เพิ่มจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>+</button>
                         </>)}
                       </div>
@@ -488,18 +501,18 @@ export default function TransferScreen() {
                             </div>
                           );
                         })()}
-                        {/* Card hierarchy (real request: "UI UX ปรับปรุงอะไรได้อีก"): what needs doing now first — the shortfall (tap it to put that amount in
-                            the cart) and the "ยอด 0 — นับ" check; the reference numbers (rate, box size, days of cover) as ONE quiet line under it. */}
+                        {/* Card hierarchy: what needs doing now first — the shortfall and the "ยอด 0 — นับ" check; the reference numbers on ONE quiet line under it.
+                            Real request: no one-tap "fill the whole shortfall" and no pre-filled hint in the qty field ("กลัวทุกคนจะใส่จำนวนผิด — ให้กดเพิ่มทีละกล่อง"):
+                            the quantity is still built with + one box at a time, and a live guide next to the chip says how many more presses reach Max,
+                            when it is reached, and when the cart has gone past it. */}
                         {(() => {
                           const need = Math.max(0, m.parFloor - m.floor);
-                          // exactly what the chip says (Max − shelf), never more than the substock holds — the number shown is the number that goes in
-                          const fill = usesSubstock(m) && !inCart ? Math.min(need, sub(m.id)) : 0;
                           const badge = <DeficitBadge amount={need} unit={shortUnit(m.unit)} urgent={isUrgentLow(m)} packSize={m.packSize} />;
+                          const guide = usesSubstock(m) && need > 0 && sub(m.id) > 0 ? pressGuide(m, state.cart[m.id] || 0, need, sub(m.id)) : null;
                           return (need > 0 || needsZeroFloorCheck(m) || m.weekdayPeakDay === todayWeekday) ? (
                             <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              {need > 0 && (fill > 0
-                                ? <button type="button" data-testid="fill-need" className="tf-fill-chip" onClick={stopRowNav(() => setCartQty(m.id, String(fill)))} title={'แตะเพื่อใส่ ' + nf(fill) + ' ' + m.unit + ' ลงตะกร้า'} aria-label={'ใส่จำนวนที่ต้องเติม ' + nf(fill) + ' ' + m.name}>{badge}<span className="tf-fill-plus" aria-hidden="true">＋</span></button>
-                                : badge)}
+                              {need > 0 && badge}
+                              {guide && <span data-testid="press-guide" data-tone={guide.tone} className={'tf-guide tf-guide--' + guide.tone} role="status">{guide.text}</span>}
                               {needsZeroFloorCheck(m) && (
                                 <button data-testid="zero-check" onClick={stopRowNav(() => goCountFor(m.id))} title="ยอดหน้างานในแอปเป็น 0 — ไปนับยืนยันว่ายาหมดจริงหรือไม่" className="tf-zero-check">
                                   ⚠ ยอด 0 — ยังไม่ได้นับ? นับ ›
