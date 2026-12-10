@@ -10,8 +10,9 @@ import { EmptyState } from '../../components/EmptyState';
 import { SkeletonList } from '../../components/Skeleton';
 import { chip, ExecStat } from './shared';
 import { takeDashDeepLink } from '../../utils/deepLink';
+import { Donut, TrendArea, WeekdayBars } from './dashCharts';
 import {
-  defaultPeriod, fetchSpan, insightsOf, returnPatterns, labelOf, listPeriods, monthShortTh, monthsOf, pctChange, periodKey, previousPeriod, rangeOf, shortLabelOf, summarize, yearAgoPeriod,
+  byWeekday, dailySeries, defaultPeriod, fetchSpan, insightsOf, WEEKDAYS_TH, returnPatterns, labelOf, listPeriods, monthShortTh, monthsOf, pctChange, periodKey, previousPeriod, rangeOf, shortLabelOf, summarize, yearAgoPeriod,
   type Period, type PeriodKind, type PeriodSummary,
 } from '../../utils/returnsDashboard';
 
@@ -32,7 +33,14 @@ function Delta({ cur, prev, label }: { cur: number; prev: number | null; label: 
   return <span style={{ fontSize: 11.5, fontWeight: 700, color: up ? 'var(--red)' : 'var(--green)' }}>{up ? '▲' : '▼'} {Math.abs(d)}% <span className="muted" style={{ fontWeight: 500 }}>{label}</span></span>;
 }
 
-function Columns({ data, color = '#4527A0' }: { data: { label: string; value: number }[]; color?: string }) {
+/** The hero's comparison pill (white on the gradient): ▲ more returned value than the compared period, ▼ less. */
+function DeltaChip({ cur, prev, label }: { cur: number; prev: number | null; label: string }) {
+  const d = prev != null && prev > 0 ? pctChange(cur, prev) : null;
+  if (d == null) return <span className="dash-hero-chip dash-hero-chip--none">{label}: —</span>;
+  return <span className="dash-hero-chip" data-dir={d >= 0 ? 'up' : 'down'}>{d >= 0 ? '▲' : '▼'} {Math.abs(d)}% <small>{label}</small></span>;
+}
+
+function Columns({ data, color = '#0a8f8b' }: { data: { label: string; value: number }[]; color?: string }) {
   const W = 320; const H = 150; const padB = 28; const padT = 18;
   const max = Math.max(1, ...data.map((d) => Math.max(0, d.value)));
   const bw = Math.min(34, (W - 10) / data.length - 6);
@@ -43,7 +51,7 @@ function Columns({ data, color = '#4527A0' }: { data: { label: string; value: nu
         const h = Math.max(d.value > 0 ? 2 : 0, (Math.max(0, d.value) / max) * (H - padB - padT));
         return (
           <g key={d.label + i}>
-            <rect x={x} y={H - padB - h} width={bw} height={h} rx={3} fill={color} opacity={d.value === max ? 1 : 0.55} />
+            <rect x={x} y={H - padB - h} width={bw} height={h} rx={4} fill={color} opacity={d.value === max ? 1 : 0.55} className="dash-col" style={{ animationDelay: i * 40 + 'ms' }} />
             {/* 11px (was 8.5): the chart is ~330px wide, so SVG units ≈ CSS px. At 11px a value like "15,406" is ~38px wide, so every bar can only carry its
                 value when its slot is wide enough (≤7 bars); with more bars (12 months) only the tallest one is labelled instead of overlapping neighbours. */}
             {d.value > 0 && (slot >= 42 || d.value === max) && <text x={x + bw / 2} y={H - padB - h - 4} fontSize={11} textAnchor="middle" fill="currentColor">{nf(d.value)}</text>}
@@ -63,7 +71,7 @@ function BarRow({ label, value, share, color, sub }: { label: string; value: str
         <span style={{ fontSize: 13, fontWeight: 800 }}>{value}</span>
       </div>
       {sub && <div className="muted" style={{ fontSize: 11 }}>{sub}</div>}
-      <div style={{ height: 6, borderRadius: 3, background: 'var(--border-soft)', marginTop: 4 }}><div style={{ width: Math.max(2, Math.min(100, share)) + '%', height: 6, borderRadius: 3, background: color }} /></div>
+      <div className="dash-bar-track"><div className="dash-bar-fill" style={{ width: Math.max(2, Math.min(100, share)) + '%', background: color }} /></div>
     </div>
   );
 }
@@ -135,6 +143,15 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
   const catTotal = cur ? Math.max(1, cur.byCategory.reduce((s, g) => s + Math.max(0, g.value), 0)) : 1;
   const maxMed = cur ? Math.max(1, ...cur.topMeds.map((m) => Math.max(0, m.value))) : 1;
   const series = cur ? cur.byMonth.map((m) => ({ label: monthShortTh(m.month).split(' ')[0] as string, value: m.value })) : [];
+  // the trend the hero and the trend card draw: per day for a month, per month for a quarter / fiscal year
+  const daily = useMemo(() => (records ? dailySeries(records, period, today) : []), [records, period, today]);
+  // months that have not started yet are left off the trend (a fiscal year in progress would otherwise end in a false drop to 0)
+  const trend = period.kind === 'month'
+    ? daily.map((d) => ({ label: String(Number(d.day.slice(8))), value: d.value }))
+    : (cur ? cur.byMonth.filter((m) => m.month <= nowYm).map((m) => ({ label: monthShortTh(m.month).split(' ')[0] as string, value: m.value })) : []);
+  const weekdays = useMemo(() => (records ? byWeekday(records, period) : []), [records, period]);
+  const busiest = weekdays.reduce<{ dow: number; count: number } | null>((b, d) => (d.count > (b?.count ?? 0) ? d : b), null);
+  const reasonTotal = cur ? Math.max(1, cur.byReason.reduce((s, x) => s + Math.max(0, x.value), 0)) : 1;
 
   return (
     <div className="dash-print-root" data-testid="returns-dash">
@@ -149,10 +166,21 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
         </select>
       </div>
 
-      <div className="card" style={{ padding: 14, marginBottom: 12, background: 'linear-gradient(135deg,#4527A0,#7E57C2)', color: '#fff', border: 0 }}>
-        <div style={{ fontSize: 11.5, opacity: 0.85, fontWeight: 600 }}>แดชบอร์ดยาคืน · งานเภสัชกรรม รพ.กรงปินัง</div>
-        <div style={{ fontSize: 18, fontWeight: 800, marginTop: 2 }} data-testid="dash-title">{labelOf(period)}</div>
-        <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 2 }}>ข้อมูล {thDate(Date.parse(range.from + 'T00:00:00+07:00'))} – {thDate(Date.parse((partial ? today : range.to) + 'T00:00:00+07:00'))}{partial ? ' (ช่วงนี้ยังไม่สิ้นสุด — เป็นข้อมูลถึงวันนี้)' : ''}</div>
+      <div className="dash-hero">
+        <div className="dash-hero-glow" aria-hidden="true" />
+        <div className="dash-hero-k">แดชบอร์ดยาคืน · งานเภสัชกรรม รพ.กรงปินัง</div>
+        <div className="dash-hero-title" data-testid="dash-title">{labelOf(period)}</div>
+        <div className="dash-hero-range">ข้อมูล {thDate(Date.parse(range.from + 'T00:00:00+07:00'))} – {thDate(Date.parse((partial ? today : range.to) + 'T00:00:00+07:00'))}{partial ? ' (ช่วงนี้ยังไม่สิ้นสุด — เป็นข้อมูลถึงวันนี้)' : ''}</div>
+        {cur && (
+          <div className="dash-hero-kpi" data-testid="dash-hero-kpi">
+            <div className="dash-hero-val"><small>มูลค่ายาคืนที่นำกลับมาใช้</small><b key={period.key + ':' + cur.value} className="num-rise">{nf(cur.value)}</b><span>บาท · {nf(cur.count)} ครั้ง</span></div>
+            <div className="dash-hero-chips">
+              <DeltaChip cur={cur.value} prev={prev ? prev.value : null} label={partial ? "ช่วงก่อนทั้งช่วง" : "ช่วงก่อน"} />
+              {yoyP && <DeltaChip cur={cur.value} prev={yoy ? yoy.value : null} label="ปีก่อน" />}
+            </div>
+          </div>
+        )}
+        {cur && trend.length > 1 && <div className="dash-hero-spark"><TrendArea points={trend} tone="light" height={70} label={'แนวโน้มมูลค่ายาคืน ' + labelOf(period)} /></div>}
       </div>
 
       {loading && !cur && <SkeletonList rows={5} />}
@@ -161,26 +189,40 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
       {cur && (
         <div style={{ opacity: loading ? 0.5 : 1 }}>
           <div className="grid-2 tablet-4" style={{ marginBottom: 12 }}>
-            <ExecStat label="มูลค่ายาคืนรวม (บาท)" value={nf(cur.value)} />
+            <ExecStat label="ผู้ป่วยที่มาคืนยา (คน)" value={nf(cur.patients)} note={cur.patients ? 'เฉลี่ย ' + nf(Math.round(cur.value / cur.patients)) + ' บาท/คน' : undefined} />
             <ExecStat label="จำนวนครั้งที่คืน" value={nf(cur.count)} note={'เฉลี่ย ' + nf(cur.avg) + ' บาท/ครั้ง'} />
             <ExecStat label="ชนิดยาที่ถูกคืน" value={nf(cur.drugs)} note="ไม่นับรายการที่ยกเลิก" />
             <ExecStat label="จำนวนยารวม (คละหน่วย)" value={nf(cur.qty)} note="ดูเป็นภาพรวมเท่านั้น" />
           </div>
 
           {losses && (
-            <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-saved-lost">
-              <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>นำกลับมาใช้ได้ เทียบกับ สูญเสีย</div>
+            <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-saved-lost">
+              <div className="dash-card-h"><span>⚖️ นำกลับมาใช้ได้ เทียบกับ สูญเสีย</span></div>
               <div className="grid-2" style={{ gap: 8 }}>
                 <div className="dash-sl dash-sl--saved"><small>↩️ ยาคืนที่นำกลับเข้าชั้น</small><b>{nf(cur.value)}</b><small>บาท — ไม่ต้องเบิกใหม่</small></div>
                 <div className="dash-sl dash-sl--lost"><small>🗑 ยาเสีย + ยาหมดอายุ</small><b>{nf(Math.round(losses.damaged + losses.expired))}</b><small>บาท (เสีย {nf(Math.round(losses.damaged))} · หมดอายุ {nf(Math.round(losses.expired))})</small></div>
               </div>
+              {(() => {
+                const lost = Math.max(0, losses.damaged + losses.expired); const saved = Math.max(0, cur.value); const all = saved + lost;
+                if (all <= 0) return null;
+                const pct = Math.round((saved / all) * 100);
+                return (
+                  <div className="dash-ratio" data-testid="dash-ratio">
+                    <div className="dash-ratio-bar" role="img" aria-label={'นำกลับมาใช้ได้ ' + pct + '% สูญเสีย ' + (100 - pct) + '%'}>
+                      <span className="dash-ratio-saved" style={{ width: pct + '%' }} />
+                      <span className="dash-ratio-lost" style={{ width: (100 - pct) + '%' }} />
+                    </div>
+                    <div className="dash-ratio-legend"><span><i className="dot-saved" /> นำกลับมาใช้ได้ <b>{pct}%</b></span><span><i className="dot-lost" /> สูญเสีย <b>{100 - pct}%</b></span></div>
+                  </div>
+                );
+              })()}
               <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>มูลค่าคิดจากราคาปัจจุบันในรายการยา · ยาคืนทุกรายการถูกบันทึกกลับเข้าชั้นจ่ายยา</div>
             </div>
           )}
 
           {patterns && (patterns.oftenReturned.length > 0 || patterns.repeatPatients.length > 0) && (
-            <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-patterns">
-              <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 6 }}>รูปแบบที่ควรดู</div>
+            <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-patterns">
+              <div className="dash-card-h"><span>🔎 รูปแบบที่ควรดู</span></div>
               {patterns.oftenReturned.length > 0 && <>
                 <div className="muted" style={{ fontSize: 12, margin: '4px 0' }}>💊 ยาที่ถูกคืนจากผู้ป่วยหลายคน (≥ 5 คน) — อาจสั่ง/จ่ายเกินความจำเป็น</div>
                 <ul className="dash-pat-list">{patterns.oftenReturned.map((x) => <li key={x.medId}><b>{x.name}</b> · {nf(x.patients)} ผู้ป่วย · {nf(x.times)} ครั้ง · {nf(x.value)} บาท</li>)}</ul>
@@ -193,8 +235,8 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
             </div>
           )}
 
-          <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-compare">
-            <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>เปรียบเทียบ</div>
+          <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-compare">
+            <div className="dash-card-h"><span>📊 เปรียบเทียบ</span></div>
             <table style={{ width: '100%', fontSize: 12.5, borderCollapse: 'collapse' }}>
               <thead><tr className="muted" style={{ textAlign: 'right', fontSize: 11 }}><th style={{ textAlign: 'left', fontWeight: 600 }}>ช่วง</th><th style={{ fontWeight: 600 }}>ครั้ง</th><th style={{ fontWeight: 600 }}>มูลค่า (บาท)</th></tr></thead>
               <tbody>
@@ -210,8 +252,8 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
           </div>
 
           {cur.count > 0 && (
-            <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-rate">
-              <div style={{ fontSize: 13.5, fontWeight: 700 }}>อัตราการคืนเทียบกับยาที่จ่าย</div>
+            <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-rate">
+              <div className="dash-card-h"><span>📐 อัตราการคืนเทียบกับยาที่จ่าย</span></div>
               <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 8 }}>ยาที่จ่ายเยอะย่อมคืนเยอะ — อัตราบอกว่ายาตัวไหนคืนมากกว่าที่ปริมาณการจ่ายอธิบาย (คืน ÷ จ่าย จากยอดตัดจ่ายรายวันของ HOSxP)</div>
               {!rates ? (
                 <div className="muted" style={{ fontSize: 12.5 }}>กำลังโหลดข้อมูลยอดจ่าย…</div>
@@ -222,7 +264,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
               ) : (
                 <>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 26, fontWeight: 800, color: '#4527A0' }} data-testid="dash-rate-overall">{pctText(rates.overall)}</span>
+                    <span style={{ fontSize: 26, fontWeight: 800, color: 'var(--green)' }} data-testid="dash-rate-overall">{pctText(rates.overall)}</span>
                     <span className="muted" style={{ fontSize: 12 }}>ของมูลค่ายาที่จ่าย ({nf(rates.returnedValue)} ÷ {nf(rates.dispensedValue)} บาท)</span>
                   </div>
                   {prevRates && prevRates.overall != null && (
@@ -237,7 +279,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
                     <div style={{ marginTop: 12 }} data-testid="dash-rate-drugs">
                       <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>ยาที่อัตราคืนสูงสุด</div>
                       {rates.drugs.slice(0, 8).map((d) => (
-                        <BarRow key={d.medId} label={d.name + (d.flagged ? '  ⚠' : '')} value={pctText(d.rate)} share={Math.min(100, d.rate * 100 * 4)} color={d.flagged ? '#C62828' : '#7E57C2'} sub={`คืน ${nf(d.returned)} จาก ${nf(d.dispensed)} ${d.unit} · ${nf(d.returns)} ครั้ง${d.flagged ? ' · สูงกว่าค่าเฉลี่ยอย่างน้อย 2 เท่า' : ''}`} />
+                        <BarRow key={d.medId} label={d.name + (d.flagged ? '  ⚠' : '')} value={pctText(d.rate)} share={Math.min(100, d.rate * 100 * 4)} color={d.flagged ? '#C62828' : '#0a8f8b'} sub={`คืน ${nf(d.returned)} จาก ${nf(d.dispensed)} ${d.unit} · ${nf(d.returns)} ครั้ง${d.flagged ? ' · สูงกว่าค่าเฉลี่ยอย่างน้อย 2 เท่า' : ''}`} />
                       ))}
                     </div>
                   )}
@@ -262,31 +304,54 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
             <EmptyState icon="↩️" title="ช่วงนี้ไม่มีรายการคืนยา" sub="เลือกช่วงเวลาอื่นจากรายการด้านบน" />
           ) : (
             <>
-              {period.kind !== 'month' && (
-                <div className="card" style={{ padding: 13, marginBottom: 12 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 4 }}>มูลค่ายาคืนรายเดือน (บาท)</div>
-                  <Columns data={series} />
+              <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-trend">
+                <div className="dash-card-h"><span>📈 แนวโน้มมูลค่ายาคืน (บาท)</span><small>{period.kind === 'month' ? 'รายวัน' : 'รายเดือน'}</small></div>
+                {period.kind === 'month'
+                  ? (trend.length > 1 ? <TrendArea points={trend} label={'มูลค่ายาคืนรายวัน ' + labelOf(period)} /> : <div className="muted" style={{ fontSize: 12 }}>ข้อมูลยังไม่พอวาดแนวโน้ม</div>)
+                  : <Columns data={series} />}
+              </div>
+
+              {busiest && (
+                <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-weekday">
+                  <div className="dash-card-h"><span>📅 วันที่มีการคืนยามากที่สุด</span><small>จำนวนครั้ง</small></div>
+                  <div style={{ fontSize: 12.5, marginBottom: 8 }}>วัน<b>{WEEKDAYS_TH[busiest.dow]}</b> มีการคืนมากที่สุด ({nf(busiest.count)} ครั้ง) — ใช้วางกำลังคนที่จุดรับคืนยา</div>
+                  <WeekdayBars days={weekdays} />
                 </div>
               )}
 
-              <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-cats">
-                <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 10 }}>แยกตามหมวดยา</div>
+              <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-cats">
+                <div className="dash-card-h"><span>🗂️ แยกตามหมวดยา</span></div>
                 {cur.byCategory.slice(0, 8).map((g, i) => <BarRow key={g.key} label={g.label} value={nf(g.value)} share={(Math.max(0, g.value) / catTotal) * 100} color={PALETTE[Math.min(i, PALETTE.length - 1)] as string} sub={`${nf(g.count)} ครั้ง · ${Math.round((Math.max(0, g.value) / catTotal) * 100)}% ของมูลค่า`} />)}
                 {cur.byCategory.length > 8 && <div className="muted" style={{ fontSize: 11.5 }}>…และอีก {cur.byCategory.length - 8} หมวด</div>}
               </div>
 
-              <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-reasons">
-                <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 10 }}>แยกตามเหตุผลการคืน</div>
-                {cur.byReason.map((g, i) => <BarRow key={g.key} label={`${g.icon ? g.icon + ' ' : ''}${g.label}`} value={nf(g.value)} share={(Math.max(0, g.value) / Math.max(1, cur.byReason.reduce((s, x) => s + Math.max(0, x.value), 0))) * 100} color={PALETTE[Math.min(i, PALETTE.length - 1)] as string} sub={`${nf(g.count)} ครั้ง${g.children?.[0] ? ' · มาก: ' + g.children[0].label : ''}`} />)}
+              <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-reasons">
+                <div className="dash-card-h"><span>🧩 แยกตามเหตุผลการคืน</span><small>สัดส่วนมูลค่า</small></div>
+                <div className="dash-donut-wrap">
+                  <Donut
+                    items={cur.byReason.map((g, i) => ({ key: g.key, value: g.value, color: PALETTE[Math.min(i, PALETTE.length - 1)] as string }))}
+                    center={nf(cur.byReason.length)} sub="กลุ่มเหตุผล"
+                    label={'สัดส่วนมูลค่าตามเหตุผล: ' + cur.byReason.map((g) => g.label + ' ' + Math.round((Math.max(0, g.value) / reasonTotal) * 100) + '%').join(', ')}
+                  />
+                  <ul className="dash-legend">
+                    {cur.byReason.map((g, i) => (
+                      <li key={g.key}>
+                        <i style={{ background: PALETTE[Math.min(i, PALETTE.length - 1)] }} />
+                        <span className="dash-legend-l">{g.icon ? g.icon + ' ' : ''}{g.label}<small>{nf(g.count)} ครั้ง{g.children?.[0] ? ' · มาก: ' + g.children[0].label : ''}</small></span>
+                        <span className="dash-legend-v"><b>{nf(g.value)}</b><small>{Math.round((Math.max(0, g.value) / reasonTotal) * 100)}%</small></span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
 
-              <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-meds">
-                <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 10 }}>ยาที่คืนมูลค่าสูงสุด 10 อันดับ</div>
-                {cur.topMeds.map((m, i) => <BarRow key={m.name + i} label={`${i + 1}. ${m.name}`} value={nf(m.value)} share={(Math.max(0, m.value) / maxMed) * 100} color="#7E57C2" sub={`${nf(m.count)} ครั้ง · ${nf(m.qty)} ${m.unit}`} />)}
+              <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-meds">
+                <div className="dash-card-h"><span>🏆 ยาที่คืนมูลค่าสูงสุด 10 อันดับ</span></div>
+                {cur.topMeds.map((m, i) => <BarRow key={m.name + i} label={`${i + 1}. ${m.name}`} value={nf(m.value)} share={(Math.max(0, m.value) / maxMed) * 100} color="#0a8f8b" sub={`${nf(m.count)} ครั้ง · ${nf(m.qty)} ${m.unit}`} />)}
               </div>
 
-              <div className="card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-insights">
-                <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>ข้อสังเกต</div>
+              <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-insights">
+                <div className="dash-card-h"><span>💡 ข้อสังเกต</span></div>
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.8 }}>{insights.map((t, i) => <li key={i}>{t}</li>)}</ul>
               </div>
             </>
