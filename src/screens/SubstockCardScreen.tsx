@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, Fragment, type ReactNode, type CSSProperties } from 'react';
+import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { subQty, wardOf, subTone, usesSubstock, toneFor, boxBreakdownLabel } from '../store/selectors';
@@ -350,9 +351,9 @@ export default function SubstockCardScreen() {
           (what someone opened this screen to see) further down. Gated the same way the search
           box already is: relevant only before a med is chosen. */}
       {!medId && (
-        <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 12 }}>
+        <ScreenIntro icon="📒" title="ค้นหายาเพื่อเปิดบัตรคุมยา (รับ · จ่าย · คงเหลือ)">
           เลือกยาเพื่อดูบัตรคุมยาแบบ real-time — รับจากคลังใหญ่ / เติมหน้างาน / ตัดหมดอายุ พร้อมยอดคงเหลือสะสม แทนบัตรกระดาษที่ต้องจดมือ — ยาที่ไม่มี substock (ยาฉีด/ยาน้ำ/ยาพ่น) จะแสดงบัตรอ้างอิงจากยอดหน้างานแทน
-        </div>
+        </ScreenIntro>
       )}
 
       {!medId && (
@@ -370,6 +371,7 @@ export default function SubstockCardScreen() {
               ))}
             </div>
           )}
+          {!search.trim() && <EmptyState icon="📒" title="พิมพ์ชื่อยาเพื่อเปิดบัตรคุมยา" sub="หรือแตะแถวยาในหน้าหลัก · เติมหน้างาน · รับเข้า ก็เปิดบัตรของยานั้นได้ทันที" />}
         </>
       )}
 

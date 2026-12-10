@@ -8,6 +8,17 @@ import { useChrome } from '../store/AppContext';
  * an exit animation instead of an abrupt cut, mirroring the same "enters AND leaves gracefully"
  * treatment every other transient surface in the app (dialogs, sheets) already gets.
  */
+type Tone = 'ok' | 'warn' | 'err' | 'info';
+const TONE_ICON: Record<Tone, string> = { ok: '✓', warn: '!', err: '✕', info: 'i' };
+/** Reads the tone off the message itself (every toast in the app is a plain Thai sentence): failures first, then "do this first"
+ * hints, then confirmations. Anything else is neutral. */
+export function toastTone(t: string): Tone {
+  if (/ไม่สำเร็จ|ผิดพลาด|ล้มเหลว|ไม่ได้|error|failed/i.test(t)) return 'err';
+  if (/^ต้อง|กรุณา|ก่อน|⚠|เตือน|เกิน|ยังไม่/.test(t)) return 'warn';
+  if (/แล้ว|สำเร็จ|เรียบร้อย/.test(t)) return 'ok';
+  return 'info';
+}
+
 export default function Toast() {
   // Bug fix (audit finding — performance): reads the narrower chrome-only context instead of
   // useApp() — this always-mounted component only ever needs `toast`, so subscribing to the
@@ -31,16 +42,16 @@ export default function Toast() {
   }, [toast]);
 
   if (!shown) return null;
+  const tone = toastTone(shown.text);
   return (
     <div
       role="status"
       aria-live="polite"
+      className="toast"
+      data-tone={tone}
       style={{
         position: 'absolute', left: 14, right: 14, bottom: 78,
-        background: 'var(--ink)', color: 'var(--ink-soft)',
-        padding: '13px 16px', borderRadius: 12, fontSize: 13, lineHeight: 1.45,
-        zIndex: 30, animation: shown.exiting ? 'toastOut .2s var(--ease) both' : 'toastIn .32s cubic-bezier(.16,1,.3,1)',
-        boxShadow: '0 16px 32px -12px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.25)',
+        zIndex: 30, animation: shown.exiting ? 'toastOut .2s var(--ease) both' : 'toastIn .38s var(--ease-spring)',
         // Bug fix (real flow friction): this toast has no interactive element of its own — it's
         // pure feedback text — but without this it still captured taps in its own screen region
         // like any other element would. On TransferScreen (the single most-used screen in the
@@ -52,7 +63,8 @@ export default function Toast() {
         pointerEvents: 'none',
       }}
     >
-      {shown.text}
+      <span className="toast-ico" aria-hidden="true">{TONE_ICON[tone]}</span>
+      <span className="toast-txt">{shown.text}</span>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import { nf, isoDate, digitsOnly, stockHoldDetail } from '../utils/format';
 import { holdLine } from '../components/StockHoldBanner';
@@ -580,9 +581,9 @@ export default function MedsScreen() {
 
   return (
     <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
-      <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 12 }}>
+      <ScreenIntro icon="💊" title="ข้อมูลยาทุกตัวแก้ได้ที่นี่ที่เดียว">
         ชื่อยา ขนาด รูปแบบยา หน่วย ราคา/หน่วย par substock/หน้างาน และชั้นวาง แก้ไขได้ในที่เดียวที่นี่ — กด "แก้ไขข้อมูล" ที่รายการ หรือสแกน QR ฉลากที่ติดหน้ายา/ชั้นวางเพื่อเปิดข้อมูลรายการนั้นโดยตรง เมื่อ รพ. เพิ่มยาใหม่หรือตัดยาออกจากบัญชี ก็จัดการที่นี่เช่นกัน — ยาที่ "ปิดใช้งาน" จะไม่ขึ้นในหน้าเติมหน้างาน/รับเข้าอีก แต่ประวัติธุรกรรมเดิมยังอยู่ครบ ส่วน "ลบถาวร" ทำได้เฉพาะยาที่ยอดคงเหลือเป็น 0 แล้วเท่านั้น
-      </div>
+      </ScreenIntro>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
         <button

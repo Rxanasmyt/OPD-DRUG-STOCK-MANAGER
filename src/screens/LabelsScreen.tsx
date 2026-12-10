@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import { daysUntil, wardOf, binFor, binDisplayAll, isSharedMed } from '../store/selectors';
 import { parseBinRange, binInRange, binSortKey, binCompare } from '../utils/binRange';
@@ -261,7 +262,7 @@ export default function LabelsScreen() {
 
   return (
     <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
-      <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 12 }}>ยังไม่มี QR ติดที่ยาและชั้นวาง — เริ่มจากพิมพ์ฉลาก 3 ชนิดนี้ รหัสถูกสร้างจาก master data โดยตรง เป็น QR จริงที่กล้องมือถือ/แท็บเล็ตสแกนได้ทันทีหลังติด</div>
+      <ScreenIntro icon="🏷️" title="พิมพ์ฉลาก QR 3 ชนิด: ตัวยา · lot · ชั้นวาง">ยังไม่มี QR ติดที่ยาและชั้นวาง — เริ่มจากพิมพ์ฉลาก 3 ชนิดนี้ รหัสถูกสร้างจาก master data โดยตรง เป็น QR จริงที่กล้องมือถือ/แท็บเล็ตสแกนได้ทันทีหลังติด</ScreenIntro>
       <div style={{ display: 'flex', gap: 7, marginBottom: 9 }}>
         {TABS.map(([t, label]) => (
           <button key={t} className="chip" style={{ ...chip(state.labelType === t), flex: 1, textAlign: 'center', minHeight: 42 }} onClick={() => setLabelType(t)}>{label}</button>

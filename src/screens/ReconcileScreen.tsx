@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import { summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
@@ -414,9 +415,9 @@ export default function ReconcileScreen() {
 
   return (
     <div className="work-screen work-screen--glass" style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
-      <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 12 }}>
+      <ScreenIntro icon="🔃" title={<>แนบไฟล์ HOSxP ของ<b>เมื่อวาน</b> → ตัดยอดหน้างานตามที่จ่ายจริง</>}>
         วิธีหลักในการตัดยอดหน้างาน — ใช้เป็นประจำทุกวัน เร็วกว่าการนับสต็อกจริง แนบไฟล์รายงานการใช้ยาจาก HOSxP (.xls/.xlsx) ของ<b>เมื่อวาน</b>โดยตรง (ถ้าเป็นเช้าวันจันทร์หลังวันหยุดสุดสัปดาห์ ครอบคลุมศุกร์-เสาร์-อาทิตย์ได้ตามจริง — ระบุช่วงวันที่ด้านล่างให้ตรง) — ระบบจะตัดยอดหน้างานให้ตรงกับที่จ่ายจริงโดยตรง
-      </div>
+      </ScreenIntro>
 
       {lastCoveredTo ? (
         missingWeekdaysSoFar > 0 ? (

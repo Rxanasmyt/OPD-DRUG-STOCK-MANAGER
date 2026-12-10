@@ -39,8 +39,17 @@ export default function DoneScreen() {
     <div style={{ animation: 'fade .24s var(--ease-out)' }}>
       <StepIndicator steps={isTransferDone ? TRANSFER_STEPS : RECEIVE_STEPS} current={isTransferDone ? 2 : 1} />
       <div style={{ padding: '24px 20px 34px', textAlign: 'center' }}>
-      <div style={{ width: 62, height: 62, borderRadius: '50%', background: 'var(--green-tint)', color: 'var(--green)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 30, margin: '0 auto 16px', animation: 'checkPop .5s var(--ease-out)' }}>✓</div>
-      <div style={{ fontSize: 20, fontWeight: 700 }}>{title}</div>
+      {/* success mark: ring fills, tick draws itself, a small burst around it (all CSS, reduced-motion aware) */}
+      <div className="done-check" data-kind={state.doneKind === 'recvPending' ? 'pending' : 'ok'} aria-hidden="true">
+        <span className="done-burst">{Array.from({ length: 10 }, (_, i) => <i key={i} style={{ ['--a' as string]: i * 36 + 'deg' }} />)}</span>
+        <svg viewBox="0 0 52 52" width="76" height="76">
+          <circle className="done-ring" cx="26" cy="26" r="24" />
+          {state.doneKind === 'recvPending'
+            ? <path className="done-tick" d="M26 14 v13 l8 5" />
+            : <path className="done-tick" d="M15 27 l8 8 l15 -17" />}
+        </svg>
+      </div>
+      <div className="done-title">{title}</div>
       <div className="muted" style={{ fontSize: 13.5, marginTop: 6, lineHeight: 1.6 }}>{subLine}</div>
 
       {showSubstock && (
@@ -49,7 +58,8 @@ export default function DoneScreen() {
         </div>
       )}
 
-      <div className="card" style={{ textAlign: 'left', margin: '14px 0 18px', overflow: 'hidden' }}>
+      <div className="card done-card" style={{ textAlign: 'left', margin: '14px 0 18px', overflow: 'hidden' }}>
+        <div className="done-card-h"><span>สรุปรายการ</span><b>{nf(state.doneRows.length)} รายการ</b></div>
         {state.doneRows.map((d, i) => {
           const m = medById(d.medId);
           // A noSubstock med (liquids/sprays/injectables — see usesSubstock) never has a
