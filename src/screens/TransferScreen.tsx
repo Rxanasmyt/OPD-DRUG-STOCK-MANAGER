@@ -4,10 +4,10 @@ import RecentMoves from './RecentMoves';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck, parSuggestionDailyRate } from '../store/selectors';
+import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday } from '../utils/format';
 import { medColor } from '../utils/color';
-import { boxBreakdown, DeficitBadge, PackSizeBadge } from '../components/Qty';
+import { boxBreakdown, DeficitBadge, PackSizeBadge, StockInfoLine, shortUnit } from '../components/Qty';
 import { HadTag } from '../components/Badge';
 import { MedMiniCard } from '../components/MedMiniCard';
 import { EmptyState } from '../components/EmptyState';
@@ -29,10 +29,6 @@ import StockHoldBanner from '../components/StockHoldBanner';
 // the daily-reset-on-shared-device behavior the original comment wanted) makes "opened" mean
 // what it was supposed to mean — once per day — without reaching for global AppContext state
 // for something this screen-local and disposable.
-/** "ซอง (3g.)" → "ซอง": the full unit stays on the drug name and the tiles; chips repeat only the counting word. */
-function shortUnit(unit: string): string {
-  return unit.replace(/\s*\(.*\)\s*$/, '').trim() || unit;
-}
 
 /** Live "how many more boxes" guide for the qty stepper (+ adds one box — packStep). Never fills anything by itself. */
 function pressGuide(m: { packSize?: number | undefined; parFloor: number; unit: string }, inCart: number, need: number, subQty: number): { text: string; tone: 'todo' | 'done' | 'over' } {
@@ -526,15 +522,7 @@ export default function TransferScreen() {
                             </div>
                           ) : null;
                         })()}
-                        {(() => {
-                          const rate = m.used30 > 0 ? parSuggestionDailyRate(m) : 0;
-                          const days = daysOfStockLeft(state, m);
-                          const parts: React.ReactNode[] = [];
-                          if (rate > 0) parts.push(<span key="r" title="อัตราการใช้ยาเฉลี่ยต่อวันทำการ (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)">📊 ~{(Math.round(rate * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} {shortUnit(m.unit)}/วัน</span>);
-                          if (m.packSize && m.packSize > 1) parts.push(<span key="p">📦 กล่องละ {nf(m.packSize)}</span>);
-                          if (days !== null) parts.push(<span key="d" title="หน้างาน + substock รวมกัน พอใช้อีกกี่วัน (วันปฏิทิน) ที่อัตราใช้ปัจจุบัน" style={days <= 7 ? { color: days <= 3 ? 'var(--red)' : 'var(--amber-ink)', fontWeight: 700 } : undefined}>⏳ รวมพอใช้ ~{nf(Math.max(0, days))} วัน</span>);
-                          return parts.length ? <div className="tf-info-line" data-testid="tf-info-line">{parts.map((x, k) => <span key={k}>{k > 0 && <span aria-hidden="true" className="tf-info-dot">·</span>}{x}</span>)}</div> : null;
-                        })()}
+                        <StockInfoLine m={m} days={daysOfStockLeft(state, m)} />
                         {/* Secondary actions as ONE quiet line of text buttons (they were two outlined buttons + a link, a second row of visual weight under every drug). Tap targets stay 36px+. */}
                         <div style={{ marginTop: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                           <button

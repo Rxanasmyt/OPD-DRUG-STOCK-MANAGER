@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
 import { usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, isDeliveryOverdue, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
-import { nf, lotLabel, expLabel, thDate, thTime, isoDate } from '../utils/format';
+import { nf, lotLabel, expLabel, thDate, thTime, isoDate, thDateWithWeekday } from '../utils/format';
+import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
 import { WardBadge } from '../components/WardBadge';
 import { StepIndicator, RECEIVE_STEPS } from '../components/StepIndicator';
@@ -174,6 +175,10 @@ export default function ReceiveScreen() {
     [state.meds]
   );
   const canApprove = state.role !== 'tech';
+  const roundFullyPrinted = useMemo(() => {
+    const due = Date.parse(requisitionRoundFor(isoDate(Date.now())).current.iso + 'T00:00:00+07:00');
+    return REQ_CATEGORIES.every((c) => (state.whRoundPrintedByCat[c.id] ?? 0) >= due);
+  }, [state.whRoundPrintedByCat]);
   const pending = state.pendingReceives.filter((r) => r.status === 'pending');
   const myPending = pending.filter((r) => r.requestedByUid === state.myUid);
 
@@ -187,7 +192,11 @@ export default function ReceiveScreen() {
           ยาใช้ภายนอก), each submitted as its own document. See
           printWarehouseRequestByCategory's own doc comment (AppContext.tsx). */}
       <RequisitionStatus />
-      <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ — รอบ 2 สัปดาห์ (แยกตามหมวดเดิม)</div>
+      {/* Folded once every category sheet of this round is printed (it is printed twice a month) — the list of drugs to request comes up
+          first then; open while the round still needs printing. */}
+      <details className="print-block" open={!roundFullyPrinted} data-testid="print-block">
+      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 40, display: 'flex', alignItems: 'center', marginBottom: 6 }}>🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ (แยกตามหมวด){roundFullyPrinted ? ' — รอบนี้พิมพ์ครบแล้ว' : ''}</summary>
+      <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>รอบ 2 สัปดาห์ · แยกตามหมวดเดิม</div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
         {REQ_CATEGORIES.map((c) => (
           <button
@@ -214,6 +223,7 @@ export default function ReceiveScreen() {
       >
         🖨 พิมพ์รวมทุกหมวดในใบเดียว (แบบเดิมก่อนแยก)
       </button>
+      </details>
 
       {(canApprove ? pending.length > 0 : myPending.length > 0) && (
         <div style={{ marginBottom: 16 }}>
@@ -271,7 +281,8 @@ export default function ReceiveScreen() {
               anchor (see its doc comment in utils/format.ts) the same way every other
               "what calendar day is it" read in the app does. Display-only (not wired to any
               committed value), but still what staff actually see/rely on when glancing at it. */}
-          <input value={isoDate(Date.now())} type="date" readOnly style={inputStyle} />
+          {/* shown as a Thai date (weekday, day, month, BE year) — the native date field printed 12/10/2026 (CE, month first), easy to misread */}
+          <div data-testid="recv-date" style={{ ...inputStyle, display: 'flex', alignItems: 'center', background: 'var(--bg-subtle)' }}>{thDateWithWeekday(isoDate(Date.now()))}</div>
         </label>
       </div>
 
@@ -405,7 +416,7 @@ export default function ReceiveScreen() {
                       {(() => {
                         const e = emergencyOf(m);
                         if (e.emergency) return (
-                          <span data-testid="below-submin" title={'ของที่มีอยู่ (substock + หน้างาน) จะหมดก่อนของรอบปกติมาถึง ' + thDate(Date.parse(e.arrivalIso + 'T00:00:00+07:00'))} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
+                          <span data-testid="below-submin" className="emergency-badge" title={'ของที่มีอยู่ (substock + หน้างาน) จะหมดก่อนของรอบปกติมาถึง ' + thDate(Date.parse(e.arrivalIso + 'T00:00:00+07:00'))} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 12, padding: '3px 9px', maxWidth: '100%', overflowWrap: 'anywhere', lineHeight: 1.45 }}>
                             🚨 {e.daysLeft != null ? 'พอใช้อีก ~' + e.daysLeft + ' วัน · ของรอบปกติมาใน ' + e.horizonDays + ' วัน' : 'ต่ำกว่า Min'} — เตรียมเบิกฉุกเฉิน{e.emergencyQty > 0 ? ' ~' + nf(e.emergencyQty) + ' ' + m.unit : ''}
                           </span>
                         );
