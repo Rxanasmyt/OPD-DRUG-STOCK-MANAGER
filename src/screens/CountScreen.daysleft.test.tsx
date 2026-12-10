@@ -28,13 +28,13 @@ describe('CountScreen — days-left badge reflects the just-typed count regressi
     fireCollection('lots', []);
 
     // Before typing anything, the badge reflects the stale live floor (10 → ~1 วัน).
-    await screen.findByText(/เหลือใช้ ~1 วัน/);
+    await screen.findByText(/รวมพอใช้ ~1 วัน/);
 
     // Physically counted 100 on the shelf — far more real runway than the live floor implies.
     // 100 / 14 ≈ 7 วัน.
     await user.type(screen.getByLabelText('จำนวนที่นับได้ ' + FAST_MOVING_MED.name), '100');
 
-    await screen.findByText(/เหลือใช้ ~7 วัน/);
-    expect(screen.queryByText(/เหลือใช้ ~1 วัน/)).not.toBeInTheDocument();
+    await screen.findByText(/รวมพอใช้ ~7 วัน/);
+    expect(screen.queryByText(/รวมพอใช้ ~1 วัน/)).not.toBeInTheDocument();
   });
 });

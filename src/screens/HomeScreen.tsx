@@ -1,7 +1,7 @@
 import { MedNameBar } from '../components/MedNameBar';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { LineSendButtons } from '../components/LineSendButtons';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
@@ -193,9 +193,9 @@ export default function HomeScreen() {
             ภาพรวมหน้างาน · {nf(meds.length)} รายการ
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <HealthLegendRow color="var(--green)" label="ปกติ" count={healthyCount} />
-            <HealthLegendRow color="var(--amber)" label="เริ่มต่ำ" count={warnCount} />
-            <HealthLegendRow color="var(--red)" label="ต่ำกว่า 34% ของ par" count={criticalCount} onClick={criticalCount ? () => go('transfer') : undefined} />
+            <HealthLegendRow color="var(--green)" label="ปกติ (≥ 75% ของ Max)" count={healthyCount} />
+            <HealthLegendRow color="var(--amber)" label="เริ่มต่ำ (< 75% ของ Max)" count={warnCount} />
+            <HealthLegendRow color="var(--red)" label="ต่ำมาก (< ⅓ ของ Max)" count={criticalCount} onClick={criticalCount ? () => go('transfer') : undefined} />
           </div>
         </div>
       </div>
@@ -478,6 +478,9 @@ function SectionHeader({ title, actionLabel, onAction, accent }: { title: string
 // A small surface gap between segments (dataviz convention for adjacent stacked marks) keeps
 // each slice visually distinct instead of reading as one blended ring.
 function HealthRing({ healthy, warn, critical, size = 76, stroke = 10 }: { healthy: number; warn: number; critical: number; size?: number; stroke?: number }) {
+  // draws in from empty on first paint (CSS transition on the dash) — reduced-motion users get it at once (styles.css)
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => { const id = window.requestAnimationFrame(() => setDrawn(true)); return () => window.cancelAnimationFrame(id); }, []);
   const total = healthy + warn + critical;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -496,7 +499,7 @@ function HealthRing({ healthy, warn, critical, size = 76, stroke = 10 }: { healt
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--border-soft)" strokeWidth={stroke} />
         {total === 0 ? null : segs.map((s, i) => {
           const frac = s.value / total;
-          const len = Math.max(0, frac * c - (segs.length > 1 ? gapPx : 0));
+          const len = drawn ? Math.max(0, frac * c - (segs.length > 1 ? gapPx : 0)) : 0;
           const dashoffset = -acc;
           acc += frac * c;
           return (
@@ -504,17 +507,32 @@ function HealthRing({ healthy, warn, critical, size = 76, stroke = 10 }: { healt
               key={i}
               cx={size / 2} cy={size / 2} r={r} fill="none" stroke={s.color} strokeWidth={stroke} strokeLinecap="round"
               strokeDasharray={`${len} ${c - len}`} strokeDashoffset={dashoffset}
-              style={{ transition: 'stroke-dasharray var(--dur-slow) var(--ease-out), stroke-dashoffset var(--dur-slow) var(--ease-out)' }}
+              className="health-seg"
+              style={{ transition: 'stroke-dasharray var(--dur-slow) var(--ease-out), stroke-dashoffset var(--dur-slow) var(--ease-out)', transitionDelay: drawn ? i * 90 + 'ms' : undefined }}
             />
           );
         })}
       </svg>
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
-        <div style={{ fontSize: Math.round(size * 0.2), fontWeight: 800, lineHeight: 1, color: centerTone }}>{healthyPct}%</div>
+        <div style={{ fontSize: Math.round(size * 0.2), fontWeight: 800, lineHeight: 1, color: centerTone }}><CountUp value={healthyPct} />%</div>
         <div className="muted" style={{ fontSize: Math.max(11, Math.round(size * 0.1)), marginTop: 1 }}>ปกติ</div>
       </div>
     </div>
   );
+}
+
+/** A number that counts up from 0 on first paint (≈ .6 s), then follows changes. Reduced motion → shown at once. */
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) { setShown(value); return; }
+    const start = performance.now(); const from = 0; let raf = 0;
+    const tick = (t: number) => { const k = Math.min(1, (t - start) / 600); setShown(Math.round(from + (value - from) * (1 - Math.pow(1 - k, 3)))); if (k < 1) raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{shown}</>;
 }
 
 function HealthLegendRow({ color, label, count, onClick }: { color: string; label: string; count: number; onClick?: (() => void) | undefined }) {
@@ -542,11 +560,14 @@ function HealthLegendRow({ color, label, count, onClick }: { color: string; labe
  * handles it. Deliberately plainer than StatTile (no big number, no separate note line) — this
  * card is meant to be scanned as a short list, not a grid of tiles competing for attention. */
 function ChecklistRow({ icon, label, value, tone, onClick }: { icon: string; label: string; value: string; tone: string; onClick: () => void }) {
+  // a row that needs doing (red / amber value) gets a soft tint so it stands out from the "ไม่มี" / "ทำแล้ว ✓" ones
+  const todo = tone === 'var(--red)' ? 'red' : tone === 'var(--amber)' || tone === 'var(--amber-ink)' ? 'amber' : null;
   return (
     <button
       onClick={onClick}
-      className="press-spring"
-      style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', border: 0, background: 'transparent', padding: '7px 2px', textAlign: 'left', cursor: 'pointer', borderRadius: 9 }}
+      className={'press-spring checklist-row' + (todo ? ' checklist-row--' + todo : '')}
+      data-todo={todo ?? undefined}
+      style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', border: 0, background: 'transparent', padding: '7px 6px', textAlign: 'left', cursor: 'pointer', borderRadius: 9 }}
     >
       <span aria-hidden="true" style={{ fontSize: 14, flex: 'none' }}>{icon}</span>
       <span style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>{label}</span>

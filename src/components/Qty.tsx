@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { nf } from '../utils/format';
 import { parSuggestionDailyRate } from '../store/selectors';
@@ -182,4 +183,20 @@ export function DaysLeftBadge({ days }: { days: number | null }) {
       ⏳ เหลือใช้ ~{nf(Math.max(0, days))} วัน
     </span>
   );
+}
+
+/** "ซอง (3g.)" → "ซอง": chips repeat only the counting word; the full unit stays on the drug name and the stock tiles. */
+export function shortUnit(unit: string): string {
+  return unit.replace(/\s*\(.*\)\s*$/, '').trim() || unit;
+}
+
+/** The reference numbers for one drug as ONE quiet line (เติมหน้างาน / นับสต็อก): usage per business day · box size · days the shelf + substock
+ * last together (calendar days, amber ≤ 7, red ≤ 3). Replaces three separate chips. */
+export function StockInfoLine({ m, days, showPack = true }: { m: Med; days: number | null; showPack?: boolean }) {
+  const rate = m.used30 > 0 ? parSuggestionDailyRate(m) : 0;
+  const parts: ReactNode[] = [];
+  if (rate > 0) parts.push(<span key="r" title="อัตราการใช้ยาเฉลี่ยต่อวันทำการ (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)">📊 ~{(Math.round(rate * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} {shortUnit(m.unit)}/วัน</span>);
+  if (showPack && m.packSize && m.packSize > 1) parts.push(<span key="p">📦 กล่องละ {nf(m.packSize)}</span>);
+  if (days !== null) parts.push(<span key="d" title="หน้างาน + substock รวมกัน พอใช้อีกกี่วัน (วันปฏิทิน) ที่อัตราใช้ปัจจุบัน" style={days <= 7 ? { color: days <= 3 ? 'var(--red)' : 'var(--amber-ink)', fontWeight: 700 } : undefined}>⏳ รวมพอใช้ ~{nf(Math.max(0, days))} วัน</span>);
+  return parts.length ? <div className="tf-info-line" data-testid="tf-info-line">{parts.map((x, k) => <span key={k}>{k > 0 && <span aria-hidden="true" className="tf-info-dot">·</span>}{x}</span>)}</div> : null;
 }

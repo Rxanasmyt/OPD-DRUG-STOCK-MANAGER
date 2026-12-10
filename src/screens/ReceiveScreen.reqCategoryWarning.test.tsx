@@ -37,7 +37,7 @@ describe('ReceiveScreen — missing reqCategory warning regression', () => {
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED_WITH_CATEGORY]);
 
-    await waitFor(() => expect(screen.getByText('🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ — รอบ 2 สัปดาห์ (แยกตามหมวดเดิม)')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ \(แยกตามหมวด\)/)).toBeInTheDocument());
     expect(screen.queryByText(/ยังไม่ได้ตั้งหมวดใบเบิก/)).not.toBeInTheDocument();
   });
 });

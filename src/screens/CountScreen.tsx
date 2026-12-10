@@ -9,7 +9,7 @@ import { SearchInput } from '../components/SearchInput';
 import { categoryOf, subQty, usesSubstock, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck } from '../store/selectors';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { EmptyState } from '../components/EmptyState';
-import { DaysLeftBadge, UsageRateBadge } from '../components/Qty';
+import { StockInfoLine } from '../components/Qty';
 import type { Med, MedId } from '../types';
 
 const DAY = 86400000;
@@ -337,10 +337,7 @@ export default function CountScreen() {
                       the title line above via marginLeft:auto — on a real phone a long drug name
                       already fills that non-wrapping row, so the badge overflowed sideways onto
                       the กล่อง/เศษ count fields next to it. Moved into this wrapping row. */}
-                  <div style={{ marginTop: 3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <UsageRateBadge m={m} />
-                    <DaysLeftBadge days={daysOfStockLeft(state, m, has ? (loc === 'floor' ? parsed + subQty(state, m.id) : m.floor + parsed) : undefined)} />
-                  </div>
+                  <StockInfoLine m={m} showPack={false} days={daysOfStockLeft(state, m, has ? (loc === 'floor' ? parsed + subQty(state, m.id) : m.floor + parsed) : undefined)} />
                   {has && delta !== 0 && (
                     <div style={{ fontSize: 11.5, marginTop: 2, fontWeight: 600, color: delta < 0 ? 'var(--red)' : 'var(--amber)' }}>
                       {delta < 0
