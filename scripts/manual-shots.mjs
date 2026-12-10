@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { meds, lots, floorLots, users, txs, returnsToday, returnsHistory, dispensedHistory } from './manual-shots/fixtures.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// QA runs: SHOT_DARK=1 (OS dark preference → dark theme), SHOT_CHECK=1 (horizontal overflow), SHOT_A11Y=1 (text < 11px), SHOT_OUT=<dir> (not public/manual)
 const SHOT_W = Number(process.env.SHOT_W || 390);
 const out = process.env.SHOT_OUT ? path.resolve(process.env.SHOT_OUT) : path.join(root, 'public', 'manual');
 const dist = path.join(root, '.manual-build');
@@ -20,7 +21,7 @@ if (!only || only !== '--skip-build') execSync('npx vite build -c vite.manual.co
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: SHOT_W, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block', locale: 'th-TH', timezoneId: 'Asia/Bangkok' });
+const ctx = await browser.newContext({ viewport: { width: SHOT_W, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block', locale: 'th-TH', colorScheme: process.env.SHOT_DARK ? 'dark' : 'light', timezoneId: 'Asia/Bangkok' });
 const page = await ctx.newPage();
 await page.route('**/*', (r) => {
   const u = new URL(r.request().url());

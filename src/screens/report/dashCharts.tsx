@@ -37,7 +37,7 @@ export function TrendArea({ points, label, tone = 'brand', height = 150, xLabels
         </g>
       )}
       {(xLabels === 'all' || tone !== 'light') && points.map((p, i) => showX(i) ? (
-        <text key={i} x={xy[i]![0]} y={H - 6} fontSize={10.5} textAnchor={i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'} fill={tone === 'light' ? '#fff' : 'currentColor'} opacity={0.7}>{p.label}</text>
+        <text key={i} x={xy[i]![0]} y={H - 6} fontSize={11} textAnchor={i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'} fill={tone === 'light' ? '#fff' : 'currentColor'} opacity={0.7}>{p.label}</text>
       ) : null)}
     </svg>
   );
@@ -58,7 +58,7 @@ export function Donut({ items, center, sub, label }: { items: { key: string; val
         return seg;
       })}
       <text x="60" y="58" textAnchor="middle" fontSize="17" fontWeight="800" fill="currentColor">{center}</text>
-      <text x="60" y="74" textAnchor="middle" fontSize="9.5" fill="currentColor" opacity=".65">{sub}</text>
+      <text x="60" y="75" textAnchor="middle" fontSize="10.5" fill="currentColor" opacity=".65">{sub}</text>
     </svg>
   );
 }

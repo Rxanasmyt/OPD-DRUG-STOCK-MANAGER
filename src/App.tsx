@@ -5,7 +5,7 @@ import ReturnsReportBanner from './components/ReturnsReportBanner';
 import NotifyHealthBanner from './components/NotifyHealthBanner';
 import LoginArt from './components/LoginArt';
 import AppIcon from './components/AppIcon';
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from './store/AppContext';
 import LoginScreen from './screens/LoginScreen';
 import ForcePasswordScreen from './screens/ForcePasswordScreen';
@@ -124,10 +124,20 @@ export default function App() {
     const el = mainRef.current;
     if (el) el.scrollTop = scrollPositions.current[state.screen] ?? 0;
   }, [state.screen]);
+  // Header folds the big "Krongpinang Hospital" line away once the page is scrolled (it is ~40px of every screen that says
+  // nothing new after the first glance) and brings it back at the top. Hysteresis (fold past 48px, unfold under 8px) so a page
+  // that only just overflows can't flicker as the header's own height change shifts how far it can scroll.
+  const [headerCompact, setHeaderCompact] = useState(false);
+  const syncHeader = (top: number) => setHeaderCompact((c) => (c ? top > 8 : top > 48));
   const saveScroll = () => {
     const el = mainRef.current;
-    if (el) scrollPositions.current[state.screen] = el.scrollTop;
+    if (el) { scrollPositions.current[state.screen] = el.scrollTop; syncHeader(el.scrollTop); }
   };
+  useEffect(() => {
+    // a screen switch restores its own scroll position (or 0) — re-read it once that has happened
+    const r = requestAnimationFrame(() => { const el = mainRef.current; if (el) setHeaderCompact(el.scrollTop > 48); });
+    return () => cancelAnimationFrame(r);
+  }, [state.screen]);
 
   // Bug fix (accessibility): document.title never changed on navigation — every screen switch
   // in this SPA left the browser tab/history entry, and more importantly a screen reader's
@@ -187,7 +197,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <header className="app-header" style={{ background: 'linear-gradient(155deg, #149c9a 0%, var(--green) 55%, var(--green-dark) 100%)', color: 'var(--ink-soft)', padding: 'calc(env(safe-area-inset-top, 0px) + 12px) var(--header-pad-x) 13px', flex: 'none', boxShadow: '0 4px 14px -6px rgba(0,76,75,.5)', position: 'relative', overflow: 'hidden', zIndex: 3 }}>
+      <header className={'app-header' + (headerCompact ? ' app-header--compact' : '')} data-compact={headerCompact ? '1' : '0'} style={{ background: 'linear-gradient(155deg, #149c9a 0%, var(--green) 55%, var(--green-dark) 100%)', color: 'var(--ink-soft)', padding: 'calc(env(safe-area-inset-top, 0px) + 12px) var(--header-pad-x) 13px', flex: 'none', boxShadow: '0 4px 14px -6px rgba(0,76,75,.5)', position: 'relative', overflow: 'hidden', zIndex: 3 }}>
         <LoginArt calm />
         <div className="mesh-bg" aria-hidden="true" />
         {canBack ? (
@@ -208,7 +218,7 @@ export default function App() {
           // the two this slot is showing.
           <div aria-hidden="true" style={{ gridArea: 'lead', position: 'relative', width: 44, height: 44, flex: 'none', filter: 'drop-shadow(0 3px 8px rgba(0,40,40,.45))' }}><AppIcon size={44} /></div>
         )}
-        <div style={{ gridArea: 'brand', position: 'relative', minWidth: 0 }}>
+        <div className="app-header-brand" style={{ gridArea: 'brand', position: 'relative', minWidth: 0 }}>
           {/* App name — always visible so nobody has to guess which app they are in. Decorative
               duplicate of the document title; the screen title below stays the accessible heading. */}
           <div className="brand-mark" aria-hidden="true" data-testid="brand-mark">
@@ -331,7 +341,7 @@ export default function App() {
               <span style={{ position: 'relative', fontSize: 18, lineHeight: 1, color: active ? 'var(--green)' : '#8b9186', transform: active ? 'translateY(-1px) scale(1.1)' : 'none', transition: 'transform var(--dur-slow) var(--ease-spring), color var(--dur) var(--ease)' }}>
                 {icon}
                 {badge > 0 && (
-                  <span style={{ position: 'absolute', top: -5, right: -9, minWidth: 15, height: 15, padding: '0 3px', borderRadius: 8, background: 'var(--amber)', color: '#1a1a1a', fontSize: 9.5, fontWeight: 800, lineHeight: '15px', textAlign: 'center' }}>{badge}</span>
+                  <span key={badge} style={{ position: 'absolute', top: -7, right: -11, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 9, background: 'var(--amber)', color: '#1a1a1a', fontSize: 11, fontWeight: 800, lineHeight: '18px', textAlign: 'center', boxShadow: '0 0 0 2px var(--bg-card)', animation: 'pop .35s var(--ease-spring) both' }}>{badge}</span>
                 )}
               </span>
               <span style={{ fontSize: 11, fontWeight: 600, color: active ? 'var(--green)' : '#8b9186', whiteSpace: 'nowrap' }}>{label}</span>
