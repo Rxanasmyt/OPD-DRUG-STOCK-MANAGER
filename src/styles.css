@@ -1438,11 +1438,6 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 }
 
 /* ---- เติมหน้างาน card (real request: "UI UX Animation CSS FONT ปรับปรุงอะไรได้อีก") ---- */
-/* the shortfall chip is the row's main call to action: tap → that amount goes into the cart */
-.tf-fill-chip { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: transparent; border-radius: 20px; min-height: 32px; cursor: pointer; }
-.tf-fill-chip:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.tf-fill-plus { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--green); color: #fff; font-size: 13px; font-weight: 800; transition: transform .15s var(--ease-out); }
-.tf-fill-chip:active .tf-fill-plus { transform: scale(.88); }
 .tf-zero-check { border: 1px solid var(--amber); background: var(--amber-bg); color: var(--amber-ink); font-size: 11px; font-weight: 700; padding: 6px 10px; min-height: 32px; border-radius: 8px; }
 /* reference numbers: one quiet line, not three more chips */
 .tf-info-line { margin-top: 5px; font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; font-variant-numeric: tabular-nums; }
@@ -1453,5 +1448,8 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 /* stock above Max / par: say how much, and mark the bar's end */
 .snap-over { font-size: 11px; font-weight: 700; color: var(--green); margin: -2px 0 2px; font-variant-numeric: tabular-nums; }
 .snap-bar-over { position: absolute; right: -3px; top: -3px; width: 6px; height: 13px; border-radius: 3px; background: repeating-linear-gradient(135deg, var(--green) 0 2px, transparent 2px 4px); }
-@media (prefers-reduced-motion: reduce) { .tf-in-cart { animation: none !important; } .tf-fill-plus { transition: none; } }
-.tf-qty-input::placeholder { color: var(--muted); opacity: .45; font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .tf-in-cart { animation: none !important; } .tf-guide { transition: none; } }
+.tf-guide { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 20px; transition: background-color .2s, color .2s; font-variant-numeric: tabular-nums; }
+.tf-guide--todo { color: var(--green); background: var(--green-tint); }
+.tf-guide--done { color: var(--green); background: transparent; }
+.tf-guide--over { color: var(--amber-ink); background: var(--amber-bg); }
