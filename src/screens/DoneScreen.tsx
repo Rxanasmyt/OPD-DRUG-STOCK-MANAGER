@@ -38,7 +38,7 @@ export default function DoneScreen() {
   return (
     <div style={{ animation: 'fade .24s var(--ease-out)' }}>
       <StepIndicator steps={isTransferDone ? TRANSFER_STEPS : RECEIVE_STEPS} current={isTransferDone ? 2 : 1} />
-      <div style={{ padding: '24px 20px 34px', textAlign: 'center' }}>
+      <div className="done-wrap" style={{ padding: '24px 20px 34px', textAlign: 'center' }}>
       {/* success mark: ring fills, tick draws itself, a small burst around it (all CSS, reduced-motion aware) */}
       <div className="done-check" data-kind={state.doneKind === 'recvPending' ? 'pending' : 'ok'} aria-hidden="true">
         <span className="done-burst">{Array.from({ length: 10 }, (_, i) => <i key={i} style={{ ['--a' as string]: i * 36 + 'deg' }} />)}</span>

@@ -1758,3 +1758,8 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 .app-header--compact { row-gap: 0 !important; padding-bottom: 10px !important; }
 .app-header--compact .app-header-brand { grid-template-rows: 0fr; opacity: 0; }
 .app-header--compact .app-header-title { font-size: 16px !important; }
+
+/* ===== tablet width: charts and the success screen stop stretching (a 320-unit SVG at 800px wide turned into a 375px-tall chart) ===== */
+.dash-hero-spark { max-width: 520px; }
+.dash-card > svg, .dash-card svg.dash-trend { max-width: 640px; margin-left: auto; margin-right: auto; }
+.done-wrap { max-width: 560px; margin: 0 auto; }
