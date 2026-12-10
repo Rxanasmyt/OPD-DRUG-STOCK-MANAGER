@@ -212,11 +212,17 @@ export default function SettingsScreen() {
         {canEdit ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <StatusDot color={state.requireHadScan ? 'var(--green)' : 'var(--muted)'}>{state.requireHadScan ? 'เปิดอยู่' : 'ปิดอยู่'}</StatusDot>
+            {/* an on/off switch instead of a "ปิด"/"เปิด" text button — the button used to name the action, not the state, which reads backwards */}
             <button
+              type="button"
+              role="switch"
+              aria-checked={state.requireHadScan}
+              aria-label="ต้องสแกน QR ยืนยันยา High Alert ก่อนเติมหน้างาน"
+              className="ui-switch"
+              style={{ marginLeft: 'auto' }}
               onClick={() => updateGlobalSettings({ requireHadScan: !state.requireHadScan })}
-              style={{ marginLeft: 'auto', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}
             >
-              {state.requireHadScan ? 'ปิด' : 'เปิด'}
+              <span className="ui-switch-knob" />
             </button>
           </div>
         ) : (

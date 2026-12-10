@@ -21,6 +21,7 @@ const TYPES: [AdjType, string, string][] = [
   ['damaged', 'ยาเสีย / ตัดออก', 'แตก หก ฉลากหลุด · ใช้ในหน่วยงาน'],
   ['expired', 'ยาหมดอายุ', 'ตัดออกจาก substock'],
 ];
+const TYPE_ICON: Record<AdjType, string> = { return: '↩️', damaged: '🗑️', expired: '⏳', adjust: '🔢' };
 
 // Real-world request: "อยากให้ปรับเหตุผลการคืนมีให้เลือกตามนี้คือ ปรับเปลี่ยนการรักษา
 // แพ้ยา/ผลข้างเคียงการรักษา Non-compliance ได้ยาเกินจากวันนัดรอบก่อน ไม่ประสงค์รับยา
@@ -156,14 +157,24 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
       {types.length > 0 && <div className="grid-2" style={{ marginBottom: 13 }}>
         {types.map(([t, label, sub], idx) => {
           const active = state.adjType === t;
+          // lots already expired or within 30 days (substock + shelf) — the reason to open ยาหมดอายุ at all
+          const near = t === 'expired' ? scrapRows.length + floorScrapRows.length : 0;
           return (
             <button
               key={t}
+              type="button"
+              className="adj-type"
+              data-type={t}
+              aria-pressed={active}
               onClick={() => { setCustomReasonOpen(false); pickAdjType(t); }}
-              style={{ ...(idx === types.length - 1 && types.length % 2 === 1 ? { gridColumn: '1 / -1' } : {}), border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)', padding: '13px 12px', borderRadius: 12, textAlign: 'left', minHeight: 64 }}
+              style={idx === types.length - 1 && types.length % 2 === 1 ? { gridColumn: '1 / -1' } : undefined}
             >
-              <div style={{ fontSize: 14.5, fontWeight: 600 }}>{label}</div>
-              <div style={{ fontSize: 11.5, opacity: 0.72, lineHeight: 1.35 }}>{sub}</div>
+              <span className="adj-type-ico" aria-hidden="true">{TYPE_ICON[t]}</span>
+              <span className="adj-type-txt">
+                <b>{label}</b>
+                <small>{sub}</small>
+              </span>
+              {near > 0 && <span className="adj-type-badge" data-testid="expiring-badge">{nf(near)} lot ใกล้/หมดอายุ</span>}
             </button>
           );
         })}
@@ -177,7 +188,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             return (
               <div key={l.id} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 10, alignItems: 'center' }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>{m.name} <WardBadge med={m} /></div>
+                  <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><span className="exp-pill" data-past={d < 0 ? '1' : '0'}>{d < 0 ? 'หมดอายุแล้ว' : d === 0 ? 'หมดวันนี้' : 'อีก ' + d + ' วัน'}</span>{m.name} <WardBadge med={m} /></div>
                   <div style={{ fontSize: 11.5, marginTop: 2, color: d < 0 ? 'var(--red)' : 'var(--amber)' }}>lot {lotLabel(l.lotNo)} · exp {expLabel(l.exp)} · {nf(l.qty)} {m.unit} · มูลค่า {nf(l.qty * m.price)} บาท</div>
                 </div>
                 <button onClick={() => scrapLot(l.id)} disabled={!!state.busy[`scrapLot:${l.id}`]} className="btn-danger" style={{ padding: '9px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, flex: 'none', minHeight: 44, opacity: state.busy[`scrapLot:${l.id}`] ? 0.7 : 1 }}>
@@ -213,7 +224,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
       )}
 
       {state.adjType && state.adjType !== 'expired' && (
-        <div className={isReturnScreen ? 'card rt-card' : 'card'} style={{ padding: 12, marginBottom: 13 }}>
+        <div className={isReturnScreen ? 'card rt-card' : 'card adj-card'} data-type={state.adjType} style={{ padding: 12, marginBottom: 13 }}>
           {!isReturnScreen && <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 9, display: 'flex', alignItems: 'center', gap: 6 }}>
             <span aria-hidden="true">{state.adjType === 'adjust' ? '🔢' : state.adjType === 'return' ? '↩️' : '🗑'}</span>
             {state.adjType === 'adjust' ? 'ปรับยอดตามที่นับได้' : state.adjType === 'return' ? 'รับคืนยาเข้าหน้างาน' : 'ตัดยาเสีย / ตัดออก'}
