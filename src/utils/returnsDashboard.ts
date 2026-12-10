@@ -98,6 +98,8 @@ export function fetchSpan(p: Period): { from: string; to: string } {
 export interface PeriodSummary {
   count: number; qty: number; value: number; avg: number;
   drugs: number;
+  /** distinct patients (HN) with a live return — a count only, the HN itself never leaves this function */
+  patients: number;
   byCategory: ReturnGroup[];
   byReason: ReturnGroup[];
   topMeds: { name: string; unit: string; count: number; qty: number; value: number }[];
@@ -120,6 +122,7 @@ export function summarize(records: DrugReturnRecord[], p: Period): PeriodSummary
   return {
     count: live.length, qty, value, avg: live.length ? Math.round(value / live.length) : 0,
     drugs: medList.filter((e) => e.count > 0).length,
+    patients: new Set(live.map((r) => r.hn)).size,
     byCategory: groupReturns(inP, 'cat'), byReason: groupReturns(inP, 'reason'),
     topMeds: medList.slice(0, 10), byMonth,
   };
@@ -179,4 +182,35 @@ export function returnPatterns(records: DrugReturnRecord[], p: Period, opts: { m
       .map(([hn, h]) => ({ hn, visits: h.days.size, items: h.items, value: Math.round(h.value), topMed: [...h.med.entries()].sort((a, b) => b[1] - a[1])[0]![0] }))
       .sort((a, b) => b.visits - a.visits || b.value - a.value).slice(0, 10),
   };
+}
+
+/** Value per DAY of a month period (net rows, so a cancelled return and its reversal cancel out) — the month view's trend line.
+ * Quarter/FY views use summarize().byMonth instead. Days after `today` (an unfinished month) are left out rather than drawn as 0. */
+export function dailySeries(records: DrugReturnRecord[], p: Period, today: string): { day: string; value: number }[] {
+  if (p.kind !== 'month') return [];
+  const [y, m] = p.key.split('-').map(Number) as [number, number];
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const net = netReturnRecords(records.filter((r) => (r.date || '').startsWith(p.key)));
+  const out: { day: string; value: number }[] = [];
+  for (let d = 1; d <= days; d++) {
+    const iso = `${p.key}-${pad(d)}`;
+    if (iso > today) break;
+    out.push({ day: iso, value: net.filter((r) => r.date === iso).reduce((s, r) => s + Math.round(r.value), 0) });
+  }
+  return out;
+}
+
+export const WEEKDAYS_TH = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'] as const;
+
+/** Live returns (count) and their value per weekday (0 = อาทิตย์), for "which day of the week brings the most returns" — staffing. */
+export function byWeekday(records: DrugReturnRecord[], p: Period): { dow: number; label: string; count: number; value: number }[] {
+  const set = new Set(monthsOf(p));
+  const live = liveReturnRecords(records.filter((r) => set.has((r.date || '').slice(0, 7))));
+  const out = WEEKDAYS_TH.map((label, dow) => ({ dow, label, count: 0, value: 0 }));
+  for (const r of live) {
+    const dow = new Date(r.date + 'T00:00:00Z').getUTCDay();
+    const e = out[dow];
+    if (e) { e.count++; e.value += Math.round(r.value); }
+  }
+  return out;
 }

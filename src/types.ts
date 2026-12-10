@@ -979,6 +979,8 @@ export interface AppState {
   returnCartEdit: number | null;
   /** Today's `returns` rows (incl. reversal rows) — loaded when the คืนยา panel opens and after each save/cancel; drives the duplicate warning and the cancel list. */
   todayReturns: DrugReturnRecord[];
+  /** The return just saved (for the คืนยา screen's "saved" card + "คืนยาเพิ่มของ HN เดิม"); local UI only, never persisted. */
+  lastReturnSaved: { ts: number; hn: string; items: number; value: number; names: string[] } | null;
   /** medId → the latest printed central-warehouse requisition line with qty > 0 (when, how many asked, how many received since) from the 4 `whRequestRounds` docs. Read lazily by
    * refreshWhRequested() on Home/Receive; empty until then. Used so "below Min" does not shout 🚨 for a drug already requested and awaited. */
   whRequested: Record<string, { printedAt: number; qty: number; received: number }>;

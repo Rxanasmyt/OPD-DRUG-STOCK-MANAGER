@@ -371,7 +371,7 @@ function freshState(): AppState {
     recvNo: genDefaultRecvNo(), recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
     pendingReceives: [],
 
-    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
+    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
@@ -569,6 +569,8 @@ export interface AppCtx {
   /** Loads cart line `i` back into the return form to edit it (qty / reason / note / drug); saved with addToReturnCart (replaces the line in place). */
   editReturnCartItem: (i: number) => Promise<void>;
   cancelReturnCartEdit: () => void;
+  /** Hides the "บันทึกคืนยาแล้ว" card; `reuseHn` puts that patient's HN back for another return. */
+  dismissReturnSaved: (reuseHn?: boolean) => void;
   commitReturnCart: () => void;
   /** Cancels one of the caller's recent stock COUNTS (floor: lossless; substock: only when the count had ADDED stock). Appends a reversal tx — nothing is edited or deleted. */
   reverseCount: (tx: import('../types').Tx) => Promise<void>;
@@ -2033,7 +2035,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cart: {}, authUsername: '', authPassword: '',
       search: '', filter: 'low', wardFilter: 'all',
         recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReconcileFetched: null,
+      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
@@ -3772,6 +3774,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state.returnCart, state.meds, state.returnCartEdit, state.adjMed, state.adjQty, state.adjReason, patch, toast, confirmAsync]);
 
   const cancelReturnCartEdit = useCallback(() => patch({ returnCartEdit: null, adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '' }), [patch]);
+  const dismissReturnSaved = useCallback((reuseHn?: boolean) => patch(reuseHn && state.lastReturnSaved ? { lastReturnSaved: null, adjHn: state.lastReturnSaved.hn } : { lastReturnSaved: null }), [patch, state.lastReturnSaved]);
 
   // One transaction for the WHOLE batch (one item or many — the caller decides), not a loop of
   // separate commitAdjust-style calls — a dropped connection partway through a loop would leave
@@ -3857,7 +3860,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await writeReturnBatch([item], hn);
       void refreshTodayReturns();
-      patch({ adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '', adjHn: '' });
+      patch({ adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '', adjHn: '', lastReturnSaved: { ts: Date.now(), hn, items: 1, value: q * m.price, names: [m.name] } });
       hapticSuccess();
       toast('บันทึกรับคืนแล้ว · ' + m.name + ' +' + nf(q) + ' ' + m.unit);
     } catch (e) {
@@ -3881,7 +3884,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await writeReturnBatch(items, hn);
       void refreshTodayReturns();
-      patch({ returnCart: [], returnCartEdit: null, adjHn: '' });
+      patch({ returnCart: [], returnCartEdit: null, adjHn: '', lastReturnSaved: { ts: Date.now(), hn, items: items.length, value: items.reduce((v, it) => v + it.qty * it.unitPrice, 0), names: items.map((it) => it.medName) } });
       hapticSuccess();
       toast('บันทึกรับคืนแล้ว · HN ' + hn + ' · ' + items.length + ' รายการ');
     } catch (e) {
@@ -8264,7 +8267,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,

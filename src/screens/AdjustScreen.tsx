@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { HnReturnHistory } from '../components/HnReturnHistory';
+import { ReturnsHero, ReturnSavedCard, FrequentReturnPicks } from '../components/ReturnsHero';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
 import { subQty, daysUntil, toneFor, subTone } from '../store/selectors';
@@ -144,8 +145,14 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
     return () => window.clearTimeout(t);
   }, [cartTotalValue]);
 
+  // where the pharmacist is in a return: 1 HN → 2 drug → 3 qty + reason → 4 save (drives the hero's step guide)
+  const rtStep: 1 | 2 | 3 | 4 = !state.adjHn.trim() ? 1 : !adjMed ? (state.returnCart.length > 0 ? 4 : 2) : (!state.adjQty || !state.adjReason) ? 3 : 4;
+  const isReturnScreen = state.adjType === 'return';
+
   return (
-    <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
+    <div className={isReturnScreen ? 'rt-screen' : undefined} style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
+      {isReturnScreen && <ReturnsHero step={rtStep} />}
+      {isReturnScreen && <ReturnSavedCard />}
       {types.length > 0 && <div className="grid-2" style={{ marginBottom: 13 }}>
         {types.map(([t, label, sub], idx) => {
           const active = state.adjType === t;
@@ -206,11 +213,11 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
       )}
 
       {state.adjType && state.adjType !== 'expired' && (
-        <div className="card" style={{ padding: 12, marginBottom: 13 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 9, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className={isReturnScreen ? 'card rt-card' : 'card'} style={{ padding: 12, marginBottom: 13 }}>
+          {!isReturnScreen && <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 9, display: 'flex', alignItems: 'center', gap: 6 }}>
             <span aria-hidden="true">{state.adjType === 'adjust' ? '🔢' : state.adjType === 'return' ? '↩️' : '🗑'}</span>
             {state.adjType === 'adjust' ? 'ปรับยอดตามที่นับได้' : state.adjType === 'return' ? 'รับคืนยาเข้าหน้างาน' : 'ตัดยาเสีย / ตัดออก'}
-          </div>
+          </div>}
 
           {state.adjType === 'return' && (
             // Real-world request: "อยากให้เลือกคืนยาได้ทั้งแบบทีละตัวยา หรือทีละหลายๆตัวยา" —
@@ -220,15 +227,13 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             // trades that batching away for a single direct commit per drug — both share the
             // same HN/search/qty/reason/note fields below; only the final action button differs
             // (see commitSingleReturn vs addToReturnCart in AppContext.tsx).
-            <div className="grid-2" style={{ marginBottom: 9, gap: 7 }}>
-              {([['single', 'ทีละตัว'], ['batch', 'ทีละหลายตัว']] as const).map(([m, label]) => {
-                const active = returnMode === m;
-                return (
-                  <button key={m} onClick={() => setReturnMode(m)} className="chip" style={{ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--green-tint)' : 'var(--bg-card)', color: active ? 'var(--green)' : 'var(--ink)', minHeight: 44, fontWeight: 600 }}>
-                    {label}
-                  </button>
-                );
-              })}
+            <div className="rt-mode" data-mode={returnMode} role="group" aria-label="รูปแบบการคืน">
+              <span className="rt-mode-pill" aria-hidden="true" />
+              {([['single', 'ทีละตัว', 'บันทึกทันที'], ['batch', 'ทีละหลายตัว', 'ใส่ตะกร้าแล้วบันทึกครั้งเดียว']] as const).map(([m, label, sub]) => (
+                <button key={m} type="button" onClick={() => setReturnMode(m)} aria-pressed={returnMode === m} aria-label={label} className="rt-mode-btn">
+                  <b>{label}</b><small>{sub}</small>
+                </button>
+              ))}
             </div>
           )}
 
@@ -256,7 +261,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   autoComplete="off"
                   enterKeyHint="done"
                   className="rt-hn-input"
-                  style={{ width: '100%', border: '1px solid var(--border)', background: 'var(--bg-card)', borderRadius: 10, padding: '11px 12px', fontSize: 16, minHeight: 44 }}
+                  style={{ width: '100%' }}
                 />
               </label>
             );
@@ -344,6 +349,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             onEnter={options.length === 1 ? () => pickAdjMed(options[0].id) : undefined}
           />
           </div>
+          {state.adjType === 'return' && !adjMed && !state.adjSearch.trim() && state.returnCartEdit == null && <FrequentReturnPicks onPick={pickAdjMed} />}
 
           {options.length > 0 && (
             <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 158, overflowY: 'auto', marginBottom: 9 }}>

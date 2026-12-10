@@ -212,6 +212,16 @@ await page.evaluate(() => document.querySelector('[data-testid=today-returns]')?
 await page.locator('[data-testid=today-returns] button:has-text("รายการคืนวันนี้")').click(); await page.waitForTimeout(500);
 await page.evaluate(() => document.querySelector('[data-testid=today-returns]')?.scrollIntoView({ block: 'start' }));
 await shot('11e-return-today');
+// --- คืนยา ทีละตัว: save one → the "บันทึกคืนยาแล้ว" card with "+ คืนเพิ่ม HN เดิม"
+await page.getByRole('button', { name: 'ทีละตัว', exact: true }).click(); await page.waitForTimeout(300);
+if (!(await page.inputValue('input[placeholder="เช่น 1234567"]').catch(() => ''))) await page.fill('input[placeholder="เช่น 1234567"]', '6611111');
+await page.fill('input[placeholder="ค้นหาชื่อยา"]', 'PARACETAMOL'); await page.waitForTimeout(500);
+await page.getByText('PARACETAMOL 500 mg เม็ด').first().click(); await page.waitForTimeout(500);
+await page.locator('label:has-text("จำนวนที่คืน") input').first().fill('20');
+await page.getByRole('button', { name: 'ไม่ประสงค์รับยา', exact: true }).click(); await page.waitForTimeout(300);
+await page.getByRole('button', { name: 'บันทึกรับคืน', exact: true }).click();
+await page.locator('[data-testid=return-saved]').waitFor({ timeout: 8000 }); await page.waitForTimeout(700);
+await scrollMain(0); await shot('11g-return-saved');
 // --- เพิ่มเติม และหน้าย่อย
 await nav('เพิ่มเติม'); await shot('10-more');
 for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมดอายุ'], ['12-count', 'นับสต็อกหน้างาน และ substock'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
@@ -239,6 +249,8 @@ for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมด�
 await more('รายงานและ Export');
 await page.getByRole('button', { name: '📊 แดชบอร์ดคืนยา (ผู้บริหาร)' }).click(); await page.waitForTimeout(1200);
 await page.evaluate(() => document.querySelector('[data-testid=returns-dash]')?.scrollIntoView({ block: 'start' })); await shot('15b-returns-dash');
+await page.evaluate(() => document.querySelector('[data-testid=dash-trend]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(1300); await shot('15f-returns-dash-trend');
+await page.evaluate(() => document.querySelector('[data-testid=dash-reasons]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(900); await shot('15g-returns-dash-reasons');
 await page.evaluate(() => document.querySelector('[data-testid=dash-rate]')?.scrollIntoView({ block: 'start' })); await shot('15e-returns-dash-rate');
 await page.evaluate(() => document.querySelector('[data-testid=dash-cats]')?.scrollIntoView({ block: 'start' })); await shot('15c-returns-dash-detail');
 await page.evaluate(() => document.querySelector('[data-testid=dash-meds]')?.scrollIntoView({ block: 'start' })); await shot('15d-returns-dash-meds');
