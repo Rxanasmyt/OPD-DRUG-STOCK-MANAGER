@@ -1,9 +1,12 @@
 // Real-world request: "การพิมพ์ใบเบิกจะทำทุกๆ วันแรกของวันราชการของสัปดาห์ที่ 1 และ 3 ของทุกเดือน".
 // Rule used here (confirm with the ward if it differs): weeks run Monday–Sunday; only weeks that have at least one working day
 // (Mon–Fri) inside the month are counted; round 1 = the first working day of the month's 1st such week, round 2 = the first
-// working day of its 3rd. Public holidays are not known to this helper — a holiday on the due day means print on the next working day.
+// working day of its 3rd. A due day on a fixed-date national holiday (or its substitution day — utils/thaiHolidays.ts) moves to the next working
+// day (e.g. Fri 1 Jan 2027 → Mon 4 Jan); lunar holidays are not known and are still moved by hand.
 // Checked against the sheet's own tabs: Nov 2026 → 2 Nov / 16 Nov (Nov 1 is a Sunday, so the 1st week starts Mon 2 Nov), Dec 2026 → 1 Dec / 14 Dec.
 export interface RequisitionDue { round: 1 | 2; iso: string }
+
+import { isWorkingDay } from './thaiHolidays';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dow = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay(); // 0=Sun … 6=Sat
@@ -21,7 +24,9 @@ export function requisitionDueDates(y: number, m: number): [RequisitionDue, Requ
     if (weekStart !== lastWeekStart) { firsts.push(d); lastWeekStart = weekStart; }
   }
   const iso = (d: number) => `${y}-${pad(m)}-${pad(d)}`;
-  return [{ round: 1, iso: iso(firsts[0]!) }, { round: 2, iso: iso(firsts[2]!) }];
+  // a holiday on the due day → the next working day (may run into the following days of that week, or past it)
+  const working = (d: number) => { let t = Date.UTC(y, m - 1, d, 12); let s = iso(d); while (!isWorkingDay(s)) { t += 86400000; const x = new Date(t); s = x.getUTCFullYear() + '-' + pad(x.getUTCMonth() + 1) + '-' + pad(x.getUTCDate()); } return s; };
+  return [{ round: 1, iso: working(firsts[0]!) }, { round: 2, iso: working(firsts[2]!) }];
 }
 
 export interface RequisitionRoundInfo {

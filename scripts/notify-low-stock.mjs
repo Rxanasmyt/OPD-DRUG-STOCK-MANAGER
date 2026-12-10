@@ -148,7 +148,27 @@ export function requisitionDueIsos(y, m) {
     if (ws !== lastWeekStart) { firsts.push(d); lastWeekStart = ws; }
   }
   const iso = (d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  return [iso(firsts[0]), iso(firsts[2])];
+  const working = (d) => { let t = Date.UTC(y, m - 1, d, 12); let s = iso(d); while (!isWorkingDay(s)) { t += 86400000; s = new Date(t).toISOString().slice(0, 10); } return s; };
+  return [working(firsts[0]), working(firsts[2])];
+}
+// Hand copy of src/utils/thaiHolidays.ts (fixed-date national holidays + weekend substitution) — src/requisitionRoundsParity.test.ts keeps them identical.
+export const FIXED_HOLIDAYS_MMDD = ['01-01', '04-06', '04-13', '04-14', '04-15', '05-04', '06-03', '07-28', '08-12', '10-13', '10-23', '12-05', '12-10', '12-31'];
+function thaiFixedHolidays(y) {
+  const out = new Set();
+  const days = FIXED_HOLIDAYS_MMDD.map((md) => Date.UTC(y, Number(md.slice(0, 2)) - 1, Number(md.slice(3)), 12));
+  for (const t of days) out.add(new Date(t).toISOString().slice(0, 10));
+  for (const t of days) {
+    const w = new Date(t).getUTCDay();
+    if (w !== 0 && w !== 6) continue;
+    let s = t + (w === 6 ? 2 : 1) * 86400000;
+    while (out.has(new Date(s).toISOString().slice(0, 10)) || [0, 6].includes(new Date(s).getUTCDay())) s += 86400000;
+    out.add(new Date(s).toISOString().slice(0, 10));
+  }
+  return out;
+}
+function isWorkingDay(iso) {
+  const w = new Date(Date.parse(iso + 'T12:00:00Z')).getUTCDay();
+  return w !== 0 && w !== 6 && !thaiFixedHolidays(Number(iso.slice(0, 4))).has(iso);
 }
 export function daysToNextRegularDelivery(now, leadDays = 7) {
   const DAYMS = 86400000;
