@@ -182,8 +182,8 @@ await page.waitForTimeout(900); await shot('08c-receive-form');
 await page.fill('input[placeholder="เช่น A2609"]', 'A2609');
 await page.fill('input[type=date] >> nth=-1', '2027-12-31');
 const qtyInputs = page.locator('[role=dialog] input, .bottom-sheet input, input[inputmode]');
-await page.evaluate(() => { const ins = Array.from(document.querySelectorAll('input')); const q = ins[ins.length - 1]; q.focus(); });
-await page.keyboard.type('600');
+// the quantity box by its own label — "the last <input> on the page" stopped being it once other screens kept inputs mounted
+await page.locator('label:has-text("จำนวนที่รับ") input').first().fill('600');
 await page.waitForTimeout(400); await shot('08d-receive-filled');
 await page.locator('button:has-text("เพิ่มลงใบรับ")').click();
 await page.waitForTimeout(900); await scrollMain(560); await shot('08e-receive-list');
@@ -248,6 +248,10 @@ await page.getByLabel('จำนวนที่นับได้ AMLODIPINE 10 
 await page.waitForTimeout(400);
 await page.evaluate(() => document.querySelector('[data-testid=entry-warn]')?.scrollIntoView({ block: 'center' }));
 await shot('12b-count-warn');
+// --- นับ substock: the same screen in the substock colour, one row typed (pending badge + floating save bar)
+await page.click('[data-testid=loc-sub]'); await page.waitForTimeout(600);
+await page.getByLabel(/^จำนวน(กล่อง)?ที่นับได้ AMLODIPINE 10 mg เม็ด/).first().fill('1290');
+await page.waitForTimeout(500); await scrollMain(0); await shot('12c-count-sub');
 console.log('listeners:', JSON.stringify(await demo(() => window.__demo.listenerPaths())));
 if (errors.length) console.log('page errors:', errors.slice(0, 5));
 await browser.close();

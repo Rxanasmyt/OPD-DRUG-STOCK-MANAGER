@@ -14,7 +14,10 @@ const FLOOR: Zone = { key: 'floor', label: 'หน้างาน (ชั้น�
 function zoneFor(screen: Screen, adjType: AdjType | null, doneKind: 'transfer' | 'receive' | 'recvPending' | null): Zone | null {
   switch (screen) {
     case 'receive': case 'substockcard': return SUBSTOCK;
-    case 'tconfirm': case 'count': return FLOOR;
+    case 'tconfirm': return FLOOR;
+    // นับสต็อก counts EITHER place (its own switch picks หน้างาน or substock), so a fixed "กำลังทำงานที่ หน้างาน" here was wrong
+    // half the time — it said หน้างาน while substock was being counted. The screen's own sticky place switch says it instead.
+    case 'count': return null;
     case 'adjust': return adjType === 'expired' ? SUBSTOCK : FLOOR;
     case 'done': return doneKind === 'transfer' ? FLOOR : SUBSTOCK;
     default: return null;

@@ -1494,3 +1494,65 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 .dash-sl--saved { background: var(--green-tint); } .dash-sl--saved b { color: var(--green); }
 .dash-sl--lost { background: var(--red-bg); } .dash-sl--lost b { color: var(--red); }
 .dash-pat-list { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }
+
+/* ===== นับสต็อก: one colour per place being counted =====
+   Real-world request: "หน้านับหน้างาน และนับ substock ให้แยกสีกันชัดเจน … มีความชัดเจนว่ากำลังนับยาในส่วนไหนอยู่".
+   The whole screen takes its accent from data-loc, in the app's existing place language (ContextBar, QrModal, รับเข้า):
+   หน้างาน = brand teal, substock = amber. Substock gets a deeper copper-amber here than the small warning tint so it reads as
+   "the substock colour", not as an alert. Every accent below reads var(--loc*), so the switch, the banner, the chips, the row
+   tint, the inputs' focus ring, the save buttons and the sticky save bar all change together. */
+.count-screen { --loc: var(--green); --loc-bright: var(--green-bright); --loc-rgb: var(--green-rgb); --loc-tint: var(--green-tint); --loc-ink: var(--green-dark); --loc-grad: linear-gradient(135deg, #0b9490, #0a6f6c); }
+.count-screen[data-loc='sub'] { --loc: #a15c07; --loc-bright: #e8992e; --loc-rgb: 191, 112, 12; --loc-tint: #fdf3e2; --loc-ink: #7a4505; --loc-grad: linear-gradient(135deg, #db8b1d, #a65d08); }
+:root[data-theme='dark'] .count-screen[data-loc='sub'] { --loc: #e0a94a; --loc-bright: #f0c581; --loc-rgb: 224, 169, 74; --loc-tint: rgba(224, 169, 74, .14); --loc-ink: #f0c581; --loc-grad: linear-gradient(135deg, #c7841f, #94560a); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .count-screen[data-loc='sub'] { --loc: #e0a94a; --loc-bright: #f0c581; --loc-rgb: 224, 169, 74; --loc-tint: rgba(224, 169, 74, .14); --loc-ink: #f0c581; --loc-grad: linear-gradient(135deg, #c7841f, #94560a); }
+}
+.count-screen .catpick-btn { --c: var(--loc); }
+
+/* the two-place switch: a sliding pill under two big targets, stuck to the top while the list scrolls */
+.loc-switch { position: sticky; top: 0; z-index: 7; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: -4px -4px 10px; border-radius: 20px;
+  background: var(--glass-bg, rgba(255, 255, 255, .86)); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
+  border: 1px solid rgba(var(--loc-rgb), .28); box-shadow: 0 10px 26px -16px rgba(var(--loc-rgb), .6), var(--shadow-sm, 0 1px 2px rgba(0,0,0,.06)); transition: border-color .3s, box-shadow .3s; }
+.loc-switch__pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 6px); border-radius: 16px; background: var(--loc-grad);
+  box-shadow: 0 8px 18px -8px rgba(var(--loc-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .25); transition: transform .42s var(--ease-spring), background .3s; }
+.count-screen[data-loc='sub'] .loc-switch__pill { transform: translateX(calc(100% + 4px)); }
+.loc-switch__btn { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; min-height: 58px; padding: 8px 10px; border: 0; border-radius: 16px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; transition: color .25s; }
+.loc-switch__btn[aria-pressed='true'] { color: #fff; }
+.loc-switch__icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; font-size: 19px; background: var(--bg-subtle); transition: background .25s, transform .35s var(--ease-spring); }
+.loc-switch__btn[aria-pressed='true'] .loc-switch__icon { background: rgba(255, 255, 255, .2); transform: scale(1.08) rotate(-4deg); }
+.loc-switch__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.loc-switch__text b { font-size: 14.5px; font-weight: 800; letter-spacing: .005em; }
+.loc-switch__text small { font-size: 11px; font-weight: 500; opacity: .78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loc-switch__badge { position: absolute; top: -6px; right: 4px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #fff; background: var(--red-bright, #e2554a); box-shadow: 0 4px 10px -4px rgba(var(--red-rgb), .8); animation: pop .3s var(--ease-spring) both; }
+
+/* the "you are counting HERE" banner, with the 30-day coverage bar folded into it */
+.count-screen .eg-scope { position: relative; overflow: hidden; display: block; padding: 12px 14px 12px; border-radius: 18px; color: var(--ink); border: 1px solid rgba(var(--loc-rgb), .3);
+  background: radial-gradient(120% 140% at 100% 0%, rgba(var(--loc-rgb), .2), transparent 55%), linear-gradient(135deg, rgba(var(--loc-rgb), .12), rgba(var(--loc-rgb), .03)); animation: locIn .38s var(--ease-out) both; }
+.count-screen .eg-scope::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--loc-grad); }
+.count-scope__head { display: flex; gap: 11px; align-items: center; }
+.count-scope__icon { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; font-size: 22px; background: var(--loc-grad); box-shadow: 0 8px 16px -8px rgba(var(--loc-rgb), .8); }
+.count-scope__title { font-size: 15.5px; font-weight: 800; color: var(--loc-ink); line-height: 1.25; }
+.count-scope__title b { color: var(--loc); }
+.count-scope__sub { font-size: 11.5px; color: var(--muted); line-height: 1.45; margin-top: 1px; }
+.count-scope__prog { margin-top: 10px; }
+.count-scope__prog-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
+.count-scope__prog-row b { color: var(--loc-ink); font-variant-numeric: tabular-nums; }
+.count-scope__track { height: 7px; border-radius: 99px; background: rgba(var(--loc-rgb), .14); overflow: hidden; }
+.count-scope__fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--loc), var(--loc-bright)); transform-origin: left; transition: transform .6s var(--ease-out); }
+@keyframes locIn { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
+
+/* chips, rows, inputs, buttons: all in the place colour */
+.count-screen .chip[aria-pressed='true'] { border-color: var(--loc); background: var(--loc); color: #fff; }
+.count-list { animation: locIn .32s var(--ease-out) both; }
+.count-row { position: relative; transition: background .2s; }
+.count-row[data-typed='true'] { background: rgba(var(--loc-rgb), .08); box-shadow: inset 4px 0 0 var(--loc); }
+.count-bin { flex: none; font-size: 11px; font-weight: 700; color: var(--loc); background: rgba(var(--loc-rgb), .1); border-radius: 6px; padding: 1px 6px; }
+.count-input { border: 1.5px solid var(--border); border-radius: 11px; padding: 9px 4px; font-size: 17px; font-weight: 700; text-align: center; min-height: 44px; background: var(--bg-card); font-variant-numeric: tabular-nums; transition: border-color .15s, box-shadow .15s, background .15s; }
+.count-input:focus { outline: none; border-color: var(--loc); box-shadow: 0 0 0 3.5px rgba(var(--loc-rgb), .2); }
+.count-input:not(:placeholder-shown) { border-color: rgba(var(--loc-rgb), .55); background: rgba(var(--loc-rgb), .05); }
+.count-save { flex: none; border: 0; padding: 9px 13px; border-radius: 11px; font-size: 13px; font-weight: 700; min-height: 44px; background: var(--border-strong); color: var(--ink); transition: background .2s, box-shadow .2s, transform .15s; }
+.count-save:not(:disabled) { background: var(--loc-grad); color: #fff; box-shadow: 0 6px 14px -8px rgba(var(--loc-rgb), .9); }
+.count-bar { position: sticky; bottom: 8px; z-index: 6; margin: 12px 0 0; display: block; width: 100%; padding: 13px 16px; border: 0; border-radius: 16px; font-size: 13.5px; font-weight: 800; color: #fff; min-height: 52px;
+  background: var(--loc-grad); box-shadow: 0 16px 30px -14px rgba(var(--loc-rgb), .85), inset 0 1px 0 rgba(255, 255, 255, .22); animation: pop .26s var(--ease-spring) both; }
+.count-bar:disabled { opacity: .7; }
+.count-help-body { background: rgba(var(--loc-rgb), .08); border-radius: 12px; padding: 12px 13px; font-size: 12.5px; line-height: 1.6; margin-bottom: 8px; }
