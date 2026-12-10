@@ -1,0 +1,30 @@
+// App-wide polish: toast tone, collapsible screen intro.
+import { describe, it, expect } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { toastTone } from './Toast';
+import { ScreenIntro } from './ScreenIntro';
+
+describe('toastTone', () => {
+  it('reads failure, warning, success and neutral messages', () => {
+    expect(toastTone('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง')).toBe('err');
+    expect(toastTone('คัดลอกไม่ได้ — คัดลอกลิงก์จากแถบที่อยู่')).toBe('err');
+    expect(toastTone('ต้องกรอก HN ผู้ป่วยสำหรับการคืนยา')).toBe('warn');
+    expect(toastTone('กำลังแก้ไขรายการในตะกร้าอยู่ — กด “บันทึกการแก้ไข” ก่อน')).toBe('warn');
+    expect(toastTone('บันทึกรับคืนแล้ว · Paracetamol +5 เม็ด')).toBe('ok');
+    expect(toastTone('กำลังโหลด…')).toBe('info');
+  });
+});
+
+describe('ScreenIntro', () => {
+  it('shows the one-line headline, keeps the full text one tap away', async () => {
+    const user = userEvent.setup();
+    render(<ScreenIntro icon="🔃" title="หัวข้อสั้น">คำอธิบายยาวทั้งหมด</ScreenIntro>);
+    const d = screen.getByTestId('screen-intro') as HTMLDetailsElement;
+    expect(d.open).toBe(false);
+    expect(screen.getByText('หัวข้อสั้น')).toBeInTheDocument();
+    await user.click(screen.getByText('อ่านเพิ่ม'));
+    expect(d.open).toBe(true);
+    expect(screen.getByText('คำอธิบายยาวทั้งหมด')).toBeInTheDocument();
+  });
+});
