@@ -554,6 +554,7 @@ export type AuditType =
   // toastErr can name). deleteField()s whichever field was bad, restoring the honest "never
   // counted" state rather than guessing a replacement number.
   | 'med_data_repair'
+  | 'reconcile_range_fixed'
   | TxType;
 
 export interface AuditEntry {

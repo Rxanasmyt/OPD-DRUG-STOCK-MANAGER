@@ -193,6 +193,7 @@ const EVENT_TYPE_LABEL: Record<string, string> = {
   ward_move_out: 'ย้ายชั้นวาง (ต้นทาง)', ward_move_in: 'ย้ายชั้นวาง (ปลายทาง)',
   stock_drift_detected: 'ตรวจพบความเพี้ยนของยอดคงคลัง (ตรวจสอบอัตโนมัติ)',
   med_data_repair: 'ซ่อมแซมข้อมูลวันที่นับสต็อกที่เสีย',
+  reconcile_range_fixed: 'แก้ช่วงวันที่ของรอบตัดยอด HOSxP (สคริปต์ดูแลระบบ)',
 };
 
 // Bug fix (audit finding): a placeholder เลขที่ใบเบิก, not a real auto-incrementing document
