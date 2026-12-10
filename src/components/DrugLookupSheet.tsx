@@ -1,6 +1,6 @@
 import { useApp } from '../store/AppContext';
 import { daysOfStockLeft, usesSubstock, isOnStockHold } from '../store/selectors';
-import { nf, daysUntil, thDate, lotLabel } from '../utils/format';
+import { nf, daysUntil, thDate, lotLabel, isPlaceholderExp } from '../utils/format';
 import { BottomSheet } from './BottomSheet';
 import { StockSnapshot } from './StockSnapshot';
 import { MedMiniCard } from './MedMiniCard';
@@ -65,7 +65,7 @@ export default function DrugLookupSheet() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 600 }}>{lotLabel(l.lotNo)}</div>
                       <div style={{ fontSize: 11.5, color: tone, fontWeight: d !== null && d <= state.expiryWarnDays ? 700 : 500 }}>
-                        {l.exp ? (d! < 0 ? 'หมดอายุแล้ว ' : '') + thDate(l.exp) + (d! >= 0 && d! <= state.expiryWarnDays ? ' · อีก ' + nf(d!) + ' วัน' : '') : 'ไม่ทราบวันหมดอายุ'}
+                        {l.exp && !isPlaceholderExp(l.exp) ? (d! < 0 ? 'หมดอายุแล้ว ' : '') + thDate(l.exp) + (d! >= 0 && d! <= state.expiryWarnDays ? ' · อีก ' + nf(d!) + ' วัน' : '') : 'ไม่ทราบวันหมดอายุ'}
                       </div>
                     </div>
                     <span className="muted" style={{ fontSize: 11.5, flex: 'none' }}>{l.where}</span>

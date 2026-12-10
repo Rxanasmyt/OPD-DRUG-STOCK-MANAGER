@@ -21,8 +21,13 @@ export function thDate(ms: number): string {
 // for exactly this, so every "lot X · exp Y" display across the app needs one consistent
 // fallback string instead of each screen inventing its own wording (TransferScreen already had
 // "ไม่ทราบวันหมดอายุ" for a different edge case before this — reused here for the same reason).
+/** A lot created by an over-count ("ปรับยอด (นับสต็อก)") has no real expiry; it is stored 100 years ahead so FEFO uses it last.
+ * Shown as-is that read "31 ต.ค. 69" (year 2669, two digits) — i.e. "already expired". Anything over 50 years ahead is a placeholder. */
+export function isPlaceholderExp(exp: number | undefined | null): boolean {
+  return exp != null && exp - Date.now() > 50 * 365 * 86400000;
+}
 export function expLabel(exp: number | undefined): string {
-  return exp != null ? thDate(exp) : 'ไม่ทราบวันหมดอายุ';
+  return exp != null && !isPlaceholderExp(exp) ? thDate(exp) : 'ไม่ทราบวันหมดอายุ';
 }
 
 // Companion to expLabel() above, for the lot number itself — a lot entered without one (same
