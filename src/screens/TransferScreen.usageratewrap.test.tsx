@@ -29,7 +29,7 @@ describe('TransferScreen — UsageRateBadge mobile-overlap regression', () => {
     let el: HTMLElement | null = badge;
     let wrappingAncestor: HTMLElement | null = null;
     while (el && !wrappingAncestor) {
-      if (el.style.flexWrap === 'wrap') wrappingAncestor = el;
+      if (el.style.flexWrap === 'wrap' || el.classList.contains('tf-info-line')) wrappingAncestor = el; // .tf-info-line wraps (styles.css)
       el = el.parentElement;
     }
     expect(wrappingAncestor).not.toBeNull();

@@ -35,11 +35,11 @@ describe('TransferScreen — days-of-stock-left badge regression', () => {
     fireCollection('meds', [FAST_MOVING_MED, NO_USAGE_MED]);
     fireCollection('lots', []);
 
-    await screen.findByText(/เหลือใช้ ~1 วัน/);
+    await screen.findByText(/รวมพอใช้ ~1 วัน/);
     // NO_USAGE_MED's row must not show any days-left badge at all — daysOfStockLeft() returns
     // null for it, and DaysLeftBadge renders nothing for null (not "~0 วัน" or similar). Exactly
     // one badge on the whole screen (FAST_MOVING_MED's) proves NO_USAGE_MED's row has none.
-    expect(screen.queryAllByText(/เหลือใช้/)).toHaveLength(1);
+    expect(screen.queryAllByText(/รวมพอใช้/)).toHaveLength(1);
   });
 });
 

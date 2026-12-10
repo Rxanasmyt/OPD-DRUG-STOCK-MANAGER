@@ -32,8 +32,8 @@ function useCountTo(target: number, instant: boolean, ms = 520): number {
 
 /** One side of the picture (หน้างาน or substock). `from` is what is on the shelf now, `to` what it becomes after the quantity being typed
  * (equal when nothing is typed). The big number counts to `to`, a +/− chip says how much moved, and the bar shows the move as a striped segment. */
-function SnapTile({ testid, title, unit, from, to, tone, low, high, lines, verb, compact }: {
-  testid: string; title: string; unit: string; from: number; to: number; tone: string; low: number; high: number; lines: (string | null)[]; verb: string; compact: boolean;
+function SnapTile({ testid, title, unit, from, to, tone, low, high, lines, verb, compact, highLabel = '' }: {
+  testid: string; title: string; unit: string; from: number; to: number; tone: string; low: number; high: number; lines: (string | null)[]; verb: string; compact: boolean; highLabel?: string;
 }) {
   // Only a typed quantity animates; a change of the real stock (first load, another user's edit, a commit) just shows the new number
   const prevFrom = useRef(from);
@@ -63,8 +63,10 @@ function SnapTile({ testid, title, unit, from, to, tone, low, high, lines, verb,
           <div className="snap-fill" style={{ width: baseW + '%', height: '100%', borderRadius: '4px 0 0 4px', background: tone }} />
           <div className="snap-ghost" data-dir={delta >= 0 ? 'up' : 'down'} style={{ width: ghostW + '%', height: '100%', color: delta >= 0 ? tone : 'var(--red)' }} />
           {low > 0 && low < high && <div style={{ position: 'absolute', left: (low / high) * 100 + '%', top: -2, width: 2, height: 11, background: 'var(--ink)', opacity: 0.55 }} />}
+          {to > high && <div className="snap-bar-over" aria-hidden="true" />}
         </div>
       )}
+      {high > 0 && to > high && <div className="snap-over" data-testid={testid + '-over'}>เกิน{highLabel} {nf(to - high)} {unit.replace(/\s*\(.*\)\s*$/, '')}</div>}
       {(compact ? lines.filter(Boolean).slice(0, 1) : lines.filter(Boolean)).map((l, i) => <div key={i} style={{ fontSize: 11.5, lineHeight: 1.45, color: i === 0 ? 'var(--ink)' : tone, fontWeight: i === 0 ? 500 : 700 }}>{l}</div>)}
       {delta !== 0 && !compact && <div style={{ fontSize: 11.5, marginTop: 3, fontWeight: 700 }}>หลัง{verb}: <span style={{ color: tone }}>{nf(from)} → {nf(to)}</span></div>}
     </div>
@@ -136,9 +138,9 @@ export function StockSnapshot({ med, mode, qty, compact = false, countLoc = 'flo
 
   return (
     <div data-testid="stock-snapshot" style={{ display: 'flex', gap: compact ? 6 : 8, marginBottom: compact ? 0 : 12 }}>
-      <SnapTile testid="snap-floor" title={'หน้างาน' + (binDisplayAll(med) ? ' · ชั้น ' + binDisplayAll(med) : '')} unit={med.unit} from={floor} to={floorAfter} tone={floorTone} low={min} high={max} lines={floorLines} verb={verb} compact={compact} />
+      <SnapTile testid="snap-floor" title={'หน้างาน' + (binDisplayAll(med) ? ' · ชั้น ' + binDisplayAll(med) : '')} unit={med.unit} from={floor} to={floorAfter} tone={floorTone} low={min} high={max} lines={floorLines} verb={verb} compact={compact} highLabel=" Max" />
       {hasSub
-        ? <SnapTile testid="snap-sub" title={'substock' + (med.binSub ? ' · หยิบ ' + med.binSub : '')} unit={med.unit} from={subNow} to={subAfter} tone={subTone} low={stage ? subMin : 0} high={stage ? par : 0} lines={subLines} verb={verb} compact={compact} />
+        ? <SnapTile testid="snap-sub" title={'substock' + (med.binSub ? ' · หยิบ ' + med.binSub : '')} unit={med.unit} from={subNow} to={subAfter} tone={subTone} low={stage ? subMin : 0} high={stage ? par : 0} lines={subLines} verb={verb} compact={compact} highLabel=" par" />
         : null}
     </div>
   );

@@ -4,10 +4,10 @@ import RecentMoves from './RecentMoves';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
+import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck, parSuggestionDailyRate } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday } from '../utils/format';
 import { medColor } from '../utils/color';
-import { boxBreakdown, DeficitBadge, DaysLeftBadge, PackSizeBadge, UsageRateBadge } from '../components/Qty';
+import { boxBreakdown, DeficitBadge, PackSizeBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
 import { MedMiniCard } from '../components/MedMiniCard';
 import { EmptyState } from '../components/EmptyState';
@@ -29,6 +29,11 @@ import StockHoldBanner from '../components/StockHoldBanner';
 // the daily-reset-on-shared-device behavior the original comment wanted) makes "opened" mean
 // what it was supposed to mean — once per day — without reaching for global AppContext state
 // for something this screen-local and disposable.
+/** "ซอง (3g.)" → "ซอง": the full unit stays on the drug name and the tiles; chips repeat only the counting word. */
+function shortUnit(unit: string): string {
+  return unit.replace(/\s*\(.*\)\s*$/, '').trim() || unit;
+}
+
 function readDismissedToday(key: string): boolean {
   try { return sessionStorage.getItem(key) === isoDate(Date.now()); } catch { return false; }
 }
@@ -44,7 +49,7 @@ function dismissToday(key: string) {
 // number the moment someone taps in to type a value by hand (that compact string isn't itself
 // parseable back into a number), and back to the box label on blur. A non-boxed med (no
 // packSize) just shows the plain number always — nothing to translate into boxes for.
-function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | undefined; unit: string; name: string }; value: number; onChange: (v: string) => void }) {
+function CartQtyInput({ med, value, onChange, hint }: { med: { packSize?: number | undefined; unit: string; name: string }; value: number; onChange: (v: string) => void; hint?: number }) {
   const [focused, setFocused] = useState(false);
   const boxed = !!med.packSize && med.packSize > 1;
   const label = boxed && !focused ? boxBreakdownLabel(med, value, true) : undefined;
@@ -58,6 +63,9 @@ function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | und
         onBlur={() => setFocused(false)}
         onChange={(e) => onChange(digitsOnly(e.target.value))}
         inputMode="numeric"
+        // the amount the shelf needs, as a faint hint in the empty field (tap the "ต้องเติม" chip, or + , to use it)
+        placeholder={hint && hint > 0 ? nf(hint) : undefined}
+        className="tf-qty-input"
         aria-label={'จำนวน ' + med.name}
         // Bug fix (mobile fit): under 16px, iOS Safari zooms the whole page in on focus — this is
         // the highest-traffic numeric field on the busiest screen in the app (walking the shelf,
@@ -366,7 +374,7 @@ export default function TransferScreen() {
                 return (
                   <div
                     key={m.id}
-                    className="card row-interactive tf-head-wrap"
+                    className={'card row-interactive tf-head-wrap' + (inCart ? ' tf-in-cart' : '')}
                     {...rowToCard(m.id)}
                     style={{
                       padding: '11px 12px 11px 14px', marginBottom: 8, borderColor: inCart ? 'var(--green)' : 'var(--border)',
@@ -403,7 +411,7 @@ export default function TransferScreen() {
                           <button onClick={() => goReceiveFor(m.id)} className="btn-outline press-spring" title="ยานี้ไม่มี substock — รับเข้าแล้วขึ้นหน้างานทันที" aria-label={'รับเข้า ' + m.name} style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, minHeight: 44, border: '1px solid var(--amber)', color: 'var(--amber-ink)' }}>รับเข้า</button>
                         ) : (<>
                         <button onClick={() => bump(m.id, -1)} aria-label={'ลดจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>−</button>
-                        <CartQtyInput med={m} value={state.cart[m.id] || 0} onChange={(v) => setCartQty(m.id, v)} />
+                        <CartQtyInput med={m} value={state.cart[m.id] || 0} onChange={(v) => setCartQty(m.id, v)} hint={usesSubstock(m) ? Math.min(Math.max(0, m.parFloor - m.floor), sub(m.id)) : 0} />
                         <button onClick={() => bump(m.id, 1, { step: true })} aria-label={'เพิ่มจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>+</button>
                         </>)}
                       </div>
@@ -480,36 +488,40 @@ export default function TransferScreen() {
                             </div>
                           );
                         })()}
-                        <div style={{ marginTop: 5, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          {/* Real-world request: "อยากให้ที่หัวมุมรายการยาทุกตัวให้มีข้อมูลว่ายาตัวนี้
-                              1 วันใช้ยาจำนวนยาเท่าไร" — lives in this wrapping badge row, not the
-                              title line above. Bug fix (real-device report, mobile overlap): the
-                              title line has no flexWrap and a long drug name already fills it —
-                              a badge pushed there via marginLeft:auto had nowhere to go but
-                              overflow sideways, visually landing on top of the qty stepper next
-                              to it. Every badge row on this screen already wraps safely; this one
-                              now does too. */}
-                          <UsageRateBadge m={m} />
-                          {/* Shown unconditionally (not tied to today's deficit, unlike DeficitBadge's
-                              own box breakdown below) — see PackSizeBadge's own doc comment. */}
-                          <PackSizeBadge packSize={m.packSize} unit={m.unit} />
-                          <DeficitBadge amount={Math.max(0, m.parFloor - m.floor)} unit={m.unit} urgent={isUrgentLow(m)} packSize={m.packSize} />
-                          <DaysLeftBadge days={daysOfStockLeft(state, m)} />
-                          {needsZeroFloorCheck(m) && (
-                            <button data-testid="zero-check" onClick={stopRowNav(() => goCountFor(m.id))} title="ยอดหน้างานในแอปเป็น 0 — ไปนับยืนยันว่ายาหมดจริงหรือไม่" style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', fontSize: 11, fontWeight: 700, padding: '6px 10px', minHeight: 32, borderRadius: 8 }}>
-                              ⚠ ยอด 0 — ตรวจนับจริงหรือยัง? นับ ›
-                            </button>
-                          )}
-                          {/* Follow-up request: "มีอะไรตกหล่นบ้าง...ทำทั้งหมด" — surfaces the
-                              weekday-usage-pattern analysis (analyzeWeekdayUsage, AppContext.tsx)
-                              right where someone's actually deciding how much to fill TODAY,
-                              not just in the Admin-only SettingsScreen insight card. */}
-                          {m.weekdayPeakDay === todayWeekday && (
-                            <span title="ยานี้มักใช้มากกว่าปกติในวันนี้ของสัปดาห์ จากสถิติ HOSxP ย้อนหลัง — ลองเผื่อเติมมากกว่าปกติ" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 20, padding: '2.5px 8px' }}>
-                              📅 มักใช้มากวันนี้
-                            </span>
-                          )}
-                        </div>
+                        {/* Card hierarchy (real request: "UI UX ปรับปรุงอะไรได้อีก"): what needs doing now first — the shortfall (tap it to put that amount in
+                            the cart) and the "ยอด 0 — นับ" check; the reference numbers (rate, box size, days of cover) as ONE quiet line under it. */}
+                        {(() => {
+                          const need = Math.max(0, m.parFloor - m.floor);
+                          // exactly what the chip says (Max − shelf), never more than the substock holds — the number shown is the number that goes in
+                          const fill = usesSubstock(m) && !inCart ? Math.min(need, sub(m.id)) : 0;
+                          const badge = <DeficitBadge amount={need} unit={shortUnit(m.unit)} urgent={isUrgentLow(m)} packSize={m.packSize} />;
+                          return (need > 0 || needsZeroFloorCheck(m) || m.weekdayPeakDay === todayWeekday) ? (
+                            <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              {need > 0 && (fill > 0
+                                ? <button type="button" data-testid="fill-need" className="tf-fill-chip" onClick={stopRowNav(() => setCartQty(m.id, String(fill)))} title={'แตะเพื่อใส่ ' + nf(fill) + ' ' + m.unit + ' ลงตะกร้า'} aria-label={'ใส่จำนวนที่ต้องเติม ' + nf(fill) + ' ' + m.name}>{badge}<span className="tf-fill-plus" aria-hidden="true">＋</span></button>
+                                : badge)}
+                              {needsZeroFloorCheck(m) && (
+                                <button data-testid="zero-check" onClick={stopRowNav(() => goCountFor(m.id))} title="ยอดหน้างานในแอปเป็น 0 — ไปนับยืนยันว่ายาหมดจริงหรือไม่" className="tf-zero-check">
+                                  ⚠ ยอด 0 — ยังไม่ได้นับ? นับ ›
+                                </button>
+                              )}
+                              {m.weekdayPeakDay === todayWeekday && (
+                                <span title="ยานี้มักใช้มากกว่าปกติในวันนี้ของสัปดาห์ จากสถิติ HOSxP ย้อนหลัง — ลองเผื่อเติมมากกว่าปกติ" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 20, padding: '2.5px 8px' }}>
+                                  📅 มักใช้มากวันนี้
+                                </span>
+                              )}
+                            </div>
+                          ) : null;
+                        })()}
+                        {(() => {
+                          const rate = m.used30 > 0 ? parSuggestionDailyRate(m) : 0;
+                          const days = daysOfStockLeft(state, m);
+                          const parts: React.ReactNode[] = [];
+                          if (rate > 0) parts.push(<span key="r" title="อัตราการใช้ยาเฉลี่ยต่อวันทำการ (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)">📊 ~{(Math.round(rate * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} {shortUnit(m.unit)}/วัน</span>);
+                          if (m.packSize && m.packSize > 1) parts.push(<span key="p">📦 กล่องละ {nf(m.packSize)}</span>);
+                          if (days !== null) parts.push(<span key="d" title="หน้างาน + substock รวมกัน พอใช้อีกกี่วัน (วันปฏิทิน) ที่อัตราใช้ปัจจุบัน" style={days <= 7 ? { color: days <= 3 ? 'var(--red)' : 'var(--amber-ink)', fontWeight: 700 } : undefined}>⏳ รวมพอใช้ ~{nf(Math.max(0, days))} วัน</span>);
+                          return parts.length ? <div className="tf-info-line" data-testid="tf-info-line">{parts.map((x, k) => <span key={k}>{k > 0 && <span aria-hidden="true" className="tf-info-dot">·</span>}{x}</span>)}</div> : null;
+                        })()}
                         {/* Secondary actions as ONE quiet line of text buttons (they were two outlined buttons + a link, a second row of visual weight under every drug). Tap targets stay 36px+. */}
                         <div style={{ marginTop: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                           <button
