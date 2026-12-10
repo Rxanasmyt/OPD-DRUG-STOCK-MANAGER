@@ -19,6 +19,6 @@ describe('requisitionRoundFor', () => {
     const b = requisitionRoundFor('2026-12-09');
     expect(b).toMatchObject({ isDueToday: false, daysSinceDue: 8, current: { round: 1 }, next: { iso: '2026-12-14' } });
     const c = requisitionRoundFor('2026-12-31');
-    expect(c).toMatchObject({ current: { round: 2, iso: '2026-12-14' }, next: { round: 1, iso: '2027-01-01' } });
+    expect(c).toMatchObject({ current: { round: 2, iso: '2026-12-14' }, next: { round: 1, iso: '2027-01-04' } }); // Fri 1 Jan is New Year's Day → Mon 4 Jan
   });
 });

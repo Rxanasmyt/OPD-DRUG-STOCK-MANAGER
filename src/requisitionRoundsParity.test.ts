@@ -33,3 +33,8 @@ it('LINE emergency quantity uses the same "regular delivery after the next one" 
   }
   expect(bad).toEqual([]);
 });
+
+// @ts-expect-error untyped script
+import { FIXED_HOLIDAYS_MMDD as SCRIPT_HOLIDAYS } from '../scripts/notify-low-stock.mjs';
+import { FIXED_HOLIDAYS_MMDD } from './utils/thaiHolidays';
+it('the LINE script knows the same fixed holidays', () => { expect(SCRIPT_HOLIDAYS).toEqual(FIXED_HOLIDAYS_MMDD); });
