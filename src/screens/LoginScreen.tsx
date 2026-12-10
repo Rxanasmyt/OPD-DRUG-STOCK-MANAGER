@@ -297,7 +297,7 @@ function ForgotPasswordHint() {
 function Field({ icon, label, value, onChange, type = 'text', placeholder, autoComplete, valid }: { icon: string; label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; autoComplete?: string; valid?: boolean | null }) {
   return (
     <label style={{ display: 'block' }}>
-      <span style={{ display: 'block', fontSize: 11.5, opacity: 0.7, marginBottom: 4, fontWeight: 600 }}>{label}</span>
+      <span style={{ display: 'block', fontSize: 12, color: 'rgba(242,245,239,.86)', marginBottom: 5, fontWeight: 700, letterSpacing: '.01em' }}>{label}</span>
       <div style={{ position: 'relative' }}>
         <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', fontSize: 14, opacity: 0.55, pointerEvents: 'none' }}>{icon}</span>
         <input
@@ -325,7 +325,7 @@ function PasswordField({ value, onChange, placeholder, autoComplete, valid }: { 
   const [show, setShow] = useState(false);
   return (
     <label style={{ display: 'block' }}>
-      <span style={{ display: 'block', fontSize: 11.5, opacity: 0.7, marginBottom: 4, fontWeight: 600 }}>รหัสผ่าน</span>
+      <span style={{ display: 'block', fontSize: 12, color: 'rgba(242,245,239,.86)', marginBottom: 5, fontWeight: 700, letterSpacing: '.01em' }}>รหัสผ่าน</span>
       <div style={{ position: 'relative' }}>
         <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', fontSize: 14, opacity: 0.55, pointerEvents: 'none' }}>🔑</span>
         <input
