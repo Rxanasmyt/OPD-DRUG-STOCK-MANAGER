@@ -67,3 +67,31 @@ describe('suggestPar — the P90 floor is capped at 1.25 × the real busiest run
     expect(b.min).toBeLessThan(b.floor);
   });
 });
+
+describe('suggestPar — substock par from the ~8-week history before 3 months exist', () => {
+  it('uses the 17-business-day P95 of demandP95ByWindow when demandP95Long is absent', () => {
+    const hist = Array.from({ length: 20 }, (_, i) => (i + 1) * 120);
+    const base = suggestPar(m(), 4, 24)!;
+    const b = parBreakdown(m({ demandP95ByWindow: hist }), 4, 24)!;
+    expect(base.sub).toBeLessThan(2040);
+    expect(b.sub).toBe(2100); // 17 × 120 = 2040, rounded up to the next 100
+    expect(b.subDrivenBy).toBe('history');
+  });
+  it('the ~6-month figure wins once it exists', () => {
+    const hist = Array.from({ length: 20 }, (_, i) => (i + 1) * 120);
+    const long = Array.from({ length: 30 }, (_, i) => (i + 1) * 100);
+    expect(parBreakdown(m({ demandP95ByWindow: hist, demandP95Long: long }), 4, 24)!.historySub).toBe(1700);
+  });
+});
+
+import { backtestMed } from './parBacktest';
+describe('back-test tab replays the live rule', () => {
+  it('the suggestion it builds from history includes the daily-P90 shelf floor', () => {
+    // clinic-day pattern: 60 on Mondays, 5 otherwise — P90 of a day is high, the average is low
+    const demand = Array.from({ length: 80 }, (_, i) => (i % 5 === 0 ? 60 : 5));
+    const row = backtestMed(m({ parFloor: 50, used30: 300 }), demand, { testDays: 20, floorCoverDays: 4, subCoverDays: 24 })!;
+    expect(row.basis).toBe('out-of-sample');
+    // without demandDayP90 the shelf Max came from the average (~16/day × 4 × buffer); with it, min(P90 × 4, 1.25 × busiest 4 days)
+    expect(row.suggested!.max).toBeGreaterThanOrEqual(Math.round(1.25 * (60 + 5 * 3)) - 10);
+  });
+});

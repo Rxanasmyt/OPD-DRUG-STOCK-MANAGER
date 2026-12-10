@@ -8,13 +8,13 @@ const WED_9_DEC = Date.parse('2026-12-09T03:00:00Z'); // 10:00 Bangkok, between 
 const MON_14_DEC = Date.parse('2026-12-14T01:00:00Z');
 
 describe('assessEmergency — will the stock on hand last until the next delivery lands?', () => {
-  it('between rounds: horizon = next round + 7 days; emergency only when on-hand < 1.3 × that', () => {
-    const a = assessEmergency(m({ floor: 20 }), 100, { now: WED_9_DEC });   // 120 on hand = 12 days
-    expect(a).toMatchObject({ horizonDays: 12, arrivalIso: '2026-12-21', basis: 'next-round', daysLeft: 12, emergency: true }); // 120 < 156
-    expect(assessEmergency(m({ floor: 20 }), 150, { now: WED_9_DEC }).emergency).toBe(false); // 170 ≥ 156
+  it('between rounds: horizon = next round + 7 days; emergency only when on-hand < the use until then', () => {
+    const a = assessEmergency(m({ floor: 10 }), 100, { now: WED_9_DEC });   // 110 on hand = 11 days
+    expect(a).toMatchObject({ horizonDays: 12, arrivalIso: '2026-12-21', basis: 'next-round', daysLeft: 11, emergency: true }); // 110 < 120
+    expect(assessEmergency(m({ floor: 20 }), 100, { now: WED_9_DEC }).emergency).toBe(false); // 120 ≥ 120 — lasts exactly until it lands
   });
   it('a stock under 40 % of par is NOT an emergency when it lasts until the delivery (the old rule said 🚨)', () => {
-    const a = assessEmergency(m({ floor: 50 }), 100, { now: MON_14_DEC }); // substock 100 < Min 120, but 150 on hand vs 7 × 1.3 × 10 = 91
+    const a = assessEmergency(m({ floor: 50 }), 100, { now: MON_14_DEC }); // substock 100 < Min 120, but 150 on hand vs 7 × 10 = 70
     expect(a).toMatchObject({ horizonDays: 7, emergency: false });
   });
   it('already ordered: only has to last until that delivery', () => {

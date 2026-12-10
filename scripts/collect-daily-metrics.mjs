@@ -125,9 +125,11 @@ function suggestPar(m, floorCoverDays, subCoverDays) {
   const capBy = (raw, histVal) => (hist && histVal != null && histVal > 0 ? Math.min(raw, histVal * P90_HISTORY_CAP) : raw);
   const p90Max = dayP90 != null ? boxRound(capBy(dayP90 * floorDays, hist ? hist[histWindow - 1] : undefined)) : null;
   const floor = Math.max(avgFloor, peakFloor, historyMax ?? 0, p90Max ?? 0);
-  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
-  const longWindow = Math.min(DEMAND_LONG_WINDOW_MAX, Math.max(1, Math.round(subCoverDays * 5 / 7)));
-  const historySub = long && long[longWindow - 1] > 0 ? boxRound(long[longWindow - 1]) : null;
+  const longWindow = Math.max(1, Math.round(subCoverDays * 5 / 7));
+  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX && longWindow <= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
+  const subFromShort = !long && hist && longWindow <= DEMAND_WINDOW_MAX ? hist[longWindow - 1] : null;
+  const subP95 = long ? long[longWindow - 1] : subFromShort;
+  const historySub = subP95 != null && subP95 > 0 ? boxRound(subP95) : null;
   const sub = usesSubstock(m) ? Math.max(avgSub, peakFloor, floor, historySub ?? 0) : Math.max(avgSub, peakFloor, historySub ?? 0);
   return { floor, sub };
 }

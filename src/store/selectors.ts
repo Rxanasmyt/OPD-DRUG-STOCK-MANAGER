@@ -1831,10 +1831,16 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   const p90Max = dayP90 != null ? boxRound(capBy(dayP90 * floorDays, hist?.[histWindow - 1])) : null;
   const p90Min = dayP90 != null ? roundStep(capBy(dayP90 * 2, hist?.[1])) : null;
   const floor = Math.max(avgFloor, peakFloor, historyMax ?? 0, p90Max ?? 0);
-  // The substock par never below the P95 of what was really used over its own cycle (Med.demandP95Long — only once ~3 months of history exist).
-  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
-  const longWindow = Math.min(DEMAND_LONG_WINDOW_MAX, Math.max(1, Math.round(subCoverDays * 5 / 7)));
-  const historySub = long && long[longWindow - 1]! > 0 ? boxRound(long[longWindow - 1]!) : null;
+  // The substock par never below the P95 of what was really used over its own cycle in business days (24 calendar days → 17): from ~6 months
+  // (Med.demandP95Long) once ~3 months of history exist, before that from the ~8-week figures (Med.demandP95ByWindow, windows up to 20).
+  // Full-chain replay on the real history (see EMERGENCY_SAFETY): without any emergency requisition, days without stock for patients 27 → 11
+  // (10 → 4 drugs) over 15 business days; together with safety 1.0, emergency requisitions 73 → 39 (15 days) and 105 → 48 (20 days) with days
+  // without stock for patients 3 → 2; substock +10 %.
+  const longWindow = Math.max(1, Math.round(subCoverDays * 5 / 7));
+  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX && longWindow <= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
+  const subFromShort = !long && hist && longWindow <= DEMAND_WINDOW_MAX ? hist[longWindow - 1]! : null;
+  const subP95 = long ? long[longWindow - 1]! : subFromShort;
+  const historySub = subP95 != null && subP95 > 0 ? boxRound(subP95) : null;
   // A substock par below the shelf's own par can't refill the shelf even once — keep sub >= floor for a med that has a substock stage.
   const sub = usesSubstock(m) ? Math.max(avgSub, peakFloor, floor, historySub ?? 0) : Math.max(avgSub, peakFloor, historySub ?? 0);
   // Real-world request: "Min ควรอิงอัตราการใช้จริงเหมือน Max ไม่ใช่สัดส่วนคงที่ของ Max" — floorMinOf()
@@ -2311,8 +2317,12 @@ export function compareSheetMax(m: Med, sheetMax: number, floorCoverDays: number
 // fixed-Min rule raised 28 emergency requisitions; this rule raised 4, with the substock running dry on 0 days under both (same shelf stockouts).
 // The question it asks is the real one: all stock on hand (substock + shelf) against the real usage rate × the days until the next delivery
 // actually lands — the delivery already ordered for this drug when it is on the last requisition, otherwise the next regular round
-// (utils/requisitionRounds.ts) + the warehouse lead time — with a 30 % safety margin (1.6 started firing on normal cycles again; 1.0 left no margin).
-export const EMERGENCY_SAFETY = 1.3;
+// (utils/requisitionRounds.ts) + the warehouse lead time.
+// Safety margin 1.0 (was 1.3): the rate it uses is already the HIGHER of the 30-day and the last-10-business-days rate, updated after every
+// HOSxP import. A full-chain replay on the real history (28 Sep – 8 Dec 2026, 176 drugs, Min/Max/par built only from the days before the test
+// window, shelf refilled each business morning, rounds every 14 days + 7 days delivery, emergency delivery 2 business days) gave the SAME days
+// without stock for patients at 1.0, 1.15 and 1.3 (15- and 20-day windows), while 1.3 raised ~40 % more emergency requisitions (73 vs 51 / 105 vs 67).
+export const EMERGENCY_SAFETY = 1.0;
 export interface EmergencyAssessment {
   emergency: boolean;
   /** whole days the stock on hand lasts at the usage rate (null without usage statistics) */
