@@ -45,3 +45,15 @@ describe('assessEmergency — how much to ask for in an emergency', () => {
     expect(assessEmergency(m({ floor: 200 }), 150, { now: WED_9_DEC }).emergencyQty).toBe(0);
   });
 });
+
+describe('assessEmergency — drugs with no substock (received straight onto the shelf)', () => {
+  it('are assessed on their shelf stock and get an emergency quantity (they used to be skipped)', () => {
+    const a = assessEmergency(m({ noSubstock: true, floor: 60, parFloor: 400, parSub: 0 }), 0, { now: WED_9_DEC }); // 6 days on the shelf, delivery in 12
+    expect(a.emergency).toBe(true);
+    expect(a.emergencyQty).toBe(Math.max(330 - 60, 400 - 60));
+    expect(assessEmergency(m({ noSubstock: true, floor: 200, parFloor: 400, parSub: 0 }), 0, { now: WED_9_DEC }).emergency).toBe(false);
+  });
+  it('lots wrongly left in a substock do not count for a no-substock drug', () => {
+    expect(assessEmergency(m({ noSubstock: true, floor: 60, parFloor: 400, parSub: 0 }), 500, { now: WED_9_DEC }).emergency).toBe(true);
+  });
+});

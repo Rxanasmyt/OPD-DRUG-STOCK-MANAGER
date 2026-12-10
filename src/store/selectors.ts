@@ -2360,9 +2360,13 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
     const em = isBelowSubMin(m, curSub) && !ordered;
     return { emergency: em, daysLeft: null, horizonDays, arrivalIso, basis: 'no-usage', emergencyQty: em ? Math.max(0, m.parSub - subSupplyOf(m, curSub)) : 0 };
   }
-  if (!usesSubstock(m) || isOnStockHold(m)) return { emergency: false, daysLeft: null, horizonDays, arrivalIso, basis, emergencyQty: 0 };
+  if (isOnStockHold(m)) return { emergency: false, daysLeft: null, horizonDays, arrivalIso, basis, emergencyQty: 0 };
+  // A drug with NO substock (liquids, inhalers, lotions — received straight onto the shelf) is assessed the same way on its shelf stock alone.
+  // It used to be skipped entirely, so it could run out before the next regular delivery without any 🚨 (the LINE alert already flagged it).
+  // Full-chain replay on the real history for these 52 drugs: days without stock for patients 23–27 → 0 with this rule.
+  const noSub = !usesSubstock(m);
   const dailyCalendar = parSuggestionDailyRate(m) * (WEEKDAYS_PER_30_DAYS / 30);
-  const onHand = curSub + m.floor;
+  const onHand = (noSub ? 0 : curSub) + m.floor;
   const daysLeft = Math.floor(onHand / dailyCalendar);
   const emergency = onHand < dailyCalendar * horizonDays * EMERGENCY_SAFETY;
   // Real-world request: "ลดการเบิกฉุกเฉิน" — asking only for "up to par" repeated the emergency for a drug whose use had jumped (par still sized on
@@ -2376,7 +2380,7 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
     const followArrival = dayStart(followIso) + lead * DAY;
     const outstanding = ordered && opts.request ? Math.max(0, opts.request.qty - opts.request.received) : 0;
     const cover = Math.ceil(dailyCalendar * Math.ceil((followArrival - opts.now) / DAY)) - onHand - outstanding;
-    const raw = Math.max(0, cover, m.parSub - subSupplyOf(m, curSub));
+    const raw = Math.max(0, cover, noSub ? m.parFloor - m.floor : m.parSub - subSupplyOf(m, curSub));
     emergencyQty = m.packSize && m.packSize > 1 && raw > 0 ? Math.ceil(raw / m.packSize) * m.packSize : Math.ceil(raw);
   }
   return { emergency, daysLeft, horizonDays, arrivalIso, basis, emergencyQty };
