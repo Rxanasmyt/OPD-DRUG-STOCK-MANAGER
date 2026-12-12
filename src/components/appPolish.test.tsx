@@ -13,6 +13,10 @@ describe('toastTone', () => {
     expect(toastTone('กำลังแก้ไขรายการในตะกร้าอยู่ — กด “บันทึกการแก้ไข” ก่อน')).toBe('warn');
     expect(toastTone('บันทึกรับคืนแล้ว · Paracetamol +5 เม็ด')).toBe('ok');
     expect(toastTone('กำลังโหลด…')).toBe('info');
+    // a finished action that goes on with advice is still a confirmation
+    expect(toastTone('ใส่จำนวนตาม par ให้ทุกรายการที่ต่ำกว่าเกณฑ์แล้ว — ปรับได้ก่อนยืนยัน')).toBe('ok');
+    expect(toastTone('ยังไม่ได้เลือกยา')).toBe('err'); // "ไม่ได้" wins
+    expect(toastTone('ยังไม่มีรายการ')).toBe('warn');
   });
 });
 

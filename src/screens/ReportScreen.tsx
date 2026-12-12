@@ -29,12 +29,21 @@ export default function ReportScreen() {
   } = useApp();
   // ยาเสีย + ยาหมดอายุ in baht for the returns dashboard's "นำกลับมาใช้ได้ เทียบกับ สูญเสีย" card (current list price; reversals net out by sign)
   const medsRef = useRef(state.meds); medsRef.current = state.meds;
+  // The damaged/expired query has no date bound (type + ts would need a composite index), so its rows are read once and kept for
+  // 10 minutes — flipping through months/quarters on the dashboard used to re-read the whole loss history on every change.
+  const lossRowsRef = useRef<{ at: number; rows: Promise<Tx[]> } | null>(null);
   const fetchLosses = useMemo(() => async (from: string, to: string) => {
-    const snap = await fetchLossTxs();
+    const c = lossRowsRef.current;
+    if (!c || Date.now() - c.at > 10 * 60 * 1000) {
+      const rows = fetchLossTxs().then((snap) => snap.docs.map((d) => d.data() as Tx));
+      lossRowsRef.current = { at: Date.now(), rows };
+      rows.catch(() => { if (lossRowsRef.current?.rows === rows) lossRowsRef.current = null; }); // a failed read is retried next time
+    }
+    const rows = await lossRowsRef.current!.rows;
     const price = new Map(medsRef.current.map((m) => [m.id as string, m.price || 0]));
     let damaged = 0, expired = 0;
-    for (const d of snap.docs) {
-      const t = d.data() as Tx; const day = isoDate(t.ts);
+    for (const t of rows) {
+      const day = isoDate(t.ts);
       if (day < from || day > to) continue;
       const v = -(t.qty || 0) * (price.get(String(t.medId ?? '')) ?? 0);
       if (t.type === 'damaged') damaged += v; else expired += v;

@@ -371,7 +371,7 @@ function freshState(): AppState {
     recvNo: genDefaultRecvNo(), recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
     pendingReceives: [],
 
-    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
+    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
@@ -1212,7 +1212,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const hasUsageImport = !!(usageImport && ((usageImport.usageRows && usageImport.usageRows.length > 0) || usageImport.usageFileName));
     if (!hasCart && !hasRecv && !hasReturnCart && !hasAdj && !hasHosxp && !hasUsageImport) return;
     patch({
-      ...(hasCart ? { cart: cart! } : {}), ...(hasRecv ? { recvItems: recvItems! } : {}), ...(hasReturnCart ? { returnCart: returnCart! } : {}),
+      ...(hasCart ? { cart: cart! } : {}), ...(hasRecv ? { recvItems: recvItems! } : {}), ...(hasReturnCart ? { returnCart: returnCart!, returnCartRestored: true } : {}),
       ...(hasAdj ? adj! : {}),
       // Bug fix (self-healing field transition): a blob persisted before hosxpAppliedRowIndexes
       // existed has no such key at all — `undefined` here (not `[]`) would make commitReconcile's
@@ -2035,7 +2035,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cart: {}, authUsername: '', authPassword: '',
       search: '', filter: 'low', wardFilter: 'all',
         recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
+      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
@@ -3353,7 +3353,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // is still selected) used to wipe out adjMed/adjReason too, even though nothing about the
   // workflow actually changed — only switching to a genuinely DIFFERENT type needs to clear
   // those, since the reason list and qty-field meaning differ by type.
-  const pickAdjType = useCallback((t: AdjType) => patch((st) => (t === st.adjType ? {} : { adjType: t, adjMed: null, adjReason: '', adjHn: '', returnCartEdit: null })), [patch]);
+  // Bug fix: the patient's HN belongs to the คืนยา cart, so it is kept while the cart still holds items. Since คืนยา and
+  // ยาเสีย / ยาหมดอายุ became separate screens, merely opening the loss screen (which picks 'damaged') wiped the HN but left the
+  // cart, and the next HN typed would have saved the first patient's returns under the second patient.
+  const pickAdjType = useCallback((t: AdjType) => patch((st) => (t === st.adjType ? {} : { adjType: t, adjMed: null, adjReason: '', adjHn: st.returnCart.length > 0 ? st.adjHn : '', returnCartEdit: null })), [patch]);
   // Editing the search box after a med is already picked needs to re-open the dropdown, or
   // there's no way to fix a wrong selection short of switching the adjustment type away and
   // back — this used to just patch adjSearch with nothing clearing adjMed, so options (which
@@ -3731,7 +3734,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const removeReturnCartItem = useCallback((i: number) => patch((st) => {
     const e = st.returnCartEdit;
-    const base = { returnCart: st.returnCart.filter((_, j) => j !== i) };
+    const left = st.returnCart.filter((_, j) => j !== i);
+    const base = { returnCart: left, ...(left.length === 0 ? { returnCartRestored: false } : {}) };
     if (e == null) return base;
     // Removing the line being edited abandons the edit (form cleared); removing one above it shifts the edit index down.
     if (e === i) return { ...base, returnCartEdit: null, adjMed: null, adjSearch: '', adjQty: '', adjReason: '', adjNote: '' };
@@ -3881,10 +3885,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const missingMed = items.some((it) => !state.meds.find((x) => x.id === it.medId));
     if (missingMed) { toast('มีรายการที่ถูกลบออกจากระบบไปแล้ว — กลับไปลบรายการนั้นออกจากตะกร้าก่อน'); return; }
     const hn = state.adjHn.trim();
+    // Bug fix: a cart restored after a crash/reload comes back without its HN (HN is never stored on the device), so the HN in
+    // the field may be the NEXT patient's. Ask once before saving it under that HN.
+    if (state.returnCartRestored && !(await confirmAsync(
+      'ตะกร้าคืนยานี้กู้คืนมาหลังแอปปิด/รีโหลด (' + items.length + ' รายการ: ' + items.slice(0, 3).map((i) => i.medName).join(', ') + (items.length > 3 ? ' …' : '') + ')\nเป็นยาที่ผู้ป่วย HN ' + hn + ' คืนใช่ไหม?'
+    ))) return;
     try {
       await writeReturnBatch(items, hn);
       void refreshTodayReturns();
-      patch({ returnCart: [], returnCartEdit: null, adjHn: '', lastReturnSaved: { ts: Date.now(), hn, items: items.length, value: items.reduce((v, it) => v + it.qty * it.unitPrice, 0), names: items.map((it) => it.medName) } });
+      patch({ returnCart: [], returnCartEdit: null, returnCartRestored: false, adjHn: '', lastReturnSaved: { ts: Date.now(), hn, items: items.length, value: items.reduce((v, it) => v + it.qty * it.unitPrice, 0), names: items.map((it) => it.medName) } });
       hapticSuccess();
       toast('บันทึกรับคืนแล้ว · HN ' + hn + ' · ' + items.length + ' รายการ');
     } catch (e) {
@@ -3895,7 +3904,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // already got this session.
       toastErr(e, 'บันทึกไม่สำเร็จ (รายการ: ' + items.map((i) => i.medName).join(', ') + ') ลองใหม่อีกครั้ง');
     }
-  }), [state.returnCart, state.returnCartEdit, state.adjHn, state.meds, writeReturnBatch, toast, toastErr, patch, guardOnce, refreshTodayReturns]);
+  }), [state.returnCart, state.returnCartEdit, state.returnCartRestored, state.adjHn, state.meds, writeReturnBatch, toast, toastErr, patch, guardOnce, confirmAsync, refreshTodayReturns]);
 
   const scrapLot = useCallback(guardOnce('scrapLot', async (lotId: LotId) => {
     const l = state.lots.find((x) => x.id === lotId);

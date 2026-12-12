@@ -1,3 +1,4 @@
+import { MENU } from '../navLabels';
 import { describe, it, expect } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import LoginGuide, { DAILY_STEPS, PERIODIC_STEP } from './LoginGuide';
@@ -11,7 +12,8 @@ describe('LoginGuide — daily flow shown before every sign-in', () => {
     expect(items[0]).toHaveTextContent('นำเข้า HOSxP');
     expect(items[1]).toHaveTextContent('เติมหน้างาน');
     expect(items[2]).toHaveTextContent('เวรบ่าย');
-    expect(items[2]).toHaveTextContent('คืนยา / ยาเสีย / ยาหมดอายุ');
+    expect(items[2]).toHaveTextContent('"' + MENU.returns + '"'); // คืนยา has its own menu item now
+    expect(items[2]).not.toHaveTextContent('คืนยา / ยาเสีย / ยาหมดอายุ'); // the old combined menu no longer exists
   });
   it('shows the fortnightly warehouse requisition (weeks 1 and 3) separately from the daily steps', () => {
     render(<LoginGuide />);
