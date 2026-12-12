@@ -148,7 +148,10 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
 
   // where the pharmacist is in a return: 1 HN → 2 drug → 3 qty + reason → 4 save (drives the hero's step guide)
   const rtStep: 1 | 2 | 3 | 4 = !state.adjHn.trim() ? 1 : !adjMed ? (state.returnCart.length > 0 ? 4 : 2) : (!state.adjQty || !state.adjReason) ? 3 : 4;
-  const isReturnScreen = state.adjType === 'return';
+  // What this screen renders, decided by `only` on the very first paint: viewType is shared with the other screen and is
+  // only corrected by the effect above AFTER the first render, which used to flash the other screen's form for a frame.
+  const viewType: AdjType | null = only === 'return' ? 'return' : only === 'loss' && (state.adjType === 'return' || state.adjType == null) ? 'damaged' : state.adjType;
+  const isReturnScreen = viewType === 'return';
 
   return (
     <div className={isReturnScreen ? 'rt-screen' : undefined} style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
@@ -156,7 +159,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
       {isReturnScreen && <ReturnSavedCard />}
       {types.length > 0 && <div className="grid-2" style={{ marginBottom: 13 }}>
         {types.map(([t, label, sub], idx) => {
-          const active = state.adjType === t;
+          const active = viewType === t;
           // lots already expired or within 30 days (substock + shelf) — the reason to open ยาหมดอายุ at all
           const near = t === 'expired' ? scrapRows.length + floorScrapRows.length : 0;
           return (
@@ -180,7 +183,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
         })}
       </div>}
 
-      {state.adjType === 'expired' && (
+      {viewType === 'expired' && (
         <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 13 }}>
           <div style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 13, color: 'var(--muted)' }}>lot ที่หมดอายุแล้วหรือเหลือไม่เกิน 30 วัน — ตัดออกจาก substock พร้อมบันทึกเหตุผล</div>
           {scrapRows.map(({ l, m }) => {
@@ -201,7 +204,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
         </div>
       )}
 
-      {state.adjType === 'expired' && floorScrapRows.length > 0 && (
+      {viewType === 'expired' && floorScrapRows.length > 0 && (
         <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 13 }}>
           <div style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 13, color: 'var(--muted)' }}>
             lot บนชั้นยา (หน้างาน) ที่หมดอายุแล้วหรือเหลือไม่เกิน 30 วัน — ข้อมูล lot นี้เป็นค่าประมาณ (best-effort) ตัดออกเฉพาะข้อมูล lot เท่านั้น ถ้ายามีจริงบนชั้น ให้บันทึก "ยาเสีย/หมดอายุ" แยกอีกครั้ง
@@ -223,14 +226,14 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
         </div>
       )}
 
-      {state.adjType && state.adjType !== 'expired' && (
-        <div className={isReturnScreen ? 'card rt-card' : 'card adj-card'} data-type={state.adjType} style={{ padding: 12, marginBottom: 13 }}>
+      {viewType && viewType !== 'expired' && (
+        <div className={isReturnScreen ? 'card rt-card' : 'card adj-card'} data-type={viewType} style={{ padding: 12, marginBottom: 13 }}>
           {!isReturnScreen && <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 9, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span aria-hidden="true">{state.adjType === 'adjust' ? '🔢' : state.adjType === 'return' ? '↩️' : '🗑'}</span>
-            {state.adjType === 'adjust' ? 'ปรับยอดตามที่นับได้' : state.adjType === 'return' ? 'รับคืนยาเข้าหน้างาน' : 'ตัดยาเสีย / ตัดออก'}
+            <span aria-hidden="true">{viewType === 'adjust' ? '🔢' : '🗑'}</span>
+            {viewType === 'adjust' ? 'ปรับยอดตามที่นับได้' : 'ตัดยาเสีย / ตัดออก'}
           </div>}
 
-          {state.adjType === 'return' && (
+          {viewType === 'return' && (
             // Real-world request: "อยากให้เลือกคืนยาได้ทั้งแบบทีละตัวยา หรือทีละหลายๆตัวยา" —
             // ทีละหลายตัว (batch) is genuinely better for one patient returning several drugs
             // (see ตะกร้าคืนยา's own comment further down), but it costs the common one-drug
@@ -248,7 +251,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             </div>
           )}
 
-          {state.adjType === 'return' && (() => {
+          {viewType === 'return' && (() => {
             // HN is entered once per patient. As soon as a drug is being picked (or the cart has items) it folds into a compact
             // chip so the drug list, reasons and the save bar get the screen; "แก้ไข" re-opens the field.
             const folded = !!state.adjHn.trim() && (!!adjMed || state.returnCart.length > 0) && !hnEditing;
@@ -283,13 +286,13 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
               continue." Same EmptyState component this file already uses for the scrap-rows
               list (see its own import), so the guidance reads as a natural part of the app
               instead of a bolted-on tooltip. */}
-          {state.adjType === 'return' && state.adjHn.trim() && <HnReturnHistory hn={state.adjHn} />}
+          {viewType === 'return' && state.adjHn.trim() && <HnReturnHistory hn={state.adjHn} />}
 
-          {state.adjType === 'return' && !state.adjHn.trim() && (
+          {viewType === 'return' && !state.adjHn.trim() && (
             <EmptyState icon="🧾" title="กรอก HN ผู้ป่วยก่อน" sub="กรอกครั้งเดียวต่อผู้ป่วย 1 คน แล้วค้นหา/เลือกยาที่จะคืนต่อได้เลย — คืนได้หลายตัวภายใต้ HN เดียวกัน" />
           )}
 
-          {state.adjType === 'return' && state.returnCart.length > 0 && (
+          {viewType === 'return' && state.returnCart.length > 0 && (
             <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, overflow: 'hidden', marginBottom: 9, animation: 'pop .24s var(--ease-spring) both' }}>
               {/* UI polish: a running count + มูลค่า total reinforces the "ประหยัดมูลค่า" framing
                   this feature exists for, visible right where the data is entered — same
@@ -338,15 +341,15 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             </div>
           )}
 
-          {(state.adjType !== 'return' || !!state.adjHn.trim()) && (
+          {(viewType !== 'return' || !!state.adjHn.trim()) && (
           <>
-          {state.adjType === 'return' && state.returnCartEdit != null && (
+          {viewType === 'return' && state.returnCartEdit != null && (
             <div role="status" data-testid="return-edit-banner" style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--amber-bg)', border: '1px solid var(--amber)', color: 'var(--amber-ink)', borderRadius: 10, padding: '8px 10px', fontSize: 12.5, fontWeight: 600, marginBottom: 9 }}>
               <span style={{ flex: 1 }}>✏️ กำลังแก้ไขรายการที่ {state.returnCartEdit + 1} ในตะกร้า — แก้แล้วกด “บันทึกการแก้ไข”</span>
               <button type="button" onClick={() => { setCustomReasonOpen(false); cancelReturnCartEdit(); }} style={{ border: '1px solid var(--amber)', background: 'transparent', color: 'inherit', borderRadius: 8, padding: '6px 10px', fontSize: 12, fontWeight: 700, minHeight: 36 }}>ยกเลิกแก้ไข</button>
             </div>
           )}
-          {state.adjType === 'return' && !adjMed && (
+          {viewType === 'return' && !adjMed && (
             <div className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
               <span aria-hidden="true">💊</span> เลือกยาที่จะคืน
             </div>
@@ -360,7 +363,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             onEnter={options.length === 1 ? () => pickAdjMed(options[0].id) : undefined}
           />
           </div>
-          {state.adjType === 'return' && !adjMed && !state.adjSearch.trim() && state.returnCartEdit == null && <FrequentReturnPicks onPick={pickAdjMed} />}
+          {viewType === 'return' && !adjMed && !state.adjSearch.trim() && state.returnCartEdit == null && <FrequentReturnPicks onPick={pickAdjMed} />}
 
           {options.length > 0 && (
             <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 158, overflowY: 'auto', marginBottom: 9 }}>
@@ -386,7 +389,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 <span style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={adjMed.code} /> {adjMed.name} <WardBadge med={adjMed} size="md" /></span>
                 <span className="muted" style={{ display: 'block', fontSize: 11.5, fontWeight: 400 }}>หน้างาน <Qty value={adjMed.floor} tone={toneFor(adjMed)} size={11.5} /> · substock <Qty value={subQty(state, adjMed.id)} tone={subTone(subQty(state, adjMed.id), adjMed.parSub)} unit={adjMed.unit} size={11.5} /></span>
               </div>
-              {state.adjType === 'damaged' && (
+              {viewType === 'damaged' && (
                 <div className="muted" data-testid="count-hint" style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 9 }}>
                   นับของแล้วยอดไม่ตรงกับระบบ? ใช้{' '}
                   <button type="button" onClick={() => go('count')} style={{ border: 0, background: 'transparent', color: 'var(--green)', textDecoration: 'underline', fontWeight: 700, padding: 0, fontSize: 12, minHeight: 32 }}>
@@ -395,7 +398,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   (กรอกยอดที่นับได้จริง ระบบคำนวณส่วนต่างให้ ทั้งเพิ่มและลด)
                 </div>
               )}
-              {state.adjType === 'adjust' && (
+              {viewType === 'adjust' && (
                 <div style={{ background: 'var(--amber-bg)', border: '1px solid var(--amber)', borderRadius: 10, padding: '10px 12px', fontSize: 12, lineHeight: 1.55, color: 'var(--amber-ink)', marginBottom: 9 }}>
                   ⚠️ ช่องนี้คือ<b>ส่วนต่าง</b>ที่จะถูกลบออก ไม่ใช่ยอดที่นับได้ทั้งหมด — เช่น ระบบบอก 8 นับได้จริง 5
                   ต้องกรอก <b>3</b> (ส่วนต่าง) ไม่ใช่ 5 — หน้านี้<b>ลดยอดได้อย่างเดียว</b> ถ้านับได้<b>มากกว่า</b>ระบบต้องใช้หน้านับสต็อก · ถ้าต้องการกรอก<b>ยอดที่นับได้จริง</b>โดยตรงและให้ระบบคำนวณส่วนต่างให้เอง
@@ -408,7 +411,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 </div>
               )}
               <label style={{ display: 'block', marginBottom: 9 }}>
-                <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>{QTY_LABEL[state.adjType]} ({adjMed.unit})</span>
+                <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>{QTY_LABEL[viewType]} ({adjMed.unit})</span>
                 {/* คืนยา/ปรับยอด deliberately keep plain tablet-count entry (no packSize prop) —
                     "ยาคืนส่วนใหญ่ไม่ได้คืนเป็นกล่อง" — unlike every other qty field in the app,
                     which now defaults to box-primary entry (see NumberStepper's packSize prop). */}
@@ -419,7 +422,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 // — a typo or the "typed the counted total" mix-up is visible BEFORE saving instead of being found later on the card.
                 const q = parseInt(state.adjQty, 10) || 0;
                 if (!q) return null;
-                const adds = state.adjType === 'return';
+                const adds = viewType === 'return';
                 const after = adds ? adjMed.floor + q : Math.max(0, adjMed.floor - q);
                 const over = !adds && q > adjMed.floor;
                 return (
@@ -430,9 +433,9 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 );
               })()}
               <div className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                {state.adjType === 'return' && <span aria-hidden="true">📝</span>} เหตุผล (บังคับ)
+                {viewType === 'return' && <span aria-hidden="true">📝</span>} เหตุผล (บังคับ)
               </div>
-              {state.adjType === 'return' && quickReasons.length > 0 && (
+              {viewType === 'return' && quickReasons.length > 0 && (
                 <div data-testid="quick-reasons" role="group" aria-label="เหตุผลที่ใช้บ่อยวันนี้" style={{ marginBottom: 10 }}>
                   <div className="rt-rg-h"><span aria-hidden="true">⚡</span> ใช้บ่อยวันนี้ — แตะเลือกได้เลย</div>
                   <div className="rt-rg-chips">
@@ -443,7 +446,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   </div>
                 </div>
               )}
-              {state.adjType === 'return' ? (
+              {viewType === 'return' ? (
                 // the quick row already offers today's common reasons — the full list below skips them (each reason used to show twice)
                 <div className="rt-reasons" data-testid="all-reasons">
                   {quickReasons.length > 0 && <div className="rt-reasons-more">เหตุผลอื่น</div>}
@@ -469,7 +472,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 </div>
               ) : (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginBottom: 9 }}>
-                {REASONS[state.adjType].map((r) => {
+                {REASONS[viewType].map((r) => {
                   const active = !customReasonOpen && state.adjReason === r;
                   return (
                     // Bug fix (accessibility): 38px, under the 44px minimum touch target.
@@ -478,7 +481,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 })}
               </div>
               )}
-              {customReasonOpen && state.adjType === 'return' && (
+              {customReasonOpen && viewType === 'return' && (
                 <input
                   value={state.adjReason}
                   onChange={(e) => setAdjReason(e.target.value)}
@@ -494,7 +497,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 style={{ width: '100%', minHeight: 66, border: '1px solid var(--border)', borderRadius: 10, padding: '11px 12px', fontSize: 13.5, resize: 'vertical' }}
               />
               {(() => {
-                const isReturn = state.adjType === 'return';
+                const isReturn = viewType === 'return';
                 if (isReturn) return null; // คืนยา's save buttons live in the sticky .rt-bar below
                 const isSingleReturn = isReturn && returnMode === 'single';
                 const canSubmit = !!state.adjReason && !!state.adjQty && (!isSingleReturn || !!state.adjHn.trim());
@@ -521,7 +524,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
           </>
           )}
 
-          {state.adjType === 'return' && !!state.adjHn.trim() && (!!adjMed || state.returnCart.length > 0) && (() => {
+          {viewType === 'return' && !!state.adjHn.trim() && (!!adjMed || state.returnCart.length > 0) && (() => {
             // Sticky save bar: always visible while entering a return (count + มูลค่า + the buttons), so the phone keyboard /
             // long reason list never hides the one action that matters.
             const editing = state.returnCartEdit != null;
@@ -556,7 +559,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
           })()}
         </div>
       )}
-      {state.adjType === 'return' && <TodayReturns />}
+      {viewType === 'return' && <TodayReturns />}
     </div>
   );
 }

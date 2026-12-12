@@ -226,3 +226,49 @@ describe('returnCart — crash recovery regression', () => {
     first.unmount();
   });
 });
+
+describe('returnCart restored after a reload — HN confirmation', () => {
+  function SaveHarness() {
+    const { state, addToReturnCart, pickAdjType, pickAdjMed, setAdjQty, setAdjReason, setAdjHn, commitReturnCart, respondConfirm } = useApp();
+    return (
+      <div>
+        <button onClick={() => pickAdjType('return')}>pick-return-type</button>
+        <button onClick={() => setAdjHn('1111')}>set-hn-1111</button>
+        <button onClick={() => setAdjHn('2222')}>set-hn-2222</button>
+        <button onClick={() => pickAdjMed(MED.id)}>pick-med</button>
+        <button onClick={() => setAdjQty('5')}>set-qty-5</button>
+        <button onClick={() => setAdjReason('ไม่ประสงค์รับยา')}>set-reason</button>
+        <button onClick={addToReturnCart}>add-to-cart</button>
+        <button onClick={() => void commitReturnCart()}>save-cart</button>
+        <button onClick={() => respondConfirm(false)}>answer-no</button>
+        <div data-testid="cartLen">{state.returnCart.length}</div>
+        <div data-testid="confirm">{state.confirmDialog?.message ?? ''}</div>
+      </div>
+    );
+  }
+  it('asks to confirm the HN before saving a cart that came back from a reload (HN itself is never stored)', async () => {
+    const user = userEvent.setup();
+    const first = renderWithApp(<SaveHarness />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    for (const b of ['pick-return-type', 'set-hn-1111', 'pick-med', 'set-qty-5', 'set-reason', 'add-to-cart']) await user.click(screen.getByRole('button', { name: b }));
+    await waitFor(() => expect(screen.getByTestId('cartLen').textContent).toBe('1'));
+    first.unmount();
+
+    const second = renderWithApp(<SaveHarness />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    await waitFor(() => expect(screen.getByTestId('cartLen').textContent).toBe('1'));
+    await user.click(screen.getByRole('button', { name: 'set-hn-2222' }));
+    await user.click(screen.getByRole('button', { name: 'save-cart' }));
+    await waitFor(() => expect(screen.getByTestId('confirm').textContent).toContain('HN 2222'));
+    expect(screen.getByTestId('confirm').textContent).toContain('กู้คืน');
+    await user.click(screen.getByRole('button', { name: 'answer-no' }));
+    // declined → nothing saved, the cart is still there for the right patient
+    await waitFor(() => expect(screen.getByTestId('confirm').textContent).toBe(''));
+    expect(screen.getByTestId('cartLen').textContent).toBe('1');
+    second.unmount();
+  });
+});

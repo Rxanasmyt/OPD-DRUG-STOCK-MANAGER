@@ -12,6 +12,8 @@ export function liveToday(rows: DrugReturnRecord[]): DrugReturnRecord[] {
   return rows.filter((r) => !isReversalReason(r.reason) && !(r.id && cancelled.has(r.id)));
 }
 
+const SAVED_CARD_MS = 9000;
+
 export const RETURN_STEPS = ['HN ผู้ป่วย', 'เลือกยา', 'จำนวน + เหตุผล', 'บันทึก'] as const;
 
 export function ReturnsHero({ step }: { step: 1 | 2 | 3 | 4 }) {
@@ -58,11 +60,13 @@ export function ReturnSavedCard() {
   // gone by itself after a few seconds, or as soon as the next patient's HN is being typed
   useEffect(() => {
     if (!s) return;
-    const t = window.setTimeout(() => dismissReturnSaved(), 9000);
+    const t = window.setTimeout(() => dismissReturnSaved(), SAVED_CARD_MS);
     return () => window.clearTimeout(t);
   }, [s, dismissReturnSaved]);
   useEffect(() => { if (s && state.adjHn.trim()) dismissReturnSaved(); }, [s, state.adjHn, dismissReturnSaved]);
-  if (!s) return null;
+  // the auto-dismiss timer dies with the screen, but lastReturnSaved is global: never bring back a card from an earlier visit
+  // (its "+ คืนเพิ่ม HN เดิม" would put a long-gone patient's HN on a new return)
+  if (!s || Date.now() - s.ts > SAVED_CARD_MS) return null;
   return (
     <div className="rt-saved" role="status" data-testid="return-saved" key={s.ts}>
       <span className="rt-saved-check" aria-hidden="true">

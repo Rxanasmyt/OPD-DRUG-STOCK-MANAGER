@@ -977,6 +977,9 @@ export interface AppState {
   returnCart: ReturnCartItem[]; // see ReturnCartItem's own doc comment
   /** Index in returnCart of the line currently loaded back into the entry form for editing (null = not editing). Not persisted. */
   returnCartEdit: number | null;
+  /** The คืนยา cart came back from a crash/reload. HN is deliberately never saved on the device (patient PII), so before saving
+   * such a cart the user must confirm the HN now typed is really that cart's patient. */
+  returnCartRestored: boolean;
   /** Today's `returns` rows (incl. reversal rows) — loaded when the คืนยา panel opens and after each save/cancel; drives the duplicate warning and the cancel list. */
   todayReturns: DrugReturnRecord[];
   /** The return just saved (for the คืนยา screen's "saved" card + "คืนยาเพิ่มของ HN เดิม"); local UI only, never persisted. */

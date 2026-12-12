@@ -1,6 +1,6 @@
 // Animated one-glance map of how drugs and records move through the pharmacy, shown on the login page.
 // Each node opens the matching section of the full manual (UserManual). Wording follows the real tab names.
-import { TAB } from '../navLabels';
+import { TAB, MENU, SCREEN_MANUAL } from '../navLabels';
 
 export interface FlowNode { id: string; icon: string; title: string; sub: string; section: string }
 export interface FlowLink { label: string; tab: string; dir: 'down' | 'up'; note?: string }
@@ -45,9 +45,9 @@ export default function LoginFlow({ onOpen }: { onOpen: (section: string) => voi
           </div>
         ))}
       </div>
-      <button type="button" className="lf-return" data-testid="flow-return" onClick={() => onOpen('returns')}>
+      <button type="button" className="lf-return" data-testid="flow-return" onClick={() => onOpen(SCREEN_MANUAL.returns ?? 'adjust')}>
         <span aria-hidden="true">↩️</span>
-        <span className="lf-return-txt"><b>ยาที่ผู้ป่วยคืน</b> กลับเข้าชั้นวาง — เวรบ่าย ลงใน <b>เพิ่มเติม → คืนยา / ยาเสีย / ยาหมดอายุ</b></span>
+        <span className="lf-return-txt"><b>ยาที่ผู้ป่วยคืน</b> กลับเข้าชั้นวาง — เวรบ่าย ลงใน <b>{TAB.more} → {MENU.returns}</b></span>
         <span className="lf-go" aria-hidden="true">›</span>
       </button>
       <div className="lf-audit"><span aria-hidden="true">📜</span> ทุกขั้นตอนบันทึกลง Audit log — ตรวจย้อนหลังได้ว่าใครทำอะไรเมื่อไร</div>

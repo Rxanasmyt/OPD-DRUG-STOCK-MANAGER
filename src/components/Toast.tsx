@@ -14,8 +14,10 @@ const TONE_ICON: Record<Tone, string> = { ok: '✓', warn: '!', err: '✕', info
  * hints, then confirmations. Anything else is neutral. */
 export function toastTone(t: string): Tone {
   if (/ไม่สำเร็จ|ผิดพลาด|ล้มเหลว|ไม่ได้|error|failed/i.test(t)) return 'err';
-  if (/^ต้อง|กรุณา|ก่อน|⚠|เตือน|เกิน|ยังไม่/.test(t)) return 'warn';
+  if (/^(ต้อง|กรุณา|⚠)/.test(t)) return 'warn';
+  // a finished action ("…แล้ว") stays a confirmation even when it goes on with advice ("— ปรับได้ก่อนยืนยัน")
   if (/แล้ว|สำเร็จ|เรียบร้อย/.test(t)) return 'ok';
+  if (/ก่อน|เตือน|เกิน|ยังไม่/.test(t)) return 'warn';
   return 'info';
 }
 
