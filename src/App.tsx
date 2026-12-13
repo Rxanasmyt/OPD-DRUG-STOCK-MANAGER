@@ -7,6 +7,7 @@ import LoginArt from './components/LoginArt';
 import AppIcon from './components/AppIcon';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from './store/AppContext';
+import { ScreenErrorBoundary } from './components/ScreenErrorBoundary';
 import LoginScreen from './screens/LoginScreen';
 import ForcePasswordScreen from './screens/ForcePasswordScreen';
 import HomeScreen from './screens/HomeScreen';
@@ -307,9 +308,11 @@ export default function App() {
             screens only, frosted-glass cards (.work-screen--glass). home/transfer/reconcile carry their own wrapper class already.
             The big list screens (count, receive, meds, report…) stay opaque: backdrop-filter on dozens of rows is what slows old tablets. */}
         <div key={state.screen} className={(navDir === 'fwd' ? 'nav-slide-fwd' : 'nav-slide-back') + (OWN_STYLE.includes(state.screen) ? '' : ' work-screen') + (GLASS_SCREENS.includes(state.screen) ? ' work-screen--glass' : '')}>
-          <Suspense fallback={<ScreenLoading />}>
-            <Screens screen={state.screen} />
-          </Suspense>
+          <ScreenErrorBoundary screen={state.screen} onHome={() => go('home')}>
+            <Suspense fallback={<ScreenLoading />}>
+              <Screens screen={state.screen} />
+            </Suspense>
+          </ScreenErrorBoundary>
         </div>
       </main>
 
