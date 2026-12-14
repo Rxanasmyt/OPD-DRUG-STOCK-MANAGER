@@ -79,18 +79,20 @@ export function ReconcileStatusCard({ matched, needDecision, totalUnits, shortCo
   );
 }
 
-export function ReconcileProgress({ done, total }: { done: number; total: number }) {
+export function ReconcileProgress({ done, total, undo = false }: { done: number; total: number; undo?: boolean }) {
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   return (
     <div data-testid="reconcile-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} style={{ marginBottom: 10 }}>
       <div className="rc-progress-track"><div className="rc-progress-fill" style={{ width: pct + '%' }} /></div>
-      <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 5, textAlign: 'center' }}>กำลังตัดยอด — ตัดแล้ว {nf(done)}/{nf(total)} รายการ · อย่าปิดหน้านี้</div>
+      <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 5, textAlign: 'center' }}>{undo ? 'กำลังย้อนการตัดยอด — ย้อนแล้ว ' : 'กำลังตัดยอด — ตัดแล้ว '}{nf(done)}/{nf(total)} รายการ · อย่าปิดหน้านี้</div>
     </div>
   );
 }
 
-export function ReconcileResultCard({ result, onUndo, onDismiss, busy }: {
+export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress }: {
   result: ReconcileResult; onUndo: () => void; onDismiss: () => void; busy: boolean;
+  /** undo in progress (one transaction per drug — 150 rows take about a minute) */
+  progress?: { done: number; total: number } | null | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const range = result.from === result.to ? result.from : result.from + ' ถึง ' + result.to;
@@ -135,6 +137,7 @@ export function ReconcileResultCard({ result, onUndo, onDismiss, busy }: {
             {result.entries.map((e) => <div key={e.txId + e.medId} style={{ display: 'flex', gap: 8 }}><span style={{ flex: 1, minWidth: 0 }}>{e.name}</span><span style={{ flex: 'none', fontWeight: 700 }}>−{nf(e.deducted)} {e.unit}</span></div>)}
           </div>
         )}
+        {busy && progress && <div style={{ marginTop: 10 }}><ReconcileProgress done={progress.done} total={progress.total} undo /></div>}
         {!result.undone && result.entries.length > 0 && (
           <button type="button" disabled={busy} onClick={onUndo} style={{ marginTop: 10, width: '100%', border: '1.5px solid var(--red)', background: 'transparent', color: 'var(--red)', borderRadius: 12, fontWeight: 800, fontSize: 13, minHeight: 46, opacity: busy ? 0.5 : 1 }}>
             ↶ ย้อนการตัดยอดครั้งนี้ (ถ้าตัดผิดวัน/ผิดไฟล์)
