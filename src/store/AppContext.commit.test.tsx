@@ -1016,7 +1016,7 @@ function CountPlausibilityHarness({ value }: { value: string }) {
 describe('commitCount — plausibility-check regression', () => {
   it('asks for confirmation before committing a wildly implausible count, and blocks on cancel', async () => {
     const user = userEvent.setup();
-    // MED.floor=40, MED.parFloor=100 → threshold = max(100,20)*8 = 800; 5000 is well past it.
+    // MED.floor=40, MED.parFloor=100 → 5000 is far past the shelf Max (over_shelf, 'stop') and past max(100,20)*8 too.
     renderWithApp(<><CountPlausibilityHarness value="5000" /><ConfirmDialog /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
@@ -1024,7 +1024,7 @@ describe('commitCount — plausibility-check regression', () => {
     seedDoc('meds/m1', { floor: MED.floor });
 
     await user.click(screen.getByRole('button', { name: 'commit-count' }));
-    await screen.findByText(/ต่างจากยอดระบบ.*มากผิดปกติ/);
+    await screen.findByText(/ชั้นวางปกติไม่จุขนาดนี้/);
     await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
 
     expect(getLastTransactionWrites().length).toBe(0);
@@ -1362,7 +1362,7 @@ function CountAllPlausibilityHarness({ value }: { value: string }) {
 describe('commitAllCounts — bulk plausibility-check regression', () => {
   it('asks for one summary confirmation before committing a batch containing a wildly implausible count', async () => {
     const user = userEvent.setup();
-    // MED.floor=40, MED.parFloor=100 → threshold = max(100,20)*8 = 800; 5000 is well past it.
+    // MED.floor=40, MED.parFloor=100 → 5000 is far past the shelf Max (over_shelf, 'stop') and past max(100,20)*8 too.
     // Without the fix, commitAllCounts (the "บันทึกทั้งหมด" bulk path) applies zero plausibility
     // check at all, unlike commitCount (the single-row path) — a real, more commonly used gap.
     renderWithApp(<><CountAllPlausibilityHarness value="5000" /><ConfirmDialog /></>);

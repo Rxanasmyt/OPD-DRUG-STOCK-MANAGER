@@ -6,7 +6,7 @@
 // Each finding has a plain-Thai message that reads back the numbers so the person can tell at a glance whether it is a typo.
 import { nf } from './format';
 
-export type FindingCode = 'scope_mixup' | 'extra_digit' | 'zero_count' | 'big_delta' | 'over_max' | 'over_par' | 'pack_multiple';
+export type FindingCode = 'scope_mixup' | 'over_shelf' | 'extra_digit' | 'zero_count' | 'big_delta' | 'over_max' | 'over_par' | 'pack_multiple';
 export interface Finding {
   code: FindingCode;
   /** 'stop' = very likely a mistake (shown first, wording is firmer); 'warn' = unusual, please double-check. Both need an explicit confirm. */
@@ -46,12 +46,22 @@ export function assessCount(a: CountInput): Finding[] {
       + 'แน่ใจว่ากำลังนับ ' + scopeLabel(a.scope) + '? (ถ้านับ ' + scopeLabel(otherScope) + ' ให้สลับปุ่มนับด้านบน)' });
   }
 
+  // 1b) a shelf count far above the shelf's own Max — a shelf is sized to hold about Max; a number well past it is almost always
+  // the substock (back-room) count typed on the หน้างาน tab. Real incident: on a day substock was being set up (system substock
+  // still 0, so rule 1 had nothing to compare with), 8 substock counts in a row went in as shelf counts (e.g. 7,000 on a shelf
+  // whose Max is 4,000). Firm ('stop'), never silent: it can still be confirmed when the shelf really is that full.
+  if (a.scope === 'floor' && par > 0 && c > s && c > Math.max(par * 1.5, par + 20) && !out.some((f) => f.code === 'scope_mixup')) {
+    out.push({ code: 'over_shelf', severity: 'stop', message:
+      'นับหน้างาน (ชั้นจ่ายยา) ได้ ' + nf(c) + ' ' + a.unit + ' แต่ Max ของชั้นคือ ' + nf(par) + ' — ชั้นวางปกติไม่จุขนาดนี้ '
+      + 'ถ้าเป็นยอดในคลัง substock ให้กดยกเลิก แล้วสลับไปแท็บ 📦 Substock' });
+  }
+
   // 2) one digit too many / too few
   if (s >= 10 && c >= 1) {
     const r = c / s;
     const tenX = (r >= 9.5 && r <= 10.5) || (r >= 95 && r <= 105);
     const tenth = (r >= 0.095 && r <= 0.105) || (r >= 0.0095 && r <= 0.0105);
-    if ((tenX || tenth) && !out.some((f) => f.code === 'scope_mixup')) {
+    if ((tenX || tenth) && !out.some((f) => f.code === 'scope_mixup' || f.code === 'over_shelf')) {
       out.push({ code: 'extra_digit', severity: 'warn', message:
         'นับได้ ' + nf(c) + ' แต่ยอดระบบ ' + nf(s) + ' (' + (tenX ? 'มากกว่า' : 'น้อยกว่า') + 'ประมาณ 10 เท่า) — พิมพ์เลข' + (tenX ? 'เกิน' : 'ขาด') + ' 1 หลักหรือเปล่า?' });
     }

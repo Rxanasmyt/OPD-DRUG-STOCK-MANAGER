@@ -8,6 +8,7 @@ import {
   runTransaction, getDocs, getDoc, getCountFromServer, increment, deleteField, serverTimestamp, waitForPendingWrites, type Transaction, type Query, type DocumentData, type DocumentReference,
 } from 'firebase/firestore';
 import { auth, db, usernameToEmail, normalizeUsername, USERNAME_RE } from '../firebase';
+import { COUNTED_TAG, countedFromNote } from '../utils/countNote';
 import type {
   ReconcileAck, AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, PendingReceive, Ward, DailyMetrics, UsageHistoryRecord, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
 } from '../types';
@@ -574,6 +575,8 @@ export interface AppCtx {
   commitReturnCart: () => void;
   /** Cancels one of the caller's recent stock COUNTS (floor: lossless; substock: only when the count had ADDED stock). Appends a reversal tx — nothing is edited or deleted. */
   reverseCount: (tx: import('../types').Tx) => Promise<void>;
+  /** "ลงผิดที่": cancel one count and open the other place's count tab on that drug with the same number filled in. */
+  moveCountPlace: (tx: import('../types').Tx) => Promise<void>;
   reverseMove: (tx: import('../types').Tx) => Promise<void>;
   /** Loads today's `returns` rows into state.todayReturns (duplicate warning + cancel list). */
   refreshTodayReturns: () => Promise<void>;
@@ -3455,20 +3458,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // never an edit. Floor counts are lossless (one number). Substock counts that REMOVED stock were taken from real lots (FEFO) — their
   // lot identity/expiry can't be rebuilt from the log, so those are refused with a pointer to "นับใหม่"; counts that ADDED stock went
   // into one "ปรับยอด (นับสต็อก)" lot, which is reduced back (never below what is still in that lot).
-  const reverseCount = useCallback(guardOnce('countReverse', async (tx: import('../types').Tx) => {
-    if (tx.type !== 'count' || isReversalReason(tx.reason)) return;
-    if (tx.by !== userName() && state.role !== 'admin') { toast('ยกเลิกได้เฉพาะรายการที่คุณบันทึกเอง (หรือ Admin)'); return; }
-    if (Date.now() - tx.ts > 24 * 3600000) { toast('รายการนี้เก่ากว่า 24 ชั่วโมง — ยกเลิกอัตโนมัติไม่ได้ ให้นับใหม่หรือปรับยอดพร้อมเหตุผลแทน'); return; }
-    if (state.txs.some((x) => x.type === 'count' && isReversalReason(x.reason) && (x.note ?? '').startsWith('#' + tx.id))) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return; }
+  // Undo one count (cancel), optionally to move it to the other place (`moveTo` — "ลงผิดที่"). Returns whether it was undone.
+  const doReverseCount = useCallback(async (tx: import('../types').Tx, moveTo?: 'floor' | 'sub'): Promise<boolean> => {
+    if (tx.type !== 'count' || isReversalReason(tx.reason)) return false;
+    if (tx.by !== userName() && state.role !== 'admin') { toast('ยกเลิกได้เฉพาะรายการที่คุณบันทึกเอง (หรือ Admin)'); return false; }
+    if (Date.now() - tx.ts > 24 * 3600000) { toast('รายการนี้เก่ากว่า 24 ชั่วโมง — ยกเลิกอัตโนมัติไม่ได้ ให้นับใหม่หรือปรับยอดพร้อมเหตุผลแทน'); return false; }
+    if (state.txs.some((x) => x.type === 'count' && isReversalReason(x.reason) && (x.note ?? '').startsWith('#' + tx.id))) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return false; }
+    // Bug fix (data integrity): a count SETS the number. If the same drug was counted again in the same place after this one, that
+    // later count already replaced this one's effect — undoing this delta now would knock the corrected number off by the same
+    // amount again (real case: a shelf count typed by mistake at 12:38, recounted correctly at 13:43). Read the txs since this one
+    // fresh (state.txs only holds the latest 300, which a single HOSxP import can push today's counts out of).
+    let since: import('../types').Tx[];
+    try {
+      since = (await withTimeout(fetchTxsAfter(tx.ts))).docs.map((d) => ({ ...(d.data() as import('../types').Tx), id: d.id }));
+    } catch { toast('ตรวจประวัติการนับไม่สำเร็จ (ออฟไลน์?) — ลองใหม่อีกครั้ง'); return false; }
+    const samePlace = (t: import('../types').Tx) => (t.loc === 'substock') === (tx.loc === 'substock');
+    if (since.some((t) => t.type === 'count' && isReversalReason(t.reason) && (t.note ?? '').startsWith('#' + tx.id))) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return false; }
+    const later = since.filter((t) => t.type === 'count' && t.medId === tx.medId && samePlace(t) && t.id !== tx.id && !isReversalReason(t.reason)).sort((x, y) => x.ts - y.ts)[0];
+    if (later) {
+      toast('ยกเลิกไม่ได้ — ' + tx.name + ' ถูกนับ' + (tx.loc === 'substock' ? ' substock' : 'หน้างาน') + 'ใหม่แล้วเมื่อ ' + new Date(later.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น. ยอดตอนนี้มาจากการนับครั้งหลัง (ถ้ายังไม่ตรง ให้นับใหม่อีกครั้ง)');
+      return false;
+    }
     const med = state.meds.find((x) => x.id === tx.medId);
-    if (!med) { toast('ยานี้ถูกลบออกจากระบบแล้ว — ยกเลิกไม่ได้'); return; }
+    if (!med) { toast('ยานี้ถูกลบออกจากระบบแล้ว — ยกเลิกไม่ได้'); return false; }
     const isSub = tx.loc === 'substock';
-    if (isSub && tx.qty < 0) { toast('การนับ substock ที่ตัดยอดออก ยกเลิกอัตโนมัติไม่ได้ (ตัดจาก lot จริง) — ให้ไปแท็บนับ substock แล้วนับใหม่ให้ตรงของจริง'); return; }
-    if (tx.qty === 0) { toast('การนับนี้ตรงกับระบบ ไม่มีอะไรต้องยกเลิก'); return; }
+    if (isSub && tx.qty < 0) { toast('การนับ substock ที่ตัดยอดออก ยกเลิกอัตโนมัติไม่ได้ (ตัดจาก lot จริง) — ให้ไปแท็บนับ substock แล้วนับใหม่ให้ตรงของจริง'); return false; }
+    if (tx.qty === 0) { toast('การนับนี้ตรงกับระบบ ไม่มีอะไรต้องยกเลิก'); return false; }
     if (!(await confirmAsync(
-      'ยกเลิกการนับ ' + (isSub ? 'substock' : 'หน้างาน') + ' นี้?\n' + tx.name + ' — การนับครั้งนั้นปรับยอด ' + (tx.qty > 0 ? '+' : '') + nf(tx.qty) + ' ' + tx.unit
+      (moveTo ? '🔁 ลงผิดที่ — ย้ายการนับนี้ไป ' + (moveTo === 'sub' ? '📦 substock' : '🏥 หน้างาน') + '?\nขั้นที่ 1: ยกเลิกการนับ' + (isSub ? ' substock' : 'หน้างาน') + ' ครั้งนี้ · ขั้นที่ 2: แอปพาไปแท็บ' + (moveTo === 'sub' ? ' substock' : 'หน้างาน') + ' พร้อมตัวเลขเดิม ให้ตรวจแล้วกดบันทึก\n\n' : '')
+      + 'ยกเลิกการนับ ' + (isSub ? 'substock' : 'หน้างาน') + ' นี้?\n' + tx.name + ' — การนับครั้งนั้นปรับยอด ' + (tx.qty > 0 ? '+' : '') + nf(tx.qty) + ' ' + tx.unit
       + '\nระบบจะปรับยอดกลับ ' + (tx.qty > 0 ? '−' : '+') + nf(Math.abs(tx.qty)) + ' ' + tx.unit + ' และบันทึกเป็นรายการ "ยกเลิก" (ประวัติเดิมไม่ถูกลบ)'
-    ))) return;
+    ))) return false;
     const now = Date.now();
     let applied = 0;
     try {
@@ -3507,8 +3527,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       hapticSuccess();
       toast('ยกเลิกการนับแล้ว · ' + tx.name + ' ' + (applied > 0 ? '+' : applied < 0 ? '−' : '') + nf(Math.abs(applied)) + ' ' + tx.unit);
-    } catch (e) { toastErr(e, 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }), [state.txs, state.meds, state.role, userName, toast, toastErr, guardOnce, confirmAsync, runTx]);
+      return true;
+    } catch (e) { toastErr(e, 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
+  }, [state.txs, state.meds, state.role, userName, toast, toastErr, confirmAsync, runTx]);
+  const reverseCount = useCallback(guardOnce('countReverse', async (tx: import('../types').Tx) => { await doReverseCount(tx); }), [guardOnce, doReverseCount]);
+  // "ลงผิดที่": undo the count, then open the OTHER place's tab on this drug with the same number filled in (from the note's
+  // "ยอดที่นับ" tag) — the person checks it and saves, so the second half goes through every normal count check too.
+  const moveCountPlace = useCallback(guardOnce('countMove', async (tx: import('../types').Tx) => {
+    const to: 'floor' | 'sub' = tx.loc === 'substock' ? 'floor' : 'sub';
+    if (!(await doReverseCount(tx, to))) return;
+    const medId = asMedId(tx.medId as string);
+    const counted = countedFromNote(tx.note);
+    setState((st) => ({
+      ...st,
+      ...(counted != null ? (to === 'sub' ? { subCountInputs: { ...st.subCountInputs, [medId]: String(counted) } } : { countInputs: { ...st.countInputs, [medId]: String(counted) } }) : {}),
+      screen: 'count', navStack: st.screen === 'count' ? st.navStack : pushNav(st.navStack, st.screen), countFocusId: medId, countFocusLoc: to,
+    }));
+  }), [guardOnce, doReverseCount]);
 
   // The reverse of noteReceiptsAgainstRounds: a CANCELLED receive (reverseMove) must give its quantity back to the requisition line, otherwise
   // "ขอ 500 · รับแล้ว 500" would stay green and the drug would be treated as delivered when it is not. Only when the receipt happened after the
@@ -6483,6 +6518,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch { /* best-effort */ }
   }, [runTx]);
 
+  // Real incident (a substock count session where 8 rows in a row were saved on the หน้างาน tab): the place being counted is
+  // re-confirmed whenever it differs from the place this same person counted in the last 30 minutes — the moment of a tab
+  // switch is exactly when the wrong tab gets used. Asked once per switch: after it, the latest count is in the new place.
+  const confirmCountPlace = useCallback(async (loc: 'floor' | 'sub', n: number): Promise<boolean> => {
+    const me = userName();
+    const last = state.txs
+      .filter((t) => t.type === 'count' && t.by === me && !isReversalReason(t.reason) && Date.now() - t.ts < 30 * 60000)
+      .sort((x, y) => y.ts - x.ts)[0];
+    if (!last) return true;
+    const lastLoc = last.loc === 'substock' ? 'sub' : 'floor';
+    if (lastLoc === loc) return true;
+    const mins = Math.max(1, Math.round((Date.now() - last.ts) / 60000));
+    const place = (l: 'floor' | 'sub') => (l === 'sub' ? '📦 substock (คลังย่อย)' : '🏥 หน้างาน (ชั้นจ่ายยา)');
+    return confirmAsync('🔁 สลับที่นับ — ตรวจก่อนบันทึก\nเมื่อ ' + mins + ' นาทีก่อนคุณบันทึกการนับ ' + place(lastLoc)
+      + '\nแต่ครั้งนี้' + (n > 1 ? ' (' + n + ' รายการ)' : '') + ' จะบันทึกเป็นยอด ' + place(loc)
+      + '\n\nตั้งใจนับ ' + place(loc) + ' จริงใช่ไหม? (ถ้าไม่ใช่ ให้ยกเลิก แล้วสลับแท็บด้านบน)');
+  }, [state.txs, userName, confirmAsync]);
+
   const commitCount = useCallback(guardOnce('count', async (medId: MedId) => {
     const raw = state.countInputs[medId];
     const q = parseInt(raw, 10);
@@ -6506,6 +6559,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // extra tap), but catches the real, common typo case.
     // Entry guard (utils/entryGuard.ts): counted number looks like the OTHER store's (นับหน้างานแต่เลขเป็นของ substock), an extra
     // digit, a 0 for stock that exists, or far outside par — reads the numbers back and asks before saving.
+    if (!(await confirmCountPlace('floor', 1))) return;
     const countFindings = assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, medId), par: m.parFloor });
     if (countFindings.length && !(await confirmAsync(describeFindings('นับ หน้างาน — ' + m.name, countFindings)))) return;
     try {
@@ -6519,9 +6573,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const snap = await trx.get(ref);
         const curFloor = (snap.data() as { floor?: number } | undefined)?.floor ?? m.floor;
         delta = q - curFloor;
-        note = delta < 0
+        note = (delta < 0
           ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + ' — คาดว่าจ่ายผ่าน HOSxP แต่ยังไม่ reconcile'
-          : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ควรตรวจสอบย้อนหลัง' : 'นับตรงกับระบบ ไม่มีส่วนต่าง';
+          : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ควรตรวจสอบย้อนหลัง' : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
         trx.update(ref, { floor: q, lastCountTs: Date.now() });
         trx.set(newTxRef(), {
           type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit,
@@ -6533,7 +6587,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       hapticSuccess();
       toast(m.name + ' — ' + note);
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }), [state.countInputs, state.meds, userName, toast, toastErr, patch, guardOnce, confirmAsync, trimFloorLotsTo]);
+  }), [state.countInputs, state.meds, userName, toast, toastErr, patch, guardOnce, confirmAsync, trimFloorLotsTo, confirmCountPlace]);
 
   // Batch version of commitCount() for a real cycle count: someone walks the shelf typing
   // numbers into 20-40 rows, then commits the lot in one tap. Deliberately NOT one big
@@ -6559,6 +6613,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const flaggedRows = entries
       .map((e) => { const m = state.meds.find((x) => x.id === e.medId); return m ? { m, q: e.q, f: assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: e.q, system: m.floor, other: subQty(state, m.id), par: m.parFloor }) } : null; })
       .filter((x): x is { m: Med; q: number; f: Finding[] } => !!x && x.f.length > 0);
+    if (!(await confirmCountPlace('floor', entries.length))) return;
     if (flaggedRows.length && !(await confirmAsync(summarizeFlagged('นับ หน้างาน', entries.length, flaggedRows.map((r) => ({ name: r.m.name, f: r.f })))))) return;
     let ok = 0;
     let diffs = 0;
@@ -6596,9 +6651,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const snap = await trx.get(ref);
           const curFloor = (snap.data() as { floor?: number } | undefined)?.floor ?? m.floor;
           delta = q - curFloor;
-          const note = delta < 0
+          const note = (delta < 0
             ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + ' — คาดว่าจ่ายผ่าน HOSxP แต่ยังไม่ reconcile'
-            : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ควรตรวจสอบย้อนหลัง' : 'นับตรงกับระบบ ไม่มีส่วนต่าง';
+            : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ควรตรวจสอบย้อนหลัง' : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
           trx.update(ref, { floor: q, lastCountTs: Date.now() });
           trx.set(newTxRef(), {
             type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit,
@@ -6622,7 +6677,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? 'บันทึกแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + failed + ' รายการ: ' + failedNames.slice(0, 5).join(', ')
         + (failedNames.length > 5 ? ' และอีก ' + (failedNames.length - 5) + ' รายการ' : '') + ' (ยังค้างอยู่ในหน้าจอ ลองกดบันทึกอีกครั้ง)'
       : 'บันทึกครบ ' + ok + ' รายการ' + (diffs > 0 ? ' · มีส่วนต่าง ' + diffs + ' รายการ (ดูได้ใน Discrepancy log)' : ' · ตรงกับระบบทุกรายการ'));
-  }), [state.countInputs, state.meds, toast, patch, guardOnce, confirmAsync, trimFloorLotsTo]);
+  }), [state.countInputs, state.meds, toast, patch, guardOnce, confirmAsync, trimFloorLotsTo, confirmCountPlace]);
 
   // ---------- substock count ----------
   const setSubCountInput = useCallback((medId: MedId, v: string) => patch((st) => ({ subCountInputs: { ...st.subCountInputs, [medId]: digitsOnly(v) } })), [patch]);
@@ -6654,6 +6709,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Bug fix (typo safety net): same gap as commitCount's own fix above — nothing here ever
     // checked the typed count against anything plausible before committing it.
     const curSub = subQty(state, medId);
+    if (!(await confirmCountPlace('sub', 1))) return;
     const subFindings = assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: q, system: curSub, other: m.floor, par: m.parSub });
     if (subFindings.length && !(await confirmAsync(describeFindings('นับ substock — ' + m.name, subFindings)))) return;
     try {
@@ -6719,9 +6775,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         }
         trx.update(medRef(medId), { lastSubCountTs: Date.now() });
-        note = delta < 0
+        note = (delta < 0
           ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + ' — ตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน'
-          : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ' : 'นับตรงกับระบบ ไม่มีส่วนต่าง';
+          : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ' : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
         trx.set(newTxRef(), {
           type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit,
           reason: 'นับสต็อก substock ประจำรอบ', note, loc: 'substock', by: userName(), ts: Date.now(),
@@ -6731,7 +6787,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       hapticSuccess();
       toast(m.name + ' — ' + note);
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }), [state, userName, toast, toastErr, patch, guardOnce, confirmAsync]);
+  }), [state, userName, toast, toastErr, patch, guardOnce, confirmAsync, confirmCountPlace]);
 
   /** Batch version of commitSubCount(), mirroring commitAllCounts() — sequential per-med
    * transactions (never one lumped write) for the same reason: each has to re-read its own
@@ -6748,6 +6804,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const flaggedSubRows = entries
       .map((e) => { const m = state.meds.find((x) => x.id === e.medId); return m ? { m, q: e.q, f: assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: e.q, system: subQty(state, m.id), other: m.floor, par: m.parSub }) } : null; })
       .filter((x): x is { m: Med; q: number; f: Finding[] } => !!x && x.f.length > 0);
+    if (!(await confirmCountPlace('sub', entries.length))) return;
     if (flaggedSubRows.length && !(await confirmAsync(summarizeFlagged('นับ substock', entries.length, flaggedSubRows.map((r) => ({ name: r.m.name, f: r.f })))))) return;
     let ok = 0;
     let diffs = 0;
@@ -6810,9 +6867,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
           }
           trx.update(medRef(medId), { lastSubCountTs: Date.now() });
-          const note = delta < 0
+          const note = (delta < 0
             ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + ' — ตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน'
-            : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ' : 'นับตรงกับระบบ ไม่มีส่วนต่าง';
+            : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ' : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
           trx.set(newTxRef(), {
             type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit,
             reason: 'นับสต็อก substock ประจำรอบ (บันทึกทั้งชุด)', note, loc: 'substock', by: userName(), ts: Date.now(),
@@ -6832,7 +6889,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? 'บันทึกแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + failed + ' รายการ: ' + failedNames.slice(0, 5).join(', ')
         + (failedNames.length > 5 ? ' และอีก ' + (failedNames.length - 5) + ' รายการ' : '') + ' (ยังค้างอยู่ในหน้าจอ ลองกดบันทึกอีกครั้ง)'
       : 'บันทึกครบ ' + ok + ' รายการ' + (diffs > 0 ? ' · มีส่วนต่าง ' + diffs + ' รายการ (ดูได้ใน Discrepancy log)' : ' · ตรงกับระบบทุกรายการ'));
-  }), [state, userName, toast, patch, guardOnce, confirmAsync]);
+  }), [state, userName, toast, patch, guardOnce, confirmAsync, confirmCountPlace]);
 
   // ---------- hosxp reconcile ----------
   const setHosxpText = useCallback((v: string) => patch({ hosxpText: v }), [patch]);
@@ -8276,7 +8333,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,

@@ -1,6 +1,9 @@
 // "การนับล่าสุดของฉัน" — the caller's own stock counts from the last 24h, each cancellable (ลงผิดที่/ผิดจำนวน แก้ไขได้ที่นี่).
 // A cancel appends a reversal row and puts the quantity back (see AppContext.reverseCount); the original stays in the log.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { fetchTxsAfter } from '../store/repositories/txsRepo';
+import { countedFromNote } from '../utils/countNote';
+import type { Tx } from '../types';
 import { useApp } from '../store/AppContext';
 import { nf } from '../utils/format';
 import { isReversalReason } from '../utils/returnReasons';
@@ -8,26 +11,40 @@ import { isReversalReason } from '../utils/returnReasons';
 const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น.';
 
 export default function RecentCounts() {
-  const { state, userName, reverseCount, myProfile } = useApp();
+  const { state, userName, reverseCount, moveCountPlace, myProfile } = useApp();
   const [open, setOpen] = useState(false);
+  // The last 24 h read fresh when the list is opened: state.txs is only the latest 300 txs of every kind, and one HOSxP import
+  // (150+ rows) pushes the morning's counts out of it — exactly the rows someone opens this list to fix.
+  const [fetched, setFetched] = useState<Tx[] | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    fetchTxsAfter(Date.now() - 24 * 3600000)
+      .then((snap) => { if (alive) setFetched(snap.docs.map((d) => ({ ...(d.data() as Tx), id: d.id }))); })
+      .catch(() => { /* offline: fall back to the live state.txs window */ });
+    return () => { alive = false; };
+  }, [open]);
   const me = userName();
   const rows = useMemo(() => {
     const cutoff = Date.now() - 24 * 3600000;
     const cancelled = new Set<string>();
-    for (const t of state.txs) if (t.type === 'count' && isReversalReason(t.reason)) { const m = /^#([A-Za-z0-9]+)/.exec(t.note ?? ''); if (m?.[1]) cancelled.add(m[1]); }
-    return state.txs
+    const byId = new Map<string, Tx>();
+    for (const t of [...(fetched ?? []), ...state.txs]) byId.set(t.id, t);
+    const all = [...byId.values()];
+    for (const t of all) if (t.type === 'count' && isReversalReason(t.reason)) { const m = /^#([A-Za-z0-9]+)/.exec(t.note ?? ''); if (m?.[1]) cancelled.add(m[1]); }
+    return all
       .filter((t) => t.type === 'count' && !isReversalReason(t.reason) && t.ts >= cutoff && (t.by === me || myProfile?.role === 'admin'))
       .sort((a, b) => b.ts - a.ts)
       .slice(0, 30)
       .map((t) => ({ t, cancelled: cancelled.has(t.id) }));
-  }, [state.txs, me, myProfile?.role]);
+  }, [state.txs, fetched, me, myProfile?.role]);
   if (rows.length === 0) return null;
-  const busy = !!state.busy['countReverse'];
+  const busy = !!state.busy['countReverse'] || !!state.busy['countMove'];
   return (
     <section className="rt-today card" data-testid="recent-counts" style={{ marginTop: 14 }}>
       <button type="button" className="rt-today-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span aria-hidden="true">🕘</span>
-        <span className="rt-today-title"><b>การนับล่าสุดของฉัน</b><small>{rows.length} รายการใน 24 ชม. — นับผิดที่/ผิดจำนวน กด “ยกเลิก” ได้ที่นี่</small></span>
+        <span className="rt-today-title"><b>การนับล่าสุดของฉัน · แก้การนับที่ลงผิด</b><small>{rows.length} รายการใน 24 ชม. — ลงผิดที่ กด “ย้ายไป…” · ผิดจำนวน กด “ยกเลิก” แล้วนับใหม่</small></span>
         <span className="rt-chev" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
       {open && (
@@ -45,7 +62,12 @@ export default function RecentCounts() {
                   ? <span className="rt-pill rt-pill--off">ยกเลิกแล้ว</span>
                   : t.qty === 0 || lossy
                     ? <span className="rt-pill rt-pill--off">{t.qty === 0 ? 'ตรงระบบ' : 'นับใหม่'}</span>
-                    : <button type="button" className="rt-cancel" disabled={busy} onClick={() => void reverseCount(t)} aria-label={'ยกเลิกการนับ ' + t.name}>ยกเลิก</button>}
+                    : (
+                      <span style={{ display: 'flex', gap: 6, flex: 'none', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <button type="button" className="rt-cancel rt-move" disabled={busy} onClick={() => void moveCountPlace(t)} aria-label={'ลงผิดที่ ย้ายการนับ ' + t.name + ' ไป' + (sub ? 'หน้างาน' : ' substock')} title={countedFromNote(t.note) != null ? 'เติมตัวเลข ' + nf(countedFromNote(t.note)!) + ' ให้ในแท็บ' + (sub ? 'หน้างาน' : ' substock') : 'กรอกตัวเลขใหม่ในแท็บ' + (sub ? 'หน้างาน' : ' substock')}>{sub ? '→ หน้างาน' : '→ substock'}</button>
+                        <button type="button" className="rt-cancel" disabled={busy} onClick={() => void reverseCount(t)} aria-label={'ยกเลิกการนับ ' + t.name}>ยกเลิก</button>
+                      </span>
+                    )}
               </div>
             );
           })}

@@ -20,7 +20,7 @@ describe('assessCount', () => {
     expect(assessCount({ ...base, scope: 'floor', counted: 500, system: 450, other: 480, par: 400 }).map((f) => f.code)).not.toContain('scope_mixup');
   });
   it('flags a 10× / 1/10 typo', () => {
-    expect(assessCount({ ...base, scope: 'floor', counted: 900, system: 90, other: 0, par: 400 })[0]?.code).toBe('extra_digit');
+    expect(assessCount({ ...base, scope: 'floor', counted: 900, system: 90, other: 0, par: 1000 })[0]?.code).toBe('extra_digit');
     expect(assessCount({ ...base, scope: 'floor', counted: 9, system: 90, other: 0, par: 400 })[0]?.code).toBe('extra_digit');
   });
   it('flags 0 when stock exists, but not 0 vs 0', () => {
@@ -28,7 +28,18 @@ describe('assessCount', () => {
     expect(assessCount({ ...base, scope: 'floor', counted: 0, system: 0, other: 0, par: 400 })).toEqual([]);
   });
   it('keeps the original far-from-par backstop', () => {
-    expect(assessCount({ ...base, scope: 'floor', counted: 5000, system: 100, other: 0, par: 100 })[0]?.code).toBe('big_delta');
+    expect(assessCount({ ...base, scope: 'sub', counted: 5000, system: 100, other: 0, par: 100 })[0]?.code).toBe('big_delta');
+  });
+  // Real incident: substock being set up (system substock 0 → the mix-up rule has nothing to compare with) and the substock
+  // count typed on the หน้างาน tab — 7,000 on a shelf whose Max is 4,000.
+  it('stops a shelf count well above the shelf Max even when substock is still 0 (over_shelf)', () => {
+    const f = assessCount({ ...base, scope: 'floor', counted: 7000, system: 420, other: 0, par: 4000 });
+    expect(f[0]?.code).toBe('over_shelf');
+    expect(f[0]?.severity).toBe('stop');
+    expect(f[0]?.message).toContain('Substock');
+    expect(assessCount({ ...base, scope: 'floor', counted: 5000, system: 420, other: 0, par: 4000 }).map((x) => x.code)).not.toContain('over_shelf'); // ≤ 1.5 × Max
+    expect(assessCount({ ...base, scope: 'sub', counted: 7000, system: 0, other: 420, par: 4000 }).map((x) => x.code)).not.toContain('over_shelf'); // substock tab
+    expect(assessCount({ ...base, scope: 'floor', counted: 300, system: 400, other: 0, par: 100 }).map((x) => x.code)).not.toContain('over_shelf'); // count went DOWN
   });
   it('ignores invalid numbers', () => {
     expect(assessCount({ ...base, scope: 'floor', counted: NaN, system: 1, other: 1, par: 1 })).toEqual([]);
