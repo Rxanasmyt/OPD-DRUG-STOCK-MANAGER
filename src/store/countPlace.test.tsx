@@ -11,6 +11,7 @@ import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLast
 import ConfirmDialog from '../components/ConfirmDialog';
 import Toast from '../components/Toast';
 import { countedFromNote, COUNTED_TAG } from '../utils/countNote';
+import { REVERSAL_PREFIX } from '../utils/returnReasons';
 
 const ME = 'ทดสอบ ภก.';
 const MED = { id: asMedId('m1'), code: 'MED-0001', name: 'Aspirin 81mg', unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 8000, parFloor: 4000, floor: 420, bin: 'A1', used30: 0, usedPrev30: 0, volatility: 0 };
@@ -89,5 +90,51 @@ describe('fixing a count saved in the wrong place', () => {
     const w = getLastTransactionWrites();
     expect(w.some((x) => x.kind === 'update' && x.path === 'meds/m1')).toBe(true); // floor put back
     expect(w.some((x) => x.kind === 'set' && String(x.data.reason).startsWith('↩'))).toBe(true); // reversal row, history kept
+  });
+  it('a later count that was itself cancelled does not block undoing the earlier one', async () => {
+    const user = userEvent.setup();
+    const wrong = countTx({ id: 'wrong3' });
+    const later = countTx({ id: 'later3', qty: -10, ts: Date.now() - 3 * 60000 });
+    const laterUndo = countTx({ id: 'undo3', qty: 10, reason: REVERSAL_PREFIX + 'x', note: '#later3 · ย้อนยอดหน้างานกลับ 10 เม็ด', ts: Date.now() - 2 * 60000 });
+    seedCollection('txs', [wrong, later, laterUndo] as unknown as Record<string, unknown>[]);
+    await setup(<Harness tx={wrong} />, [wrong, later, laterUndo]);
+    await user.click(screen.getByRole('button', { name: 'reverse' }));
+    expect(await screen.findByText(/ยกเลิกการนับ หน้างาน นี้\?/)).toBeInTheDocument(); // reached the confirm, not refused
+  });
+  it('a drug without substock cannot be moved to substock (the count is left untouched)', async () => {
+    const user = userEvent.setup();
+    const wrong = countTx({ id: 'wrong4' });
+    seedCollection('txs', [wrong] as unknown as Record<string, unknown>[]);
+    renderWithApp(<Harness tx={wrong} />);
+    await signInAs('u1', { role: 'pharm', name: ME, username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, noSubstock: true }]); fireCollection('lots', []); fireCollection('txs', [wrong] as unknown as Record<string, unknown>[]);
+    await user.click(screen.getByRole('button', { name: 'move' }));
+    expect(await screen.findByText(/ไม่มี substock/)).toBeInTheDocument();
+    expect(getLastTransactionWrites().length).toBe(0);
+    expect(screen.getByTestId('screen')).not.toHaveTextContent('count');
+  });
+});
+
+describe('switch prompt survives the 300-tx window', () => {
+  function Both() {
+    const { setCountInput, setSubCountInput, commitCount, commitSubCount } = useApp();
+    return (<div>
+      <button onClick={() => { setSubCountInput(MED.id, '500'); }}>type-sub</button>
+      <button onClick={() => void commitSubCount(MED.id)}>save-sub</button>
+      <button onClick={() => { setCountInput(MED.id, '430'); }}>type-floor</button>
+      <button onClick={() => void commitCount(MED.id)}>save-floor</button>
+      <ConfirmDialog /><Toast />
+    </div>);
+  }
+  it('asks on the switch even when the earlier count is not in the live txs list', async () => {
+    const user = userEvent.setup();
+    await setup(<Both />, []); // txs listener never shows the substock count (as after a big HOSxP import)
+    await user.click(screen.getByRole('button', { name: 'type-sub' }));
+    await user.click(screen.getByRole('button', { name: 'save-sub' }));
+    await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
+    await user.click(screen.getByRole('button', { name: 'type-floor' }));
+    await user.click(screen.getByRole('button', { name: 'save-floor' }));
+    expect(await screen.findByText(/สลับที่นับ/)).toBeInTheDocument();
   });
 });

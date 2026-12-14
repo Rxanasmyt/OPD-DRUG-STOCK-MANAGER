@@ -27,6 +27,8 @@ export interface CountInput {
   other: number;
   /** par of the store being counted */
   par: number;
+  /** units per box, if the drug has one — a whole box on a small shelf is not a mistake */
+  pack?: number | undefined;
 }
 
 export function assessCount(a: CountInput): Finding[] {
@@ -50,7 +52,7 @@ export function assessCount(a: CountInput): Finding[] {
   // the substock (back-room) count typed on the หน้างาน tab. Real incident: on a day substock was being set up (system substock
   // still 0, so rule 1 had nothing to compare with), 8 substock counts in a row went in as shelf counts (e.g. 7,000 on a shelf
   // whose Max is 4,000). Firm ('stop'), never silent: it can still be confirmed when the shelf really is that full.
-  if (a.scope === 'floor' && par > 0 && c > s && c > Math.max(par * 1.5, par + 20) && !out.some((f) => f.code === 'scope_mixup')) {
+  if (a.scope === 'floor' && par > 0 && c > s && c > Math.max(par * 1.5, par + 20, par + (a.pack && a.pack > 1 ? a.pack : 0)) && !out.some((f) => f.code === 'scope_mixup')) {
     out.push({ code: 'over_shelf', severity: 'stop', message:
       'นับหน้างาน (ชั้นจ่ายยา) ได้ ' + nf(c) + ' ' + a.unit + ' แต่ Max ของชั้นคือ ' + nf(par) + ' — ชั้นวางปกติไม่จุขนาดนี้ '
       + 'ถ้าเป็นยอดในคลัง substock ให้กดยกเลิก แล้วสลับไปแท็บ 📦 Substock' });
