@@ -40,6 +40,9 @@ describe('assessCount', () => {
     expect(assessCount({ ...base, scope: 'floor', counted: 5000, system: 420, other: 0, par: 4000 }).map((x) => x.code)).not.toContain('over_shelf'); // ≤ 1.5 × Max
     expect(assessCount({ ...base, scope: 'sub', counted: 7000, system: 0, other: 420, par: 4000 }).map((x) => x.code)).not.toContain('over_shelf'); // substock tab
     expect(assessCount({ ...base, scope: 'floor', counted: 300, system: 400, other: 0, par: 100 }).map((x) => x.code)).not.toContain('over_shelf'); // count went DOWN
+    // a whole box/bottle on a small shelf is normal (PROPRANOLOL: Max 62, bottle of 1,000) — only past Max + one box is flagged
+    expect(assessCount({ ...base, scope: 'floor', counted: 1000, system: 40, other: 0, par: 62, pack: 1000 }).map((x) => x.code)).not.toContain('over_shelf');
+    expect(assessCount({ ...base, scope: 'floor', counted: 2100, system: 40, other: 0, par: 62, pack: 1000 })[0]?.code).toBe('over_shelf');
   });
   it('ignores invalid numbers', () => {
     expect(assessCount({ ...base, scope: 'floor', counted: NaN, system: 1, other: 1, par: 1 })).toEqual([]);

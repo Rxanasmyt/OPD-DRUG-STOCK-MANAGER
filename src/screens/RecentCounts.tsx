@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchTxsAfter } from '../store/repositories/txsRepo';
 import { countedFromNote } from '../utils/countNote';
+import { usesSubstock } from '../store/selectors';
 import type { Tx } from '../types';
 import { useApp } from '../store/AppContext';
 import { nf } from '../utils/format';
@@ -40,6 +41,8 @@ export default function RecentCounts() {
   }, [state.txs, fetched, me, myProfile?.role]);
   if (rows.length === 0) return null;
   const busy = !!state.busy['countReverse'] || !!state.busy['countMove'];
+  // a shelf count can only move to substock for a drug that keeps one
+  const canHoldSubstock = (medId: string | undefined) => { const m = state.meds.find((x) => x.id === medId); return !!m && usesSubstock(m); };
   return (
     <section className="rt-today card" data-testid="recent-counts" style={{ marginTop: 14 }}>
       <button type="button" className="rt-today-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -64,7 +67,7 @@ export default function RecentCounts() {
                     ? <span className="rt-pill rt-pill--off">{t.qty === 0 ? 'ตรงระบบ' : 'นับใหม่'}</span>
                     : (
                       <span style={{ display: 'flex', gap: 6, flex: 'none', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                        <button type="button" className="rt-cancel rt-move" disabled={busy} onClick={() => void moveCountPlace(t)} aria-label={'ลงผิดที่ ย้ายการนับ ' + t.name + ' ไป' + (sub ? 'หน้างาน' : ' substock')} title={countedFromNote(t.note) != null ? 'เติมตัวเลข ' + nf(countedFromNote(t.note)!) + ' ให้ในแท็บ' + (sub ? 'หน้างาน' : ' substock') : 'กรอกตัวเลขใหม่ในแท็บ' + (sub ? 'หน้างาน' : ' substock')}>{sub ? '→ หน้างาน' : '→ substock'}</button>
+                        {(sub || canHoldSubstock(t.medId)) && <button type="button" className="rt-cancel rt-move" disabled={busy} onClick={() => void moveCountPlace(t)} aria-label={'ลงผิดที่ ย้ายการนับ ' + t.name + ' ไป' + (sub ? 'หน้างาน' : ' substock')} title={countedFromNote(t.note) != null ? 'เติมตัวเลข ' + nf(countedFromNote(t.note)!) + ' ให้ในแท็บ' + (sub ? 'หน้างาน' : ' substock') : 'กรอกตัวเลขใหม่ในแท็บ' + (sub ? 'หน้างาน' : ' substock')}>{sub ? '→ หน้างาน' : '→ substock'}</button>}
                         <button type="button" className="rt-cancel" disabled={busy} onClick={() => void reverseCount(t)} aria-label={'ยกเลิกการนับ ' + t.name}>ยกเลิก</button>
                       </span>
                     )}
