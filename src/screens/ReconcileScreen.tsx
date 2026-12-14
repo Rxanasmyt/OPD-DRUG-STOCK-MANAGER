@@ -446,7 +446,7 @@ export default function ReconcileScreen() {
         else document.getElementById('reconcile-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }} />
       {state.reconcileResult && (
-        <ReconcileResultCard result={state.reconcileResult} busy={!!state.busy['reconcile-undo']} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult} />
+        <ReconcileResultCard result={state.reconcileResult} busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult} />
       )}
 
       <input

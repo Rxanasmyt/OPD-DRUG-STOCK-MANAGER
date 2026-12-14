@@ -8164,7 +8164,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastErr(err, 'ตรวจสถานะการตัดยอดไม่สำเร็จ — ยังไม่ได้ย้อน ลองใหม่อีกครั้ง');
       return;
     }
+    let n = 0;
+    patch({ reconcileProgress: { done: 0, total: res.entries.length } });
     for (const e of res.entries) {
+      n++;
+      if (n % 5 === 0) patch({ reconcileProgress: { done: n, total: res.entries.length } });
       // Not enough still-applied qty left for this drug+range → it has already been reversed (net ≤ 0 is dropped by priorReconcileByMed).
       if ((netByMed.get(e.medId) ?? 0) < e.reported) { alreadyReversed++; continue; }
       netByMed.set(e.medId, (netByMed.get(e.medId) ?? 0) - e.reported);
@@ -8186,7 +8190,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ok++;
       } catch (err) { console.error('undo reconcile row failed', err); left.push(e); }
     }
-    patch({ reconcileResult: { ...res, entries: left, undone: left.length === 0 } });
+    patch({ reconcileProgress: null, reconcileResult: { ...res, entries: left, undone: left.length === 0 } });
     if (ok > 0) hapticSuccess();
     const skippedNote = alreadyReversed > 0 ? ' · ข้าม ' + alreadyReversed + ' รายการที่ถูกย้อนไปแล้ว (ไม่บวกยอดคืนซ้ำ)' : '';
     toast(left.length === 0 ? 'ย้อนการตัดยอดครบ ' + ok + ' รายการแล้ว' + skippedNote : 'ย้อนแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + left.length + ' รายการ — กดย้อนอีกครั้งเพื่อทำส่วนที่เหลือ');

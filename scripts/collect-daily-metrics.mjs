@@ -308,7 +308,9 @@ async function main() {
         if (t.type === 'damaged') damagedLossValue += value;
         else expiredLossValue += value;
       }
-    } else if (t.type === 'count' && (t.qty || 0) !== 0) {
+    } else if (t.type === 'count' && (t.qty || 0) !== 0 && !String(t.reason || '').startsWith('↩')) {
+      // undo rows ("↩ ยกเลิก…": a cancelled count, or the two count-type rows a cancelled refill/receive writes) are corrections,
+      // not counting discrepancies — counting them made one undone refill look like two discrepancies
       countDiscrepancyCount++;
     }
   }

@@ -2,6 +2,7 @@ import { nf, thDate } from '../../utils/format';
 import type { MedId, Tx } from '../../types';
 import { asMedId } from '../../types';
 import { SearchInput } from '../../components/SearchInput';
+import { txReasonLabel } from '../../utils/returnReasons';
 import { DISC_TYPES, DISC_TYPE_LABEL, chip } from './shared';
 
 export function DiscTab({
@@ -37,7 +38,7 @@ export function DiscTab({
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: x.qty < 0 ? 'var(--red)' : 'var(--green)', flex: 'none' }}>{(x.qty > 0 ? '+' : '') + nf(x.qty) + ' ' + x.unit}</span>
               </div>
               <div className="muted" style={{ fontSize: 11.5, marginTop: 3, lineHeight: 1.45 }}>{thDate(x.ts)} · {x.by} · {x.loc === 'floor' ? 'หน้างาน' : 'substock'}</div>
-              <div style={{ fontSize: 12, marginTop: 3, color: 'var(--ink)' }}>เหตุผล: {(x.reason || '—') + (x.note && x.note !== '—' ? ' — ' + x.note : '')}</div>
+              <div style={{ fontSize: 12, marginTop: 3, color: 'var(--ink)' }}>เหตุผล: {(txReasonLabel(x) || '—') + (x.note && x.note !== '—' ? ' — ' + x.note : '')}</div>
             </Row>
           );
         })}

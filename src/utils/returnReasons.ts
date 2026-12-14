@@ -21,6 +21,15 @@ export const RETURN_REASONS: string[] = RETURN_REASON_GROUPS.flatMap((g) => g.re
  * its reason is REVERSAL_PREFIX + the original reason, and its note carries "#<original returns doc id>". */
 export const REVERSAL_PREFIX = '↩ ยกเลิกรายการคืน · ';
 export const isReversalReason = (reason: string | undefined): boolean => !!reason && reason.startsWith(REVERSAL_PREFIX);
+/** How a tx's reason reads on screen. Every undo (a cancelled count, refill, receive or return) is stored with REVERSAL_PREFIX —
+ * the one marker all the netting code keys on — but "ยกเลิกรายการคืน" is only right for a cancelled RETURN; on a cancelled
+ * count/refill/receive it read as if a return had been cancelled. Display only: the stored reason never changes. */
+export function txReasonLabel(t: { type?: string; reason?: string }): string {
+  const r = t.reason ?? '';
+  if (!isReversalReason(r) || t.type === 'return') return r;
+  const rest = r.slice(REVERSAL_PREFIX.length).trim();
+  return '↩ ยกเลิกรายการ' + (rest ? ' · ' + rest : '');
+}
 export const reversalNote = (origId: string, removed: number, unit: string): string => '#' + origId + ' · หักยอดหน้างานจริง ' + removed + ' ' + unit;
 export const reversalTargetId = (note: string | undefined): string | null => {
   const m = /^#([A-Za-z0-9]+)\b/.exec(note ?? '');

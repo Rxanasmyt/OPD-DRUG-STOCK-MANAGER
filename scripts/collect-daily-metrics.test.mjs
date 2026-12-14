@@ -75,4 +75,16 @@ describe('collect-daily-metrics.mjs — reconcile figures', () => {
     expect(m.reconciledToday).toBe(false);
     expect(m.dispensedQty).toBe(0);
   });
+
+  it('counts real count discrepancies, not undo rows (cancelled count / cancelled refill)', async () => {
+    const c = (qty, extra = {}) => ({ type: 'count', name: 'A', medId: 'a', qty, unit: 'เม็ด', reason: 'นับสต็อกหน้างานประจำรอบ', loc: 'floor', ts: DAY_START + 3600000, ...extra });
+    const m = await run([
+      c(-20),
+      c(0),
+      c(20, { reason: '↩ ยกเลิกรายการคืน · นับสต็อกหน้างานประจำรอบ', note: '#x · ย้อนยอดหน้างานกลับ 20 เม็ด' }),
+      c(500, { reason: '↩ ยกเลิกรายการคืน · ', note: '#y · ยกเลิกเติมหน้างาน', loc: 'substock' }),
+      c(-500, { reason: '↩ ยกเลิกรายการคืน · ', note: '#y · ยกเลิกเติมหน้างาน' }),
+    ]);
+    expect(m.countDiscrepancyCount).toBe(1);
+  });
 });
