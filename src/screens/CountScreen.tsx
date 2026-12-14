@@ -68,10 +68,13 @@ export default function CountScreen() {
     if ((shortcutTs ?? 0) > sc.baseline) { shortcut.current = null; back(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shortcutTs]);
+  // A focus request that arrives while this screen is already open (e.g. "ลงผิดที่ → ย้ายไป…" from the list below) must not
+  // send the person away after saving — only an arrival from another screen's shortcut does.
+  const mountedRef = useRef(false);
   useEffect(() => {
     if (!state.countFocusId || !focusMed) return;
     const target: Loc = state.countFocusLoc === 'sub' && usesSubstock(focusMed) ? 'sub' : 'floor';
-    shortcut.current = { id: focusMed.id, loc: target, baseline: (target === 'sub' ? focusMed.lastSubCountTs : focusMed.lastCountTs) ?? 0 };
+    shortcut.current = mountedRef.current ? null : { id: focusMed.id, loc: target, baseline: (target === 'sub' ? focusMed.lastSubCountTs : focusMed.lastCountTs) ?? 0 };
     setLoc(target); setScope('all'); setCatTab('all'); setQ(focusMed.code);
     clearCountFocus();
     window.setTimeout(() => {
@@ -82,6 +85,8 @@ export default function CountScreen() {
     }, 80);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.countFocusId, focusMed?.id]);
+  // declared AFTER the focus effect on purpose: on the first mount that effect must still see `false`
+  useEffect(() => { mountedRef.current = true; }, []);
   // Per-row กล่อง/เศษ breakdown, kept purely as local UI state (never sent anywhere on its
   // own) — the actual value that gets committed is always the multiplied-out total written into
   // countInputs/subCountInputs via setInput(), exactly like a typed unit total always was. Keyed
