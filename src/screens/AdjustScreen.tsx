@@ -15,6 +15,7 @@ import { NumberStepper } from '../components/NumberStepper';
 import type { AdjType, MedId } from '../types';
 import { RETURN_REASONS, RETURN_REASON_GROUPS } from '../utils/returnReasons';
 import TodayReturns from './TodayReturns';
+import RecentWriteoffs from './RecentWriteoffs';
 import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 
 const TYPES: [AdjType, string, string][] = [
@@ -155,7 +156,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
   const isReturnScreen = viewType === 'return';
 
   return (
-    <div className={isReturnScreen ? 'rt-screen' : undefined} style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
+    <div className={isReturnScreen ? 'rt-screen' : 'wo-screen'} style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
       {isReturnScreen && <ReturnsHero step={rtStep} />}
       {isReturnScreen && <ReturnSavedCard />}
       {types.length > 0 && <div className="grid-2" style={{ marginBottom: 13 }}>
@@ -230,7 +231,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
       {viewType && viewType !== 'expired' && (
         <div className={isReturnScreen ? 'card rt-card' : 'card adj-card'} data-type={viewType} style={{ padding: 12, marginBottom: 13 }}>
           {!isReturnScreen && <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 9, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span aria-hidden="true">{viewType === 'adjust' ? '🔢' : '🗑'}</span>
+            <Glyph e={viewType === 'adjust' ? '🔢' : '🗑'} size={19} />
             {viewType === 'adjust' ? 'ปรับยอดตามที่นับได้' : 'ตัดยาเสีย / ตัดออก'}
           </div>}
 
@@ -434,11 +435,11 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 );
               })()}
               <div className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                {viewType === 'return' && <span aria-hidden="true">📝</span>} เหตุผล (บังคับ)
+                {viewType === 'return' && <Glyph e="📝" size={16} />} เหตุผล (บังคับ)
               </div>
               {viewType === 'return' && quickReasons.length > 0 && (
                 <div data-testid="quick-reasons" role="group" aria-label="เหตุผลที่ใช้บ่อยวันนี้" style={{ marginBottom: 10 }}>
-                  <div className="rt-rg-h"><span aria-hidden="true">⚡</span> ใช้บ่อยวันนี้ — แตะเลือกได้เลย</div>
+                  <div className="rt-rg-h"><Glyph e="⚡" size={15} /> ใช้บ่อยวันนี้ — แตะเลือกได้เลย</div>
                   <div className="rt-rg-chips">
                     {quickReasons.map((r) => {
                       const active = !customReasonOpen && state.adjReason === r;
@@ -464,7 +465,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                     </div>
                   ))}
                   <div className="rt-rg">
-                    <div className="rt-rg-h"><span aria-hidden="true">✍️</span> อื่นๆ</div>
+                    <div className="rt-rg-h"><Glyph e="✍️" size={15} /> อื่นๆ</div>
                     <div className="rt-rg-chips">
                       <button type="button" onClick={() => { setCustomReasonOpen(true); setAdjReason(''); }} className="rt-chip" data-active={customReasonOpen ? '1' : '0'}>อื่นๆ</button>
                     </div>
@@ -561,6 +562,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
         </div>
       )}
       {viewType === 'return' && <TodayReturns />}
+      {(viewType === 'damaged' || viewType === 'expired') && <RecentWriteoffs kind={viewType} />}
     </div>
   );
 }
@@ -575,7 +577,7 @@ function CardPeekButton({ medId, name, onOpen }: { medId: MedId; name: string; o
       aria-label={'ดูบัตรสต็อก ' + name}
       style={{ flex: 'none', border: 0, background: 'transparent', color: 'var(--green)', fontSize: 18, padding: '4px 6px', minWidth: 44, minHeight: 44 }}
     >
-      📋
+      <Glyph e="card" size={20} />
     </button>
   );
 }

@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import { renderWithApp } from './test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from './test-utils/firebaseTestDouble';
-import { MENU, TAB } from './navLabels';
+import { MENU, MENU_SHORT, TAB } from './navLabels';
 import { WIDE_QUERY } from './utils/useWide';
 
 const MED = {
@@ -30,7 +30,7 @@ describe('side menu on wide screens', () => {
     setWide(true);
     const nav = await open('admin');
     expect(nav).toHaveClass('side-rail');
-    for (const label of [TAB.home, TAB.transfer, TAB.reconcile, TAB.receive, ...Object.values(MENU)]) {
+    for (const label of [TAB.home, TAB.transfer, TAB.reconcile, TAB.receive, MENU.returns, MENU.adjust, MENU_SHORT.count!, MENU.meds, MENU_SHORT.settings!, MENU_SHORT.report!, MENU.substockcard, MENU.labels, MENU_SHORT.admin!]) {
       expect(within(nav).getByRole('button', { name: label })).toBeInTheDocument();
     }
     fireEvent.click(within(nav).getByRole('button', { name: MENU.substockcard }));
@@ -43,8 +43,8 @@ describe('side menu on wide screens', () => {
     setWide(true);
     const nav = await open('pharm');
     expect(within(nav).queryByRole('button', { name: MENU.meds })).toBeNull();
-    expect(within(nav).queryByRole('button', { name: MENU.admin })).toBeNull();
-    expect(within(nav).getByRole('button', { name: MENU.par })).toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: MENU_SHORT.admin! })).toBeNull();
+    expect(within(nav).getByRole('button', { name: MENU_SHORT.settings! })).toBeInTheDocument();
   });
 
   it('a phone keeps the five-tab bar', async () => {
@@ -52,5 +52,48 @@ describe('side menu on wide screens', () => {
     const nav = await open('admin');
     expect(nav).not.toHaveClass('side-rail');
     expect(within(nav).getAllByRole('button')).toHaveLength(5);
+  });
+});
+
+describe('ค้นหาทั้งแอป (Ctrl+K)', () => {
+  const press = (init: KeyboardEventInit) => fireEvent.keyDown(document.activeElement ?? document.body, { bubbles: true, ...init });
+  const box = () => screen.queryByRole('dialog', { name: 'ค้นหาทั้งแอป' });
+
+  it('opens with Ctrl+K whatever the keyboard layout, finds a drug and opens its overview with Enter', async () => {
+    setWide(true);
+    await open('pharm');
+    press({ ctrlKey: true, key: 'า', code: 'KeyK' }); // Thai layout: the same key types another letter
+    const input = within(box()!).getByRole('combobox');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: 'amox' } });
+    const hits = within(box()!).getAllByRole('option');
+    expect(hits[0]).toHaveAttribute('aria-selected', 'true');
+    expect(hits[0]!.textContent).toContain('Amoxicillin 500mg');
+    expect(hits[0]!.textContent).toContain('หน้างาน 10');
+    press({ key: 'Enter' });
+    expect(box()).toBeNull();
+    expect(await screen.findByRole('dialog', { name: /Amoxicillin/ })).toBeInTheDocument();
+  });
+
+  it('goes to a page with the arrows, lists only pages the role may open, and closes with Escape', async () => {
+    setWide(true);
+    const nav = await open('pharm');
+    fireEvent.click(within(nav).getByRole('button', { name: /ค้นหาทั้งแอป/ }));
+    const names = within(box()!).getAllByRole('option').map((o) => o.textContent);
+    expect(names.some((n) => n!.includes(MENU.meds) || n!.includes(MENU.admin))).toBe(false);
+    press({ key: 'Escape' });
+    expect(box()).toBeNull();
+    press({ metaKey: true, key: 'k', code: 'KeyK' });
+    fireEvent.change(within(box()!).getByRole('combobox'), { target: { value: 'บัตรคุม' } });
+    press({ key: 'ArrowDown' });
+    press({ key: 'Enter' });
+    await screen.findByText(/ค้นหายาเพื่อเปิดบัตรคุมยา/);
+  });
+
+  it('does nothing on a phone', async () => {
+    setWide(false);
+    await open('pharm');
+    press({ ctrlKey: true, key: 'k', code: 'KeyK' });
+    expect(box()).toBeNull();
   });
 });

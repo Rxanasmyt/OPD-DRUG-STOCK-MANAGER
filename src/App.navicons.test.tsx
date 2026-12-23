@@ -31,11 +31,10 @@ describe('App — bottom tabs', () => {
     const nav = await openApp();
     expect([...nav.querySelectorAll('svg[data-glyph]')].map((s) => s.getAttribute('data-glyph'))).toEqual(['home', 'refill', 'import', 'box', 'apps']);
     expect(nav.textContent).not.toMatch(/[▤⇄⇩⬓≡]|\p{Extended_Pictographic}/u);
-    // HomeScreen's two quick-action buttons carry the same drawings as the tabs they lead to.
+    // HomeScreen's shortcuts (คืนยา · นับสต็อก · บัตรคุมยา · รายงาน) carry the same drawings as the menu entries they lead to.
     const main = document.querySelector('main') as HTMLElement;
     const drawn = [...main.querySelectorAll('svg[data-glyph]')].map((s) => s.getAttribute('data-glyph'));
-    expect(drawn).toContain('refill');
-    expect(drawn).toContain('box');
+    expect(drawn).toEqual(expect.arrayContaining(['giveback', 'count', 'card', 'chart']));
   });
 
   it('keeps "เพิ่มเติม" lit on a screen opened from it, with the highlight inside the bar', async () => {

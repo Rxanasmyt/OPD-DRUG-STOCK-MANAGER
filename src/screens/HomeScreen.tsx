@@ -12,6 +12,7 @@ import { DeficitBadge, UsageRateBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
 import HospitalCrest from '../components/HospitalCrest';
 import { DrugFinder } from '../components/DrugFinder';
+import { MENU, MENU_SHORT } from '../navLabels';
 import StockHoldBanner from '../components/StockHoldBanner';
 
 const GREETING_DATE_FMT: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' };
@@ -181,6 +182,13 @@ export default function HomeScreen() {
         </div>
       </div>
       <DrugFinder />
+      {/* The daily pages that are not tabs, one tap from here on a phone (the side menu already lists them on wide screens). คืนยา alone is used
+          dozens of times a day and was two taps away. The two big buttons that used to close this page only repeated the tab bar. */}
+      <div className="home-quick" role="group" aria-label="ทางลัด">
+        {([['returns', MENU.returns, '↩️'], ['count', MENU_SHORT.count!, '🔢'], ['substockcard', MENU.substockcard, '🗂️'], ['report', 'รายงาน', '📊']] as const).map(([sc, label, icon]) => (
+          <button key={sc} type="button" onClick={() => go(sc)} data-tone={sc === 'substockcard' ? 'amber' : undefined}><span aria-hidden="true"><Glyph e={icon} size={24} /></span>{label}</button>
+        ))}
+      </div>
       <StockHoldBanner margin="0 0 16px" />
 
       {/* phone: one column in this order; from 720px: health + tiles on the left, today's work on the right */}
@@ -258,38 +266,6 @@ export default function HomeScreen() {
         <StatTile icon="📋" label="ธุรกรรมวันนี้" value={txToday} note="audit trail ครบ" />
         <StatTile icon="📦" label="ต่ำกว่า par substock" value={lowSub.length} tone={lowSub.length ? 'var(--red)' : 'var(--green)'} note="ควรเบิกจากคลังใหญ่" onClick={lowSub.length ? () => go('receive') : undefined} />
       </div>
-      </div>
-
-      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: 'var(--amber-bg)', border: '1px solid var(--amber-border)', borderRadius: 16, padding: '12px 14px', marginBottom: 16 }}>
-        <span aria-hidden="true" style={{ flex: 'none', color: 'var(--amber-ink)', display: 'flex' }}><Glyph e="💡" size={20} /></span>
-        <span style={{ fontSize: 12, color: 'var(--amber-ink)', lineHeight: 1.55 }}>
-          แอปนี้ไม่บันทึกการจ่ายยา — การจ่ายจริงบันทึกใน HOSxP อยู่แล้ว ใช้แท็บ "นำเข้า HOSxP" เป็นประจำเพื่อตัดยอดหน้างานให้ตรง (เร็วกว่านับของจริง) ส่วน "นับสต็อกหน้างาน" เป็นฟังก์ชันเสริมไว้ใช้เมื่อสงสัยยอดคลาดเคลื่อน
-        </span>
-      </div>
-
-      <div className="grid-2 tablet-2" style={{ marginBottom: 22 }}>
-        <button
-          onClick={() => go('transfer')}
-          className="press-spring"
-          style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', border: 0, borderRadius: 16, background: 'linear-gradient(135deg, #0b8a86, #055350)', color: '#fff', padding: '15px 16px', minHeight: 74, boxShadow: 'var(--shadow-md)' }}
-        >
-          <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, background: 'rgba(255,255,255,.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><Glyph e="🔄" size={22} /></span>
-          <span style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 700 }}>เติมหน้างาน</div>
-            <div style={{ fontSize: 11.5, opacity: .78, marginTop: 2, lineHeight: 1.4 }}>substock → ชั้นจ่ายยา · FEFO อัตโนมัติ</div>
-          </span>
-        </button>
-        <button
-          onClick={() => go('receive')}
-          className="press-spring"
-          style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', border: '1px solid var(--border)', borderRadius: 16, background: 'var(--bg-card)', color: 'var(--ink)', padding: '15px 16px', minHeight: 74, boxShadow: 'var(--shadow-xs)' }}
-        >
-          <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, background: 'var(--green-tint)', color: 'var(--green)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><Glyph e="📦" size={22} /></span>
-          <span style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 700 }}>รับยาเข้า substock</div>
-            <div className="muted" style={{ fontSize: 11.5, marginTop: 2, lineHeight: 1.4 }}>ตามใบเบิกจากคลังยาใหญ่</div>
-          </span>
-        </button>
       </div>
 
       <div className="home-lists">
@@ -426,6 +402,13 @@ export default function HomeScreen() {
           );
         })}
         {expLots.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>ไม่มี lot ที่ใกล้หมดอายุ</div>}
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: 'var(--amber-bg)', border: '1px solid var(--amber-border)', borderRadius: 16, padding: '12px 14px', marginTop: 18 }}>
+        <span aria-hidden="true" style={{ flex: 'none', color: 'var(--amber-ink)', display: 'flex' }}><Glyph e="💡" size={20} /></span>
+        <span style={{ fontSize: 12, color: 'var(--amber-ink)', lineHeight: 1.55 }}>
+          แอปนี้ไม่บันทึกการจ่ายยา — การจ่ายจริงบันทึกใน HOSxP อยู่แล้ว ใช้แท็บ "นำเข้า HOSxP" เป็นประจำเพื่อตัดยอดหน้างานให้ตรง (เร็วกว่านับของจริง) ส่วน "นับสต็อกหน้างาน" เป็นฟังก์ชันเสริมไว้ใช้เมื่อสงสัยยอดคลาดเคลื่อน
+        </span>
       </div>
     </div>
   );

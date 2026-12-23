@@ -1,4 +1,4 @@
-import { TAB } from './navLabels';
+import { MENU, TAB } from './navLabels';
 import ReconcileReminder from './components/ReconcileReminder';
 import BackupReminder from './components/BackupReminder';
 import ReturnsReportBanner from './components/ReturnsReportBanner';
@@ -9,6 +9,7 @@ import { revealTheme } from './utils/revealTheme';
 import { useWide } from './utils/useWide';
 import { moreMenuGroups } from './moreMenu';
 import { SideRail } from './components/SideRail';
+import { CommandPalette, type PalettePage } from './components/CommandPalette';
 import AppIcon from './components/AppIcon';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from './store/AppContext';
@@ -177,6 +178,20 @@ export default function App() {
     go('report');
   }, [state.authStatus, state.dbReady, go, setReportTab]);
 
+  // ค้นหาทั้งแอป (wide screens only): Ctrl/⌘+K opens or closes it, unless a dialog, sheet or the scanner is already asking for something.
+  const [palette, setPalette] = useState(false);
+  const canSearch = wide && state.authStatus === 'signedIn' && state.dbReady;
+  useEffect(() => {
+    if (!canSearch) { setPalette(false); return; }
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyK') return; // `code`, so it also works with the Thai keyboard layout on
+      e.preventDefault(); // the browser's own Ctrl+K jumps to the address bar
+      setPalette((o) => !o && !document.querySelector('[aria-modal="true"]'));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canSearch]);
+
   if (state.authStatus !== 'signedIn') {
     return <LoginScreen />;
   }
@@ -208,6 +223,13 @@ export default function App() {
   // A pending receive is real, actionable work sitting on someone's desk, so "รับเข้า" carries a live count from the same subscription the receive
   // screen uses. Same for a pending user account, which sits two taps deep behind "เพิ่มเติม"; state.users is only ever subscribed for an admin.
   const pendingUsers = state.users.filter((u) => !u.active).length;
+  const menuGroups = moreMenuGroups(state.role, pendingUsers);
+  const palettePages: PalettePage[] = [
+    ...NAV_DEF.filter(([s]) => s !== 'more').map(([s, label, icon]) => ({ screen: s, label, icon })),
+    { screen: 'returns', label: MENU.returns, icon: '↩️' },
+    ...menuGroups.flatMap((g) => g.items.map((i) => ({ screen: i.screen, label: i.label, icon: i.icon, words: i.sub }))),
+    { screen: 'more', label: TAB.more, icon: 'apps' },
+  ];
   const badgeOf = (s: Screen) => (s === 'receive' && state.role !== 'tech' ? state.pending : s === 'more' ? pendingUsers : 0);
 
   return (
@@ -216,7 +238,7 @@ export default function App() {
         <SideRail
           screen={state.screen} tab={navTab} onGo={go} userName={userName()} roleLabel={roleLabel()}
           tabs={NAV_DEF.map(([s, label, icon]) => ({ screen: s, label, icon, badge: badgeOf(s) }))}
-          groups={moreMenuGroups(state.role, pendingUsers)}
+          groups={menuGroups} onSearch={() => setPalette(true)}
         />
       )}
       <header className={'app-header' + (headerCompact ? ' app-header--compact' : '')} data-compact={headerCompact ? '1' : '0'} style={{ background: 'var(--hd-bg)', color: 'var(--hd-ink)', padding: 'calc(env(safe-area-inset-top, 0px) + 12px) var(--header-pad-x) 13px', flex: 'none', boxShadow: '0 4px 14px -6px rgba(0,76,75,.5)', position: 'relative', overflow: 'hidden', zIndex: 3 }}>
@@ -371,6 +393,7 @@ export default function App() {
         <ReceiveConfirmSheet />
         <DrugLookupSheet />
       </Suspense>
+      <CommandPalette open={wide && palette} onClose={() => setPalette(false)} pages={palettePages} />
       <ConfirmDialog />
       <PromptDialog />
       <IdleLogoutWarning />

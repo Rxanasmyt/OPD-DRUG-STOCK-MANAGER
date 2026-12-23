@@ -39,6 +39,9 @@ export const users = [
 export const txs = [
   { id: 't1', type: 'transfer', name: 'PARACETAMOL 500 mg เม็ด', medId: 'm2', qty: 200, unit: 'เม็ด', by: 'ภก.ตัวอย่าง ใจดี', ts: now - 3 * 3600000 },
   { id: 't2', type: 'adjust', name: 'METFORMIN 500 mg เม็ด', medId: 'm3', qty: 180, unit: 'เม็ด', by: 'ภก.ตัวอย่าง ใจดี', ts: now - 26 * 3600000 },
+  { id: 't3', type: 'damaged', name: 'AMOXICILLIN 500 mg แคปซูล', medId: 'm6', qty: -20, unit: 'แคปซูล', by: 'จพ.ตัวอย่าง รักงาน', reason: 'แตก/หก', ts: now - 50 * 3600000 },
+  { id: 't4', type: 'damaged', name: 'CALAMINE LOTION 120 ml', medId: 'm12', qty: -1, unit: 'ขวด', by: 'ภก.ตัวอย่าง ใจดี', reason: 'ฉลากหลุด/อ่านไม่ออก', ts: now - 98 * 3600000 },
+  { id: 't5', type: 'expired', name: 'ADRENALINE 1 mg/ml amp', medId: 'm8', qty: -6, unit: 'amp', by: 'ภก.ตัวอย่าง ใจดี', reason: 'หมดอายุ', ts: now - 170 * 3600000 },
 ];
 
 const bkkToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
