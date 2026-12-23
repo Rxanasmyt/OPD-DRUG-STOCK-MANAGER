@@ -740,42 +740,40 @@ describe('commitReceive — phantom-stock regression', () => {
   });
 });
 
-// Bug fix (audit finding): recvNo used to never reset on a successful commit — starting a
-// second, unrelated delivery right after committing one silently kept the just-committed
-// ใบเบิก number unless someone remembered to retype it, risking two different deliveries
-// recorded under the same requisition number.
-describe('commitReceive — recvNo reset regression', () => {
-  it('regenerates recvNo to a fresh value after a successful commit', async () => {
-    // genDefaultRecvNo() derives its suffix from Date.now() % 9 (only 9 possible
-    // buckets). Two real-clock reads taken milliseconds apart in a fast test can
-    // coincidentally land in the same bucket, so Date.now is pinned to two values
-    // whose % 9 differ to make the before/after comparison deterministic.
-    // Pinned near the REAL current time (not a tiny epoch-ish number): addRecv now also confirms an
-    // expiry more than 10 years away, and a 1970 "now" would make the harness's 2027 expiry look
-    // 57 years out. Rounded down to a multiple of 9, plus 1 / plus 2, to keep the % 9 buckets distinct.
-    const baseNow = Math.floor(Date.now() / 9) * 9;
-    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseNow + 1); // % 9 === 1
-    const user = userEvent.setup();
-    renderWithApp(<ReceiveHarness />);
+// Bug fix: recvNo was pre-filled with an invented 'REQ-6908-14x', so every receive on record carried a requisition number that matches
+// no paper slip. It must start empty, be saved as "ไม่ระบุเลขที่" when left empty, keep what was typed, and be emptied after a receive.
+describe('commitReceive — เลขที่ใบเบิก is never invented', () => {
+  function RecvNoHarness() {
+    const { setRecvNo } = useApp();
+    return <><ReceiveHarness /><button onClick={() => setRecvNo('คล 12/2570')}>type-no</button></>;
+  }
+  async function ready() {
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
     seedDoc('meds/m1', {});
     seedCollection('lots', []);
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
+  }
+  const recvNote = () => getLastTransactionWrites().map((w) => String((w.data as { note?: string }).note ?? '')).find((n) => n.startsWith('ใบเบิก'));
 
-    const recvNoBefore = screen.getByTestId('recvNo').textContent;
+  it('starts empty and records "ไม่ระบุเลขที่" when left empty', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<RecvNoHarness />);
+    await ready();
+    expect(screen.getByTestId('recvNo').textContent).toBe('');
+    await user.click(screen.getByRole('button', { name: 'commit-receive' }));
+    await waitFor(() => expect(recvNote()).toMatch(/^ใบเบิก ไม่ระบุเลขที่ · lot LOT1/));
+  });
 
-    nowSpy.mockReturnValue(baseNow + 2); // % 9 === 2, guaranteed different bucket
-    try {
-      await user.click(screen.getByRole('button', { name: 'commit-receive' }));
-      await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
-
-      // Without the fix, this would still read the exact same value as recvNoBefore.
-      await waitFor(() => expect(screen.getByTestId('recvNo').textContent).not.toBe(recvNoBefore));
-    } finally {
-      nowSpy.mockRestore();
-    }
+  it('records the typed number, then empties the field for the next delivery', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<RecvNoHarness />);
+    await ready();
+    await user.click(screen.getByRole('button', { name: 'type-no' }));
+    await user.click(screen.getByRole('button', { name: 'commit-receive' }));
+    await waitFor(() => expect(recvNote()).toMatch(/^ใบเบิก คล 12\/2570 · lot LOT1/));
+    await waitFor(() => expect(screen.getByTestId('recvNo').textContent).toBe(''));
   });
 });
 

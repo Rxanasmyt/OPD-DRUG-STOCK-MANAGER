@@ -240,7 +240,7 @@ export default function ReceiveScreen() {
                   <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--green)', flex: 'none' }}>{nf(r.qty)} {r.unit}</span>
                 </div>
                 <div className="muted" style={{ fontSize: 11.5, marginTop: 3, lineHeight: 1.45 }}>
-                  ใบเบิก {r.recvNo} · lot {lotLabel(r.lotNo)} · exp {expLabel(r.exp)} · ขอโดย {r.requestedBy} เมื่อ {thDate(r.ts)} {thTime(r.ts)}
+                  ใบเบิก {r.recvNo.trim() || 'ไม่ระบุเลขที่'} · lot {lotLabel(r.lotNo)} · exp {expLabel(r.exp)} · ขอโดย {r.requestedBy} เมื่อ {thDate(r.ts)} {thTime(r.ts)}
                 </div>
                 {canApprove ? (() => {
                   const rowBusy = !!state.busy[`approveReceive:${r.id}`] || !!state.busy[`rejectReceive:${r.id}`];
@@ -271,7 +271,7 @@ export default function ReceiveScreen() {
       <div className="grid-2" style={{ marginBottom: 12 }}>
         <label>
           <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>เลขที่ใบเบิก</span>
-          <input value={state.recvNo} onChange={(e) => setRecvNo(e.target.value)} style={inputStyle} />
+          <input value={state.recvNo} placeholder="เว้นว่างได้" onChange={(e) => setRecvNo(e.target.value)} style={inputStyle} />
         </label>
         <label>
           <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>วันที่รับ</span>
