@@ -1,5 +1,6 @@
 // "รายการคืนวันนี้" — today's returns grouped by patient (HN), each cancellable. A cancel appends a reversal row and takes
 // the qty back off the floor (see AppContext.reverseReturn); the original row stays visible, marked ยกเลิกแล้ว.
+import { Glyph } from '../components/Glyph';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf } from '../utils/format';
@@ -31,7 +32,7 @@ export default function TodayReturns() {
   return (
     <section className="rt-today card" data-testid="today-returns">
       <button type="button" className="rt-today-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span aria-hidden="true">🧾</span>
+        <Glyph e="🧾" size={20} />
         <span className="rt-today-title"><b>รายการคืนวันนี้</b><small>{nf(count)} รายการ · {nf(patients)} ผู้ป่วย — ลงผิดกด “ยกเลิก” ได้ที่นี่</small></span>
         <span className="rt-today-value" data-testid="today-returns-value"><b>{nf(Math.round(totalValue))}</b><small>บาท</small></span>
         <span className="rt-chev" aria-hidden="true">{open ? '▴' : '▾'}</span>

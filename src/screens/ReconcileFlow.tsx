@@ -3,7 +3,7 @@
 // a persistent result card with an undo button. No data logic lives here. Styles: `.rc-*` in styles.css.
 import { useState } from 'react';
 import type { ReconcileResult } from '../types';
-import { nf } from '../utils/format';
+import { nf, thRangeLabelIso } from '../utils/format';
 
 export const STEPS = ['แนบไฟล์', 'แก้รายการ', 'ตรวจสรุป', 'ตัดยอด'] as const;
 
@@ -95,7 +95,7 @@ export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress 
   progress?: { done: number; total: number } | null | undefined;
 }) {
   const [open, setOpen] = useState(false);
-  const range = result.from === result.to ? result.from : result.from + ' ถึง ' + result.to;
+  const range = thRangeLabelIso(result.from, result.to);
   return (
     <div data-testid="reconcile-result" className="rc-result" data-undone={result.undone ? '1' : '0'}>
       <div className="rc-result-head">

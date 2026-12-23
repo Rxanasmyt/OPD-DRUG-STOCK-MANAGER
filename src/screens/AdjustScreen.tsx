@@ -1,3 +1,4 @@
+import { Glyph } from '../components/Glyph';
 import { useEffect, useRef, useState } from 'react';
 import { HnReturnHistory } from '../components/HnReturnHistory';
 import { ReturnsHero, ReturnSavedCard, FrequentReturnPicks } from '../components/ReturnsHero';
@@ -172,7 +173,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
               onClick={() => { setCustomReasonOpen(false); pickAdjType(t); }}
               style={idx === types.length - 1 && types.length % 2 === 1 ? { gridColumn: '1 / -1' } : undefined}
             >
-              <span className="adj-type-ico" aria-hidden="true">{TYPE_ICON[t]}</span>
+              <span className="adj-type-ico" aria-hidden="true"><Glyph e={TYPE_ICON[t]} size={22} /></span>
               <span className="adj-type-txt">
                 <b>{label}</b>
                 <small>{sub}</small>
@@ -257,14 +258,14 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             const folded = !!state.adjHn.trim() && (!!adjMed || state.returnCart.length > 0) && !hnEditing;
             return folded ? (
               <div className="rt-hnchip" data-testid="hn-chip">
-                <span className="rt-hnchip-ico" aria-hidden="true">👤</span>
+                <span className="rt-hnchip-ico" aria-hidden="true"><Glyph e="👤" size={19} /></span>
                 <span className="rt-hnchip-txt"><small>ผู้ป่วย</small><b>HN {state.adjHn.trim()}</b></span>
                 <button type="button" className="rt-hnchip-edit" onClick={() => setHnEditing(true)}>แก้ไข</button>
               </div>
             ) : (
               <label className="rt-hn-field" style={{ display: 'block', marginBottom: 9 }}>
                 <span className="muted" style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, marginBottom: 4 }}>
-                  <span aria-hidden="true">👤</span> HN ผู้ป่วย (บังคับ — กรอกครั้งเดียวต่อผู้ป่วย 1 คน)
+                  <Glyph e="👤" size={16} /> HN ผู้ป่วย (บังคับ — กรอกครั้งเดียวต่อผู้ป่วย 1 คน)
                 </span>
                 <input
                   value={state.adjHn}

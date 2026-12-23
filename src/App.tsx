@@ -4,6 +4,8 @@ import BackupReminder from './components/BackupReminder';
 import ReturnsReportBanner from './components/ReturnsReportBanner';
 import NotifyHealthBanner from './components/NotifyHealthBanner';
 import LoginArt from './components/LoginArt';
+import { Glyph } from './components/Glyph';
+import { revealTheme } from './utils/revealTheme';
 import AppIcon from './components/AppIcon';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from './store/AppContext';
@@ -74,22 +76,24 @@ const OWN_STYLE: Screen[] = ['home', 'transfer', 'reconcile'];
 const GLASS_SCREENS: Screen[] = ['more', 'adjust', 'returns', 'settings', 'admin', 'labels', 'tconfirm', 'done'];
 
 const CAN_BACK: Screen[] = ['tconfirm', 'adjust', 'returns', 'report', 'labels', 'settings', 'count', 'reconcile', 'admin', 'meds', 'substockcard'];
-// Bug fix (real-world request, screenshotted from a real device: "อยากให้ดูดีกว่านี้มากๆๆ") —
-// these five used to be plain Unicode geometric/arrow symbols (▤ ⇄ ⇩ ⬓ ≡), each from a
-// different Unicode symbol block with its own stroke weight/style — on an actual phone this
-// rendered as a visibly mismatched set (one bold/filled glyph next to several thin ones), not a
-// coherent icon system, the one place in the whole app still doing that (everywhere else already
-// uses the same emoji "icon language" — see MoreScreen.tsx's own menu for the established
-// pattern). Swapped for emoji consistent with that pattern; 🔄/📦 also replace the exact same
-// ⇄/⬓ glyphs in HomeScreen.tsx's two quick-action buttons and QrModal.tsx's scan-purpose theme
-// (same meaning, same icon, everywhere it appears — not just here).
+// Tab icons come from the app's own drawing set (components/Glyph.tsx), not from Unicode symbols (mismatched strokes on a real phone) nor
+// emoji (every device draws its own, in its own colours, ignoring the active/inactive state and dark mode).
 const NAV_DEF: [Screen, string, string][] = [
-  ['home', TAB.home, '🏠'],
-  ['transfer', TAB.transfer, '🔄'],
-  ['reconcile', TAB.reconcile, '🔃'],
-  ['receive', TAB.receive, '📦'],
-  ['more', TAB.more, '⚙️'],
+  ['home', TAB.home, 'home'],
+  ['transfer', TAB.transfer, 'refill'],
+  ['reconcile', TAB.reconcile, 'import'],
+  ['receive', TAB.receive, 'box'],
+  ['more', TAB.more, 'apps'],
 ];
+
+/** The tab a screen belongs to. A screen opened from inside a tab used to match none of them: nothing in the bar was lit, and the sliding
+ *  highlight was parked one slot off the left edge, showing as a stray sliver on every sub-screen. */
+export function navTabOf(screen: Screen, doneKind: 'transfer' | 'receive' | 'recvPending' | null): Screen {
+  if (NAV_DEF.some(([s]) => s === screen)) return screen;
+  if (screen === 'tconfirm') return 'transfer';
+  if (screen === 'done') return doneKind === 'transfer' ? 'transfer' : 'receive';
+  return 'more';
+}
 
 export default function App() {
   const { state, myProfile, roleLabel, go, theme, toggleTheme, openScanSearch, setReportTab } = useApp();
@@ -195,10 +199,11 @@ export default function App() {
     : titleDef;
   const headerSub = state.screen === 'home' ? 'รพ.กรงปินัง · ' + roleLabel() : state.screen === 'more' ? roleLabel() : sub;
   const canBack = CAN_BACK.includes(state.screen);
+  const navTab = navTabOf(state.screen, state.doneKind);
 
   return (
     <div className="app-shell">
-      <header className={'app-header' + (headerCompact ? ' app-header--compact' : '')} data-compact={headerCompact ? '1' : '0'} style={{ background: 'linear-gradient(155deg, #149c9a 0%, var(--green) 55%, var(--green-dark) 100%)', color: 'var(--ink-soft)', padding: 'calc(env(safe-area-inset-top, 0px) + 12px) var(--header-pad-x) 13px', flex: 'none', boxShadow: '0 4px 14px -6px rgba(0,76,75,.5)', position: 'relative', overflow: 'hidden', zIndex: 3 }}>
+      <header className={'app-header' + (headerCompact ? ' app-header--compact' : '')} data-compact={headerCompact ? '1' : '0'} style={{ background: 'var(--hd-bg)', color: 'var(--hd-ink)', padding: 'calc(env(safe-area-inset-top, 0px) + 12px) var(--header-pad-x) 13px', flex: 'none', boxShadow: '0 4px 14px -6px rgba(0,76,75,.5)', position: 'relative', overflow: 'hidden', zIndex: 3 }}>
         <LoginArt calm />
         <div className="mesh-bg" aria-hidden="true" />
         {canBack ? (
@@ -209,7 +214,7 @@ export default function App() {
           // ~44px tap-target convention (see ReceiveScreen's CardPeekButton) — this is the back
           // button, present on every sub-screen, so an undersized hit area here is a mis-tap
           // risk on every single "go back" tap in the app.
-          <button onClick={() => history.back()} style={{ gridArea: 'lead', position: 'relative', border: 0, background: 'rgba(255,255,255,.14)', color: 'var(--ink-soft)', width: 44, height: 44, borderRadius: 12, fontSize: 18, flex: 'none' }}>←</button>
+          <button onClick={() => history.back()} className="hd-btn hd-btn--back" aria-label="ย้อนกลับ" title="ย้อนกลับ" style={{ gridArea: 'lead' }}><Glyph e="back" size={22} /></button>
         ) : (
           // Real hospital crest, not just a screen title — every screen carries one now
           // (Login/SubstockCard/print sheets already did), but only shown here on the 5
@@ -242,20 +247,19 @@ export default function App() {
         <div className="app-header-actions" style={{ gridArea: 'actions', position: 'relative' }}>
         <button
           onClick={() => openScanSearch('viewMed')}
-          style={{ position: 'relative', border: 0, background: 'rgba(255,255,255,.14)', color: 'var(--ink-soft)', width: 44, height: 44, borderRadius: 12, fontSize: 17, flex: 'none' }}
+          className="hd-btn"
           title="สแกน QR ค้นหายา"
           aria-label="สแกน QR ค้นหายา"
         >
-          ▣
+          <Glyph e="scan" size={22} />
           </button>
           <button
-          onClick={toggleTheme}
-          className="theme-toggle press-spring"
-          style={{ position: 'relative' }}
+          onClick={(e) => revealTheme(e.currentTarget, toggleTheme)}
+          className="hd-btn hd-btn--theme"
           title={theme === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด'}
           aria-label={theme === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด'}
         >
-          <span key={theme} className="icon" style={{ transform: theme === 'dark' ? 'rotate(0deg)' : 'rotate(180deg)' }}>{theme === 'dark' ? '☾' : '☀'}</span>
+          <span key={theme} className="hd-theme-ico"><Glyph e={theme === 'dark' ? 'moon' : 'sun'} size={22} /></span>
           </button>
           <div
             title={
@@ -263,7 +267,7 @@ export default function App() {
               : state.online ? 'เชื่อมต่ออินเทอร์เน็ตอยู่'
               : 'ออฟไลน์ — การเปลี่ยนแปลงจะ sync เมื่อกลับมาออนไลน์'
             }
-            style={{ position: 'relative', border: 0, background: !state.online ? 'var(--amber-bg)' : state.syncing ? 'var(--green-tint)' : 'rgba(255,255,255,.14)', color: !state.online ? 'var(--amber-ink)' : state.syncing ? 'var(--green)' : 'var(--ink-soft)', padding: '6px 9px', borderRadius: 8, fontSize: 11.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}
+            style={{ position: 'relative', border: 0, background: !state.online ? 'var(--amber-bg)' : state.syncing ? 'var(--green-tint)' : 'rgba(255,255,255,.14)', color: !state.online ? 'var(--amber-ink)' : state.syncing ? 'var(--green)' : 'var(--hd-ink)', padding: '6px 9px', borderRadius: 8, fontSize: 11.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}
           >
             <span style={{ position: 'relative', width: 6, height: 6, borderRadius: '50%', background: !state.online ? 'var(--amber)' : state.syncing ? 'var(--green)' : '#5adc8c', display: 'inline-block', flex: 'none' }} className={state.online ? 'status-dot status-dot--live' : 'status-dot'} />
             {/* Bug fix: confirmed live at a 320px viewport (the smallest phones this PWA still
@@ -320,10 +324,10 @@ export default function App() {
         <span
           className="nav-pill"
           aria-hidden="true"
-          style={{ left: `calc(${NAV_DEF.findIndex(([s]) => s === state.screen) * 100 / NAV_DEF.length}% + 6px)`, width: `calc(${100 / NAV_DEF.length}% - 12px)` }}
+          style={{ left: `calc(${NAV_DEF.findIndex(([s]) => s === navTab) * 100 / NAV_DEF.length}% + 3px)`, width: `calc(${100 / NAV_DEF.length}% - 6px)` }}
         />
         {NAV_DEF.map(([s, label, icon]) => {
-          const active = state.screen === s;
+          const active = navTab === s;
           // A pending receive is real, actionable work sitting on someone's desk — pharm/admin
           // need to notice it without hunting for it, so badge the "รับเข้า" tab with a live
           // count from the same subscription the receive screen's own list uses.
@@ -339,15 +343,17 @@ export default function App() {
             <button
               key={s}
               onClick={() => go(s)}
-              style={{ flex: 1, border: 0, background: 'transparent', padding: '9px 2px 10px', minHeight: 62, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, position: 'relative', zIndex: 1 }}
+              className="nav-tab"
+              data-on={active ? '1' : '0'}
+              aria-current={active ? (state.screen === s ? 'page' : 'true') : undefined}
             >
-              <span style={{ position: 'relative', fontSize: 18, lineHeight: 1, color: active ? 'var(--green)' : '#8b9186', transform: active ? 'translateY(-1px) scale(1.1)' : 'none', transition: 'transform var(--dur-slow) var(--ease-spring), color var(--dur) var(--ease)' }}>
-                {icon}
+              <span className="nav-tab-ico">
+                <Glyph e={icon} size={24} />
                 {badge > 0 && (
                   <span key={badge} style={{ position: 'absolute', top: -7, right: -11, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 9, background: 'var(--amber)', color: '#1a1a1a', fontSize: 11, fontWeight: 800, lineHeight: '18px', textAlign: 'center', boxShadow: '0 0 0 2px var(--bg-card)', animation: 'pop .35s var(--ease-spring) both' }}>{badge}</span>
                 )}
               </span>
-              <span style={{ fontSize: 11, fontWeight: 600, color: active ? 'var(--green)' : '#8b9186', whiteSpace: 'nowrap' }}>{label}</span>
+              <span className="nav-tab-label">{label}</span>
             </button>
           );
         })}

@@ -1,3 +1,4 @@
+import { Glyph, iconText } from '../components/Glyph';
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { thDate, thTime } from '../utils/format';
@@ -17,7 +18,7 @@ const ROLE_BG: Record<Role, string> = { admin: 'var(--red-bg)', pharm: 'var(--gr
 // (see HomeScreen's toneGradient / report/shared.tsx's toneGradient) for the role-count stat
 // tiles below — these colors were never a severity scale here, just each role's own identity
 // color, so brightening them into a gradient doesn't change what they mean.
-const ROLE_GRADIENT: Record<Role, string> = { admin: 'var(--grad-red)', pharm: 'var(--grad-brand)', tech: 'var(--grad-amber)' };
+const ROLE_GRADIENT: Record<Role, string> = { admin: 'linear-gradient(135deg, #3b6ea8, #234a78)', pharm: 'var(--grad-brand)', tech: 'var(--grad-amber)' };
 function initialsOf(name: string): string {
   const cleaned = name.replace(/^(ภญ\.|ภก\.|จพ\.|กภ\.|นาง|นางสาว|นาย)\s*/, '').trim();
   return (cleaned[0] || name[0] || '?').toUpperCase();
@@ -131,7 +132,7 @@ export default function AdminScreen() {
       setRepairingCountTs(false);
     }
   };
-  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)' });
+  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 
   const copyInviteLink = async () => {
     try {
@@ -194,12 +195,16 @@ export default function AdminScreen() {
           chips below use the unmodified 40px .chip default, closer but still short — this
           bumps both the primary nav tabs here to the full 44px since they're the most-tapped
           control on this screen). */}
-      <div style={{ display: 'flex', gap: 7, padding: '12px 14px 10px', overflowX: 'auto', position: 'sticky', top: 0, zIndex: 2 }} className="sticky-bar scroll-fade-x">
-        {ADMIN_TABS.map(([t, label]) => (
-          <button key={t} className="chip" style={{ ...chip(state.adminTab === t), minHeight: 44 }} onClick={() => setAdminTab(t)}>
-            {label}{t === 'users' && pending.length > 0 ? ` (${pending.length})` : ''}
-          </button>
-        ))}
+      {/* Bug fix: .scroll-fade-x pairs its -20px margin with its own 20px left padding; an inline `padding` here overrode the padding only, so the
+          first tab started off the left edge of the screen. The bar keeps the padding, the scrolling row sits inside it. */}
+      <div style={{ padding: '12px 14px 10px' }} className="sticky-bar">
+        <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, overflowX: 'auto' }}>
+          {ADMIN_TABS.map(([t, label]) => (
+            <button key={t} className="chip" style={{ ...chip(state.adminTab === t), minHeight: 44 }} onClick={() => setAdminTab(t)}>
+              {label}{t === 'users' && pending.length > 0 ? ` (${pending.length})` : ''}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div style={{ padding: '12px 14px 24px' }}>
@@ -233,7 +238,7 @@ export default function AdminScreen() {
                 onClick={() => setInviteOpen((o) => !o)}
                 style={{ width: '100%', border: 0, background: 'transparent', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', padding: 0 }}
               >
-                <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--green-tint)', color: 'var(--green)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, flex: 'none' }}>👥</span>
+                <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--green-tint)', color: 'var(--green)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><Glyph e="👥" size={20} /></span>
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span style={{ display: 'block', fontSize: 13.5, fontWeight: 600 }}>เชิญผู้ใช้ใหม่</span>
                   <span className="muted" style={{ display: 'block', fontSize: 11.5, marginTop: 1 }}>คัดลอกลิงก์หรือให้สแกน QR ไปหน้าสมัครสมาชิก</span>
@@ -324,7 +329,7 @@ export default function AdminScreen() {
 
             {pending.length > 0 && (
               <>
-                <div style={{ fontSize: 13.5, fontWeight: 700, margin: '0 2px 8px', color: 'var(--amber-ink)' }}>🔔 รออนุมัติ ({pending.length})</div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, margin: '0 2px 8px', color: 'var(--amber-ink)' }}>{iconText('🔔 รออนุมัติ')} ({pending.length})</div>
                 <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 16, borderColor: 'var(--amber)', boxShadow: '0 0 0 1px var(--amber) inset' }}>
                   {pending.map((u) => <PendingRow key={u.id} u={u} onApprove={() => toggleUserActive(u.id)} onReject={() => rejectUser(u.id)} roleLabelOf={roleLabelOf} />)}
                 </div>

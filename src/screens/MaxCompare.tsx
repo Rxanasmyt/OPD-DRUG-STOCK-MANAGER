@@ -49,7 +49,7 @@ export default function MaxCompare() {
     return c;
   }, [rows, cat]);
   const shown = rows.filter((r) => (cat === 'all' || r.category === cat) && (verdict === 'all' || r.cmp.verdict === verdict));
-  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)' });
+  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 
   const exportCsv = async () => {
     const header = ['หมวด', 'ลำดับในชีต', 'รายการยา', 'หน่วย', 'Max ชีต', 'Max จากการใช้จริงในแอป', 'par ที่ตั้งไว้ในแอปตอนนี้', 'ชีต ÷ แอป', 'ผล'];

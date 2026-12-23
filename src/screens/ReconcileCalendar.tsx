@@ -81,9 +81,9 @@ export default function ReconcileCalendar({ onFixMed }: { onFixMed: (id: MedId) 
 
   return (
     <div className="card" style={{ marginBottom: 14, padding: 14 }} data-testid="reconcile-calendar">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+      <div className="cal-head">
         <button aria-label="เดือนก่อนหน้า" onClick={() => { setSelected(null); setMonthIso(shiftMonth(monthIso, -1)); }} className="btn-outline" style={{ minWidth: 44, minHeight: 40, borderRadius: 9, fontSize: 16 }}>‹</button>
-        <div style={{ fontSize: 14, fontWeight: 700 }}>ปฏิทินการแนบไฟล์ HOSxP · {TH_MONTHS[m - 1]} {y + 543}</div>
+        <div className="cal-title"><small>ปฏิทินการแนบไฟล์ HOSxP</small><b key={monthIso}>{TH_MONTHS[m - 1]} {y + 543}</b></div>
         <button aria-label="เดือนถัดไป" disabled={isCurrentMonth} onClick={() => { setSelected(null); setMonthIso(shiftMonth(monthIso, 1)); }} className="btn-outline" style={{ minWidth: 44, minHeight: 40, borderRadius: 9, fontSize: 16, opacity: isCurrentMonth ? 0.35 : 1 }}>›</button>
       </div>
 

@@ -1,3 +1,4 @@
+import { Glyph, iconText } from '../components/Glyph';
 import { useState, useEffect, useMemo, useRef, Fragment, type ReactNode, type CSSProperties } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
@@ -386,12 +387,12 @@ export default function SubstockCardScreen() {
               subQty()/fetchSubstockLedger() plumbing. */}
           <div style={{ position: 'relative', border: '1px solid var(--amber)', borderRadius: 18, overflow: 'hidden', marginBottom: 14, boxShadow: '0 14px 34px -16px rgba(120,80,10,.35), var(--shadow-sm)' }}>
             <div aria-hidden="true" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: 'linear-gradient(90deg, transparent, #fff, rgba(255,255,255,.4), #fff, transparent)', backgroundSize: '200% 100%', animation: 'aiGradientShift 4.5s ease-in-out infinite', zIndex: 1 }} />
-            <div style={{ background: 'linear-gradient(135deg, #f0b429 0%, var(--amber) 100%)', color: '#2a1f0a', padding: '12px 15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 14, fontWeight: 800, letterSpacing: '.02em', display: 'flex', alignItems: 'center', gap: 7 }}>
-                <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 8, background: 'rgba(255,255,255,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13 }}>🗂️</span>
+            <div className="card-head">
+              <span className="card-head-title">
+                <span aria-hidden="true" className="card-head-ico"><Glyph e="🗂️" size={20} /></span>
                 {hasSub ? 'บัตรคุมสต็อกยา' : canToggle ? 'บัตรคุมยา (มุมมองหน้างาน)' : 'บัตรคุมยา (ไม่มี substock)'}
               </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div className="card-head-tools">
                 {/* Multi-year history browser — the paper card needed a new sheet every fiscal
                     year; this keeps every year in one record and lets you flip between them,
                     "ทั้งหมด" pooling every year ever recorded for this drug into one view. */}
@@ -402,13 +403,13 @@ export default function SubstockCardScreen() {
                   // auto-zoom-on-focus as a text input — tapping this year picker zoomed the
                   // whole page in. Padding trimmed slightly to keep the pill's proportions
                   // close to before now that the text itself is bigger.
-                  style={{ border: '1px solid rgba(42,31,10,.35)', background: 'rgba(255,255,255,.6)', color: '#2a1f0a', padding: '4px 6px', borderRadius: 8, fontSize: 16, fontWeight: 700, maxWidth: 116, minWidth: 0 }}
+                  style={{ border: '1px solid rgba(42,31,10,.35)', background: 'rgba(255,255,255,.6)', color: '#2a1f0a', padding: '4px 8px', minHeight: 40, borderRadius: 10, fontSize: 16, fontWeight: 700, flex: 1, minWidth: 0 }}
                 >
                   {years.length === 0 && <option value={fiscalYear()}>ปีงบประมาณ {fiscalYear()}</option>}
                   {years.map((y) => <option key={y} value={y}>ปีงบ {y}</option>)}
                   <option value="all">ทุกปี</option>
                 </select>
-                <button onClick={() => { setMedId(null); setSearch(''); setRows(null); }} style={{ border: '1px solid rgba(42,31,10,.35)', background: 'rgba(255,255,255,.4)', color: '#2a1f0a', padding: '5px 10px', borderRadius: 8, fontSize: 11.5, fontWeight: 600 }}>เปลี่ยนยา</button>
+                <button onClick={() => { setMedId(null); setSearch(''); setRows(null); }} style={{ border: '1px solid rgba(42,31,10,.35)', background: 'rgba(255,255,255,.4)', color: '#2a1f0a', padding: '5px 14px', minHeight: 40, borderRadius: 10, fontSize: 12.5, fontWeight: 700, flex: 'none', whiteSpace: 'nowrap' }}>เปลี่ยนยา</button>
               </div>
             </div>
             {/* Who this card is for — one compact block (name · badges · code · unit · par) instead of a boxed 4-cell form: the live balance
@@ -449,7 +450,7 @@ export default function SubstockCardScreen() {
                   className="press-spring"
                   style={{ flex: 1, width: 54, border: '1px solid var(--border)', background: 'var(--bg-card)', color: viewRows ? 'var(--ink)' : 'var(--muted)', borderRadius: 10, fontSize: 19 }}
                 >
-                  🖨
+                  <Glyph e="🖨" size={22} />
                 </button>
                 <button
                   onClick={exportCard}
@@ -459,7 +460,7 @@ export default function SubstockCardScreen() {
                   className="press-spring"
                   style={{ flex: 1, width: 54, border: '1px solid var(--border)', background: 'var(--bg-card)', color: viewRows ? 'var(--ink)' : 'var(--muted)', borderRadius: 10, fontSize: 17 }}
                 >
-                  ⬇
+                  <Glyph e="low" size={22} />
                 </button>
               </div>
             </div>
@@ -493,15 +494,15 @@ export default function SubstockCardScreen() {
               <div style={{ display: 'flex', gap: 6, padding: '8px 14px', background: 'var(--amber-bg)', borderTop: '1px solid var(--amber-border)' }}>
                 <button
                   onClick={() => switchSide('sub')}
-                  className="press-spring"
-                  style={{ flex: 1, border: '1px solid ' + (hasSub ? 'var(--amber-ink)' : 'rgba(42,31,10,.3)'), background: hasSub ? 'rgba(255,255,255,.6)' : 'transparent', color: '#2a1f0a', fontWeight: hasSub ? 800 : 600, padding: '7px 10px', borderRadius: 9, fontSize: 12.5 }}
+                  className="card-side"
+                  aria-pressed={hasSub}
                 >
                   substock
                 </button>
                 <button
                   onClick={() => switchSide('floor')}
-                  className="press-spring"
-                  style={{ flex: 1, border: '1px solid ' + (!hasSub ? 'var(--amber-ink)' : 'rgba(42,31,10,.3)'), background: !hasSub ? 'rgba(255,255,255,.6)' : 'transparent', color: '#2a1f0a', fontWeight: !hasSub ? 800 : 600, padding: '7px 10px', borderRadius: 9, fontSize: 12.5 }}
+                  className="card-side"
+                  aria-pressed={!hasSub}
                 >
                   หน้างาน
                 </button>
@@ -514,12 +515,12 @@ export default function SubstockCardScreen() {
                 mismatch check below, since that needs the full history to mean anything). */}
             {ledgerMode === 'recent' && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 14px', background: 'var(--amber-bg)', borderTop: '1px solid var(--amber-border)' }}>
-                <span style={{ fontSize: 11.5, color: '#6b4e0a' }}>แสดงประวัติย้อนหลัง ~13 เดือนล่าสุด</span>
+                <span style={{ fontSize: 11.5, color: 'var(--amber-ink)' }}>แสดงประวัติย้อนหลัง ~13 เดือนล่าสุด</span>
                 <button
                   onClick={loadFullHistory}
                   disabled={loading}
                   className="press-spring"
-                  style={{ border: '1px solid rgba(42,31,10,.3)', background: 'rgba(255,255,255,.5)', color: '#2a1f0a', padding: '4px 9px', borderRadius: 8, fontSize: 11.5, fontWeight: 700, opacity: loading ? 0.6 : 1 }}
+                  style={{ border: '1px solid var(--amber-border)', background: 'var(--bg-card)', color: 'var(--amber-ink)', padding: '4px 11px', minHeight: 36, borderRadius: 10, fontSize: 11.5, fontWeight: 700, opacity: loading ? 0.6 : 1 }}
                 >
                   โหลดประวัติทั้งหมด
                 </button>
@@ -534,7 +535,7 @@ export default function SubstockCardScreen() {
                 ['📦 รับเข้า', () => goReceiveFor(med.id), true],
                 ['↩️ คืนยา', () => { pickAdjType('return'); pickAdjMed(med.id); go('returns'); }, true],
               ] as const).filter(([, , show]) => show).map(([label, fn]) => (
-                <button key={label} type="button" onClick={fn} className="btn-outline press-spring" style={{ flex: 'none', whiteSpace: 'nowrap', padding: '8px 12px', borderRadius: 10, fontSize: 12.5, fontWeight: 700, minHeight: 40, border: '1px solid var(--green)', color: 'var(--green)', background: 'var(--bg-card)' }}>{label}</button>
+                <button key={label} type="button" onClick={fn} className="btn-outline press-spring" style={{ flex: 'none', whiteSpace: 'nowrap', padding: '8px 12px', borderRadius: 10, fontSize: 12.5, fontWeight: 700, minHeight: 40, border: '1px solid var(--green)', color: 'var(--green)', background: 'var(--bg-card)' }}>{iconText(label)}</button>
               ))}
             </div>
             {mismatch && (

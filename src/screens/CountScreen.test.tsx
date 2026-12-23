@@ -134,7 +134,7 @@ describe('CountScreen — commit-all button names the mode being saved', () => {
 
     await user.click(screen.getByRole('button', { name: 'นับ substock' }));
     await user.type(await screen.findByLabelText('จำนวนที่นับได้ ' + PLAIN_MED.name), '30');
-    expect(screen.getByRole('button', { name: /บันทึกยอดนับsubstock ที่กรอกไว้ทั้งหมด/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /บันทึกยอดนับ substock ที่กรอกไว้ทั้งหมด/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /บันทึกยอดนับหน้างาน \(floor\)/ })).not.toBeInTheDocument();
   });
 });

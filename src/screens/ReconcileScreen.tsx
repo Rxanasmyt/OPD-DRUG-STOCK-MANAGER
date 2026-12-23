@@ -1,3 +1,4 @@
+import { Glyph } from '../components/Glyph';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
@@ -466,7 +467,7 @@ export default function ReconcileScreen() {
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
           onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer?.files?.[0]; if (f) processHosxpFile(f); }}>
-          <span className="rc-drop-icon" aria-hidden="true">📎</span>
+          <span className="rc-drop-icon" aria-hidden="true"><Glyph e="📎" size={30} /></span>
           <div className="rc-drop-title">แนบไฟล์ HOSxP ของเมื่อวาน</div>
           <div className="rc-drop-hint">แตะเพื่อเลือกไฟล์ หรือวางไฟล์ที่นี่ · .xls / .xlsx / .csv<br />ระบบตรวจวันที่ ชื่อยา และตัวเลขให้ก่อนตัดยอดทุกครั้ง</div>
         </button>
@@ -474,7 +475,7 @@ export default function ReconcileScreen() {
         <div className="rc-attach-compact" data-testid="hosxp-attach-compact"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) processHosxpFile(f); }}>
-          <span style={{ fontSize: 20 }} aria-hidden="true">📎</span>
+          <Glyph e="📎" size={22} />
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{state.hosxpFileInfo?.name ?? 'ข้อมูลที่วางไว้'}</span>
           <button type="button" onClick={() => fileInputRef.current?.click()} style={{ flex: 'none', border: 0, background: 'transparent', fontSize: 12, fontWeight: 700, color: 'var(--green)', minHeight: 40, padding: '0 6px' }}>เปลี่ยนไฟล์</button>
           <button type="button" data-testid="hosxp-discard" onClick={() => void discardFile()} style={{ flex: 'none', border: '1px solid var(--red)', background: 'transparent', fontSize: 12, fontWeight: 700, color: 'var(--red)', borderRadius: 9, minHeight: 40, padding: '0 10px' }}>🗑 ลบไฟล์</button>
@@ -507,7 +508,7 @@ export default function ReconcileScreen() {
             </div>
             {dateStatus === 'off_schedule' && <div>⚠ วันที่ในไฟล์ไม่ใช่ช่วงที่ถึงคิวตัดยอด (อาจเป็นวันที่ตัดไปแล้ว หรือไฟล์เก่า) — ถ้าเป็นวันที่ตัดไปแล้ว ระบบจะตัดเฉพาะส่วนต่าง ยืนยันก่อนตัดยอด</div>}
             {!fr && <div>ℹ ไฟล์นี้ไม่ได้ระบุวันที่ไว้ในตัวไฟล์ — ตรวจช่วงวันที่ด้านล่างให้ตรงกับรายงานที่ดึงมา ก่อนกดตัดยอด</div>}
-            {fr && match && <div>✓ วันที่ที่ไฟล์ระบุ ({fr.from === fr.to ? fr.from : fr.from + ' ถึง ' + fr.to}) ตรงกับช่วงที่จะตัดยอด</div>}
+            {fr && match && <div>✓ วันที่ที่ไฟล์ระบุ ({thRangeLabelIso(fr.from, fr.to)}) ตรงกับช่วงที่จะตัดยอด</div>}
             {fr && !match && <div>⚠ ไฟล์ระบุวันที่ {fr.from === fr.to ? fr.from : fr.from + ' ถึง ' + fr.to} แต่ช่วงที่จะตัดยอดคือ {state.hosxpCoveredFrom} ถึง {state.hosxpCoveredTo} — ไม่ตรงกัน ตรวจให้แน่ใจว่าเป็นไฟล์ของวันที่ถูกต้อง</div>}
           </div>
         );
@@ -529,7 +530,7 @@ export default function ReconcileScreen() {
         <ReconcileStatusCard
           matched={matchedCount} needDecision={needDecision} totalUnits={totalUnits} shortCount={shortRows.length}
           alreadyCount={alreadyCount} totalRows={reconcileRows.length} ready={ready} onGoFix={scrollToFix} unusualCount={unusualCount} unusualPending={unusualPending} dateBlocked={dateBlocked}
-          rangeLabel={coveredValid ? (state.hosxpCoveredFrom === state.hosxpCoveredTo ? state.hosxpCoveredFrom : state.hosxpCoveredFrom + ' ถึง ' + state.hosxpCoveredTo) : null}
+          rangeLabel={coveredValid ? thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo) : null}
         />
       )}
 
@@ -770,7 +771,7 @@ export default function ReconcileScreen() {
             )}
             {canCommit && !state.busy['reconcile'] && (
               <div className="rc-readback" data-testid="commit-readback">
-                จะตัด <b>{nf(matchedCount - alreadyCount)}</b> รายการ รวม <b>{nf(totalUnits)}</b> หน่วย · ช่วงวันที่ <b>{state.hosxpCoveredFrom === state.hosxpCoveredTo ? state.hosxpCoveredFrom : state.hosxpCoveredFrom + ' ถึง ' + state.hosxpCoveredTo}</b>{skippedCount > 0 ? ' · ข้าม ' + skippedCount : ''}
+                จะตัด <b>{nf(matchedCount - alreadyCount)}</b> รายการ รวม <b>{nf(totalUnits)}</b> หน่วย · ช่วงวันที่ <b>{thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)}</b>{skippedCount > 0 ? ' · ข้าม ' + skippedCount : ''}
               </div>
             )}
             {state.busy['reconcile'] && state.reconcileProgress && <ReconcileProgress done={state.reconcileProgress.done} total={state.reconcileProgress.total} />}

@@ -3,6 +3,7 @@
 // grouped into four colour-coded categories, each tile carrying an icon + one-line description.
 // Every tile keeps its original label as its accessible name (aria-label) so assistive tech and
 // the existing tests address reports exactly as before.
+import { Glyph } from '../../components/Glyph';
 import type { ReportTab } from '../../types';
 import { TABS } from './shared';
 
@@ -57,7 +58,7 @@ export function ReportPicker({ active, onSelect }: { active: ReportTab; onSelect
                   className={'rpt-tile' + (active === t ? ' on' : '')}
                   onClick={() => onSelect(t)}
                 >
-                  <span className="rpt-tile-ic" aria-hidden="true">{TAB_INFO[t].icon}</span>
+                  <span className="rpt-tile-ic" aria-hidden="true"><Glyph e={TAB_INFO[t].icon} size={21} /></span>
                   <span className="rpt-tile-tx" aria-hidden="true">
                     <b>{plain(label(t))}</b>
                     <small>{TAB_INFO[t].desc}</small>

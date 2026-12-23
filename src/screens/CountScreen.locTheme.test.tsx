@@ -68,6 +68,6 @@ describe('CountScreen — place colour, pending badge, Enter-to-next', () => {
     await user.click(screen.getByRole('button', { name: 'นับ substock' }));
     await user.type(screen.getByLabelText('จำนวนที่นับได้ ' + A.name), '200');
     const bar = screen.getByTestId('count-bar');
-    expect(bar).toHaveTextContent('บันทึกยอดนับsubstock ที่กรอกไว้ทั้งหมด (1 รายการ · ตรงกับระบบทุกรายการ)');
+    expect(bar).toHaveTextContent('บันทึกยอดนับ substock ที่กรอกไว้ทั้งหมด (1 รายการ · ตรงกับระบบทุกรายการ)');
   });
 });

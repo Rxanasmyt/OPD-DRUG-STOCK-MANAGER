@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph';
 // Drug-category picker: replaces a horizontally-scrolling strip of 21 long chip labels (only ~8
 // visible, the rest hidden off-screen). A single bar shows the current choice; opening it reveals
 // every category at once as colour-coded tiles with an icon and a count, in a wrapping grid — no
@@ -48,7 +49,7 @@ export function CategoryPicker({ value, onChange, counts, total }: {
           onClick={() => setOpen((o) => !o)}
           style={curStyle ? { ['--c' as string]: curStyle.color } : undefined}
         >
-          <span className="catpick-ic" aria-hidden="true">{curStyle ? curStyle.icon : '🗂️'}</span>
+          <span className="catpick-ic" aria-hidden="true">{curStyle ? curStyle.icon : <Glyph e="apps" size={22} />}</span>
           <span className="catpick-tx">
             <small>หมวดกลุ่มยา</small>
             <b>{cur ? cur.label : 'ทุกหมวด'} ({cur ? counts[cur.id] ?? 0 : total})</b>
@@ -62,7 +63,7 @@ export function CategoryPicker({ value, onChange, counts, total }: {
       {open && (
         <div id="catpick-panel" className="catpick-panel" role="group" aria-label="เลือกหมวดกลุ่มยา">
           <button type="button" className={'catpick-tile' + (value === 'all' ? ' on' : '')} aria-pressed={value === 'all'} onClick={() => pick('all')} style={{ ['--c' as string]: 'var(--green)' }}>
-            <span aria-hidden="true">🗂️</span>
+            <span className="catpick-allico" aria-hidden="true"><Glyph e="apps" size={19} /></span>
             <span className="catpick-name">ทุกหมวด</span>
             <span className="catpick-n">{total}</span>
           </button>
