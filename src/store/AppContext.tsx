@@ -380,7 +380,7 @@ function freshState(): AppState {
 
     medsFocusId: null,
     substockFocusId: null,
-    countFocusId: null, countFocusLoc: 'floor',
+    countFocusId: null, countFocusLoc: 'floor', countStartScope: null,
 
     adminTab: 'users', auditFilter: 'all',
     historyFrom: '', historyTo: '', historyResults: null, historyLoading: false, historyTruncated: false,
@@ -712,6 +712,7 @@ export interface AppCtx {
   goMedsFor: (medId: MedId) => void;
   /** Open the count screen on the floor (หน้างาน) tab for just this med, so it can be counted right away. */
   goCountFor: (medId: MedId, loc?: 'floor' | 'sub') => void;
+  goCountList: (scope: 'first' | 'zero' | null) => void;
   clearCountFocus: () => void;
   setSubstockFocusId: (id: MedId | null) => void;
 
@@ -2036,7 +2037,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
-      labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', doneKind: null, doneRows: [],
+      labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, doneKind: null, doneRows: [],
     });
   }, [patch]);
   const setDevice = useCallback((d: 'phone' | 'tablet') => patch({ device: d }), [patch]);
@@ -3055,6 +3056,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // user at all. Same pre-write guard commitTransfer already has for its cart.
     const missingMed = items.some((it) => !state.meds.find((x) => x.id === it.medId));
     if (missingMed) { toast('มีรายการที่ถูกลบออกจากระบบไปแล้ว — กลับไปลบรายการนั้นออกจากรายการรับเข้าก่อน'); return; }
+    // Live finding (22 Dec 2026): one drug was received as 20 and, 33 seconds later on a second bill, as 200 — the first was most likely a typo and both
+    // stood. Of 40 receives in ten days that was the only drug saved twice on one day, so asking costs next to nothing.
+    const cancelledMoves = cancelledMoveIds(state.txs, isReversalReason);
+    const todayIso = isoDate(Date.now());
+    const again = [...new Set(items.map((it) => it.medId))].flatMap((medId) => {
+      const before = state.txs.filter((t) => t.type === 'receive_from_central' && t.medId === medId && t.qty > 0 && isoDate(t.ts) === todayIso && !cancelledMoves.has(t.id));
+      if (!before.length) return [];
+      const it = items.find((x) => x.medId === medId)!;
+      const last = before.reduce((a, b) => (b.ts > a.ts ? b : a));
+      return ['• ' + it.name + ': รับแล้ว ' + nf(before.reduce((a, t) => a + t.qty, 0)) + ' ' + it.unit + ' (ล่าสุด ' + new Date(last.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น. โดย ' + last.by + ') · กำลังรับเพิ่ม ' + nf(items.filter((x) => x.medId === medId).reduce((a, x) => a + x.qty, 0))];
+    });
+    if (again.length && !(await confirmAsync('⚠ วันนี้รับยานี้เข้าไปแล้ว — ของมาเพิ่มจริงหรือบันทึกซ้ำ?\n' + again.join('\n') + '\nถ้าครั้งก่อนลงผิด กด “ยกเลิก” แล้วยกเลิกรายการเดิมที่ “รับเข้าล่าสุดของฉัน” ก่อน'))) return;
     let committed = 0;
     // Bug fix (audit finding — retry double-receive): the rows that have already landed in
     // Firestore. On a partial failure state.recvItems used to stay intact, so pressing "บันทึก"
@@ -3252,7 +3265,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (committedItems.length) { void noteReceiptsAgainstRounds(committedItems.map((it) => ({ medId: it.medId, qty: it.qty }))); setState((st) => ({ ...st, recvItems: st.recvItems.filter((it) => !committedItems.includes(it)) })); }
       toastErr(e, 'บันทึกใบรับไม่สำเร็จ' + (failedMedName ? ' (ยา: ' + failedMedName + ')' : '') + (committed > 0 ? ' — รับเข้าไปแล้ว ' + committed + ' รายการ (ตัดออกจากรายการนี้ให้แล้ว กดบันทึกซ้ำจะส่งเฉพาะรายการที่เหลือ) ตรวจสอบก่อนลองใหม่' : ' ลองใหม่อีกครั้ง'));
     }
-  }), [state.recvItems, state.recvNo, state.myUid, state.meds, userName, toastErr, logAudit, guardOnce, runTx, noteReceiptsAgainstRounds]);
+  }), [state.recvItems, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, noteReceiptsAgainstRounds]);
 
   // Approve a pending receive — creates the real lot + receive_from_central tx, exactly
   // what the immediate (pharm/admin) receive path does. Wrapped in a transaction so two
@@ -6167,6 +6180,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState((st) => ({ ...st, screen: 'count', navStack: pushNav(st.navStack, st.screen), countFocusId: medId, countFocusLoc: loc }));
   }, []);
   const clearCountFocus = useCallback(() => patch({ countFocusId: null }), [patch]);
+  /** Opens หน้านับสต็อก on one of its worklists ('first' = ควรนับก่อน, 'zero' = ยอด 0); null just clears the request once it has been honoured. */
+  const goCountList = useCallback((scope: 'first' | 'zero' | null) => {
+    if (!scope) { patch({ countStartScope: null }); return; }
+    setState((st) => ({ ...st, screen: 'count', navStack: pushNav(st.navStack, st.screen), countStartScope: scope }));
+  }, [patch]);
   const setSubstockFocusId = useCallback((id: MedId | null) => patch({ substockFocusId: id }), [patch]);
 
   // ---------- virtual substock card ----------
@@ -8368,7 +8386,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
-    goSubstockCardFor, startLateTransfer, startLateTransferBulk, openLookup, closeLookup, goMedsFor, goCountFor, clearCountFocus, setSubstockFocusId,
+    goSubstockCardFor, startLateTransfer, startLateTransferBulk, openLookup, closeLookup, goMedsFor, goCountFor, goCountList, clearCountFocus, setSubstockFocusId,
     fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
     setHosxpText, processHosxp, processHosxpFile, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
     setUsageDateFrom, setUsageDateTo, importUsageFile, setUsageConfirmFuzzy, clearUsageImport, commitUsageImport,

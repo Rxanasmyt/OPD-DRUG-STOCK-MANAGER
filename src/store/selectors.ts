@@ -354,6 +354,38 @@ export function liveReconcileRows(txs: readonly Tx[]): Tx[] {
   return txs.filter((t) => t.type === 'reconcile_hosxp' && !((t.reportedQty ?? 0) < 0) && !(reversed.has(key(t)) && (net.get(key(t)) ?? 0) <= 0));
 }
 
+export interface ShelfShortage { days: number; qty: number }
+/** Counting before this many days would flag a one-off (a late refill entry); from two days on the shelf number itself is wrong. */
+export const COUNT_FIRST_MIN_DAYS = 2;
+/** Drugs whose shelf number in the app has proved too low: HOSxP dispensed more than the app had there (reported > deducted) on one or more days since
+ * the last floor count. Live data, 14–23 Dec 2026: 97 drugs, 52 of them on three days or more — while "ยอด 0" flagged only the ones sitting at exactly 0.
+ * Two sources: the 14-day figures the nightly job stores on the med, plus the recent-activity feed for days after them, so a file attached this morning
+ * counts at once. A new floor count clears a drug immediately. */
+export function shelfShortages(meds: readonly Med[], txs: readonly Tx[]): Map<string, ShelfShortage> {
+  const fresh = new Map<string, Map<string, number>>(); // medId → day → units short
+  const byId = new Map(meds.map((m) => [m.id as string, m]));
+  const storedFor = (m: Med) => ((m.shortDays14 ?? 0) > 0 && (m.shortLastTs ?? 0) > (m.lastCountTs ?? 0) ? m : null);
+  for (const t of liveReconcileRows(txs)) {
+    const m = t.medId ? byId.get(t.medId) : undefined;
+    const short = (t.reportedQty ?? -t.qty) + t.qty;
+    if (!m || short <= 0 || t.ts <= (m.lastCountTs ?? 0)) continue;
+    const st = storedFor(m);
+    if (st && isoDate(t.ts) <= isoDate(st.shortLastTs!)) continue; // already in the stored figures
+    const days = fresh.get(m.id) ?? new Map<string, number>();
+    days.set(isoDate(t.ts), (days.get(isoDate(t.ts)) ?? 0) + short);
+    fresh.set(m.id, days);
+  }
+  const out = new Map<string, ShelfShortage>();
+  for (const m of meds) {
+    if (!m.active) continue;
+    const st = storedFor(m); const live = fresh.get(m.id);
+    const days = (st?.shortDays14 ?? 0) + (live?.size ?? 0);
+    if (days > 0) out.set(m.id, { days, qty: (st?.shortQty14 ?? 0) + [...(live?.values() ?? [])].reduce((a, b) => a + b, 0) });
+  }
+  return out;
+}
+export const countFirstIds = (short: Map<string, ShelfShortage>): string[] => [...short].filter(([, v]) => v.days >= COUNT_FIRST_MIN_DAYS).sort(([, a], [, b]) => b.days - a.days || b.qty - a.qty).map(([id]) => id);
+
 /** ISO date (YYYY-MM-DD) of the LAST REAL DISPENSING DAY the most recent 'reconcile_hosxp' tx
  * actually covers — Tx.coveredTo when set (a multi-day catch-up file, e.g. a Monday file
  * covering Fri-Sat-Sun), falling back to isoDate(last.ts) for an old tx row from before

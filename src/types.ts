@@ -77,6 +77,10 @@ export interface Med {
   // Optional — undefined until the first recompute run after this field shipped; readers treat
   // that the same as "not yet classified" (see isRegularlyDispensed()'s own fallback).
   dispenseDays30?: number;
+  /** How often HOSxP dispensed MORE than the app had on this shelf since its last floor count, over the last 14 days: distinct days, units short, and
+   *  when it last happened. Proof that the recorded shelf number was too low (a refill or a receive was not entered). Written only by the nightly
+   *  scripts/recompute-usage-stats.mjs; read through shelfShortages() (selectors.ts), which drops it once the shelf has been counted again. */
+  shortDays14?: number; shortQty14?: number; shortLastTs?: number;
   volatility: number;
   // Optional in truth even though every current write path (addMed, seed.ts) sets it — a
   // hand-edited Firestore doc or a future import path could still omit it, and CountScreen
@@ -1113,6 +1117,8 @@ export interface AppState {
   substockFocusId: MedId | null;
   /** set by goCountFor(): the count screen opens on the floor tab filtered to this one med (then clears it) */
   countFocusId: MedId | null;
+  /** which list หน้านับสต็อก opens on when reached from a summary row on หน้าหลัก; cleared on arrival */
+  countStartScope: 'first' | 'zero' | null;
   /** which tab goCountFor() opens: the shelf (floor) or the substock room */
   countFocusLoc: 'floor' | 'sub';
 

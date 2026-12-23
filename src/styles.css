@@ -1504,7 +1504,7 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 .count-screen .catpick-btn { --c: var(--loc); }
 
 /* the two-place switch: a sliding pill under two big targets, stuck to the top while the list scrolls */
-.loc-switch { position: sticky; top: 0; z-index: 7; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: -4px -4px 10px; border-radius: 20px;
+.loc-switch { position: sticky; top: 8px; /* room for the "N ค้าง" badge, which sits above the switch and was cut by the header */ z-index: 7; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: -4px -4px 10px; border-radius: 20px;
   background: var(--glass-bg, rgba(255, 255, 255, .86)); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
   border: 1px solid rgba(var(--loc-rgb), .28); box-shadow: 0 10px 26px -16px rgba(var(--loc-rgb), .6), var(--shadow-sm, 0 1px 2px rgba(0,0,0,.06)); transition: border-color .3s, box-shadow .3s; }
 .loc-switch__pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 6px); border-radius: 16px; background: var(--loc-grad);
@@ -2133,3 +2133,8 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
   .rail-title { height: 1px; margin: 5px 12px; overflow: hidden; color: transparent; background: rgba(255, 255, 255, .13); }
   .rail-item { min-height: 32px; font-size: 13px; }
 }
+
+/* นับสต็อก: "ควรนับก่อน" */
+.count-first-note { margin: 10px 0 0; padding: 11px 13px; border-radius: 14px; font-size: 12.5px; line-height: 1.6; color: var(--red); background: var(--red-bg); box-shadow: inset 3px 0 0 var(--red); animation: pageIn .28s var(--ease-out); }
+.count-first-note > b { font-size: 13px; }
+.count-short { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; padding: 3px 10px 3px 7px; border-radius: 999px; font-size: 12px; color: var(--red); background: var(--red-bg); }

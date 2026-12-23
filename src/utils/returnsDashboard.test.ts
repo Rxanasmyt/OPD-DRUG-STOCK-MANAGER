@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { DrugReturnRecord } from '../types';
 import { REVERSAL_PREFIX } from './returnReasons';
-import { monthsOf, rangeOf, previousPeriod, yearAgoPeriod, periodKey, labelOf, defaultPeriod, listPeriods, fetchSpan, summarize, pctChange, insightsOf, fiscalYearOfMonth, quarterOfMonth } from './returnsDashboard';
+import { samePointEnd, monthsOf, rangeOf, previousPeriod, yearAgoPeriod, periodKey, labelOf, defaultPeriod, listPeriods, fetchSpan, summarize, pctChange, insightsOf, fiscalYearOfMonth, quarterOfMonth } from './returnsDashboard';
 
 const rec = (o: Partial<DrugReturnRecord>): DrugReturnRecord => ({ id: 'r' + Math.random(), medId: 'm1', medName: 'PARACETAMOL', medCode: 'M1', unit: 'เม็ด', category: 'pain', hn: '1', qty: 10, unitPrice: 2, value: 20, reason: 'ปรับเปลี่ยนการรักษา', note: '', date: '2026-01-15', ts: 1, by: 'x', ...o });
 
@@ -87,3 +87,25 @@ describe('summarize', () => {
   });
 });
 function previousPeriodOf(p: { kind: 'quarter'; key: string }) { return previousPeriod(p); }
+
+describe('a period still running is compared with as many days of the earlier one', () => {
+  const dec: Parameters<typeof samePointEnd>[0] = { kind: 'month', key: '2026-12' };
+  it('stops the earlier period at the same distance from its start', () => {
+    expect(samePointEnd(dec, previousPeriod(dec), '2026-12-23')).toBe('2026-11-23');
+    const fy: typeof dec = { kind: 'fy', key: '2570' }; // 1 Oct 2026 – 30 Sep 2027
+    expect(samePointEnd(fy, previousPeriod(fy), '2026-12-23')).toBe('2025-12-23');
+  });
+  it('compares whole with whole once the period is over, and uses all of a shorter month', () => {
+    expect(samePointEnd(dec, previousPeriod(dec), '2027-01-02')).toBeNull();
+    expect(samePointEnd(dec, previousPeriod(dec), '2026-12-31')).toBeNull();
+    const mar: typeof dec = { kind: 'month', key: '2027-03' };
+    expect(samePointEnd(mar, previousPeriod(mar), '2027-03-30')).toBeNull();
+  });
+  it('summarize stops at that date, and the sentence says so', () => {
+    const rows = [rec({ date: '2026-11-05', value: 100 }), rec({ date: '2026-11-28', value: 900 }), rec({ date: '2026-12-04', value: 150 })];
+    const cur = summarize(rows, dec); const prev = summarize(rows, previousPeriod(dec), '2026-11-23');
+    expect(prev.value).toBe(100);
+    expect(summarize(rows, previousPeriod(dec)).value).toBe(1000);
+    expect(insightsOf(cur, prev, null, dec, true)[0]).toContain('เพิ่มขึ้น 50% เมื่อเทียบเดือนก่อนในจำนวนวันเท่ากัน');
+  });
+});

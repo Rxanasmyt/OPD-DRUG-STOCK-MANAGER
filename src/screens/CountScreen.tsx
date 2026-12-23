@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf, digitsOnly, parseIntSafe } from '../utils/format';
 import { SearchInput } from '../components/SearchInput';
-import { categoryOf, subQty, usesSubstock, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck } from '../store/selectors';
+import { categoryOf, subQty, usesSubstock, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck, shelfShortages, countFirstIds } from '../store/selectors';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { FilterRow } from '../components/FilterRow';
 import { flipList } from '../utils/flipList';
@@ -27,7 +27,7 @@ type Sort = 'stale' | 'name' | 'bin';
 const SORT_LABEL = { stale: 'เรียงตามที่ค้างนานสุด', bin: 'เรียงตามชั้นวาง', name: 'เรียงตามชื่อยา' } as const;
 /** Extra narrowing on top of search/category — 'typed' is for reviewing what's about to be
  * committed (the batch-save preview), 'never' for "which drugs have never been counted at all". */
-type Scope = 'all' | 'never' | 'typed' | 'zero';
+type Scope = 'all' | 'never' | 'typed' | 'zero' | 'first';
 /** Which quantity is being counted — the shelf (floor) or the back-room substock. They're
  * tracked completely differently under the hood (floor is one plain number on the med, substock
  * is the sum of real lots — see subQty() in selectors.ts), so nearly everything on this screen
@@ -36,7 +36,7 @@ type Scope = 'all' | 'never' | 'typed' | 'zero';
 type Loc = 'floor' | 'sub';
 
 export default function CountScreen() {
-  const { state, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts, goSubstockCardFor, clearCountFocus, back } = useApp();
+  const { state, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts, goSubstockCardFor, clearCountFocus, goCountList, back } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // never got the same treatment HomeScreen/TransferScreen/ReceiveScreen/ReportScreen already
   // have. A real gap: hitting a row with "มากกว่าระบบ"/"น้อยกว่าระบบ" during a cycle count is
@@ -60,7 +60,9 @@ export default function CountScreen() {
   const [sort, setSort] = useState<Sort>('stale');
   const listRef = useRef<HTMLDivElement>(null);
   const reorder = (change: () => void) => flipList(listRef.current, change);
-  const [scope, setScope] = useState<Scope>('all');
+  // Arriving from a summary row on หน้าหลัก opens straight on that worklist (floor side).
+  const [scope, setScope] = useState<Scope>(state.countStartScope ?? 'all');
+  useEffect(() => { if (state.countStartScope) goCountList(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [catTab, setCatTab] = useState<'all' | string>('all');
   // Arrived from a list row's "นับ" button (goCountFor): show just that med on the floor (or substock) tab, then focus its box.
   const focusMed = state.countFocusId ? state.meds.find((x) => x.id === state.countFocusId) : undefined;
@@ -158,6 +160,9 @@ export default function CountScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typedIds, active, countInputs, loc]);
 
+  // "ควรนับก่อน": the shelf number has already been proved too low (HOSxP dispensed more than it) — see shelfShortages().
+  const shortages = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
+  const firstRank = useMemo(() => new Map(countFirstIds(shortages).map((id, i) => [id, i])), [shortages]);
   const zeroCount = useMemo(() => active.filter((m) => needsZeroFloorCheck(m)).length, [active]);
   const staleness = (m: Med) => { const ts = lastTsOf(m); return ts ? Date.now() - ts : Number.MAX_SAFE_INTEGER; };
 
@@ -166,7 +171,7 @@ export default function CountScreen() {
     return active
       .filter((m) => !needle || m.name.toLowerCase().indexOf(needle) >= 0 || m.code.toLowerCase().indexOf(needle) >= 0)
       .filter((m) => catTab === 'all' || categoryOf(m) === catTab)
-      .filter((m) => scope === 'all' || (scope === 'never' ? !lastTsOf(m) : scope === 'zero' ? needsZeroFloorCheck(m) : typedSet.has(m.id)))
+      .filter((m) => scope === 'all' || (scope === 'never' ? !lastTsOf(m) : scope === 'zero' ? needsZeroFloorCheck(m) : scope === 'first' ? firstRank.has(m.id) : typedSet.has(m.id)))
       .sort((a, b) => {
         if (sort === 'name') return a.name.localeCompare(b.name, 'th');
         if (sort === 'bin') {
@@ -178,13 +183,14 @@ export default function CountScreen() {
           if (!ab !== !bb) return ab ? -1 : 1;
           return ab.localeCompare(bb, 'en') || a.name.localeCompare(b.name, 'th');
         }
+        if (scope === 'first') return (firstRank.get(a.id) ?? 0) - (firstRank.get(b.id) ?? 0); // worst first, whatever was counted when
         // Never-counted first (MAX_SAFE_INTEGER staleness), then oldest count first; ties
         // broken by name so the order is stable rather than dependent on array order.
         return staleness(b) - staleness(a) || a.name.localeCompare(b.name, 'th');
       })
       .slice(0, 150);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, q, catTab, scope, sort, typedSet, loc]);
+  }, [active, q, catTab, scope, sort, typedSet, loc, firstRank]);
 
   // Per-place figures for the switch at the top: how much of each place was counted in 30 days, and how many typed-but-unsaved
   // rows each place is holding — so a count left half-typed on the other tab is visible without switching to it.
@@ -224,7 +230,7 @@ export default function CountScreen() {
         {(['floor', 'sub'] as const).map((l) => {
           const st = placeStats[l];
           return (
-            <button key={l} type="button" className="loc-switch__btn" aria-pressed={loc === l} aria-label={l === 'floor' ? 'นับหน้างาน (floor)' : 'นับ substock'} onClick={() => setLoc(l)} data-testid={'loc-' + l}>
+            <button key={l} type="button" className="loc-switch__btn" aria-pressed={loc === l} aria-label={l === 'floor' ? 'นับหน้างาน (floor)' : 'นับ substock'} onClick={() => { setLoc(l); if (l === 'sub' && (scope === 'zero' || scope === 'first')) setScope('all'); /* shelf-only lists: their chips are not on this side, so the filter must not stay on unseen */ }} data-testid={'loc-' + l}>
               <span className="loc-switch__icon" aria-hidden="true"><Glyph e={l === 'floor' ? '🏥' : '📦'} size={20} /></span>
               <span className="loc-switch__text">
                 <b>{l === 'floor' ? 'หน้างาน' : 'Substock'}</b>
@@ -284,12 +290,20 @@ export default function CountScreen() {
       </FilterRow>
       <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, margin: '9px 0 8px -20px', overflowX: 'auto', paddingBottom: 2 }}>
         <button className="chip" aria-pressed={scope === 'all'} style={{ ...chip(scope === 'all'), flex: 'none' }} onClick={() => reorder(() => setScope('all'))}>ทั้งหมด</button>
+        {loc === 'floor' && firstRank.size > 0 && (
+          <button className="chip" data-testid="first-chip" aria-pressed={scope === 'first'} style={{ ...chip(scope === 'first'), flex: 'none', ...(scope !== 'first' ? { borderColor: 'var(--red)', color: 'var(--red)' } : {}) }} onClick={() => reorder(() => setScope('first'))}>{iconText('🔻 ควรนับก่อน (')}{nf(firstRank.size)})</button>
+        )}
         <button className="chip" aria-pressed={scope === 'never'} style={{ ...chip(scope === 'never'), flex: 'none' }} onClick={() => reorder(() => setScope('never'))}>ยังไม่เคยนับ ({nf(active.length - countedEver)})</button>
         {loc === 'floor' && (
           <button className="chip" data-testid="zero-chip" aria-pressed={scope === 'zero'} style={{ ...chip(scope === 'zero'), flex: 'none', ...(zeroCount > 0 && scope !== 'zero' ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)' } : {}) }} onClick={() => reorder(() => setScope('zero'))}>{iconText('⚠ ยอด 0 ควรนับจริง (')}{nf(zeroCount)})</button>
         )}
         <button className="chip" aria-pressed={scope === 'typed'} style={{ ...chip(scope === 'typed'), flex: 'none' }} onClick={() => reorder(() => setScope('typed'))}>ที่กรอกไว้ ({nf(typedIds.length)})</button>
       </div>
+      {loc === 'floor' && scope === 'first' && (
+        <div className="count-first-note" role="note" data-testid="count-first-note">
+          <b>ยอดบนชั้นในแอปต่ำกว่าของจริง</b> — HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด (ดูย้อนหลัง 14 วัน) มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · เรียงตัวที่เกิดบ่อยสุดไว้บน นับวันละ 10 ตัวแรกก็พอ นับแล้วหายจากรายการทันที
+        </div>
+      )}
       <div ref={listRef} key={'list-' + loc} className="card stagger count-list" style={{ overflow: 'hidden', marginTop: 10 }}>
         {meds.map((m) => {
           const typed = countInputs[m.id] ?? '';
@@ -460,6 +474,10 @@ export default function CountScreen() {
                   </button>
                 </div>
               </div>
+              {loc === 'floor' && firstRank.has(m.id) && !has && (() => {
+                const sh = shortages.get(m.id)!;
+                return <div className="count-short" data-testid="count-short"><Glyph e="🔻" size={15} /> จ่ายเกินยอดบนชั้น <b>{nf(sh.days)} วัน</b> รวม {nf(sh.qty)} {m.unit}</div>;
+              })()}
               {/* Full width, under the row: beside the inputs this text had ~120px on a phone and ran to ten lines — it is the warning that catches a
                   substock number typed into the shelf. Same arguments as the check at save (commitCount), `pack` included: without it one box on a small
                   shelf turned red here and was then accepted without a word. */}

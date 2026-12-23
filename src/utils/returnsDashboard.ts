@@ -95,6 +95,18 @@ export function fetchSpan(p: Period): { from: string; to: string } {
   return { from: ranges.map((r) => r.from).sort()[0] as string, to: ranges.map((r) => r.to).sort().pop() as string };
 }
 
+/** The current period is still running (`today` inside it) and `other` is an earlier one of the same kind: the last date of `other` that is as far into it
+ * as today is into the current period. Comparing 1–23 Dec with the whole of November, or three months with a whole fiscal year, always looked like a big
+ * drop. null = the current period is complete, compare whole with whole. */
+export function samePointEnd(p: Period, other: Period, today: string): string | null {
+  const cur = rangeOf(p); const o = rangeOf(other);
+  if (today < cur.from || today >= cur.to) return null;
+  const DAY_MS = 86400000;
+  const passed = Math.round((Date.parse(today) - Date.parse(cur.from)) / DAY_MS);
+  const end = new Date(Date.parse(o.from) + passed * DAY_MS).toISOString().slice(0, 10);
+  return end < o.to ? end : null; // a shorter month (28 Feb against 30 Mar): all of it
+}
+
 export interface PeriodSummary {
   count: number; qty: number; value: number; avg: number;
   drugs: number;
@@ -107,9 +119,10 @@ export interface PeriodSummary {
   byMonth: { month: string; count: number; value: number }[];
 }
 
-export function summarize(records: DrugReturnRecord[], p: Period): PeriodSummary {
+/** `until` (YYYY-MM-DD, inclusive) stops part-way through the period — see samePointEnd. */
+export function summarize(records: DrugReturnRecord[], p: Period, until?: string | null): PeriodSummary {
   const months = monthsOf(p); const set = new Set(months);
-  const inP = records.filter((r) => set.has((r.date || '').slice(0, 7)));
+  const inP = records.filter((r) => set.has((r.date || '').slice(0, 7)) && (!until || r.date <= until));
   const net = netReturnRecords(inP); const live = liveReturnRecords(inP);
   const value = net.reduce((s, r) => s + Math.round(r.value), 0);
   const qty = net.reduce((s, r) => s + r.qty, 0);
@@ -134,12 +147,12 @@ export function pctChange(cur: number, prev: number): number | null {
 }
 
 /** Plain-language observations (facts only) so the page reads on its own in a meeting. */
-export function insightsOf(cur: PeriodSummary, prev: PeriodSummary | null, yoy: PeriodSummary | null, p: Period): string[] {
+export function insightsOf(cur: PeriodSummary, prev: PeriodSummary | null, yoy: PeriodSummary | null, p: Period, samePoint = false): string[] {
   const out: string[] = [];
   if (cur.count === 0) return ['ช่วงนี้ไม่มีรายการคืนยา'];
   const nf = (n: number) => Math.round(n).toLocaleString('en-US');
   const pv = prev ? pctChange(cur.value, prev.value) : null;
-  if (pv != null && prev) out.push(`มูลค่าคืนยา${pv >= 0 ? 'เพิ่มขึ้น' : 'ลดลง'} ${Math.abs(pv)}% เมื่อเทียบ${p.kind === 'month' ? 'เดือนก่อน' : p.kind === 'quarter' ? 'ไตรมาสก่อน' : 'ปีงบประมาณก่อน'} (${nf(prev.value)} → ${nf(cur.value)} บาท)`);
+  if (pv != null && prev) out.push(`มูลค่าคืนยา${pv >= 0 ? 'เพิ่มขึ้น' : 'ลดลง'} ${Math.abs(pv)}% เมื่อเทียบ${p.kind === 'month' ? 'เดือนก่อน' : p.kind === 'quarter' ? 'ไตรมาสก่อน' : 'ปีงบประมาณก่อน'}${samePoint ? 'ในจำนวนวันเท่ากัน' : ''} (${nf(prev.value)} → ${nf(cur.value)} บาท)`);
   const yv = yoy ? pctChange(cur.value, yoy.value) : null;
   if (yv != null && yoy) out.push(`เทียบช่วงเดียวกันของปีก่อน ${yv >= 0 ? 'เพิ่มขึ้น' : 'ลดลง'} ${Math.abs(yv)}% (${nf(yoy.value)} → ${nf(cur.value)} บาท)`);
   const topCat = cur.byCategory[0]; const totalPos = Math.max(1, cur.byCategory.reduce((s, g) => s + Math.max(0, g.value), 0));

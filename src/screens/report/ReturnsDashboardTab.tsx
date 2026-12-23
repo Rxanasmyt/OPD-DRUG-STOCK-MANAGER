@@ -13,7 +13,7 @@ import { chip, ExecStat } from './shared';
 import { takeDashDeepLink } from '../../utils/deepLink';
 import { Donut, TrendArea, WeekdayBars } from './dashCharts';
 import {
-  byWeekday, dailySeries, defaultPeriod, fetchSpan, insightsOf, WEEKDAYS_TH, returnPatterns, labelOf, listPeriods, monthShortTh, monthsOf, pctChange, periodKey, previousPeriod, rangeOf, shortLabelOf, summarize, yearAgoPeriod,
+  byWeekday, dailySeries, defaultPeriod, fetchSpan, insightsOf, WEEKDAYS_TH, returnPatterns, labelOf, listPeriods, monthShortTh, monthsOf, pctChange, periodKey, previousPeriod, rangeOf, samePointEnd, shortLabelOf, summarize, yearAgoPeriod,
   type Period, type PeriodKind, type PeriodSummary,
 } from '../../utils/returnsDashboard';
 
@@ -25,6 +25,8 @@ const dispensedCache = new Map<string, DispensedMonth[]>();
 export const clearDashboardCache = () => { cache.clear(); dispensedCache.clear(); };
 
 export const dashboardLink = (p: Period): string => `${window.location.origin}${import.meta.env.BASE_URL}?r=dash&k=${p.kind}&p=${p.key}`;
+
+const dayMonth = (iso: string) => new Date(iso + 'T00:00:00+07:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
 
 function Delta({ cur, prev, label }: { cur: number; prev: number | null; label: string }) {
   if (prev == null) return <span className="muted" style={{ fontSize: 11.5 }}>{label}: ไม่มีข้อมูลเทียบ</span>;
@@ -121,11 +123,16 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
   const prevP = useMemo(() => previousPeriod(period), [period]);
   const yoyP = useMemo(() => yearAgoPeriod(period), [period]);
   const cur = useMemo<PeriodSummary | null>(() => (records ? summarize(records, period) : null), [records, period]);
-  const prev = useMemo(() => (records ? summarize(records, prevP) : null), [records, prevP]);
-  const yoy = useMemo(() => (records && yoyP ? summarize(records, yoyP) : null), [records, yoyP]);
+  // A period still running is compared with the same number of days of the earlier ones, never with all of them (see samePointEnd).
+  const today = isoDate(nowMs);
+  const prevEnd = samePointEnd(period, prevP, today);
+  const yoyEnd = yoyP ? samePointEnd(period, yoyP, today) : null;
+  const prev = useMemo(() => (records ? summarize(records, prevP, prevEnd) : null), [records, prevP, prevEnd]);
+  const yoy = useMemo(() => (records && yoyP ? summarize(records, yoyP, yoyEnd) : null), [records, yoyP, yoyEnd]);
+  const prevWhole = useMemo(() => (records && prevEnd ? summarize(records, prevP).value : null), [records, prevP, prevEnd]);
   const rates = useMemo(() => (records && dispensed ? computeReturnRates(records, dispensed, monthsOf(period)) : null), [records, dispensed, period]);
   const prevRates = useMemo(() => (records && dispensed ? computeReturnRates(records, dispensed, monthsOf(prevP)) : null), [records, dispensed, prevP]);
-  const insights = useMemo(() => (cur ? insightsOf(cur, prev, yoy, period) : []), [cur, prev, yoy, period]);
+  const insights = useMemo(() => (cur ? insightsOf(cur, prev, yoy, period, !!prevEnd) : []), [cur, prev, yoy, period, prevEnd]);
   const patterns = useMemo(() => (records ? returnPatterns(records, period) : null), [records, period]);
   const [losses, setLosses] = useState<{ damaged: number; expired: number } | null>(null);
   useEffect(() => {
@@ -137,7 +144,6 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
   }, [fetchLosses, period]);
 
   const range = rangeOf(period);
-  const today = isoDate(nowMs);
   const partial = range.to > today;
   const options = useMemo(() => listPeriods(period.kind, nowYm), [period.kind, nowYm]);
   const copyLink = async () => { try { await navigator.clipboard.writeText(dashboardLink(period)); toast('คัดลอกลิงก์แล้ว — ผู้เปิดต้องล็อกอินแอปก่อน'); } catch { toast('คัดลอกไม่ได้ — คัดลอกลิงก์จากแถบที่อยู่ของเบราว์เซอร์'); } };
@@ -176,7 +182,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
           <div className="dash-hero-kpi" data-testid="dash-hero-kpi">
             <div className="dash-hero-val"><small>มูลค่ายาคืนที่นำกลับมาใช้</small><b key={period.key + ':' + cur.value} className="num-rise">{nf(cur.value)}</b><span>บาท · {nf(cur.count)} ครั้ง</span></div>
             <div className="dash-hero-chips">
-              <DeltaChip cur={cur.value} prev={prev ? prev.value : null} label={partial ? "ช่วงก่อนทั้งช่วง" : "ช่วงก่อน"} />
+              <DeltaChip cur={cur.value} prev={prev ? prev.value : null} label={prevEnd ? "ช่วงก่อน จำนวนวันเท่ากัน" : "ช่วงก่อน"} />
               {yoyP && <DeltaChip cur={cur.value} prev={yoy ? yoy.value : null} label="ปีก่อน" />}
             </div>
           </div>
@@ -242,14 +248,15 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
               <thead><tr className="muted" style={{ textAlign: 'right', fontSize: 11 }}><th style={{ textAlign: 'left', fontWeight: 600 }}>ช่วง</th><th style={{ fontWeight: 600 }}>ครั้ง</th><th style={{ fontWeight: 600 }}>มูลค่า (บาท)</th></tr></thead>
               <tbody>
                 <tr style={{ fontWeight: 800 }}><td>{shortLabelOf(period)}</td><td style={{ textAlign: 'right' }}>{nf(cur.count)}</td><td style={{ textAlign: 'right' }}>{nf(cur.value)}</td></tr>
-                <tr><td>{shortLabelOf(prevP)} (ก่อนหน้า)</td><td style={{ textAlign: 'right' }}>{prev ? nf(prev.count) : '–'}</td><td style={{ textAlign: 'right' }}>{prev ? nf(prev.value) : '–'}</td></tr>
-                {yoyP && <tr><td>{shortLabelOf(yoyP)} (ปีก่อน)</td><td style={{ textAlign: 'right' }}>{yoy ? nf(yoy.count) : '–'}</td><td style={{ textAlign: 'right' }}>{yoy ? nf(yoy.value) : '–'}</td></tr>}
+                <tr><td>{shortLabelOf(prevP)} ({prevEnd ? 'ถึง ' + dayMonth(prevEnd) : 'ก่อนหน้า'})</td><td style={{ textAlign: 'right' }}>{prev ? nf(prev.count) : '–'}</td><td style={{ textAlign: 'right' }}>{prev ? nf(prev.value) : '–'}</td></tr>
+                {yoyP && <tr><td>{shortLabelOf(yoyP)} ({yoyEnd ? 'ถึง ' + dayMonth(yoyEnd) : 'ปีก่อน'})</td><td style={{ textAlign: 'right' }}>{yoy ? nf(yoy.count) : '–'}</td><td style={{ textAlign: 'right' }}>{yoy ? nf(yoy.value) : '–'}</td></tr>}
               </tbody>
             </table>
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 8 }}>
               <Delta cur={cur.value} prev={prev && prev.value > 0 ? prev.value : null} label="มูลค่า เทียบช่วงก่อนหน้า" />
               {yoyP && <Delta cur={cur.value} prev={yoy && yoy.value > 0 ? yoy.value : null} label="เทียบปีก่อน" />}
             </div>
+            {prevEnd && <div className="muted" data-testid="dash-same-point" style={{ fontSize: 11.5, marginTop: 6 }}>ช่วงนี้ยังไม่จบ จึงเทียบกับช่วงก่อนในจำนวนวันเท่ากัน{prevWhole != null ? ' (ทั้งช่วงก่อนหน้า ' + nf(prevWhole) + ' บาท)' : ''}</div>}
           </div>
 
           {cur.count > 0 && (
