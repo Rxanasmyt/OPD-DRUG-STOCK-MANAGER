@@ -197,16 +197,10 @@ const EVENT_TYPE_LABEL: Record<string, string> = {
   reconcile_range_fixed: 'แก้ช่วงวันที่ของรอบตัดยอด HOSxP (สคริปต์ดูแลระบบ)',
 };
 
-// Bug fix (audit finding): a placeholder เลขที่ใบเบิก, not a real auto-incrementing document
-// number — this field is free-text (setRecvNo), meant for staff to retype with the actual
-// requisition number off the paper slip. Pulled out so commitReceive's two success paths (below)
-// can regenerate a fresh one too, not just freshState() on first load — without this, starting a
-// SECOND, unrelated delivery right after committing one silently kept the just-committed recvNo
-// unless someone remembered to retype it, risking two different deliveries recorded under the
-// same ใบเบิก number.
-function genDefaultRecvNo(): string {
-  return 'REQ-6908-' + (140 + (Date.now() % 9));
-}
+// Bug fix: เลขที่ใบเบิก used to be pre-filled with an invented number ('REQ-6908-14x'). It looked real, so nobody retyped it and every
+// receive on record carried a made-up requisition number that matches no paper slip. The field now starts empty (and is emptied after each
+// receive); a receive saved without one says so instead of naming a document that does not exist.
+const recvNoLabel = (no: string) => 'ใบเบิก ' + (no.trim() || 'ไม่ระบุเลขที่');
 
 // Bug fix (type-safety audit): every onSnapshot listener below used to cast a raw Firestore
 // doc straight to its TS type (`{ id: d.id, ...d.data() } as Med[]` etc.) with zero runtime
@@ -369,7 +363,7 @@ function freshState(): AppState {
     cart: {}, search: '', filter: 'low', wardFilter: 'all',
 
 
-    recvNo: genDefaultRecvNo(), recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
+    recvNo: '', recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
     pendingReceives: [],
 
     adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
@@ -2982,6 +2976,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ))) return;
     const recvFindings = assessReceive({ name: m.name, unit: m.unit, qty: q, sub: subQty(state, m.id), parSub: m.parSub, packSize: m.packSize });
     if (recvFindings.length && !(await confirmAsync(describeFindings('รับเข้า — ' + m.name, recvFindings)))) return;
+    // Bug fix: the same drug and lot could be added twice (double tap, or typed again) with no question, and both lines were booked —
+    // stock counted double. Two different lots of one drug are a normal delivery and are not asked about.
+    const dupLine = state.recvItems.find((it) => it.medId === m.id && (it.lotNo ?? '') === (lotNo ?? '') && (it.exp ?? null) === (expMs ?? null));
+    if (dupLine && !(await confirmAsync(
+      m.name + (lotNo ? ' lot ' + lotNo : '') + ' อยู่ในใบรับนี้แล้ว ' + nf(dupLine.qty) + ' ' + m.unit
+      + ' — เพิ่มอีก ' + nf(q) + ' ' + m.unit + ' (รวม ' + nf(dupLine.qty + q) + ') ใช่ไหม?\n(ถ้ากดซ้ำ ให้กดยกเลิก)'
+    ))) return;
     const item: RecvItem = { medId: m.id, name: m.name, unit: m.unit, lotNo, exp: expMs, qty: q };
     patch((st) => ({
       recvItems: [...st.recvItems, item], recvLot: '', recvExp: '', recvQty: '', recvSearch: '',
@@ -3108,12 +3109,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         });
         await withTimeout(batch.commit());
-        await logAudit({ type: 'receive_pending', note: 'ใบเบิก ' + state.recvNo + ' · ' + items.length + ' รายการ — รออนุมัติ' });
+        await logAudit({ type: 'receive_pending', note: recvNoLabel(state.recvNo) + ' · ' + items.length + ' รายการ — รออนุมัติ' });
         hapticSuccess();
         setState((st) => ({
           ...st, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'recvPending',
           doneRows: items.map((it) => ({ name: it.name, sub: 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) })),
-          recvItems: [], recvNo: genDefaultRecvNo(),
+          recvItems: [], recvNo: '',
         }));
         return;
       }
@@ -3176,7 +3177,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const noSubBoxLabel = m?.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
           b.set(newTxRef(), {
             type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: 'floor',
-            note: 'ใบเบิก ' + state.recvNo + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (noSubBoxLabel ? ' · ' + noSubBoxLabel : '') + ' — ไม่มี substock ขึ้นหน้างานทันที', by: userName(), ts: Date.now(),
+            note: recvNoLabel(state.recvNo) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (noSubBoxLabel ? ' · ' + noSubBoxLabel : '') + ' — ไม่มี substock ขึ้นหน้างานทันที', by: userName(), ts: Date.now(),
           });
         }
         await withTimeout(b.commit());
@@ -3222,7 +3223,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 const boxLabel = m?.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
                 trx.set(newTxRef(), {
                   type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: 'substock',
-                  note: 'ใบเบิก ' + state.recvNo + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (boxLabel ? ' · ' + boxLabel : ''), by: userName(), ts: Date.now(),
+                  note: recvNoLabel(state.recvNo) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (boxLabel ? ' · ' + boxLabel : ''), by: userName(), ts: Date.now(),
                 });
               }
             });
@@ -3241,7 +3242,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setState((st) => ({
         ...st, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'receive',
         doneRows: items.map((it) => ({ name: it.name, sub: 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) })),
-        recvItems: [], recvNo: genDefaultRecvNo(),
+        recvItems: [], recvNo: '',
       }));
     } catch (e) {
       // A failure partway through now leaves the groups already committed above in place —
@@ -3284,7 +3285,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           trx.update(medRef(pr.medId), { floor: increment(pr.qty) });
           trx.set(newTxRef(), {
             type: 'receive_from_central' as TxType, name: pr.name, medId: pr.medId, qty: pr.qty, unit: pr.unit, from: 'คลังยาใหญ่', to: 'floor',
-            note: 'ใบเบิก ' + pr.recvNo + ' · lot ' + lotLabel(pr.lotNo) + ' exp ' + expLabel(pr.exp) + (boxLabel ? ' · ' + boxLabel : '') + ' — ไม่มี substock ขึ้นหน้างานทันที — อนุมัติคำขอของ ' + pr.requestedBy, by: userName(), ts: Date.now(),
+            note: recvNoLabel(pr.recvNo) + ' · lot ' + lotLabel(pr.lotNo) + ' exp ' + expLabel(pr.exp) + (boxLabel ? ' · ' + boxLabel : '') + ' — ไม่มี substock ขึ้นหน้างานทันที — อนุมัติคำขอของ ' + pr.requestedBy, by: userName(), ts: Date.now(),
           });
         } else {
           // Bug fix (lot duplication): same fix as commitReceive's own — merge into an existing
@@ -3315,7 +3316,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
           trx.set(newTxRef(), {
             type: 'receive_from_central' as TxType, name: pr.name, medId: pr.medId, qty: pr.qty, unit: pr.unit, from: 'คลังยาใหญ่', to: 'substock',
-            note: 'ใบเบิก ' + pr.recvNo + ' · lot ' + lotLabel(pr.lotNo) + ' exp ' + expLabel(pr.exp) + (boxLabel ? ' · ' + boxLabel : '') + ' — อนุมัติคำขอของ ' + pr.requestedBy, by: userName(), ts: Date.now(),
+            note: recvNoLabel(pr.recvNo) + ' · lot ' + lotLabel(pr.lotNo) + ' exp ' + expLabel(pr.exp) + (boxLabel ? ' · ' + boxLabel : '') + ' — อนุมัติคำขอของ ' + pr.requestedBy, by: userName(), ts: Date.now(),
           });
         }
         trx.update(ref, { status: 'approved', resolvedBy: userName(), resolvedTs: Date.now() });
@@ -3344,7 +3345,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!cur || cur.status !== 'pending') throw new Error('already-resolved');
         trx.update(ref, { status: 'rejected', resolvedBy: userName(), resolvedTs: Date.now(), rejectReason: reason || '—' });
       });
-      await logAudit({ type: 'receive_rejected', note: 'ปฏิเสธใบเบิก ' + pr.recvNo + ' · ' + pr.name + ' ' + nf(pr.qty) + ' ' + pr.unit + ' (คำขอของ ' + pr.requestedBy + ') — เหตุผล: ' + (reason || '—') });
+      await logAudit({ type: 'receive_rejected', note: 'ปฏิเสธ' + recvNoLabel(pr.recvNo) + ' · ' + pr.name + ' ' + nf(pr.qty) + ' ' + pr.unit + ' (คำขอของ ' + pr.requestedBy + ') — เหตุผล: ' + (reason || '—') });
       toast('ปฏิเสธรายการแล้ว');
     } catch (e) {
       if ((e as Error)?.message === 'already-resolved') { toast('รายการนี้ถูกอนุมัติหรือปฏิเสธไปแล้ว'); return; }
@@ -3689,8 +3690,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   /** Same patient already had this drug returned today (and not cancelled) — usually a double tap or a repeated entry. */
   const returnedTodayFor = useCallback((hn: string, medId: string) => {
     const cancelled = reversedIds(state.todayReturns);
-    return state.todayReturns.find((r) => r.hn === hn && r.medId === medId && !!r.id && !cancelled.has(r.id) && !r.reason.startsWith(REVERSAL_PREFIX));
+    return state.todayReturns.find((r) => r.date === isoDate(Date.now()) && r.hn === hn && r.medId === medId && !!r.id && !cancelled.has(r.id) && !r.reason.startsWith(REVERSAL_PREFIX));
   }, [state.todayReturns]);
+
+  // "HN|drug" repeats the person already said yes to while filling the cart, so saving does not ask the same question again.
+  const returnDupOkRef = useRef(new Set<string>());
 
   const reverseReturn = useCallback(guardOnce('returnReverse', async (rec: import('../types').DrugReturnRecord) => {
     if (!rec.id || rec.reason.startsWith(REVERSAL_PREFIX)) return;
@@ -3761,6 +3765,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dupInCart ? m.name + ' อยู่ในตะกร้าคืนยาของ HN นี้แล้ว — เพิ่มซ้ำอีกรายการใช่ไหม?'
         : 'HN ' + state.adjHn.trim() + ' เพิ่งคืน ' + m.name + ' ไปแล้ววันนี้ (' + nf(dupToday!.qty) + ' ' + m.unit + ') — คืนซ้ำอีกครั้งใช่ไหม?\n(ถ้าเป็นการกดซ้ำ ให้ยกเลิกรายการที่ซ้ำจากรายการคืนวันนี้)'
     ))) return;
+    if (dupToday && !dupInCart) returnDupOkRef.current.add(state.adjHn.trim() + '|' + m.id);
     const item: ReturnCartItem = { medId: m.id, medName: m.name, medCode: m.code, unit: m.unit, qty: q, reason: state.adjReason, note: state.adjNote || '—', category: categoryOf(m), unitPrice: m.price };
     // Editing a line: replace it where it was (keeps the cart order the person is used to) instead of appending a duplicate.
     patch((st) => ({
@@ -3928,8 +3933,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (state.returnCartRestored && !(await confirmAsync(
       'ตะกร้าคืนยานี้กู้คืนมาหลังแอปปิด/รีโหลด (' + items.length + ' รายการ: ' + items.slice(0, 3).map((i) => i.medName).join(', ') + (items.length > 3 ? ' …' : '') + ')\nเป็นยาที่ผู้ป่วย HN ' + hn + ' คืนใช่ไหม?'
     ))) return;
+    // Bug fix: the "already returned today" question was asked only while adding a drug, against the HN typed at THAT moment. Filling the
+    // cart first and typing (or correcting) the HN afterwards skipped it, and the same return could be booked twice.
+    const repeats = items.filter((it) => returnedTodayFor(hn, it.medId) && !returnDupOkRef.current.has(hn + '|' + it.medId));
+    if (repeats.length && !(await confirmAsync(
+      'HN ' + hn + ' เพิ่งคืนยาเหล่านี้ไปแล้ววันนี้:\n' + repeats.map((it) => '• ' + it.medName + ' (คืนไปแล้ว ' + nf(returnedTodayFor(hn, it.medId)!.qty) + ' ' + it.unit + ')').join('\n')
+      + '\nบันทึกคืนซ้ำอีกครั้งใช่ไหม?'
+    ))) return;
     try {
       await writeReturnBatch(items, hn);
+      returnDupOkRef.current.clear();
       void refreshTodayReturns();
       patch({ returnCart: [], returnCartEdit: null, returnCartRestored: false, adjHn: '', lastReturnSaved: { ts: Date.now(), hn, items: items.length, value: items.reduce((v, it) => v + it.qty * it.unitPrice, 0), names: items.map((it) => it.medName) } });
       hapticSuccess();
@@ -3942,7 +3955,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // already got this session.
       toastErr(e, 'บันทึกไม่สำเร็จ (รายการ: ' + items.map((i) => i.medName).join(', ') + ') ลองใหม่อีกครั้ง');
     }
-  }), [state.returnCart, state.returnCartEdit, state.returnCartRestored, state.adjHn, state.meds, writeReturnBatch, toast, toastErr, patch, guardOnce, confirmAsync, refreshTodayReturns]);
+  }), [state.returnCart, state.returnCartEdit, state.returnCartRestored, state.adjHn, state.meds, writeReturnBatch, toast, toastErr, patch, guardOnce, confirmAsync, refreshTodayReturns, returnedTodayFor]);
 
   const scrapLot = useCallback(guardOnce('scrapLot', async (lotId: LotId) => {
     const l = state.lots.find((x) => x.id === lotId);
