@@ -460,7 +460,7 @@ function StatTile({ icon, label, value, tone, note, onClick }: { icon?: string |
         {onClick && <span style={{ color: 'rgba(255,255,255,.85)', fontSize: 13 }}>→</span>}
       </div>
       <div style={{ fontSize: 25, fontWeight: 800, lineHeight: 1, color: '#fff', letterSpacing: '-.01em' }}>{value.toLocaleString('en-US')}</div>
-      <div style={{ fontSize: 11, marginTop: 6, lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'rgba(255,255,255,.88)' }}>{label}</div>
+      <div className="clip1" style={{ fontSize: 11, marginTop: 'calc(6px - .34em)', lineHeight: 1.4, color: 'rgba(255,255,255,.88)' }}>{label}</div>
       <div style={{ fontSize: 11, marginTop: 1, lineHeight: 1.4, color: 'rgba(255,255,255,.72)' }}>{note}</div>
     </Tag>
   );
@@ -559,7 +559,7 @@ function HealthLegendRow({ color, label, count, onClick }: { color: string; labe
       }}
     >
       <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: color, flex: 'none' }} />
-      <span style={{ fontSize: 12.5, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+      <span className="clip1" style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>{label}</span>
       <span style={{ fontSize: 13, fontWeight: 800, color, flex: 'none' }}>{nf(count)}</span>
       {onClick && <span aria-hidden="true" style={{ color: 'var(--muted)', fontSize: 11, flex: 'none' }}>→</span>}
     </Tag>

@@ -371,7 +371,7 @@ export default function AdminScreen() {
                       </div>
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
+                          <span className="clip1">{u.name}</span>
                           {isMe && <Badge flexNone size={11} color="var(--green)" bg="var(--green-tint)">คุณ</Badge>}
                         </div>
                         <div className="muted" style={{ fontSize: 11.5, marginTop: 1 }}>@{u.username} · {u.dept}</div>
@@ -428,7 +428,7 @@ export default function AdminScreen() {
                         <div key={u.id} style={{ padding: '12px 13px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 10 }}>
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
+                              <span className="clip1">{u.name}</span>
                               <Badge flexNone size={11} color={rejected ? 'var(--amber-ink)' : 'var(--red)'} bg={rejected ? 'var(--amber-bg)' : 'var(--red-bg)'}>{rejected ? 'ปฏิเสธ' : 'ปิดใช้งาน'}</Badge>
                             </div>
                             <div className="muted" style={{ fontSize: 11.5, marginTop: 1 }}>@{u.username} · {u.dept} · {roleLabelOf(u.role)}{when ? ' · ' + thDate(when) : ''}</div>

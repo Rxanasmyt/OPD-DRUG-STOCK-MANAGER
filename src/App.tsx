@@ -248,9 +248,9 @@ export default function App() {
             <span className="brand-mark-tag">DRUG · SUBSTOCK</span>
           </div>
         </div>
-        <div key={state.screen + '|' + title} style={{ gridArea: 'title', position: 'relative', minWidth: 0, animation: 'fade .22s var(--ease-out)' }}>
+        <div key={state.screen + '|' + title} style={{ gridArea: 'title', position: 'relative', minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', animation: 'fade .22s var(--ease-out)' }}>
           <div className="app-header-title" style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.2 }}>{title}</div>
-          <div style={{ fontSize: 12.5, opacity: 0.82, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{headerSub}</div>
+          <div className="clip1" style={{ fontSize: 12.5, opacity: 0.82 }}>{headerSub}</div>
         </div>
         {/* Real request: "ค้นหายาแบบสแกนบาร์โค้ด/QR ได้ทุกหน้าจอ" — scan-to-find-a-drug used to
             live only as one icon button on จัดการรายการยา (MedsScreen), even though the

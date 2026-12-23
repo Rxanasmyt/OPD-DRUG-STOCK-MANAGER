@@ -1514,7 +1514,7 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 .loc-switch__btn[aria-pressed='true'] { color: #fff; }
 .loc-switch__icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; font-size: 19px; background: var(--bg-subtle); transition: background .25s, transform .35s var(--ease-spring); }
 .loc-switch__btn[aria-pressed='true'] .loc-switch__icon { background: rgba(255, 255, 255, .2); transform: scale(1.08) rotate(-4deg); }
-.loc-switch__text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.loc-switch__text { display: flex; flex-direction: column; gap: 3px; min-width: 0; line-height: 1.2; }
 .loc-switch__text b { font-size: 14.5px; font-weight: 800; letter-spacing: .005em; }
 .loc-switch__text small { font-size: 11px; font-weight: 500; opacity: .78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .loc-switch__badge { position: absolute; top: -6px; right: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; color: #fff; background: var(--red-bright, #e2554a); box-shadow: 0 4px 10px -4px rgba(var(--red-rgb), .8); animation: pop .3s var(--ease-spring) both; }
@@ -1997,7 +1997,10 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .par-rules[open] > :not(summary) { padding: 0 12px 6px; animation: locIn .28s var(--ease-out) both; }
 
 /* camera unavailable: said in the middle of the viewfinder (it was dark text on black, half under the title) */
-.qr-error { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 16vw; text-align: center; color: #fff; font-size: 14px; font-weight: 600; line-height: 1.6; text-wrap: balance; }
+/* Bug fix (regression from round 6): this message box covers the whole scanner. With z-index: 1 it sat ON TOP of the ✕ and "กรอกรหัสด้วยมือ" buttons (and the
+   manual-entry sheet), so on a device whose camera is missing or not allowed the screen looked normal but nothing could be tapped. It must stay under them. */
+.qr-error { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 16vw; text-align: center; color: #fff; font-size: 14px; font-weight: 600; line-height: 1.6; text-wrap: balance; }
+.qr-modal:has(.qr-error) .qr-live { display: none; }
 .qr-error-ico { width: 60px; height: 60px; border-radius: 20px; display: grid; place-items: center; background: rgba(255, 255, 255, .14); }
 
 .sheet-grab { touch-action: none; }
@@ -2013,3 +2016,13 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
   .sheet { max-height: 94dvh; }
 }
 @media (max-width: 389.98px) { .nav-tab-label { letter-spacing: -.03em; } }
+
+/* Thai needs more height than its line box: tone marks above upper vowels (ชั้น, เพิ่ม) and vowels below (ผู้, ระบุ) stick out of it. A box that cuts text sideways
+   (overflow: hidden) cuts those marks as well, so "เพิ่มเติม" read "เพิมเติม" and "ชั้นจ่ายยา" read "ชันจ่ายยา". Every such box gets room above and below, taken back by the
+   negative margin so nothing moves. Use .clip1 for a one-line text that may be cut with "…"; never write overflow: hidden + ellipsis by hand. */
+.clip1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip1, .clip-pad, .app-header-title, .loc-switch__text small, .rt-pick-name, .rt-saved-txt small, .rail-me b { padding-block: .34em; margin-block: -.34em; }
+.hold-chip { padding-block: .34em; line-height: 1.35; }
+
+/* "new version" notice beside the side menu: across the whole width it lay over the menu items */
+.app-shell--rail .update-banner { left: auto !important; right: 20px !important; bottom: 86px !important; width: min(520px, calc(100% - 288px)); }

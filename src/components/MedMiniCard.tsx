@@ -104,7 +104,7 @@ export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true, showLab
             >
               <span style={{ flex: 'none', fontSize: 12 }}>{meta ? meta.icon : '•'}</span>
               <span className="muted" style={{ flex: 'none', width: showLabels ? 'auto' : 52, whiteSpace: showLabels ? 'nowrap' : undefined }}>{thDate(r.ts)}</span>
-              {showLabels && <span className="muted" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta ? meta.label : r.type}</span>}
+              {showLabels && <span className="muted clip1" style={{ flex: 1, minWidth: 0 }}>{meta ? meta.label : r.type}</span>}
               <span style={{ flex: showLabels ? 'none' : 1, whiteSpace: showLabels ? 'nowrap' : undefined, fontWeight: 700, color: r.qty > 0 ? 'var(--green)' : 'var(--red)' }}>{r.qty > 0 ? '+' : ''}{nf(r.qty)} {unit}</span>
               <span className="muted" style={{ flex: 'none' }}>เหลือ {nf(r.balance)}</span>
             </div>

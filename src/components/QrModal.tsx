@@ -79,6 +79,7 @@ export default function QrModal() {
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      className="qr-modal"
       style={{ position: 'absolute', inset: 0, background: '#000', zIndex: 20, animation: 'fade .18s var(--ease-out)', boxShadow: `inset 0 0 0 4px rgba(${theme.accentRgb},.9)` }}
       onClick={(e) => { if (e.target === e.currentTarget) closeQr(); }}
     >
@@ -116,7 +117,7 @@ export default function QrModal() {
       {/* Large centered viewfinder — the actual fix: this used to be 120x120 inside a 172px
           box; now it scales to most of the screen width, so a label filling the frame reads
           as genuinely large instead of a postage stamp in the middle of a tiny preview. */}
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+      <div className="qr-live" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
         <div style={{ position: 'relative', width: 'min(78vw, 78vh, 380px)', aspectRatio: '1 / 1' }}>
           <div style={corner(true, true)} /><div style={corner(true, false)} />
           <div style={corner(false, true)} /><div style={corner(false, false)} />
@@ -126,7 +127,7 @@ export default function QrModal() {
 
       {/* Bottom bar — scan hint + manual-entry fallback, same gradient treatment as the top. */}
       <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '46px 16px calc(env(safe-area-inset-bottom, 0px) + 18px)', background: 'linear-gradient(to top, rgba(0,0,0,.8), rgba(0,0,0,0))' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 14, fontSize: 12, color: 'rgba(255,255,255,.85)', textShadow: '0 1px 4px rgba(0,0,0,.6)' }}>
+        <div className="qr-live" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 14, fontSize: 12, color: 'rgba(255,255,255,.85)', textShadow: '0 1px 4px rgba(0,0,0,.6)' }}>
           <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: theme.accent, animation: 'pulse 1.6s infinite' }} />
           เข้าใกล้จนเห็น QR ดวงเดียวเต็มกรอบ — ถ้าเห็นหลายดวงพร้อมกัน แต่ละดวงจะเล็กเกินกล้องจะอ่าน
         </div>
