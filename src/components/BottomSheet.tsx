@@ -104,31 +104,24 @@ export function BottomSheet({ open, onClose, title, header, children }: {
   if (!shown) return null;
   const sheet = (
     <div
+      className="sheet-wrap"
       style={{
-        position: 'absolute', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 30,
-        display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
         animation: shown.exiting ? 'backdropOut .2s var(--ease) both' : 'backdropIn .18s var(--ease-out)',
       }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
         ref={cardRef}
-        className="card"
+        className="card sheet"
+        data-exiting={shown.exiting ? '1' : undefined}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        style={{
-          width: '100%', maxWidth: 560, maxHeight: '88dvh', overflowY: 'auto',
-          borderBottomLeftRadius: 0, borderBottomRightRadius: 0,
-          borderTopLeftRadius: 18, borderTopRightRadius: 18,
-          paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))',
-          animation: shown.exiting ? 'sheetOut .22s var(--ease) both' : 'sheetIn .26s var(--ease-spring) both',
-        }}
       >
         {/* Grab-handle affordance — purely visual (no drag gesture wired up), but signals
             "this is a sheet, there's a ✕ or backdrop tap to dismiss it" at a glance. */}
-        <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 4px' }}>
+        <div className="sheet-grip" style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 4px' }}>
           <div style={{ width: 36, height: 4, borderRadius: 3, background: 'var(--border-strong)' }} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '2px 16px 10px' }}>

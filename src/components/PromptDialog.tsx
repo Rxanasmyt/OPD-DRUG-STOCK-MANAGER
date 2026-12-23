@@ -82,13 +82,13 @@ export default function PromptDialog() {
     >
       <div
         ref={cardRef}
-        className="card"
+        className="card dlg"
         role="dialog"
         aria-modal="true"
         aria-describedby="prompt-dialog-message"
-        style={{ width: '100%', maxWidth: 380, padding: 18, animation: shown.exiting ? 'popOut .18s var(--ease) both' : 'pop .2s var(--ease-out) both' }}
+        style={{ animation: shown.exiting ? 'popOut .18s var(--ease) both' : 'pop .2s var(--ease-out) both' }}
       >
-        <div id="prompt-dialog-message" style={{ fontSize: 13.5, lineHeight: 1.6, whiteSpace: 'pre-line', marginBottom: 10 }}>
+        <div id="prompt-dialog-message" style={{ fontSize: 14.5, fontWeight: 600, lineHeight: 1.6, whiteSpace: 'pre-line', marginBottom: 12 }}>
           {shown.message}
         </div>
         <input
@@ -105,14 +105,14 @@ export default function PromptDialog() {
           <button
             onClick={() => respondPrompt(null)}
             className="btn-outline"
-            style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 600, minHeight: 46 }}
+            style={{ flex: 1, padding: 12, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}
           >
             ยกเลิก
           </button>
           <button
             onClick={() => respondPrompt(value)}
             className="btn-primary"
-            style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 600, minHeight: 46 }}
+            style={{ flex: 1, padding: 12, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}
           >
             ยืนยัน
           </button>

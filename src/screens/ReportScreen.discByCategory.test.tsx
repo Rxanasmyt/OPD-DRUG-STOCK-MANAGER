@@ -42,7 +42,7 @@ describe('ReportScreen — discrepancy-by-category pattern insight regression', 
 
     await user.click(screen.getByRole('button', { name: '🧠 วิเคราะห์อัตโนมัติ' }));
 
-    await screen.findByText('📦 หมวดยาที่มีรายการผิดปกติบ่อย');
+    await screen.findByText('หมวดยาที่มีรายการผิดปกติบ่อย');
     const painLabel = screen.getByText('ยาแก้ปวด/ลดไข้/ต้านอักเสบ (NSAID)');
     const painRow = painLabel.closest('div')!.parentElement as HTMLElement;
     expect(painRow.textContent).toContain('3 ครั้ง (75%)');
@@ -68,6 +68,6 @@ describe('ReportScreen — discrepancy-by-category pattern insight regression', 
     // Confirms the insights tab's own content actually mounted (not just that the tab button
     // exists, which would be true regardless of which tab is active).
     await screen.findByText(/คำนวณจากสถิติการใช้ยา/);
-    expect(screen.queryByText('📦 หมวดยาที่มีรายการผิดปกติบ่อย')).toBeNull();
+    expect(screen.queryByText('หมวดยาที่มีรายการผิดปกติบ่อย')).toBeNull();
   });
 });

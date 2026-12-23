@@ -62,7 +62,7 @@ describe('AdjustScreen — ตะกร้าคืนยา มูลค่า�
     await user.type(screen.getByPlaceholderText('เช่น 1234567'), '1234567');
 
     await addToCart(user, MED.name, '5'); // 5 × 1 บาท = 5
-    await screen.findByText('🧺 ตะกร้าคืนยา');
+    await screen.findByText('ตะกร้าคืนยา');
     await screen.findByText('1 รายการ');
     // With exactly one item in the cart, the header's running total and that one item's own
     // value legitimately show the same number (5 บาท) — both the header total and the per-item

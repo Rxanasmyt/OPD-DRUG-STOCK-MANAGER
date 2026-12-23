@@ -1,3 +1,4 @@
+import { iconText } from './Glyph';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { nf } from '../utils/format';
@@ -117,7 +118,7 @@ export function PackSizeBadge({ packSize, unit }: { packSize?: number | undefine
   if (!packSize || packSize <= 1) return null;
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: 'var(--ink)', background: 'var(--bg-subtle)', padding: '2.5px 8px', borderRadius: 20, whiteSpace: 'nowrap' }}>
-      📦 กล่องละ {nf(packSize)} {unit}
+      {iconText('📦 กล่องละ ', 13)}{nf(packSize)} {unit}
     </span>
   );
 }
@@ -164,7 +165,7 @@ export function UsageRateBadge({ m }: { m: Med }) {
   const rateLabel = (Math.round(rate * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return (
     <span title="อัตราการใช้ยาเฉลี่ยต่อวัน (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11, fontWeight: 700, color: 'var(--muted)', background: 'var(--bg-subtle)', borderRadius: 20, padding: '2.5px 8px', whiteSpace: 'nowrap' }}>
-      📊 ~{rateLabel} {m.unit}/วัน
+      {iconText('📊 ~', 13)}{rateLabel} {m.unit}/วัน
     </span>
   );
 }
@@ -180,7 +181,7 @@ export function DaysLeftBadge({ days }: { days: number | null }) {
   const bg = days <= 3 ? 'var(--red-bg)' : days <= 7 ? 'var(--amber-bg)' : 'var(--bg-subtle)';
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, background: bg, color: tone, fontWeight: 700, fontSize: 11, padding: '2.5px 8px', borderRadius: 20, whiteSpace: 'nowrap' }}>
-      ⏳ เหลือใช้ ~{nf(Math.max(0, days))} วัน
+      {iconText('⏳ เหลือใช้ ~', 13)}{nf(Math.max(0, days))} วัน
     </span>
   );
 }
@@ -195,8 +196,8 @@ export function shortUnit(unit: string): string {
 export function StockInfoLine({ m, days, showPack = true }: { m: Med; days: number | null; showPack?: boolean }) {
   const rate = m.used30 > 0 ? parSuggestionDailyRate(m) : 0;
   const parts: ReactNode[] = [];
-  if (rate > 0) parts.push(<span key="r" title="อัตราการใช้ยาเฉลี่ยต่อวันทำการ (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)">📊 ~{(Math.round(rate * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} {shortUnit(m.unit)}/วัน</span>);
-  if (showPack && m.packSize && m.packSize > 1) parts.push(<span key="p">📦 กล่องละ {nf(m.packSize)}</span>);
-  if (days !== null) parts.push(<span key="d" title="หน้างาน + substock รวมกัน พอใช้อีกกี่วัน (วันปฏิทิน) ที่อัตราใช้ปัจจุบัน" style={days <= 7 ? { color: days <= 3 ? 'var(--red)' : 'var(--amber-ink)', fontWeight: 700 } : undefined}>⏳ รวมพอใช้ ~{nf(Math.max(0, days))} วัน</span>);
+  if (rate > 0) parts.push(<span key="r" title="อัตราการใช้ยาเฉลี่ยต่อวันทำการ (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)">{iconText('📊 ~', 13)}{(Math.round(rate * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} {shortUnit(m.unit)}/วัน</span>);
+  if (showPack && m.packSize && m.packSize > 1) parts.push(<span key="p">{iconText('📦 กล่องละ ', 13)}{nf(m.packSize)}</span>);
+  if (days !== null) parts.push(<span key="d" title="หน้างาน + substock รวมกัน พอใช้อีกกี่วัน (วันปฏิทิน) ที่อัตราใช้ปัจจุบัน" style={days <= 7 ? { color: days <= 3 ? 'var(--red)' : 'var(--amber-ink)', fontWeight: 700 } : undefined}>{iconText('⏳ รวมพอใช้ ~', 13)}{nf(Math.max(0, days))} วัน</span>);
   return parts.length ? <div className="tf-info-line" data-testid="tf-info-line">{parts.map((x, k) => <span key={k}>{k > 0 && <span aria-hidden="true" className="tf-info-dot">·</span>}{x}</span>)}</div> : null;
 }

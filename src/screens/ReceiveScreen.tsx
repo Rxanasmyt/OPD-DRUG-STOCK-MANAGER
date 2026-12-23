@@ -1,4 +1,4 @@
-import { Glyph } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
@@ -196,9 +196,9 @@ export default function ReceiveScreen() {
       {/* Folded once every category sheet of this round is printed (it is printed twice a month) — the list of drugs to request comes up
           first then; open while the round still needs printing. */}
       <details className="print-block" open={!roundFullyPrinted} data-testid="print-block">
-      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 40, display: 'flex', alignItems: 'center', marginBottom: 6 }}>🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ (แยกตามหมวด){roundFullyPrinted ? ' — รอบนี้พิมพ์ครบแล้ว' : ''}</summary>
+      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 40, display: 'flex', alignItems: 'center', marginBottom: 6 }}>{iconText('🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ (แยกตามหมวด)')}{roundFullyPrinted ? ' — รอบนี้พิมพ์ครบแล้ว' : ''}</summary>
       <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>รอบ 2 สัปดาห์ · แยกตามหมวดเดิม</div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+      <div className="req-grid">
         {REQ_CATEGORIES.map((c) => (
           <button
             key={c.id}
@@ -206,7 +206,7 @@ export default function ReceiveScreen() {
             className="btn-outline"
             style={{ padding: 11, borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 44 }}
           >
-            {c.label}
+            {iconText(c.label, 19)}
           </button>
         ))}
       </div>
@@ -222,7 +222,7 @@ export default function ReceiveScreen() {
         className="btn-outline"
         style={{ width: '100%', padding: 10, borderRadius: 11, fontSize: 12, fontWeight: 600, minHeight: 40, marginBottom: 16, color: 'var(--muted)' }}
       >
-        🖨 พิมพ์รวมทุกหมวดในใบเดียว (แบบเดิมก่อนแยก)
+        {iconText('🖨 พิมพ์รวมทุกหมวดในใบเดียว (แบบเดิมก่อนแยก)')}
       </button>
       </details>
 
@@ -387,7 +387,7 @@ export default function ReceiveScreen() {
         )}
         {overdueDeliveries.length > 0 && (
           <details data-testid="overdue-deliveries" open style={{ marginBottom: 9, border: '1px solid var(--red)', background: 'var(--red-bg)', borderRadius: 10, padding: '8px 10px' }}>
-            <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--red)' }}>📭 ค้างส่งจากคลังเกินกำหนด ({overdueDeliveries.length}) — ควรตามคลัง</summary>
+            <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--red)' }}>{iconText('📭 ค้างส่งจากคลังเกินกำหนด (')}{overdueDeliveries.length}) — ควรตามคลัง</summary>
             <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
               {overdueDeliveries.slice(0, 15).map((m) => (
                 <div key={m.id} style={{ fontSize: 12.5 }}>
@@ -406,7 +406,7 @@ export default function ReceiveScreen() {
             {needsReceiveAll.length > needsReceive.length && (
               <div className="muted" style={{ fontSize: 11, margin: '0 2px 6px' }}>แสดง {needsReceive.length} จาก {needsReceiveAll.length} รายการ — ค้นหาชื่อยาด้านบนเพื่อดูรายการอื่น</div>
             )}
-            <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 260, overflowY: 'auto' }}>
+            <div className="recv-list recv-list--needs">
               {needsReceive.map((m) => (
                 <div key={m.id} role="button" tabIndex={0} className="row-interactive" onClick={() => pickRecvMed(m.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickRecvMed(m.id); } }} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -418,12 +418,12 @@ export default function ReceiveScreen() {
                         const e = emergencyOf(m);
                         if (e.emergency) return (
                           <span data-testid="below-submin" className="emergency-badge" title={'ของที่มีอยู่ (substock + หน้างาน) จะหมดก่อนของรอบปกติมาถึง ' + thDate(Date.parse(e.arrivalIso + 'T00:00:00+07:00'))} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 12, padding: '3px 9px', maxWidth: '100%', overflowWrap: 'anywhere', lineHeight: 1.45 }}>
-                            🚨 {e.daysLeft != null ? 'พอใช้อีก ~' + e.daysLeft + ' วัน · ของรอบปกติมาใน ' + e.horizonDays + ' วัน' : 'ต่ำกว่า Min'} — เตรียมเบิกฉุกเฉิน{e.emergencyQty > 0 ? ' ~' + nf(e.emergencyQty) + ' ' + m.unit : ''}
+                            {iconText('🚨', 14)} {e.daysLeft != null ? 'พอใช้อีก ~' + e.daysLeft + ' วัน · ของรอบปกติมาใน ' + e.horizonDays + ' วัน' : 'ต่ำกว่า Min'} — เตรียมเบิกฉุกเฉิน{e.emergencyQty > 0 ? ' ~' + nf(e.emergencyQty) + ' ' + m.unit : ''}
                           </span>
                         );
                         if (isBelowSubMin(m, sub(m.id)) && isAwaitingRequest(state.whRequested[m.id], Date.now(), leadDays)) return (
                           <span data-testid="awaiting-delivery" title={'อยู่ในใบขอเบิกรอบล่าสุดแล้ว — ถ้าเกิน ' + (leadDays + 2) + ' วันแล้วของยังไม่มา จะกลับมาประเมินใหม่'} style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
-                            ⏳ ขอเบิกแล้ว รอของ
+                            {iconText('⏳ ขอเบิกแล้ว รอของ')}
                           </span>
                         );
                         if (isBelowSubMin(m, sub(m.id))) return (
@@ -521,7 +521,7 @@ function CardPeekButton({ medId, name, onOpen }: { medId: MedId; name: string; o
       // tap target with a different action (pickRecvMed).
       style={{ flex: 'none', border: 0, background: 'transparent', color: 'var(--green)', fontSize: 18, padding: '4px 6px', minWidth: 44, minHeight: 44 }}
     >
-      📋
+      <Glyph e="📋" size={22} />
     </button>
   );
 }

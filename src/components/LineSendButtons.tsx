@@ -1,3 +1,4 @@
+import { iconText } from './Glyph';
 // Home-screen card: "send a LINE alert about drugs whose substock is 0" — two wordings the person picks from (see scripts/notify-substock-zero.mjs).
 // Needs the person's own GitHub token once per device (src/utils/githubDispatch.ts); one press + one confirm sends via GitHub → MOPH Notify.
 import { useState } from 'react';
@@ -35,7 +36,7 @@ export function LineSendButtons({ count, toast }: { count: number; toast: (t: st
 
   return (
     <div className="card" style={{ padding: 13, marginBottom: 16 }} data-testid="line-send-card">
-      <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 3 }}>📨 ส่งแจ้งเตือนทาง LINE — ยา substock เป็น 0 ({count} รายการ)</div>
+      <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 3 }}>{iconText('📨 ส่งแจ้งเตือนทาง LINE — ยา substock เป็น 0 (')}{count} รายการ)</div>
       <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>เลือกข้อความที่ต้องการส่งเข้ากลุ่ม LINE (ส่งรายการยาที่ substock เป็น 0 ทั้งหมด)</div>
       {token ? (
         <>

@@ -1,4 +1,4 @@
-import { Glyph } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
 import { StockSnapshot } from '../components/StockSnapshot';
 import RecentCounts from './RecentCounts';
@@ -247,7 +247,7 @@ export default function CountScreen() {
 
       {/* The long explanations used to push the search box and the list a whole screen down. Same text, one tap away. */}
       <details data-testid="count-help" className="count-help" style={{ margin: '10px 0' }}>
-        <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--loc)', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)</summary>
+        <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--loc)', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>{iconText('ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)')}</summary>
       {loc === 'floor' ? (
         <div className="count-help-body">
           ฟังก์ชันเสริม — ใช้เมื่อสงสัยว่ายอดคลาดเคลื่อนมาก หรือเมื่อมีกำลังคนพอ ไม่จำเป็นต้องทำเป็นประจำ ("นำเข้า HOSxP" ในเมนูหลักเป็นวิธีหลักที่ใช้เวลาน้อยกว่า) นับของจริงแล้วกรอก ระบบจะแก้ยอดให้ตรงและบันทึกส่วนต่างลง discrepancy log ให้อัตโนมัติ
@@ -273,7 +273,7 @@ export default function CountScreen() {
         <button className="chip" aria-pressed={scope === 'all'} style={{ ...chip(scope === 'all'), flex: 'none' }} onClick={() => setScope('all')}>ทั้งหมด</button>
         <button className="chip" aria-pressed={scope === 'never'} style={{ ...chip(scope === 'never'), flex: 'none' }} onClick={() => setScope('never')}>ยังไม่เคยนับ ({nf(active.length - countedEver)})</button>
         {loc === 'floor' && (
-          <button className="chip" data-testid="zero-chip" aria-pressed={scope === 'zero'} style={{ ...chip(scope === 'zero'), flex: 'none', ...(zeroCount > 0 && scope !== 'zero' ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)' } : {}) }} onClick={() => setScope('zero')}>⚠ ยอด 0 ควรนับจริง ({nf(zeroCount)})</button>
+          <button className="chip" data-testid="zero-chip" aria-pressed={scope === 'zero'} style={{ ...chip(scope === 'zero'), flex: 'none', ...(zeroCount > 0 && scope !== 'zero' ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)' } : {}) }} onClick={() => setScope('zero')}>{iconText('⚠ ยอด 0 ควรนับจริง (')}{nf(zeroCount)})</button>
         )}
         <button className="chip" aria-pressed={scope === 'typed'} style={{ ...chip(scope === 'typed'), flex: 'none' }} onClick={() => setScope('typed')}>ที่กรอกไว้ ({nf(typedIds.length)})</button>
       </div>

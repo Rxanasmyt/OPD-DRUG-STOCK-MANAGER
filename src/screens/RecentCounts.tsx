@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 // "การนับล่าสุดของฉัน" — the caller's own stock counts from the last 24h, each cancellable (ลงผิดที่/ผิดจำนวน แก้ไขได้ที่นี่).
 // A cancel appends a reversal row and puts the quantity back (see AppContext.reverseCount); the original stays in the log.
 import { useEffect, useMemo, useState } from 'react';
@@ -46,7 +47,7 @@ export default function RecentCounts() {
   return (
     <section className="rt-today card" data-testid="recent-counts" style={{ marginTop: 14 }}>
       <button type="button" className="rt-today-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span aria-hidden="true">🕘</span>
+        <span aria-hidden="true">{iconText('🕘')}</span>
         <span className="rt-today-title"><b>การนับล่าสุดของฉัน · แก้การนับที่ลงผิด</b><small>{rows.length} รายการใน 24 ชม. — ลงผิดที่ กด “ย้ายไป…” · ผิดจำนวน กด “ยกเลิก” แล้วนับใหม่</small></span>
         <span className="rt-chev" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>

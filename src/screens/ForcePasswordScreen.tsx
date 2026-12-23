@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 // Shown to a signed-in user whose password an admin just reset (users/{uid}.mustChangePassword):
 // they logged in with a temporary password and must choose their own before using the app.
 import { useState } from 'react';
@@ -19,7 +20,7 @@ export default function ForcePasswordScreen() {
   return (
     <div className="app-shell" style={{ justifyContent: 'center', padding: 'calc(env(safe-area-inset-top, 0px) + 28px) 22px 28px', overflowY: 'auto' }}>
       <div className="card" style={{ padding: 18, maxWidth: 420, width: '100%', margin: '0 auto' }}>
-        <div style={{ fontSize: 28, marginBottom: 6 }} aria-hidden="true">🔑</div>
+        <div className="empty-ico" aria-hidden="true">{iconText('🔑', 32)}</div>
         <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 4 }}>ตั้งรหัสผ่านใหม่</div>
         <div className="muted" style={{ fontSize: 12.5, lineHeight: 1.6, marginBottom: 14 }}>
           {myProfile?.name ? myProfile.name + ' — ' : ''}Admin รีเซ็ตรหัสผ่านของคุณแล้ว กรุณาตั้งรหัสผ่านของคุณเองก่อนใช้งาน (อย่างน้อย 6 ตัวอักษร)

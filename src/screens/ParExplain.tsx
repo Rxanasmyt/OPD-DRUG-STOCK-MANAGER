@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 // "ทำไมได้เลขนี้" — shows, for ONE med, every number suggestPar() used to arrive at its suggested
 // Max / Min / par substock (parBreakdown — the same computation, not a copy), next to what's set
 // now, plus an expiry-risk read the formula itself does NOT use. For the pharmacist to judge, not to act.
@@ -25,7 +26,7 @@ export function ParExplain({ med }: { med: Med }) {
 
   return (
     <details className="card" style={{ padding: '8px 12px', marginBottom: 9 }} data-testid="par-explain">
-      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 36, display: 'flex', alignItems: 'center' }}>🔍 ทำไมได้เลขนี้ (ที่มาของค่าแนะนำ Min / Max / par)</summary>
+      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 36, display: 'flex', alignItems: 'center' }}>{iconText('🔍 ทำไมได้เลขนี้ (ที่มาของค่าแนะนำ Min / Max / par)')}</summary>
       {!b ? (
         <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, padding: '6px 0' }}>ยานี้ยังไม่มียอดใช้ใน 30 วัน — ระบบจึงไม่แนะนำ par (ไม่เดาจากข้อมูลที่ไม่มี) ตัวเลขที่ตั้งไว้เป็นค่าที่คนตั้งเอง</div>
       ) : (
@@ -77,7 +78,7 @@ export function ParExplain({ med }: { med: Med }) {
       <div style={{ fontSize: 11.5, lineHeight: 1.6 }}>
         {nearestExpDays === null ? <span className="muted">ไม่มีล็อตที่ระบุวันหมดอายุ</span> : (
           <>ล็อตที่หมดอายุเร็วที่สุดอีก <b>{nf(nearestExpDays)}</b> วัน{daysLeft !== null ? <> · ยอดรวม (หน้างาน {nf(med.floor)} + substock {nf(subQty(state, med.id))}) ใช้ได้ประมาณ <b>{nf(daysLeft)}</b> วัน</> : null}
-            {daysLeft !== null && nearestExpDays >= 0 && daysLeft > nearestExpDays ? <div style={{ color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 8, padding: '6px 8px', marginTop: 4 }}>⚠ ของที่มีอยู่ใช้ไม่หมดก่อนหมดอายุ — พิจารณาลดการเบิกเพิ่ม/ใช้ล็อตเก่าก่อน และอย่าตั้ง par สูงขึ้น</div> : null}</>
+            {daysLeft !== null && nearestExpDays >= 0 && daysLeft > nearestExpDays ? <div style={{ color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 8, padding: '6px 8px', marginTop: 4 }}>{iconText('⚠ ของที่มีอยู่ใช้ไม่หมดก่อนหมดอายุ — พิจารณาลดการเบิกเพิ่ม/ใช้ล็อตเก่าก่อน และอย่าตั้ง par สูงขึ้น')}</div> : null}</>
         )}
       </div>
       <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 8 }}>ตัวเลขนี้เป็นค่าแนะนำจากสถิติเท่านั้น — ไม่ได้รวมความจุชั้นวางและเพดานวันหมดอายุ เภสัชกรเป็นผู้ตัดสินใจ (ดูผลทดสอบย้อนหลังได้ที่ รายงาน → ทดสอบ Min/Max ย้อนหลัง)</div>

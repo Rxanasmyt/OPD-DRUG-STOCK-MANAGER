@@ -1,16 +1,18 @@
 // "รายการคืนวันนี้" — today's returns grouped by patient (HN), each cancellable. A cancel appends a reversal row and takes
 // the qty back off the floor (see AppContext.reverseReturn); the original row stays visible, marked ยกเลิกแล้ว.
-import { Glyph } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf } from '../utils/format';
+import { useWide } from '../utils/useWide';
 import { isReversalReason, reversedIds } from '../utils/returnReasons';
 
 const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น.';
 
 export default function TodayReturns() {
   const { state, refreshTodayReturns, reverseReturn } = useApp();
-  const [open, setOpen] = useState(false);
+  const wide = useWide();
+  const [open, setOpen] = useState(wide); // beside the form on a wide screen there is room to keep it open
   useEffect(() => { void refreshTodayReturns(); }, [refreshTodayReturns]);
 
   const { groups, totalValue, count, patients } = useMemo(() => {
@@ -41,7 +43,7 @@ export default function TodayReturns() {
         <div className="rt-today-body">
           {groups.map(({ hn, rows, cancelled }) => (
             <div key={hn} className="rt-hn">
-              <div className="rt-hn-h">👤 HN {hn}</div>
+              <div className="rt-hn-h">{iconText('👤 HN ')}{hn}</div>
               {rows.map((r) => {
                 const isCancelled = !!r.id && cancelled.has(r.id);
                 return (

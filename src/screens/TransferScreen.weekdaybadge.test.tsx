@@ -43,7 +43,7 @@ describe('TransferScreen — today-is-peak-weekday badge regression', () => {
     fireCollection('lots', []);
 
     await screen.findByText(PEAKS_TODAY_MED.name);
-    const badges = screen.getAllByText('📅 มักใช้มากวันนี้');
+    const badges = screen.getAllByText('มักใช้มากวันนี้');
     expect(badges).toHaveLength(1);
   });
 });

@@ -377,7 +377,8 @@ export default function SubstockCardScreen() {
       )}
 
       {med && (
-        <>
+        <div className="card-layout">
+          <div className="card-left">
           {/* Styled after the real hand-written yellow "บัตรคุมสต็อกยา" ledger card — kept the
               amber identity (staff already recognize that color as "this is the stock card"),
               but with a more deliberate, formal chrome: a gradient header with a thin animated
@@ -569,7 +570,7 @@ export default function SubstockCardScreen() {
               this screen so it never disagrees with the totals right above it. */}
           {rows && !loading && med && (
             <div data-testid="card-audit" style={{ border: '1px solid var(--border)', borderRadius: 12, background: 'var(--bg-card)', padding: '11px 13px', marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>🔎 ตรวจสอบยอดย้อนหลัง</div>
+              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 4 }}>{iconText('🔎 ตรวจสอบยอดย้อนหลัง')}</div>
               {!audit ? (
                 <>
                   <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 8 }}>
@@ -620,6 +621,8 @@ export default function SubstockCardScreen() {
             </div>
           )}
 
+          </div>
+          <div className="card-right">
           {viewRows && viewRows.length >= 2 && (
             <BalanceTrendChart rows={viewRows} unit={med.unit} tone={balanceTone} periodLabel={year === 'all' ? 'ทุกปี' : 'ปีงบ ' + year} />
           )}
@@ -657,7 +660,7 @@ export default function SubstockCardScreen() {
               <span className="muted" style={{ fontSize: 11.5 }}>ประวัติทั้งหมด {nf(viewRows.length)} รายการ</span>
               <span role="group" aria-label="รูปแบบบัตร" className="pcard-toggle">
                 <button type="button" aria-pressed={cardView === 'paper'} data-testid="view-paper" onClick={() => setCardView('paper')}>📄 บัตรกระดาษ</button>
-                <button type="button" aria-pressed={cardView === 'list'} data-testid="view-list" onClick={() => setCardView('list')}>📋 รายการ</button>
+                <button type="button" aria-pressed={cardView === 'list'} data-testid="view-list" onClick={() => setCardView('list')}>{iconText('📋 รายการ')}</button>
               </span>
             </div>
           )}
@@ -747,7 +750,8 @@ export default function SubstockCardScreen() {
               )}
             </div>
           )}
-        </>
+          </div>
+        </div>
       )}
     </div>
   );

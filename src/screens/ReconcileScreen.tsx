@@ -1,4 +1,4 @@
-import { Glyph } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
@@ -423,7 +423,7 @@ export default function ReconcileScreen() {
       {lastCoveredTo ? (
         missingWeekdaysSoFar > 0 ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: 'var(--red-bg)', borderRadius: 10, marginBottom: 12 }}>
-            <span style={{ fontSize: 13 }}>⚠</span>
+            <span style={{ fontSize: 13 }}>{iconText('⚠')}</span>
             <span style={{ fontSize: 12.5, color: 'var(--red)', fontWeight: 600, lineHeight: 1.5 }}>
               ตัดยอด HOSxP ล่าสุดถึงวันที่ {thDate(new Date(lastCoveredTo + 'T00:00:00+07:00').getTime())} — ค้างอีก {missingWeekdaysSoFar} วันทำการที่ยังไม่ตัดยอด (รวมไฟล์ที่กำลังจะแนบนี้ด้วย ตรวจสอบให้ครอบคลุมช่วงที่ขาด)
             </span>
@@ -436,7 +436,7 @@ export default function ReconcileScreen() {
         )
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: 'var(--amber-bg)', borderRadius: 10, marginBottom: 12 }}>
-          <span style={{ fontSize: 13 }}>ℹ</span>
+          <span style={{ fontSize: 13 }}>{iconText('ℹ')}</span>
           <span style={{ fontSize: 12.5, color: 'var(--amber-ink)', fontWeight: 600 }}>ยังไม่มีประวัติการตัดยอด HOSxP ในระบบนี้เลย</span>
         </div>
       )}
@@ -478,7 +478,7 @@ export default function ReconcileScreen() {
           <Glyph e="📎" size={22} />
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{state.hosxpFileInfo?.name ?? 'ข้อมูลที่วางไว้'}</span>
           <button type="button" onClick={() => fileInputRef.current?.click()} style={{ flex: 'none', border: 0, background: 'transparent', fontSize: 12, fontWeight: 700, color: 'var(--green)', minHeight: 40, padding: '0 6px' }}>เปลี่ยนไฟล์</button>
-          <button type="button" data-testid="hosxp-discard" onClick={() => void discardFile()} style={{ flex: 'none', border: '1px solid var(--red)', background: 'transparent', fontSize: 12, fontWeight: 700, color: 'var(--red)', borderRadius: 9, minHeight: 40, padding: '0 10px' }}>🗑 ลบไฟล์</button>
+          <button type="button" data-testid="hosxp-discard" onClick={() => void discardFile()} style={{ flex: 'none', border: '1px solid var(--red)', background: 'transparent', fontSize: 12, fontWeight: 700, color: 'var(--red)', borderRadius: 9, minHeight: 40, padding: '0 10px' }}>{iconText('🗑 ลบไฟล์')}</button>
         </div>
       )}
 
@@ -493,11 +493,11 @@ export default function ReconcileScreen() {
         const color = tone === 'green' ? 'var(--green)' : tone === 'amber' ? 'var(--amber-ink)' : 'var(--red)';
         return (
           <div data-testid="hosxp-file-verify" style={{ background: bg, color, borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 12.5, lineHeight: 1.6, fontWeight: 600 }}>
-            {(fi.sheetsRead ?? 0) > 1 && <div>ℹ ไฟล์มี {fi.sheetsRead} ชีต — อ่านครบทุกชีตแล้ว</div>}
-            {(fi.sheetsIgnored ?? 0) > 0 && <div>ℹ ข้าม {fi.sheetsIgnored} ชีตที่ไม่มีตารางรายงาน</div>}
-            {(fi.repeatedHeaders ?? 0) > 0 && <div>ℹ ข้ามหัวตารางที่ซ้ำทุกหน้า {fi.repeatedHeaders} แถว</div>}
-            {(fi.totalsIgnored ?? 0) > 0 && <div>ℹ ข้ามแถว "รวม" {fi.totalsIgnored} แถว (ไม่ใช่ยา)</div>}
-            {(fi.fractional?.length ?? 0) > 0 && <div>⚠ {fi.fractional!.length} แถวมีเศษทศนิยม (ปัดเป็นจำนวนเต็ม): {fi.fractional!.slice(0, 3).map((f) => f.name + ' ' + f.qty).join(', ')}{fi.fractional!.length > 3 ? ' …' : ''}</div>}
+            {(fi.sheetsRead ?? 0) > 1 && <div>{iconText('ℹ ไฟล์มี ')}{fi.sheetsRead} ชีต — อ่านครบทุกชีตแล้ว</div>}
+            {(fi.sheetsIgnored ?? 0) > 0 && <div>{iconText('ℹ ข้าม ')}{fi.sheetsIgnored} ชีตที่ไม่มีตารางรายงาน</div>}
+            {(fi.repeatedHeaders ?? 0) > 0 && <div>{iconText('ℹ ข้ามหัวตารางที่ซ้ำทุกหน้า ')}{fi.repeatedHeaders} แถว</div>}
+            {(fi.totalsIgnored ?? 0) > 0 && <div>{iconText('ℹ ข้ามแถว "รวม" ')}{fi.totalsIgnored} แถว (ไม่ใช่ยา)</div>}
+            {(fi.fractional?.length ?? 0) > 0 && <div>{iconText('⚠ ')}{fi.fractional!.length} แถวมีเศษทศนิยม (ปัดเป็นจำนวนเต็ม): {fi.fractional!.slice(0, 3).map((f) => f.name + ' ' + f.qty).join(', ')}{fi.fractional!.length > 3 ? ' …' : ''}</div>}
             <div>ไฟล์: {fi.name} · {nf(fi.rowCount)} รายการ{fi.zeroRows ? ' · จำนวน 0 (ไม่ได้จ่าย) ' + nf(fi.zeroRows) + ' รายการ' : ''}</div>
             {fr && match && !showRangePickers && (
               <button type="button" onClick={() => setEditRange(true)} style={{ border: 0, background: 'transparent', color, fontWeight: 700, fontSize: 12, padding: '4px 0', textDecoration: 'underline', minHeight: 32 }}>แก้วันที่</button>
@@ -506,17 +506,17 @@ export default function ReconcileScreen() {
               ไฟล์ระบุวันที่ {fr ? (fr.from === fr.to ? thDateWithWeekday(fr.from) : thDateWithWeekday(fr.from) + ' – ' + thDateWithWeekday(fr.to)) : 'ไม่ระบุ (อ่านวันที่จากไฟล์ไม่ได้)'}
               {' · '}ควรเป็น {dueLabel}{dateStatus === 'verified' ? ' — ตรงกับวันที่ควรตัด ✓' : ''}
             </div>
-            {dateStatus === 'off_schedule' && <div>⚠ วันที่ในไฟล์ไม่ใช่ช่วงที่ถึงคิวตัดยอด (อาจเป็นวันที่ตัดไปแล้ว หรือไฟล์เก่า) — ถ้าเป็นวันที่ตัดไปแล้ว ระบบจะตัดเฉพาะส่วนต่าง ยืนยันก่อนตัดยอด</div>}
-            {!fr && <div>ℹ ไฟล์นี้ไม่ได้ระบุวันที่ไว้ในตัวไฟล์ — ตรวจช่วงวันที่ด้านล่างให้ตรงกับรายงานที่ดึงมา ก่อนกดตัดยอด</div>}
+            {dateStatus === 'off_schedule' && <div>{iconText('⚠ วันที่ในไฟล์ไม่ใช่ช่วงที่ถึงคิวตัดยอด (อาจเป็นวันที่ตัดไปแล้ว หรือไฟล์เก่า) — ถ้าเป็นวันที่ตัดไปแล้ว ระบบจะตัดเฉพาะส่วนต่าง ยืนยันก่อนตัดยอด')}</div>}
+            {!fr && <div>{iconText('ℹ ไฟล์นี้ไม่ได้ระบุวันที่ไว้ในตัวไฟล์ — ตรวจช่วงวันที่ด้านล่างให้ตรงกับรายงานที่ดึงมา ก่อนกดตัดยอด')}</div>}
             {fr && match && <div>✓ วันที่ที่ไฟล์ระบุ ({thRangeLabelIso(fr.from, fr.to)}) ตรงกับช่วงที่จะตัดยอด</div>}
-            {fr && !match && <div>⚠ ไฟล์ระบุวันที่ {fr.from === fr.to ? fr.from : fr.from + ' ถึง ' + fr.to} แต่ช่วงที่จะตัดยอดคือ {state.hosxpCoveredFrom} ถึง {state.hosxpCoveredTo} — ไม่ตรงกัน ตรวจให้แน่ใจว่าเป็นไฟล์ของวันที่ถูกต้อง</div>}
+            {fr && !match && <div>{iconText('⚠ ไฟล์ระบุวันที่ ')}{fr.from === fr.to ? fr.from : fr.from + ' ถึง ' + fr.to} แต่ช่วงที่จะตัดยอดคือ {state.hosxpCoveredFrom} ถึง {state.hosxpCoveredTo} — ไม่ตรงกัน ตรวจให้แน่ใจว่าเป็นไฟล์ของวันที่ถูกต้อง</div>}
           </div>
         );
       })()}
 
       {reconcileRows.length > 0 && rangeSummary && (
         <div data-testid="range-summary" style={{ background: rangeSummary.shortOfYesterday ? 'var(--amber-bg)' : 'var(--green-tint)', color: rangeSummary.shortOfYesterday ? 'var(--amber-ink)' : 'var(--green)', borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 13, lineHeight: 1.6, fontWeight: 700 }}>
-          <div>📅 ไฟล์นี้จะตัดยอดของ {thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)} · {rangeSummary.days} วัน ({rangeSummary.workdays} วันทำการ)</div>
+          <div>{iconText('📅 ไฟล์นี้จะตัดยอดของ ')}{thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)} · {rangeSummary.days} วัน ({rangeSummary.workdays} วันทำการ)</div>
           {rangeSummary.shortOfYesterday && (
             <div data-testid="range-short-warning" style={{ fontSize: 12.5, fontWeight: 600 }}>
               ⚠ ช่วงนี้จบก่อนเมื่อวาน — ยังเหลือ {rangeSummary.shortOfYesterday.workdays} วันทำการที่ไม่ได้ตัด ({thRangeLabelIso(rangeSummary.shortOfYesterday.fromIso, rangeSummary.shortOfYesterday.toIso)})
@@ -536,7 +536,7 @@ export default function ReconcileScreen() {
 
       {reconcileRows.length > 0 && (
         <button type="button" data-testid="export-match-csv" onClick={() => void exportMatchCsv()} style={{ border: 0, background: 'transparent', color: 'var(--green)', fontWeight: 700, fontSize: 12.5, padding: '4px 2px', marginBottom: 8, minHeight: 36 }}>
-          ⬇ ดาวน์โหลดผลการจับคู่ (CSV) — ไว้ตรวจความแม่นยำ
+          {iconText('⬇ ดาวน์โหลดผลการจับคู่ (CSV) — ไว้ตรวจความแม่นยำ')}
         </button>
       )}
       <div id="reconcile-fix-area" />
@@ -566,7 +566,7 @@ export default function ReconcileScreen() {
         <>
           {shortfalls.count > 0 && (
             <div data-testid="shortfall-banner" style={{ background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 12.5, lineHeight: 1.6 }}>
-              <b>⚠ {nf(shortfalls.count)} รายการ ยอดหน้างานในแอปน้อยกว่าที่ไฟล์จ่าย</b> — ถ้าเพิ่งหยิบจาก substock ไปเติมชั้นแล้วลืมลงข้อมูล ให้บันทึกการเติมก่อนตัดยอด ยอดหน้างานจะพอและบัตรสต็อกจะแสดงการเคลื่อนไหวจริง (ถ้าไม่ตัดก่อน ระบบจะตัดได้เท่าที่มีเท่านั้น)
+              <b>{iconText('⚠ ')}{nf(shortfalls.count)} รายการ ยอดหน้างานในแอปน้อยกว่าที่ไฟล์จ่าย</b> — ถ้าเพิ่งหยิบจาก substock ไปเติมชั้นแล้วลืมลงข้อมูล ให้บันทึกการเติมก่อนตัดยอด ยอดหน้างานจะพอและบัตรสต็อกจะแสดงการเคลื่อนไหวจริง (ถ้าไม่ตัดก่อน ระบบจะตัดได้เท่าที่มีเท่านั้น)
               {shortfalls.coverable.length > 0 && (
                 <div style={{ marginTop: 6 }}>
                   <button type="button" data-testid="late-transfer-all" onClick={() => startLateTransferBulk(shortfalls.coverable)} style={{ border: '1px solid var(--amber)', background: 'var(--surface)', color: 'var(--amber-ink)', fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: 9, minHeight: 40 }}>
@@ -646,7 +646,7 @@ export default function ReconcileScreen() {
                 {!r.applied && r.med && r.qty - r.already > r.before && (
                   <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
                     ⚠ ยอดหน้างานมีแค่ {nf(r.before)} {r.med.unit} แต่ไฟล์จ่าย {nf(r.qty - r.already)} — จะตัดได้เท่าที่มี (ตรวจนับ/เติมยา — ถ้าเพิ่งหยิบจาก substock มาเติมแล้วลืมลงข้อมูล ให้บันทึกเติมย้อนหลังก่อนตัดยอด)
-                    <button type="button" data-testid="count-shortcut" onClick={() => goCountFor(r.med!.id)} style={{ marginLeft: 8, border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36 }}>🔢 นับหน้างาน</button>
+                    <button type="button" data-testid="count-shortcut" onClick={() => goCountFor(r.med!.id)} style={{ marginLeft: 8, border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36 }}>{iconText('🔢 นับหน้างาน')}</button>
                     {(() => {
                       // The usual cause of "HOSxP paid out more than the shelf holds" is a refill taken from substock and never recorded (live data: 404 of
                       // 2,595 deductions in 60 days, 107 drugs). Record it BEFORE committing the deduction and the shelf covers it — the stock card then shows the real
@@ -790,6 +790,7 @@ export default function ReconcileScreen() {
         <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '10px 2px', minHeight: 44, display: 'flex', alignItems: 'center' }}>
           ประวัติและการตรวจย้อนหลัง{gapDays !== null && gapDays.length > 0 ? ' — พบ ' + gapDays.length + ' วันที่ตัดไม่ครบ' : ''}
         </summary>
+        <div className="rc-history">
         <ReconcileCalendar onFixMed={goFixMed} />
       {gapDays !== null && gapDays.length > 0 && (
         <div style={{ marginTop: 18 }}>
@@ -943,6 +944,7 @@ export default function ReconcileScreen() {
           </div>
         </div>
       )}
+      </div>
       </details>
     </div>
   );
@@ -951,7 +953,7 @@ export default function ReconcileScreen() {
 function MatchBadge({ match, fileText, medById }: { match: HosxpMatch; fileText: string; medById: (id: string) => Med | undefined }) {
   if (match.kind === 'exact') return null; // clean match — no need to draw attention
   if (match.kind === 'fuzzy') {
-    return <div style={{ fontSize: 11, color: 'var(--amber-ink)', fontWeight: 600, marginTop: 3 }}>⚠ ไม่ตรงชื่อเป๊ะ — ไฟล์เขียนว่า "{fileText}"</div>;
+    return <div style={{ fontSize: 11, color: 'var(--amber-ink)', fontWeight: 600, marginTop: 3 }}>{iconText('⚠ ไม่ตรงชื่อเป๊ะ — ไฟล์เขียนว่า "')}{fileText}"</div>;
   }
   if (match.kind === 'ambiguous') {
     const candidates = match.candidateIds.map((id) => medById(id)).filter((m): m is Med => !!m);

@@ -29,6 +29,6 @@ describe('ReceiveScreen — unconditional box-size badge regression', () => {
 
     await user.type(screen.getByPlaceholderText('ค้นหา / สแกนชื่อยา'), 'Amoxi');
     await screen.findByText(BOXED_MED_AT_PAR.name);
-    expect(screen.getByText('📦 กล่องละ 30 เม็ด')).toBeInTheDocument();
+    expect(screen.getByText('กล่องละ 30 เม็ด')).toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { Glyph } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import { useEffect, useRef, useState } from 'react';
 import { HnReturnHistory } from '../components/HnReturnHistory';
 import { ReturnsHero, ReturnSavedCard, FrequentReturnPicks } from '../components/ReturnsHero';
@@ -302,7 +302,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   specifically to the "✓ สามารถใช้งานได้" green language the rest of คืนยา already
                   uses (the selected-med confirmation box, the active ทีละตัว/ทีละหลายตัว chip). */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', background: 'var(--green-tint)', borderBottom: '1px solid var(--border-soft)' }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700 }}>🧺 ตะกร้าคืนยา</span>
+                <span style={{ fontSize: 12.5, fontWeight: 700 }}>{iconText('🧺 ตะกร้าคืนยา')}</span>
                 <span className="muted" style={{ fontSize: 11 }}>{state.returnCart.length} รายการ</span>
                 <span
                   style={{
@@ -346,13 +346,13 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
           <>
           {viewType === 'return' && state.returnCartEdit != null && (
             <div role="status" data-testid="return-edit-banner" style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--amber-bg)', border: '1px solid var(--amber)', color: 'var(--amber-ink)', borderRadius: 10, padding: '8px 10px', fontSize: 12.5, fontWeight: 600, marginBottom: 9 }}>
-              <span style={{ flex: 1 }}>✏️ กำลังแก้ไขรายการที่ {state.returnCartEdit + 1} ในตะกร้า — แก้แล้วกด “บันทึกการแก้ไข”</span>
+              <span style={{ flex: 1 }}>{iconText('✏️ กำลังแก้ไขรายการที่ ')}{state.returnCartEdit + 1} ในตะกร้า — แก้แล้วกด “บันทึกการแก้ไข”</span>
               <button type="button" onClick={() => { setCustomReasonOpen(false); cancelReturnCartEdit(); }} style={{ border: '1px solid var(--amber)', background: 'transparent', color: 'inherit', borderRadius: 8, padding: '6px 10px', fontSize: 12, fontWeight: 700, minHeight: 36 }}>ยกเลิกแก้ไข</button>
             </div>
           )}
           {viewType === 'return' && !adjMed && (
             <div className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span aria-hidden="true">💊</span> เลือกยาที่จะคืน
+              <span aria-hidden="true">{iconText('💊')}</span> เลือกยาที่จะคืน
             </div>
           )}
           <div ref={adjSearchRef}>

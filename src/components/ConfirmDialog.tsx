@@ -1,3 +1,5 @@
+import { Glyph } from './Glyph';
+import { readDialogText } from '../utils/dialogText';
 import { useEffect, useRef, useState } from 'react';
 import { useChrome } from '../store/AppContext';
 
@@ -85,6 +87,10 @@ export default function ConfirmDialog() {
   }, [confirmDialog, respondConfirm]);
 
   if (!shown) return null;
+  const text = readDialogText(shown.message);
+  // ⛔ / irreversible: the filled button is the one that goes back. Both buttons stay where they always are, only the emphasis moves — a hurried
+  // tap on "the coloured one" then cancels instead of confirming (a real substock-into-shelf count was confirmed straight past this warning).
+  const stop = text.tone === 'stop';
   return (
     <div
       style={{
@@ -96,28 +102,35 @@ export default function ConfirmDialog() {
     >
       <div
         ref={cardRef}
-        className="card"
+        className="card dlg"
+        data-tone={text.tone}
         role="alertdialog"
         aria-modal="true"
         aria-describedby="confirm-dialog-message"
-        style={{ width: '100%', maxWidth: 380, padding: 18, animation: shown.exiting ? 'popOut .18s var(--ease) both' : 'pop .2s var(--ease-out) both' }}
+        style={{ animation: shown.exiting ? 'popOut .18s var(--ease) both' : 'pop .2s var(--ease-out) both' }}
       >
-        <div id="confirm-dialog-message" style={{ fontSize: 13.5, lineHeight: 1.6, whiteSpace: 'pre-line', marginBottom: 18 }}>
-          {shown.message}
+        <div className="dlg-ico" aria-hidden="true"><Glyph e={text.tone === 'ask' ? 'help' : 'warn'} size={26} /></div>
+        <div id="confirm-dialog-message" className="dlg-text">
+          <div className={'dlg-title' + (text.title.length > 90 ? ' dlg-title--long' : '')}>{text.title}</div>
+          {text.body.length > 0 && (
+            <div className="dlg-body">
+              {text.body.map((l, i) => <div key={i} className={l.kind === 'bullet' ? 'dlg-bullet' : undefined}>{l.text}</div>)}
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button
             ref={cancelRef}
             onClick={() => respondConfirm(false)}
-            className="btn-outline"
-            style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 600, minHeight: 46 }}
+            className={stop ? 'btn-primary' : 'btn-outline'}
+            style={{ flex: 1, padding: 12, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}
           >
             ยกเลิก
           </button>
           <button
             onClick={() => respondConfirm(true)}
-            className="btn-primary"
-            style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 600, minHeight: 46 }}
+            className={stop ? 'btn-danger' : 'btn-primary'}
+            style={{ flex: 1, padding: 12, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}
           >
             ยืนยัน
           </button>

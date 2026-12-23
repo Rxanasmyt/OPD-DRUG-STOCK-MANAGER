@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
@@ -287,7 +288,7 @@ export default function LabelsScreen() {
           <div style={{ display: 'flex', gap: 7, marginBottom: 8 }}>
             <button className="chip" style={{ ...chip(state.locScope === 'floor'), flex: 1, minHeight: 40 }} onClick={() => setLocScope('floor')}>ชั้นวางหน้างาน (floor)</button>
             <button className="chip" style={{ ...chip(state.locScope === 'sub'), flex: 1, minHeight: 40 }} onClick={() => setLocScope('sub')}>ชั้นวาง substock</button>
-            <button className="chip" style={{ ...chip(state.locScope === 'fridge'), flex: 1, minHeight: 40 }} onClick={() => setLocScope('fridge')}>🧊 ตู้เย็น</button>
+            <button className="chip" style={{ ...chip(state.locScope === 'fridge'), flex: 1, minHeight: 40 }} onClick={() => setLocScope('fridge')}>{iconText('🧊 ตู้เย็น')}</button>
           </div>
           {state.locScope === 'sub' && (
             <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 12 }}>

@@ -1,3 +1,4 @@
+import { iconText } from './Glyph';
 import { nf, DAY } from '../utils/format';
 import { whOutstanding, isDeliveryOverdue, type WhRequestLine } from '../store/selectors';
 
@@ -12,7 +13,7 @@ export function WhRequestStatus({ req, unit, now = Date.now(), leadDays }: { req
   const bg = out === 0 ? 'var(--green-tint)' : overdue ? 'var(--red-bg)' : 'var(--amber-bg)';
   return (
     <span data-testid="wh-request-status" style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '0 6px', alignItems: 'center', fontSize: 11, fontWeight: 700, color, background: bg, borderRadius: 20, padding: '2px 9px' }}>
-      <span>📋 ขอ {nf(req.qty)}</span>
+      <span>{iconText('📋 ขอ ')}{nf(req.qty)}</span>
       <span>· รับแล้ว {nf(req.received)}</span>
       {out > 0 ? <span>· ค้างส่ง {nf(out)} {unit}{overdue ? ' (เกินกำหนด ' + days + ' วัน)' : ' (ขอไป ' + days + ' วัน)'}</span> : <span>· ครบ ✓</span>}
     </span>

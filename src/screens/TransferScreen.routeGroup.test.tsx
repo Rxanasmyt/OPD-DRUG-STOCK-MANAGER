@@ -57,13 +57,13 @@ describe('TransferScreen — oral/injection route grouping regression', () => {
     fireCollection('lots', []);
 
     await screen.findByText(ORAL.name);
-    expect(screen.getByText(/💊 ยากิน/)).toBeInTheDocument();
-    expect(screen.getByText(/💉 ยาฉีด/)).toBeInTheDocument();
-    expect(screen.getByText(/🧴 ยาทาภายนอก/)).toBeInTheDocument();
+    expect(screen.getByText(/ยากิน/)).toBeInTheDocument();
+    expect(screen.getByText(/ยาฉีด/)).toBeInTheDocument();
+    expect(screen.getByText(/ยาทาภายนอก/)).toBeInTheDocument();
     // Route group's "unclassified" header text ("...ยังไม่ระบุประเภท") is distinct from the
     // unrelated category filter's own "อื่นๆ / ยังไม่ระบุหมวด" chip, which can also appear on
     // screen for the same unclassified med — match the full, unique route-group label only.
-    expect(screen.getByText(/📦 อื่นๆ \/ ยังไม่ระบุประเภท/)).toBeInTheDocument();
+    expect(screen.getByText(/อื่นๆ \/ ยังไม่ระบุประเภท/)).toBeInTheDocument();
 
     // Each group's own header must appear before its rows' names, in ROUTES order (see
     // data/routes.ts) — i.e. groups stay intact rather than interleaved by whatever `sort`
@@ -88,7 +88,7 @@ describe('TransferScreen — oral/injection route grouping regression', () => {
     fireCollection('lots', []);
 
     await screen.findByText(INJECTION.name);
-    expect(screen.queryByText(/💉 ยาฉีด/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ยาฉีด/)).not.toBeInTheDocument();
   });
 
   it('groups meds with NO explicit route set at all, purely from name/unit, the moment they are added', async () => {
@@ -99,8 +99,8 @@ describe('TransferScreen — oral/injection route grouping regression', () => {
     fireCollection('lots', []);
 
     await screen.findByText(ORAL_NO_ROUTE_SET.name);
-    expect(screen.getByText(/💊 ยากิน/)).toBeInTheDocument();
-    expect(screen.getByText(/💉 ยาฉีด/)).toBeInTheDocument();
+    expect(screen.getByText(/ยากิน/)).toBeInTheDocument();
+    expect(screen.getByText(/ยาฉีด/)).toBeInTheDocument();
     const html = document.body.innerHTML;
     expect(html.indexOf('ยากิน')).toBeLessThan(html.indexOf(ORAL_NO_ROUTE_SET.name));
     expect(html.indexOf(ORAL_NO_ROUTE_SET.name)).toBeLessThan(html.indexOf('ยาฉีด'));

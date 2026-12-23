@@ -1,3 +1,4 @@
+import { iconText } from './Glyph';
 import { useChrome } from '../store/AppContext';
 
 /**
@@ -34,7 +35,7 @@ export default function IdleLogoutWarning() {
         style={{ width: '100%', maxWidth: 380, padding: 20, textAlign: 'center', animation: 'pop .2s var(--ease-out) both' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ fontSize: 30, marginBottom: 8 }}>⏱️</div>
+        <div className="empty-ico empty-ico--warn">{iconText('⏱️', 32)}</div>
         <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>ไม่มีการใช้งานมานาน</div>
         <div id="idle-logout-message" style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--muted)', marginBottom: 18 }}>
           ระบบจะออกจากระบบอัตโนมัติในอีกไม่ถึง 1 นาที เพื่อความปลอดภัยของข้อมูลยา — แตะปุ่มด้านล่างถ้ายังอยู่

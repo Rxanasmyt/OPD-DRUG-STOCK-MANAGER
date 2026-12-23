@@ -13,7 +13,7 @@ describe('manual ↔ app consistency', () => {
   it('bottom nav and the เพิ่มเติม menu are built from navLabels (no private copies of the names)', () => {
     const app = src('./App.tsx');
     for (const k of Object.keys(TAB)) expect(app).toContain('TAB.' + k);
-    const more = src('./screens/MoreScreen.tsx');
+    const more = src('./moreMenu.ts') + src('./screens/MoreScreen.tsx');
     for (const k of ['adjust', 'count', 'meds', 'par', 'report', 'substockcard', 'labels', 'admin']) expect(more).toContain('MENU.' + k);
   });
 

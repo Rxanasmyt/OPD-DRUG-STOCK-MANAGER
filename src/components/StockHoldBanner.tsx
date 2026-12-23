@@ -1,3 +1,4 @@
+import { iconText } from './Glyph';
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { isOnStockHold } from '../store/selectors';
@@ -48,7 +49,7 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
         data-testid="stock-hold-toggle"
         style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', border: 0, background: 'transparent', color: 'var(--red)', fontSize: 11.5, fontWeight: 600, textAlign: 'left', minHeight: 40 }}
       >
-        <span style={{ flex: 'none', fontSize: 14 }} aria-hidden="true">⏸</span>
+        <span style={{ flex: 'none', fontSize: 14 }} aria-hidden="true">{iconText('⏸')}</span>
         <span style={{ flex: 1, minWidth: 0 }}>
           ยาขาดชั่วคราว {held.length} รายการ — รอดำเนินการจัดหา
           {collapsed && (

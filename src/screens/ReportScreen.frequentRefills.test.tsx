@@ -57,7 +57,7 @@ describe('ReportScreen — frequent-floor-refill insight regression', () => {
 
     await user.click(screen.getByRole('button', { name: '🧠 วิเคราะห์อัตโนมัติ' }));
 
-    await screen.findByText('🔄 เติมหน้างานบ่อยผิดปกติ');
+    await screen.findByText('เติมหน้างานบ่อยผิดปกติ');
     const row = screen.getByText('Amoxicillin 500mg').closest('button') as HTMLElement;
     expect(row.textContent).toContain('เติม 60 ครั้ง/30 วัน');
     expect(screen.queryByText('Paracetamol 500mg')).toBeNull();
@@ -76,6 +76,6 @@ describe('ReportScreen — frequent-floor-refill insight regression', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '🧠 วิเคราะห์อัตโนมัติ' }));
     await screen.findByText(/คำนวณจากสถิติการใช้ยา/);
-    expect(screen.queryByText('🔄 เติมหน้างานบ่อยผิดปกติ')).toBeNull();
+    expect(screen.queryByText('เติมหน้างานบ่อยผิดปกติ')).toBeNull();
   });
 });

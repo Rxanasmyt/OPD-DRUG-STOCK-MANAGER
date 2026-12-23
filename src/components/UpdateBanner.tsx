@@ -1,3 +1,4 @@
+import { iconText } from './Glyph';
 import { useChrome } from '../store/AppContext';
 
 /**
@@ -29,7 +30,7 @@ export default function UpdateBanner() {
         display: 'flex', alignItems: 'center', gap: 10, boxShadow: 'var(--shadow-lg)', animation: 'sheetIn .3s var(--ease-out)',
       }}
     >
-      <span style={{ fontSize: 18, flex: 'none' }}>⬆️</span>
+      <span style={{ fontSize: 18, flex: 'none' }}>{iconText('⬆️')}</span>
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ fontSize: 13, fontWeight: 700 }}>มีแอพเวอร์ชันใหม่</div>
         <div style={{ fontSize: 11, opacity: 0.75, marginTop: 1, lineHeight: 1.4 }}>จะอัปเดตให้อัตโนมัติทันทีที่ทำรายการที่ค้างอยู่เสร็จ — หรือกด "อัปเดตเลย" ได้ทุกเมื่อ</div>

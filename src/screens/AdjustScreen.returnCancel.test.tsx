@@ -57,7 +57,7 @@ describe('AdjustScreen — คืนยา cancel + duplicate warning', () => {
     const user = await setup([rec({})]);
     const panel = await screen.findByTestId('today-returns');
     await user.click(within(panel).getByRole('button', { name: /รายการคืนวันนี้/ }));
-    expect(within(panel).getByText('👤 HN 1234567')).toBeInTheDocument();
+    expect(within(panel).getByText('HN 1234567')).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: /ยกเลิกรายการคืน Paracetamol/ }));
     await user.click(await screen.findByRole('button', { name: /ตกลง|ยืนยัน|ดำเนินการ|ใช่/ }));
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
