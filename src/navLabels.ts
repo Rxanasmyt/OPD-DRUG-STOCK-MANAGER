@@ -25,6 +25,9 @@ export const MENU = {
   admin: 'จัดการผู้ใช้ & Audit log',
 } as const;
 
+/** Names for the narrow side menu (≥1024px): the full ones wrapped to two lines there and pushed the last entries out of a laptop's height. */
+export const MENU_SHORT: Partial<Record<Screen, string>> = { count: 'นับสต็อก', settings: 'par & เกณฑ์แจ้งเตือน', report: 'รายงาน / CSV', admin: 'ผู้ใช้ & Audit log' };
+
 /** screen → id of the UserManual section that documents it (null: transient screen, no manual entry needed). */
 export const SCREEN_MANUAL: Record<Screen, string | null> = {
   login: 'start', home: 'map', transfer: 'transfer', tconfirm: 'transfer', done: null, receive: 'receive', adjust: 'adjust', returns: 'adjust',

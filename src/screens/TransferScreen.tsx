@@ -2,7 +2,7 @@ import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
@@ -15,9 +15,14 @@ import { EmptyState } from '../components/EmptyState';
 import { StepIndicator, TRANSFER_STEPS } from '../components/StepIndicator';
 import { SearchInput } from '../components/SearchInput';
 import { CategoryPicker } from '../components/CategoryPicker';
+import { FilterRow } from '../components/FilterRow';
+import { flipList } from '../utils/flipList';
+import { categoryLabel } from '../data/categories';
 import { WEEKDAY_CLINICS } from '../data/clinics';
 import { ROUTES, routeGroupLabel } from '../data/routes';
 import StockHoldBanner from '../components/StockHoldBanner';
+
+const SORT_LABEL = { need: 'ขาดมากสุดก่อน', bin: 'ตามชั้นวาง', pick: 'ตามชั้น substock', name: 'ตามชื่อยา' } as const;
 
 // Bug fix (flow friction): these two banners used to be plain useState(true) — the intent (per
 // the comments at their call sites below) was "a fresh nudge each time this SCREEN is opened",
@@ -136,6 +141,8 @@ export default function TransferScreen() {
   // the aisle wants: one pass past each shelf rather than criss-crossing the room in urgency
   // order. 'name' is for when someone is looking up a specific drug in a familiar list.
   const [sort, setSort] = useState<'need' | 'bin' | 'pick' | 'name'>('need');
+  const listRef = useRef<HTMLDivElement>(null);
+  const reorder = (change: () => void) => flipList(listRef.current, change);
   // Rows whose shelf is at/above Min are folded to one line (nothing to fill); this is the set the user opened for the full picture
   const [showShort, setShowShort] = useState(false);
   const [openCalm, setOpenCalm] = useState<Set<string>>(() => new Set());
@@ -287,30 +294,44 @@ export default function TransferScreen() {
         </div>
       )}
       <div style={{ padding: '12px 14px 10px' }} className="sticky-bar">
-        <div style={{ display: 'flex', gap: 8 }}>
-          <SearchInput
-            value={state.search}
-            onChange={setSearch}
-            placeholder="ค้นหาชื่อยา / สแกน QR"
-            style={{ flex: 1, minWidth: 0 }}
-          />
-          <button onClick={() => openScanSearch('transfer')} title="สแกน QR เติมหน้างาน" aria-label="สแกน QR เติมหน้างาน" style={{ border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', borderRadius: 10, width: 46, minHeight: 44, fontSize: 17, flex: 'none' }}><Glyph e="scan" size={22} /></button>
-        </div>
+        {/* Search + the quick filters stay pinned. Sort order and category fold behind "กรอง" (see FilterRow): set once in a while, they used to take three
+            rows and push the first drug halfway down a phone. */}
+        <FilterRow
+          search={<SearchInput value={state.search} onChange={setSearch} placeholder="ค้นหาชื่อยา / สแกน QR" />}
+          extra={<button onClick={() => openScanSearch('transfer')} title="สแกน QR เติมหน้างาน" aria-label="สแกน QR เติมหน้างาน" className="frow-scan"><Glyph e="scan" size={22} /></button>}
+          active={[
+            ...(sort !== 'need' ? [{ label: 'เรียง' + SORT_LABEL[sort], clear: () => reorder(() => setSort('need')) }] : []),
+            ...(catTab !== 'all' ? [{ label: categoryLabel(catTab), clear: () => reorder(() => setCatTab('all')) }] : []),
+          ]}
+        >
+          {/* ลำดับการแสดง — "ตามชั้นวาง" คือลำดับสำหรับเดินหยิบของจริงรอบเดียวจบ ไม่ต้องเดินย้อนไปมา */}
+          <div className="frow-grp" role="group" aria-label="เรียงลำดับ">
+            <span className="frow-h">เรียง</span>
+            {(['need', 'bin', 'pick', 'name'] as const).map((k) => (
+              <button
+                key={k} type="button" className="chip" aria-pressed={sort === k} data-testid={k === 'pick' ? 'sort-pick' : undefined} style={chip(sort === k)} onClick={() => reorder(() => setSort(k))}
+                title={k === 'pick' ? 'เรียงตามชั้น substock ที่ต้องไปหยิบ — เดินรอบเดียวจบ' : undefined}
+              >{SORT_LABEL[k]}</button>
+            ))}
+          </div>
+          {/* หมวดกลุ่มยา — คนละมิติกับตัวกรอง low/all/had ด้านล่าง ใช้ร่วมกันได้ */}
+          <CategoryPicker value={catTab} onChange={(v) => reorder(() => setCatTab(v))} counts={catCounts} total={Object.values(catCounts).reduce((a, b) => a + b, 0)} />
+        </FilterRow>
         <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginTop: 9, overflowX: 'auto', paddingBottom: 2 }}>
           {/* "เร่งด่วนวันนี้" — ต่ำกว่าครึ่งหนึ่งของ Min เท่านั้น (isUrgentLow) — วันที่กำลังคนน้อย
               กดดูแค่กลุ่มนี้ก่อนได้ ไม่ต้องเติมทุกอย่างที่ต่ำกว่า Min ในครั้งเดียว */}
-          <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => setFilter('urgent')}>{iconText('🔴 เร่งด่วนวันนี้ (')}{urgentShown.length})</button>
-          <button className="chip" style={chip(state.filter === 'low')} onClick={() => setFilter('low')}>ต่ำกว่า Min ({lowShown.length})</button>
+          <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => reorder(() => setFilter('urgent'))}>{iconText('🔴 เร่งด่วนวันนี้ (')}{urgentShown.length})</button>
+          <button className="chip" style={chip(state.filter === 'low')} onClick={() => reorder(() => setFilter('low'))}>ต่ำกว่า Min ({lowShown.length})</button>
           {/* เติมก่อนหยุด — น้อยกว่า 85% ของ Max (ศุกร์/ก่อนวันหยุด): กันชั้นว่างช่วงที่ไม่มีการเติม */}
           <button
             className="chip" data-testid="pregap-chip"
             style={{ ...chip(state.filter === 'pregap'), ...(preGapDay && state.filter !== 'pregap' && preGapShown.length ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)', fontWeight: 700 } : {}) }}
-            onClick={() => setFilter('pregap')}
+            onClick={() => reorder(() => setFilter('pregap'))}
             title="ชั้นวางที่ต่ำกว่า 85% ของ Max — เติมก่อนวันหยุด (เสาร์–อาทิตย์/นักขัตฤกษ์) เพื่อไม่ให้ชั้นว่างช่วงที่ไม่มีการเติม"
           >{iconText('🗓 เติมก่อนหยุด (')}{preGapShown.length})</button>
-          <button className="chip" style={chip(state.filter === 'all')} onClick={() => setFilter('all')}>ทั้งหมด</button>
-          <button className="chip" style={chip(state.filter === 'had')} onClick={() => setFilter('had')}>High alert</button>
-          <button className="chip" style={{ ...chip(state.filter === 'fridge'), ...(state.filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)', color: 'var(--ink-soft)' } : {}) }} onClick={() => setFilter('fridge')}>{iconText('🧊 ตู้เย็น')}</button>
+          <button className="chip" style={chip(state.filter === 'all')} onClick={() => reorder(() => setFilter('all'))}>ทั้งหมด</button>
+          <button className="chip" style={chip(state.filter === 'had')} onClick={() => reorder(() => setFilter('had'))}>High alert</button>
+          <button className="chip" style={{ ...chip(state.filter === 'fridge'), ...(state.filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)', color: 'var(--ink-soft)' } : {}) }} onClick={() => reorder(() => setFilter('fridge'))}>{iconText('🧊 ตู้เย็น')}</button>
           {(state.filter === 'pregap' || preGapDay) && preGapShown.length > 0 && (
             <button className="chip" data-testid="pregap-fill" style={{ border: '1px dashed var(--amber)', background: 'transparent', color: 'var(--amber-ink)' }} onClick={fillPreGap} title="ใส่จำนวนเติมให้ถึง par ทุกรายการที่ชั้นต่ำกว่า 85% ของ Max">เติมก่อนหยุดทั้งหมด</button>
           )}
@@ -334,23 +355,7 @@ export default function TransferScreen() {
           </button>
         </div>
       </div>
-      {/* Only search + the quick filters stay pinned. Category and sort used to be pinned too, and the bar then covered ~40% of a phone screen, leaving
-          about one drug card visible at a time; they are set once and scroll away with the list. */}
-      <div style={{ padding: '2px 14px 0' }} data-testid="transfer-view-options">
-        {/* หมวดกลุ่มยา — คนละมิติกับตัวกรอง low/all/had ด้านบน ใช้ร่วมกันได้ ให้เลือกดูเฉพาะกลุ่มที่
-            จ่ายออกเยอะทุกวันแยกจากกลุ่มที่ใช้นาน ๆ ครั้งได้ ไม่ต้องไล่สายตาผ่านทั้งฟอร์มมิวลารี */}
-        <CategoryPicker value={catTab} onChange={setCatTab} counts={catCounts} total={Object.values(catCounts).reduce((a, b) => a + b, 0)} />
-        {/* ลำดับการแสดง — "ตามชั้นวาง" คือลำดับสำหรับเดินหยิบของจริงรอบเดียวจบ ไม่ต้องเดินย้อนไปมา */}
-        <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginTop: 8, overflowX: 'auto', paddingBottom: 2 }}>
-          <span className="muted" style={{ fontSize: 11, flex: 'none', alignSelf: 'center', paddingRight: 2 }}>เรียง:</span>
-          <button className="chip" style={chip(sort === 'need')} onClick={() => setSort('need')}>ขาดมากสุดก่อน</button>
-          <button className="chip" style={chip(sort === 'bin')} onClick={() => setSort('bin')}>ตามชั้นวาง</button>
-          <button className="chip" data-testid="sort-pick" style={chip(sort === 'pick')} onClick={() => setSort('pick')} title="เรียงตามชั้น substock ที่ต้องไปหยิบ — เดินรอบเดียวจบ">ตามชั้น substock</button>
-          <button className="chip" style={chip(sort === 'name')} onClick={() => setSort('name')}>ตามชื่อยา</button>
-        </div>
-      </div>
-
-      <div style={{ padding: '10px 14px 96px' }}>
+      <div ref={listRef} style={{ padding: '10px 14px 96px' }}>
         {shortfalls.length > 0 && (
           <div data-testid="shortfall-note" style={{ marginBottom: 10, border: '1px solid var(--amber)', background: 'var(--amber-bg)', borderRadius: 11, padding: '8px 11px' }}>
             <button type="button" aria-expanded={showShort} onClick={() => setShowShort((v) => !v)} style={{ border: 0, background: 'transparent', width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--amber-ink)', minHeight: 32, padding: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -388,6 +393,7 @@ export default function TransferScreen() {
                 return (
                   <div
                     key={m.id}
+                    data-flip={m.id}
                     className={'card row-interactive tf-head-wrap' + (inCart ? ' tf-in-cart' : '')}
                     {...rowToCard(m.id)}
                     style={{

@@ -1,6 +1,5 @@
 import { Glyph, iconText } from '../components/Glyph';
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import { nf, isoDate, digitsOnly, stockHoldDetail } from '../utils/format';
 import { holdLine } from '../components/StockHoldBanner';
@@ -15,6 +14,8 @@ import type { Med, MedId, Ward } from '../types';
 import { EmptyState } from '../components/EmptyState';
 import { SearchInput } from '../components/SearchInput';
 import { CategoryPicker } from '../components/CategoryPicker';
+import { FilterRow } from '../components/FilterRow';
+import { flipList } from '../utils/flipList';
 import { ParExplain } from './ParExplain';
 import { DRUG_CATEGORIES, categoryLabel, UNCATEGORIZED } from '../data/categories';
 import { FRIDGE_LOCS } from '../data/locations';
@@ -266,7 +267,7 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
 }) {
   const stockLeft = m.floor > 0 || subQ > 0;
   return (
-  <div ref={(el) => actions.ref(m.id, el)} style={{ borderBottom: '1px solid var(--border-soft)' }}>
+  <div ref={(el) => actions.ref(m.id, el)} data-flip={m.id} style={{ borderBottom: '1px solid var(--border-soft)' }}>
     {header && (
       <div style={{ padding: '9px 13px', background: 'var(--bg-subtle)', borderBottom: '1px solid var(--border-soft)', fontSize: 11.5, fontWeight: 700, color: 'var(--muted)' }}>
         {header.label} · {header.items.length} รายการ
@@ -320,34 +321,21 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
             <IncompleteQuickFix med={m} missing={missingFields(m)} />
           )}
         </div>
-        <Badge flexNone size={11} padding="4px 8px" color={m.active ? 'var(--green)' : 'var(--muted)'} bg={m.active ? 'var(--green-tint)' : 'var(--bg-subtle)'}>{m.active ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}</Badge>
+        {/* only the exception is labelled: "ใช้งานอยู่" on every row of a list of active drugs said nothing */}
+        {!m.active && <Badge flexNone size={11} padding="4px 8px" color="var(--muted)" bg="var(--bg-subtle)">ปิดใช้งาน</Badge>}
       </div>
-      <div style={{ display: 'flex', gap: 7, marginBottom: 7 }}>
+      {/* One row for the four actions: "ขาดชั่วคราว" had a full-width row of its own on every drug, a quarter of the card's height. */}
+      <div className="med-acts">
+        <button type="button" onClick={() => actions.edit(m.id)} data-kind="main" data-on={isEditing ? '1' : '0'}>{isEditing ? 'ปิดฟอร์มแก้ไข' : 'แก้ไขข้อมูล'}</button>
         <button
-          onClick={() => actions.hold(m.id)}
-          style={{ flex: 1, border: isOnStockHold(m) ? '1px solid var(--red)' : '1px solid var(--border)', background: isOnStockHold(m) ? 'var(--red-bg)' : 'var(--bg-card)', color: isOnStockHold(m) ? 'var(--red)' : 'var(--ink)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}
+          type="button" onClick={() => actions.hold(m.id)} data-kind="hold" data-on={isOnStockHold(m) ? '1' : '0'}
+          title={isOnStockHold(m) ? 'ยกเลิกขาดชั่วคราว' : 'ทำเครื่องหมายขาดชั่วคราว'} aria-label={isOnStockHold(m) ? 'ยกเลิกขาดชั่วคราว' : 'ทำเครื่องหมายขาดชั่วคราว'}
         >
-          {isOnStockHold(m) ? '⏸ ยกเลิกขาดชั่วคราว' : '⏸ ทำเครื่องหมายขาดชั่วคราว'}
+          {isOnStockHold(m) ? 'เลิกขาดชั่วคราว' : 'ขาดชั่วคราว'}
         </button>
-      </div>
-      <div style={{ display: 'flex', gap: 7 }}>
-        <button
-          onClick={() => actions.edit(m.id)}
-          style={{ flex: 1, border: '1px solid var(--green)', background: isEditing ? 'var(--green)' : 'var(--bg-card)', color: isEditing ? 'var(--ink-soft)' : 'var(--green)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}
-        >
-          {isEditing ? 'ปิดฟอร์มแก้ไข' : 'แก้ไขข้อมูล'}
-        </button>
-        <button onClick={() => actions.toggle(m.id)} style={{ flex: 1, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44 }}>
-          {m.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
-        </button>
-        <button
-          onClick={() => actions.del(m.id)}
-          disabled={stockLeft}
-          title={stockLeft ? 'ยังมียอดคงเหลือ ต้องปรับยอดให้เป็น 0 ก่อน' : 'ลบถาวร'}
-          className={stockLeft ? undefined : 'btn-danger'}
-          style={{ flex: 'none', border: stockLeft ? '1px solid var(--border)' : undefined, background: stockLeft ? 'var(--bg-card)' : undefined, color: stockLeft ? 'var(--muted)' : undefined, padding: '8px 11px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, whiteSpace: 'nowrap' }}
-        >
-          ลบถาวร
+        <button type="button" onClick={() => actions.toggle(m.id)}>{m.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}</button>
+        <button type="button" onClick={() => actions.del(m.id)} disabled={stockLeft} data-kind="del" title={stockLeft ? 'ยังมียอดคงเหลือ ต้องปรับยอดให้เป็น 0 ก่อน' : 'ลบถาวร'} aria-label="ลบถาวร">
+          <Glyph e="bin" size={19} />
         </button>
       </div>
     </div>
@@ -367,6 +355,8 @@ export default function MedsScreen() {
   const [holdMedId, setHoldMedId] = useState<string | null>(null);
   const [wardTab, setWardTab] = useState<'all' | 'shared' | Ward>('all');
   const [catTab, setCatTab] = useState<'all' | string>('all');
+  const listRef = useRef<HTMLDivElement>(null);
+  const reorder = (change: () => void) => flipList(listRef.current, change);
   const [addOpen, setAddOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -584,11 +574,66 @@ export default function MedsScreen() {
 
   return (
     <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
-      <ScreenIntro icon="💊" title="ข้อมูลยาทุกตัวแก้ได้ที่นี่ที่เดียว">
-        ชื่อยา ขนาด รูปแบบยา หน่วย ราคา/หน่วย par substock/หน้างาน และชั้นวาง แก้ไขได้ในที่เดียวที่นี่ — กด "แก้ไขข้อมูล" ที่รายการ หรือสแกน QR ฉลากที่ติดหน้ายา/ชั้นวางเพื่อเปิดข้อมูลรายการนั้นโดยตรง เมื่อ รพ. เพิ่มยาใหม่หรือตัดยาออกจากบัญชี ก็จัดการที่นี่เช่นกัน — ยาที่ "ปิดใช้งาน" จะไม่ขึ้นในหน้าเติมหน้างาน/รับเข้าอีก แต่ประวัติธุรกรรมเดิมยังอยู่ครบ ส่วน "ลบถาวร" ทำได้เฉพาะยาที่ยอดคงเหลือเป็น 0 แล้วเท่านั้น
-      </ScreenIntro>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+      {/* Pinned: find a drug, and the status chips. Ward and category fold behind "กรอง" (FilterRow); the first drug used to start ~690px down a phone,
+          under seven rows of buttons. */}
+      <div className="sticky-bar meds-bar">
+        <FilterRow
+          search={<SearchInput value={q} onChange={setQ} placeholder="ค้นหาชื่อยา" />}
+          extra={<button onClick={() => openScanSearch('viewMed')} className="frow-scan" title="สแกน QR ดูข้อมูลยา" aria-label="สแกน QR ดูข้อมูลยา"><Glyph e="scan" size={22} /></button>}
+          active={[
+            ...(wardTab !== 'all' ? [{ label: wardTab === 'shared' ? 'ร่วม OPD+IPD' : 'เฉพาะ ' + wardTab.toUpperCase(), clear: () => reorder(() => setWardTab('all')) }] : []),
+            ...(catTab !== 'all' ? [{ label: categoryLabel(catTab), clear: () => reorder(() => setCatTab('all')) }] : []),
+          ]}
+        >
+          {/* Bug fix (clarity): "OPD"/"IPD" used to each silently include every shared med too (see wardCounts's doc comment above) — split into 4
+              non-overlapping groups so each count means what its label says. */}
+          <div className="frow-grp" role="group" aria-label="หอผู้ป่วย">
+            <button className="chip" style={{ ...chip(wardTab === 'all') }} onClick={() => reorder(() => setWardTab('all'))}>ทุกหอผู้ป่วย ({wardCounts.all})</button>
+            <button className="chip" style={{ ...chip(wardTab === 'shared') }} onClick={() => reorder(() => setWardTab('shared'))}>ร่วม OPD+IPD ({wardCounts.shared})</button>
+            <button className="chip" style={{ ...chip(wardTab === 'opd') }} onClick={() => reorder(() => setWardTab('opd'))}>OPD ({wardCounts.opd})</button>
+            <button className="chip" style={{ ...chip(wardTab === 'ipd'), ...(wardTab === 'ipd' ? { background: WARD_COLOR.ipd, borderColor: WARD_COLOR.ipd, color: 'var(--ink-soft)' } : {}) }} onClick={() => reorder(() => setWardTab('ipd'))}>IPD ({wardCounts.ipd})</button>
+          </div>
+          <CategoryPicker value={catTab} onChange={(v) => reorder(() => setCatTab(v))} counts={catCounts} total={medsBeforeCat.length} />
+        </FilterRow>
+        <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginTop: 9, overflowX: 'auto', paddingBottom: 2 }}>
+          <button className="chip" style={chip(filter === 'active')} onClick={() => reorder(() => setFilter('active'))}>ใช้งานอยู่</button>
+          <button className="chip" style={chip(filter === 'inactive')} onClick={() => reorder(() => setFilter('inactive'))}>ปิดใช้งาน</button>
+          <button className="chip" style={chip(filter === 'all')} onClick={() => reorder(() => setFilter('all'))}>ทั้งหมด</button>
+          {/* Diagnostic filter, only shown when there's actually something to find — see
+              parOneCount's doc comment above for exactly why a match here always means someone
+              explicitly typed Min=1 (never floorMinOf()'s own auto-default). */}
+          {parOneCount > 0 && (
+            <button
+              className="chip"
+              style={{ border: parOneOnly ? '1px solid var(--amber)' : '1px solid var(--border)', background: parOneOnly ? 'var(--amber)' : 'var(--bg-card)', color: parOneOnly ? 'var(--ink-soft)' : 'var(--amber-ink)' }}
+              onClick={() => reorder(() => setFilter(parOneOnly ? 'active' : 'parOne'))}
+            >
+              {iconText('⚠ Max=Min=1 (')}{parOneCount})
+            </button>
+          )}
+          {onHoldCount > 0 && (
+            <button
+              className="chip"
+              style={{ border: onHoldOnly ? '1px solid var(--red)' : '1px solid var(--border)', background: onHoldOnly ? 'var(--red)' : 'var(--bg-card)', color: onHoldOnly ? 'var(--ink-soft)' : 'var(--red)' }}
+              onClick={() => reorder(() => setFilter(onHoldOnly ? 'active' : 'onHold'))}
+            >
+              {iconText('⏸ ขาดชั่วคราว (')}{onHoldCount})
+            </button>
+          )}
+          {incompleteCount > 0 && (
+            <button
+              className="chip"
+              style={{ border: incompleteOnly ? '1px solid var(--amber)' : '1px solid var(--border)', background: incompleteOnly ? 'var(--amber)' : 'var(--bg-card)', color: incompleteOnly ? 'var(--ink-soft)' : 'var(--amber-ink)' }}
+              onClick={() => reorder(() => setFilter(incompleteOnly ? 'active' : 'incomplete'))}
+            >
+              {iconText('📋 ข้อมูลยังไม่ครบ (')}{incompleteCount})
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="meds-actions">
         <button
           onClick={async () => {
             // Closing an already-open add form, or switching away from an open (possibly
@@ -598,10 +643,22 @@ export default function MedsScreen() {
             setEditingId(null);
           }}
           className="btn-primary"
-          style={{ flex: 1, padding: 13, borderRadius: 11, fontSize: 14, fontWeight: 600, minHeight: 48 }}
+          style={{ padding: 13, borderRadius: 14, fontSize: 14, fontWeight: 700, minHeight: 54 }}
         >
           + เพิ่มยาใหม่
         </button>
+      {/* The four whole-catalogue actions used to be full-width buttons stacked above the search box — the loudest one ("ใช้ยาทั้งหมดร่วมกัน") rewrites every
+          drug and is used once, yet sat where the thumb lands. Same buttons and confirms, now folded behind one line. */}
+        <details className="bulk-tools" data-testid="bulk-tools">
+          <summary>
+            <span className="ico-tile ico-tile--sm" data-tone="brand" aria-hidden="true"><Glyph e="spark" size={18} /></span>
+            <span className="bulk-tools-txt"><b>เครื่องมือ</b><small>CSV · จัดการทั้งชุด</small></span>
+            {bulkToolCount > 0 && <span className="bulk-tools-n">{bulkToolCount}</span>}
+          </summary>
+          <div className="bulk-tools-body">
+          <p className="muted" style={{ fontSize: 12, lineHeight: 1.6, margin: '0 0 10px' }}>
+            ชื่อยา ขนาด รูปแบบยา หน่วย ราคา/หน่วย par substock/หน้างาน และชั้นวาง แก้ไขได้ในที่เดียวที่นี่ — กด "แก้ไขข้อมูล" ที่รายการ หรือสแกน QR ฉลากที่ติดหน้ายา/ชั้นวางเพื่อเปิดข้อมูลรายการนั้นโดยตรง เมื่อ รพ. เพิ่มยาใหม่หรือตัดยาออกจากบัญชี ก็จัดการที่นี่เช่นกัน — ยาที่ "ปิดใช้งาน" จะไม่ขึ้นในหน้าเติมหน้างาน/รับเข้าอีก แต่ประวัติธุรกรรมเดิมยังอยู่ครบ ส่วน "ลบถาวร" ทำได้เฉพาะยาที่ยอดคงเหลือเป็น 0 แล้วเท่านั้น
+          </p>
         <button
           onClick={async () => {
             const outcome = await downloadCsv([MED_LIST_HEADER, ...medListRows(state.meds)], 'รายชื่อยาในแอป_' + isoDate(Date.now()) + '.csv');
@@ -609,12 +666,53 @@ export default function MedsScreen() {
           }}
           className="btn-outline"
           data-testid="export-med-list"
-          style={{ flex: 'none', padding: '13px 14px', borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 48 }}
+          style={{ width: '100%', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10 }}
           title="ดาวน์โหลดรายชื่อยาทั้งหมดในแอป (รหัส ชื่อ หน่วย ใบเบิก รหัสคลัง สถานะ — ไม่มียอดคงเหลือหรือราคา) ไว้เทียบกับใบเบิก/รายการยา รพ."
         >
-          {iconText('⬇️ CSV')}
+          {iconText('⬇️ ดาวน์โหลดรายชื่อยาทั้งหมด (CSV)')}
         </button>
-        <button onClick={() => openScanSearch('viewMed')} className="btn-outline" style={{ flex: 'none', padding: '13px 16px', borderRadius: 11, fontSize: 17, minHeight: 48 }} title="สแกน QR ดูข้อมูลยา" aria-label="สแกน QR ดูข้อมูลยา"><Glyph e="scan" size={22} /></button>
+          {autoCategorizableCount > 0 && (
+            <button
+              onClick={autoCategorizeAll}
+              disabled={!!state.busy['autoCategorizeAll']}
+              title="จับคู่จากชื่อยาสามัญที่ระบบรู้จัก — ยาที่ตั้งหมวดไว้แล้วจะไม่ถูกแก้ไข ยาที่ระบบไม่รู้จักชื่อจะยังไม่ถูกแตะต้อง"
+              style={{ width: '100%', border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['autoCategorizeAll'] ? 0.7 : 1 }}
+            >
+              {state.busy['autoCategorizeAll'] ? 'กำลังจัดหมวด…' : iconText(`🏷 จัดหมวดหมู่ยาทั้งหมดอัตโนมัติ (${autoCategorizableCount} รายการ)`)}
+            </button>
+          )}
+
+          {autoRoutableCount > 0 && (
+            <button
+              onClick={autoRouteAll}
+              disabled={!!state.busy['autoRouteAll']}
+              title="จับคู่จากหน่วย/รูปแบบยาที่ระบบรู้จัก (Vial/Amp → ยาฉีด, เม็ด/แคปซูล → ยากิน, MDI/เนบูไลเซอร์ → ยาพ่น, ครีม/ขี้ผึ้ง → ยาทาภายนอก, หยอดตา/หยอดหู/ป้าย ก็แยกได้) — ยาที่ระบุไว้แล้วจะไม่ถูกแก้ไข ยาที่ระบบไม่มั่นใจจะยังไม่ถูกแตะต้อง"
+              style={{ width: '100%', border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['autoRouteAll'] ? 0.7 : 1 }}
+            >
+              {state.busy['autoRouteAll'] ? 'กำลังแยกประเภท…' : iconText(`💊 แยกประเภทการให้ยาทั้งหมดอัตโนมัติ (${autoRoutableCount} รายการ)`)}
+            </button>
+          )}
+          {shareAllCount > 0 && (
+            <button
+              onClick={shareAllMeds}
+              disabled={!!state.busy['shareAllMeds']}
+              className="btn-outline"
+              style={{ width: '100%', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 8, opacity: state.busy['shareAllMeds'] ? 0.7 : 1 }}
+            >
+              {state.busy['shareAllMeds'] ? 'กำลังตั้งค่า…' : iconText(`🔗 ใช้ยาทั้งหมดร่วมกันทั้ง OPD/IPD เลย (${shareAllCount} รายการ)`)}
+            </button>
+          )}
+          {mergeablePairCount > 0 && (
+            <button
+              onClick={mergeAllWardPairs}
+              disabled={!!state.busy['mergeAllWardPairs']}
+              style={{ width: '100%', border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['mergeAllWardPairs'] ? 0.7 : 1 }}
+            >
+              {state.busy['mergeAllWardPairs'] ? 'กำลังรวมสต็อก…' : iconText(`🔗 รวมสต็อก OPD+IPD ที่แยกเป็นคนละรายการอยู่ (${mergeablePairCount} คู่)`)}
+            </button>
+          )}
+          </div>
+        </details>
       </div>
 
       <BottomSheet open={addOpen} onClose={async () => { if (await confirmLeaveIfDirty()) setAddOpen(false); }} title="เพิ่มยาใหม่">
@@ -635,109 +733,6 @@ export default function MedsScreen() {
         />
       </BottomSheet>
 
-      {/* Bug fix (clarity): "OPD"/"IPD" used to each silently include every shared med too (see
-          wardCounts's doc comment above) — split into 4 non-overlapping groups so each tab's
-          count actually means what its label says. Wraps to 2 rows on a narrow phone instead of
-          squeezing 4 chips onto one (flex-wrap, not overflow-x scroll — every group is meant to
-          be visible at a glance here, not tucked off-screen). */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 7, marginBottom: 8 }}>
-        <button className="chip" style={{ ...chip(wardTab === 'all'), flex: 1, textAlign: 'center' }} onClick={() => setWardTab('all')}>ทุกหอผู้ป่วย ({wardCounts.all})</button>
-        <button className="chip" style={{ ...chip(wardTab === 'shared'), flex: 1, textAlign: 'center' }} onClick={() => setWardTab('shared')}>ร่วม OPD+IPD ({wardCounts.shared})</button>
-        <button className="chip" style={{ ...chip(wardTab === 'opd'), flex: 1, textAlign: 'center' }} onClick={() => setWardTab('opd')}>OPD ({wardCounts.opd})</button>
-        <button className="chip" style={{ ...chip(wardTab === 'ipd'), flex: 1, textAlign: 'center', ...(wardTab === 'ipd' ? { background: WARD_COLOR.ipd, borderColor: WARD_COLOR.ipd, color: 'var(--ink-soft)' } : {}) }} onClick={() => setWardTab('ipd')}>IPD ({wardCounts.ipd})</button>
-      </div>
-
-      {/* หมวดกลุ่มยา — เลื่อนดูได้ทางขวา แต่ละชิปโชว์จำนวนยาในหมวดนั้นภายใต้ตัวกรองด้านบน ทำให้
-          เห็นได้ทันทีว่ากลุ่มไหนมีของเยอะ (จ่ายออกบ่อย) กลุ่มไหนมีน้อย (ใช้นาน ๆ ครั้ง) */}
-      <CategoryPicker value={catTab} onChange={setCatTab} counts={catCounts} total={medsBeforeCat.length} />
-      <div style={{ display: 'flex', gap: 7, marginBottom: parOneCount > 0 ? 8 : 10, flexWrap: 'wrap' }}>
-        <button className="chip" style={chip(filter === 'active')} onClick={() => setFilter('active')}>ใช้งานอยู่</button>
-        <button className="chip" style={chip(filter === 'inactive')} onClick={() => setFilter('inactive')}>ปิดใช้งาน</button>
-        <button className="chip" style={chip(filter === 'all')} onClick={() => setFilter('all')}>ทั้งหมด</button>
-        {/* Diagnostic filter, only shown when there's actually something to find — see
-            parOneCount's doc comment above for exactly why a match here always means someone
-            explicitly typed Min=1 (never floorMinOf()'s own auto-default). */}
-        {parOneCount > 0 && (
-          <button
-            className="chip"
-            style={{ border: parOneOnly ? '1px solid var(--amber)' : '1px solid var(--border)', background: parOneOnly ? 'var(--amber)' : 'var(--bg-card)', color: parOneOnly ? 'var(--ink-soft)' : 'var(--amber-ink)' }}
-            onClick={() => setFilter(parOneOnly ? 'active' : 'parOne')}
-          >
-            ⚠ Max=Min=1 ({parOneCount})
-          </button>
-        )}
-        {onHoldCount > 0 && (
-          <button
-            className="chip"
-            style={{ border: onHoldOnly ? '1px solid var(--red)' : '1px solid var(--border)', background: onHoldOnly ? 'var(--red)' : 'var(--bg-card)', color: onHoldOnly ? 'var(--ink-soft)' : 'var(--red)' }}
-            onClick={() => setFilter(onHoldOnly ? 'active' : 'onHold')}
-          >
-            ⏸ ขาดชั่วคราว ({onHoldCount})
-          </button>
-        )}
-        {incompleteCount > 0 && (
-          <button
-            className="chip"
-            style={{ border: incompleteOnly ? '1px solid var(--amber)' : '1px solid var(--border)', background: incompleteOnly ? 'var(--amber)' : 'var(--bg-card)', color: incompleteOnly ? 'var(--ink-soft)' : 'var(--amber-ink)' }}
-            onClick={() => setFilter(incompleteOnly ? 'active' : 'incomplete')}
-          >
-            📋 ข้อมูลยังไม่ครบ ({incompleteCount})
-          </button>
-        )}
-      </div>
-      {/* The four whole-catalogue actions used to be full-width buttons stacked above the search box — the loudest one ("ใช้ยาทั้งหมดร่วมกัน") rewrites every
-          drug and is used once, yet sat where the thumb lands. Same buttons and confirms, now folded behind one line. */}
-      {bulkToolCount > 0 && (
-        <details className="bulk-tools" data-testid="bulk-tools">
-          <summary>
-            <span className="ico-tile ico-tile--sm" data-tone="brand" aria-hidden="true"><Glyph e="spark" size={18} /></span>
-            <span className="bulk-tools-txt"><b>เครื่องมือจัดการยาทั้งชุด</b><small>จัดหมวด · แยกประเภท · รวม OPD/IPD — แตะเพื่อเปิด</small></span>
-            <span className="bulk-tools-n">{bulkToolCount}</span>
-          </summary>
-          <div className="bulk-tools-body">
-          {autoCategorizableCount > 0 && (
-            <button
-              onClick={autoCategorizeAll}
-              disabled={!!state.busy['autoCategorizeAll']}
-              title="จับคู่จากชื่อยาสามัญที่ระบบรู้จัก — ยาที่ตั้งหมวดไว้แล้วจะไม่ถูกแก้ไข ยาที่ระบบไม่รู้จักชื่อจะยังไม่ถูกแตะต้อง"
-              style={{ width: '100%', border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['autoCategorizeAll'] ? 0.7 : 1 }}
-            >
-              {state.busy['autoCategorizeAll'] ? 'กำลังจัดหมวด…' : `🏷 จัดหมวดหมู่ยาทั้งหมดอัตโนมัติ (${autoCategorizableCount} รายการ)`}
-            </button>
-          )}
-
-          {autoRoutableCount > 0 && (
-            <button
-              onClick={autoRouteAll}
-              disabled={!!state.busy['autoRouteAll']}
-              title="จับคู่จากหน่วย/รูปแบบยาที่ระบบรู้จัก (Vial/Amp → ยาฉีด, เม็ด/แคปซูล → ยากิน, MDI/เนบูไลเซอร์ → ยาพ่น, ครีม/ขี้ผึ้ง → ยาทาภายนอก, หยอดตา/หยอดหู/ป้าย ก็แยกได้) — ยาที่ระบุไว้แล้วจะไม่ถูกแก้ไข ยาที่ระบบไม่มั่นใจจะยังไม่ถูกแตะต้อง"
-              style={{ width: '100%', border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['autoRouteAll'] ? 0.7 : 1 }}
-            >
-              {state.busy['autoRouteAll'] ? 'กำลังแยกประเภท…' : `💊💉 แยกประเภทการให้ยาทั้งหมดอัตโนมัติ (${autoRoutableCount} รายการ)`}
-            </button>
-          )}
-          {shareAllCount > 0 && (
-            <button
-              onClick={shareAllMeds}
-              disabled={!!state.busy['shareAllMeds']}
-              className="btn-outline"
-              style={{ width: '100%', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 8, opacity: state.busy['shareAllMeds'] ? 0.7 : 1 }}
-            >
-              {state.busy['shareAllMeds'] ? 'กำลังตั้งค่า…' : `🔗 ใช้ยาทั้งหมดร่วมกันทั้ง OPD/IPD เลย (${shareAllCount} รายการ)`}
-            </button>
-          )}
-          {mergeablePairCount > 0 && (
-            <button
-              onClick={mergeAllWardPairs}
-              disabled={!!state.busy['mergeAllWardPairs']}
-              style={{ width: '100%', border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['mergeAllWardPairs'] ? 0.7 : 1 }}
-            >
-              {state.busy['mergeAllWardPairs'] ? 'กำลังรวมสต็อก…' : `🔗 รวมสต็อก OPD+IPD ที่แยกเป็นคนละรายการอยู่ (${mergeablePairCount} คู่)`}
-            </button>
-          )}
-          </div>
-        </details>
-      )}
       {parOneOnly && (
         <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, marginBottom: 10, background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '9px 11px' }}>
           ยา {parOneCount} รายการนี้มีจุดต่ำสุด (Min) เท่ากับจุดสูงสุด (Max) พอดี = 1 หน่วย — เกิดจากมีคนกรอก
@@ -781,29 +776,7 @@ export default function MedsScreen() {
         </button>
       )}
 
-      {/* Sticky while scrolling the (potentially 150-row) list below — this screen's search box
-          used to scroll away with everything else, so finding several meds in a row meant
-          scrolling all the way back up to re-type each time. Bleeds to the screen's full edges
-          (negative margin matching the root padding) with an opaque background so it reads as
-          a real pinned toolbar, not text floating over other rows once something scrolls
-          under it. */}
-      <div style={{ position: 'sticky', top: 0, zIndex: 5, background: 'var(--bg-app)', margin: '0 -14px', padding: '10px 14px 4px' }}>
-        <SearchInput value={q} onChange={setQ} placeholder="ค้นหาชื่อยา" style={{ marginBottom: q.trim() || filter !== 'active' || wardTab !== 'all' || catTab !== 'all' ? 6 : 10 }} />
-        {/* Only shown once something's actually been changed from default — this screen has 4
-            independent filter dimensions (status/search/ward/category) with no single reset
-            before this, so clearing all of them meant tapping each one back to its own default
-            individually. */}
-        {(q.trim() || filter !== 'active' || wardTab !== 'all' || catTab !== 'all') && (
-          <button
-            onClick={() => { setQ(''); setFilter('active'); setWardTab('all'); setCatTab('all'); }}
-            style={{ display: 'block', marginLeft: 'auto', marginBottom: 10, border: 0, background: 'transparent', color: 'var(--green)', fontSize: 12, fontWeight: 600, padding: '4px 2px' }}
-          >
-            ✕ ล้างตัวกรองทั้งหมด
-          </button>
-        )}
-      </div>
-
-      <div className="card stagger meds-list" style={{ overflow: 'hidden' }}>
+      <div ref={listRef} className="card stagger meds-list" style={{ overflow: 'hidden' }}>
         {/* Category headers only render in the "ทุกหมวด" view — picking one category tab
             above is already the narrowed view, so repeating that same name as a lone header
             here would just be noise. groups (when present) determines display order, which

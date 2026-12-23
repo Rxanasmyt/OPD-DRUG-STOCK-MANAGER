@@ -9,6 +9,9 @@ import { nf, digitsOnly, parseIntSafe } from '../utils/format';
 import { SearchInput } from '../components/SearchInput';
 import { categoryOf, subQty, usesSubstock, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck } from '../store/selectors';
 import { CategoryPicker } from '../components/CategoryPicker';
+import { FilterRow } from '../components/FilterRow';
+import { flipList } from '../utils/flipList';
+import { categoryLabel } from '../data/categories';
 import { EmptyState } from '../components/EmptyState';
 import { StockInfoLine } from '../components/Qty';
 import type { Med, MedId } from '../types';
@@ -21,6 +24,7 @@ const DAY = 86400000;
  * of being hunted for by name. 'name' is the old alphabetical behavior, kept for when someone
  * is working down a physical shelf list. */
 type Sort = 'stale' | 'name' | 'bin';
+const SORT_LABEL = { stale: 'เรียงตามที่ค้างนานสุด', bin: 'เรียงตามชั้นวาง', name: 'เรียงตามชื่อยา' } as const;
 /** Extra narrowing on top of search/category — 'typed' is for reviewing what's about to be
  * committed (the batch-save preview), 'never' for "which drugs have never been counted at all". */
 type Scope = 'all' | 'never' | 'typed' | 'zero';
@@ -54,6 +58,8 @@ export default function CountScreen() {
   const [loc, setLoc] = useState<Loc>('floor');
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<Sort>('stale');
+  const listRef = useRef<HTMLDivElement>(null);
+  const reorder = (change: () => void) => flipList(listRef.current, change);
   const [scope, setScope] = useState<Scope>('all');
   const [catTab, setCatTab] = useState<'all' | string>('all');
   // Arrived from a list row's "นับ" button (goCountFor): show just that med on the floor (or substock) tab, then focus its box.
@@ -243,11 +249,9 @@ export default function CountScreen() {
           <div className="count-scope__prog-row"><span>ความคืบหน้า · นับใน 30 วันล่าสุด</span><span><b>{nf(countedRecently)}</b> / {nf(active.length)} รายการ ({pct}%)</span></div>
           <div className="count-scope__track"><div className="count-scope__fill" style={{ transform: 'scaleX(' + Math.max(2, pct) / 100 + ')' }} /></div>
         </div>
-      </div>
-
-      {/* The long explanations used to push the search box and the list a whole screen down. Same text, one tap away. */}
-      <details data-testid="count-help" className="count-help" style={{ margin: '10px 0' }}>
-        <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--loc)', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>{iconText('ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)')}</summary>
+        {/* The long explanations used to push the search box and the list a whole screen down. Same text, one tap away, inside the card it explains. */}
+      <details data-testid="count-help" className="count-help">
+        <summary className="disclosure">{iconText('ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)')}</summary>
       {loc === 'floor' ? (
         <div className="count-help-body">
           ฟังก์ชันเสริม — ใช้เมื่อสงสัยว่ายอดคลาดเคลื่อนมาก หรือเมื่อมีกำลังคนพอ ไม่จำเป็นต้องทำเป็นประจำ ("นำเข้า HOSxP" ในเมนูหลักเป็นวิธีหลักที่ใช้เวลาน้อยกว่า) นับของจริงแล้วกรอก ระบบจะแก้ยอดให้ตรงและบันทึกส่วนต่างลง discrepancy log ให้อัตโนมัติ
@@ -261,25 +265,32 @@ export default function CountScreen() {
         ยาที่ตั้ง “จำนวนต่อกล่อง” ไว้แล้ว (หน้าจัดการรายการยา) นับเป็นกล่อง: กรอก <b>จำนวนกล่อง</b> + <b>จำนวนหน่วยที่เหลือนอกกล่อง</b> (เช่น 3 กล่อง + 5 เม็ด) ระบบรวมเป็นจำนวนหน่วยให้ — ยาที่ยังไม่ตั้งขนาดกล่องจะกรอกเป็นจำนวนหน่วยตามปกติ · กด <b>Enter / ถัดไป</b> บนแป้นพิมพ์เพื่อไปช่องถัดไปได้ทันที
       </div>
       </details>
-
-      <SearchInput value={q} onChange={setQ} placeholder="ค้นหาชื่อยา" style={{ marginBottom: 9 }} />
-
-      <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginBottom: 8, overflowX: 'auto', paddingBottom: 2 }}>
-        <button className="chip" aria-pressed={sort === 'stale'} style={{ ...chip(sort === 'stale'), flex: 'none' }} onClick={() => setSort('stale')}>เรียงตามที่ค้างนานสุด</button>
-        <button className="chip" aria-pressed={sort === 'bin'} style={{ ...chip(sort === 'bin'), flex: 'none' }} onClick={() => setSort('bin')}>เรียงตามชั้นวาง</button>
-        <button className="chip" aria-pressed={sort === 'name'} style={{ ...chip(sort === 'name'), flex: 'none' }} onClick={() => setSort('name')}>เรียงตามชื่อยา</button>
       </div>
-      <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginBottom: 8, overflowX: 'auto', paddingBottom: 2 }}>
-        <button className="chip" aria-pressed={scope === 'all'} style={{ ...chip(scope === 'all'), flex: 'none' }} onClick={() => setScope('all')}>ทั้งหมด</button>
-        <button className="chip" aria-pressed={scope === 'never'} style={{ ...chip(scope === 'never'), flex: 'none' }} onClick={() => setScope('never')}>ยังไม่เคยนับ ({nf(active.length - countedEver)})</button>
+
+
+      <FilterRow
+        search={<SearchInput value={q} onChange={setQ} placeholder="ค้นหาชื่อยา" />}
+        active={[
+          ...(sort !== 'stale' ? [{ label: SORT_LABEL[sort], clear: () => reorder(() => setSort('stale')) }] : []),
+          ...(catTab !== 'all' ? [{ label: categoryLabel(catTab), clear: () => reorder(() => setCatTab('all')) }] : []),
+        ]}
+      >
+        <div className="frow-grp" role="group" aria-label="เรียงลำดับ">
+          {(['stale', 'bin', 'name'] as const).map((k) => (
+            <button key={k} type="button" className="chip" aria-pressed={sort === k} style={chip(sort === k)} onClick={() => reorder(() => setSort(k))}>{SORT_LABEL[k]}</button>
+          ))}
+        </div>
+        <CategoryPicker value={catTab} onChange={(v) => reorder(() => setCatTab(v))} counts={catCounts} total={Object.values(catCounts).reduce((a, b) => a + b, 0)} />
+      </FilterRow>
+      <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, margin: '9px 0 8px -20px', overflowX: 'auto', paddingBottom: 2 }}>
+        <button className="chip" aria-pressed={scope === 'all'} style={{ ...chip(scope === 'all'), flex: 'none' }} onClick={() => reorder(() => setScope('all'))}>ทั้งหมด</button>
+        <button className="chip" aria-pressed={scope === 'never'} style={{ ...chip(scope === 'never'), flex: 'none' }} onClick={() => reorder(() => setScope('never'))}>ยังไม่เคยนับ ({nf(active.length - countedEver)})</button>
         {loc === 'floor' && (
-          <button className="chip" data-testid="zero-chip" aria-pressed={scope === 'zero'} style={{ ...chip(scope === 'zero'), flex: 'none', ...(zeroCount > 0 && scope !== 'zero' ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)' } : {}) }} onClick={() => setScope('zero')}>{iconText('⚠ ยอด 0 ควรนับจริง (')}{nf(zeroCount)})</button>
+          <button className="chip" data-testid="zero-chip" aria-pressed={scope === 'zero'} style={{ ...chip(scope === 'zero'), flex: 'none', ...(zeroCount > 0 && scope !== 'zero' ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)' } : {}) }} onClick={() => reorder(() => setScope('zero'))}>{iconText('⚠ ยอด 0 ควรนับจริง (')}{nf(zeroCount)})</button>
         )}
-        <button className="chip" aria-pressed={scope === 'typed'} style={{ ...chip(scope === 'typed'), flex: 'none' }} onClick={() => setScope('typed')}>ที่กรอกไว้ ({nf(typedIds.length)})</button>
+        <button className="chip" aria-pressed={scope === 'typed'} style={{ ...chip(scope === 'typed'), flex: 'none' }} onClick={() => reorder(() => setScope('typed'))}>ที่กรอกไว้ ({nf(typedIds.length)})</button>
       </div>
-      <CategoryPicker value={catTab} onChange={setCatTab} counts={catCounts} total={Object.values(catCounts).reduce((a, b) => a + b, 0)} />
-
-      <div key={'list-' + loc} className="card stagger count-list" style={{ overflow: 'hidden', marginTop: 10 }}>
+      <div ref={listRef} key={'list-' + loc} className="card stagger count-list" style={{ overflow: 'hidden', marginTop: 10 }}>
         {meds.map((m) => {
           const typed = countInputs[m.id] ?? '';
           const parsed = parseInt(typed, 10);
@@ -336,7 +347,7 @@ export default function CountScreen() {
             setInput(m.id, total);
           };
           return (
-            <div key={m.id} {...rowToCard(m.id)} className="row-interactive count-row" data-typed={has} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
+            <div key={m.id} data-flip={m.id} {...rowToCard(m.id)} className="row-interactive count-row" data-typed={has} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   {/* Bug fix (real-device report, mobile overlap): no flexWrap here — a long

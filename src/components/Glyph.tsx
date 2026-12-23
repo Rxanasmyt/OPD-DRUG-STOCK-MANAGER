@@ -61,6 +61,8 @@ export const DRAWINGS = {
   flask: { fill: p('M7.6 14.4h8.8l2.6 4.2a1.4 1.4 0 0 1-1.4 2H6.4a1.4 1.4 0 0 1-1.4-2z'), line: <>{p(FLASK)}{p('M9 3.6h6M7.8 14.4h8.4')}</> },
   tag: { fill: p(TAG), line: <>{p(TAG)}<circle cx="8.2" cy="8.2" r="1.2" /></> },
   search: { fill: <circle cx="10.8" cy="10.8" r="6.4" />, line: <><circle cx="10.8" cy="10.8" r="6.4" />{p('M15.6 15.6 20.2 20.2')}</> },
+  filter: { fill: <><circle cx="15" cy="7" r="2.2" /><circle cx="8.6" cy="12.2" r="2.2" /><circle cx="13.6" cy="17.4" r="2.2" /></>, line: <>{p('M4 7h8.8M17.2 7H20M4 12.2h2.4M10.8 12.2H20M4 17.4h7.4M15.8 17.4H20')}<circle cx="15" cy="7" r="2.2" /><circle cx="8.6" cy="12.2" r="2.2" /><circle cx="13.6" cy="17.4" r="2.2" /></> },
+  bolt: { fill: p('M13 3.4 5 13.6h6l-1 7 8-10.2h-6z'), line: p('M13 3.4 5 13.6h6l-1 7 8-10.2h-6z') },
   basket: { fill: p('M4.4 10h15.2l-1.5 8.9a1.6 1.6 0 0 1-1.6 1.4H7.5a1.6 1.6 0 0 1-1.6-1.4z'), line: <>{p('M3.4 10h17.2M4.6 10.2l1.3 8.7a1.6 1.6 0 0 0 1.6 1.4h9a1.6 1.6 0 0 0 1.6-1.4l1.3-8.7M8.2 9.8 11 4M15.8 9.8 13 4M10 13.6v3.2M14 13.6v3.2')}</> },
   user: { fill: <circle cx="12" cy="8.2" r="4" />, line: <><circle cx="12" cy="8.2" r="4" />{p('M4.8 20.2c.6-3.9 3.4-6 7.2-6s6.6 2.1 7.2 6')}</> },
   users: { fill: <circle cx="9.2" cy="8.4" r="3.6" />, line: <><circle cx="9.2" cy="8.4" r="3.6" />{p('M3 19.8c.5-3.6 2.9-5.4 6.2-5.4s5.7 1.8 6.2 5.4M15.4 5.2a3.4 3.4 0 0 1 0 6.4M17.4 14.8c2 .7 3.2 2.4 3.6 5')}</> },
@@ -106,7 +108,7 @@ export const EMOJI_GLYPH: Record<string, GlyphName> = {
   '🧠': 'spark', '⚠': 'warn', '🧪': 'flask', '🏷': 'tag', '🔍': 'search', '🛒': 'basket', '🧺': 'basket', '👤': 'user', '🧑‍⚕': 'user', '👥': 'users',
   '✅': 'ok', '📖': 'book', '📎': 'clip', '🖨': 'printer', '🔔': 'bell', '🔒': 'lock', '🔑': 'key', '⚖': 'scale', '🏢': 'building', '🪪': 'idcard',
   '⬆': 'up', '❓': 'help', '🧭': 'compass', '🚀': 'rocket', '⏰': 'bell', '📹': 'video', '📷': 'camera', 'ℹ': 'info', '📨': 'send', '✏': 'pencil', '🔗': 'link', '⏸': 'pause', '🧊': 'snow',
-  '🏆': 'trophy', '💉': 'syringe', '🧴': 'bottle', '🧩': 'puzzle', '⬇': 'low', '🔎': 'search', '📉': 'trend', '⏱': 'history', '🕒': 'history', '📐': 'scale',
+  '🏆': 'trophy', '💉': 'syringe', '🧴': 'bottle', '🧩': 'puzzle', '⬇': 'low', '🔎': 'search', '📉': 'trend', '⏱': 'history', '🕒': 'history', '📐': 'scale', '⚡': 'bolt', '📝': 'pencil', '✍': 'pencil',
 };
 
 /** The drawing for an emoji or a drawing name, or null when there is none (the caller then shows the text itself). */
