@@ -5,7 +5,7 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { shelfShortages, countFirstIds, toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour } from '../utils/format';
 import { MedDot } from '../components/MedDot';
 import { DeficitBadge, UsageRateBadge } from '../components/Qty';
@@ -48,7 +48,7 @@ function toneGradient(tone?: string): string {
 const surface: React.CSSProperties = { background: 'var(--bg-card)', borderRadius: 18, boxShadow: 'var(--shadow-xs)' };
 
 export default function HomeScreen() {
-  const { state, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested, setFilter } = useApp();
+  const { state, goCountList, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested, setFilter } = useApp();
   // Bug fix (flow clarity): every med row in the three lists below (ต้องเติมหน้างาน/ควรเบิกจาก
   // คลังยาใหญ่/ใกล้หมดอายุ) already carries the "row-interactive" class — the same hover-
   // highlight + press-scale styling ReportScreen's own goSubstockCardFor() rows use to signal
@@ -101,6 +101,7 @@ export default function HomeScreen() {
   const zeroSub = useMemo(() => meds.filter((m) => usesSubstock(m) && m.parSub > 0 && sub(m.id) === 0 && !isOnStockHold(m)), [meds, sub]);
   const urgent = useMemo(() => meds.filter((m) => usesSubstock(m) && isUrgentLow(m) && !isOnStockHold(m)), [meds]);
   const zeroFloor = useMemo(() => meds.filter((m) => needsZeroFloorCheck(m)), [meds]);
+  const countFirst = useMemo(() => countFirstIds(shelfShortages(state.meds, state.txs)).length, [state.meds, state.txs]);
   // Friday = last working day before the weekend: shelves under 85% of Max should be topped up now, not only those below Min (see needsPreGapTopUp()).
   const preGapDay = isPreGapDay(Date.now());
   const preGapCount = useMemo(() => (preGapDay ? meds.filter((m) => m.active && needsPreGapTopUp(m)).length : 0), [meds, preGapDay]);
@@ -223,8 +224,14 @@ export default function HomeScreen() {
           />
           <ChecklistRow
             icon="0️⃣" label="ยอดหน้างานเป็น 0 — ควรนับจริง" value={zeroFloor.length ? zeroFloor.length + ' รายการ' : 'ไม่มี'}
-            tone={zeroFloor.length ? 'var(--amber)' : 'var(--green)'} onClick={() => go('count')}
+            tone={zeroFloor.length ? 'var(--amber)' : 'var(--green)'} onClick={() => (zeroFloor.length ? goCountList('zero') : go('count'))}
           />
+          {countFirst > 0 && (
+            <ChecklistRow
+              icon="🔢" label="ยอดบนชั้นไม่ตรง — ควรนับก่อน" value={countFirst + ' รายการ'}
+              tone="var(--red)" onClick={() => goCountList('first')}
+            />
+          )}
           <ChecklistRow
             icon="🧾" label="ตัดยอด HOSxP วันนี้" value={reconciledToday ? 'ทำแล้ว ✓' : 'ยังไม่ได้ทำ'}
             tone={reconciledToday ? 'var(--green)' : 'var(--amber)'} onClick={() => go('reconcile')}

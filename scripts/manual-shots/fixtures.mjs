@@ -6,13 +6,14 @@ const m = (i, name, unit, form, o = {}) => ({
   active: true, parSub: o.parSub ?? 600, parFloor: o.parFloor ?? 300, floor: o.floor ?? 200, floorMin: o.floorMin ?? Math.round((o.parFloor ?? 300) * 0.4),
   bin: o.bin ?? 'A' + i, used30: o.used30 ?? 900, usedPrev30: o.usedPrev30 ?? 850, volatility: 0.2, dispenseDays30: 22, lastCountTs: now - 12 * DAY,
   reqCategory: o.reqCategory ?? 'เม็ด',
+  ...(o.shortDays14 ? { shortDays14: o.shortDays14, shortQty14: o.shortQty14, shortLastTs: o.shortLastTs } : {}), // the "ควรนับก่อน" list
 });
 export const meds = [
-  m(1, 'AMLODIPINE 10 mg เม็ด', 'เม็ด', 'เม็ด', { floor: 90, parFloor: 400, bin: 'C4-6', used30: 3000, parSub: 1500 }),
+  m(1, 'AMLODIPINE 10 mg เม็ด', 'เม็ด', 'เม็ด', { floor: 90, parFloor: 400, bin: 'C4-6', used30: 3000, parSub: 1500, shortDays14: 5, shortQty14: 310, shortLastTs: now - DAY }),
   m(2, 'PARACETAMOL 500 mg เม็ด', 'เม็ด', 'เม็ด', { floor: 1800, parFloor: 2000, bin: 'B1-2', used30: 9000, parSub: 6000 }),
-  m(3, 'METFORMIN 500 mg เม็ด', 'เม็ด', 'เม็ด', { floor: 150, parFloor: 800, bin: 'C2-1', used30: 5200, parSub: 3000 }),
+  m(3, 'METFORMIN 500 mg เม็ด', 'เม็ด', 'เม็ด', { floor: 150, parFloor: 800, bin: 'C2-1', used30: 5200, parSub: 3000, shortDays14: 3, shortQty14: 240, shortLastTs: now - DAY }),
   m(4, 'SIMVASTATIN 20 mg เม็ด', 'เม็ด', 'เม็ด', { floor: 700, parFloor: 800, bin: 'C3-4', used30: 2600 }),
-  m(5, 'OMEPRAZOLE 20 mg แคปซูล', 'แคปซูล', 'แคปซูล', { floor: 60, parFloor: 500, bin: 'D1-3', used30: 3400, parSub: 2000 }),
+  m(5, 'OMEPRAZOLE 20 mg แคปซูล', 'แคปซูล', 'แคปซูล', { floor: 60, parFloor: 500, bin: 'D1-3', used30: 3400, parSub: 2000, shortDays14: 2, shortQty14: 95, shortLastTs: now - 2 * DAY }),
   m(6, 'AMOXICILLIN 500 mg แคปซูล', 'แคปซูล', 'แคปซูล', { floor: 420, parFloor: 600, bin: 'D2-2', used30: 2800 }),
   m(7, 'CEFTRIAXONE 1 g ขวด', 'ขวด', 'ฉีด', { floor: 25, parFloor: 120, bin: 'IPD-1', used30: 600, parSub: 300, reqCategory: 'ฉีด' }),
   m(8, 'ADRENALINE 1 mg/ml amp', 'amp', 'ฉีด', { floor: 18, parFloor: 40, bin: 'ER-1', had: true, used30: 90, reqCategory: 'ฉีด' }),

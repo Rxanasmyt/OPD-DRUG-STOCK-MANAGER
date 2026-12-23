@@ -292,6 +292,25 @@ async function main() {
     }
   }
 
+  // "ควรนับก่อน": days (last 14) on which HOSxP dispensed more than the app had on the shelf, since that drug's last floor count — reported > deducted. Same
+  // rows as above, so no extra read; mirrors shelfShortages() in src/store/selectors.ts, which adds the days after this run and hides a drug once counted.
+  const shortById = {};
+  const medById = Object.fromEntries(meds.map((m) => [m.id, m]));
+  for (const d of txSnap.docs) {
+    const x = withLegacyReported(d.data());
+    if (x.type !== 'reconcile_hosxp' || !x.medId || typeof x.qty !== 'number' || typeof x.ts !== 'number') continue;
+    if ((x.reportedQty ?? 0) < 0 || (cdReversed.has(cdKey(x)) && (cdNet.get(cdKey(x)) ?? 0) <= 0)) continue;
+    const short = (x.reportedQty ?? -x.qty) + x.qty;
+    if (short <= 0 || x.ts > now || now - x.ts > 14 * DAY || x.ts <= (medById[x.medId]?.lastCountTs ?? 0)) continue;
+    const e = (shortById[x.medId] ??= { days: new Set(), qty: 0, last: 0 });
+    e.days.add(isoDate(x.ts)); e.qty += short; e.last = Math.max(e.last, x.ts);
+  }
+  const shortFieldsOf = (m) => {
+    const e = shortById[m.id];
+    if (e) return { shortDays14: e.days.size, shortQty14: Math.round(e.qty), shortLastTs: e.last };
+    return m.shortDays14 === undefined ? {} : { shortDays14: FieldValue.delete(), shortQty14: FieldValue.delete(), shortLastTs: FieldValue.delete() };
+  };
+
   let batch = db.batch();
   let opsInBatch = 0;
   let written = 0;
@@ -301,7 +320,7 @@ async function main() {
     const dispenseDays30 = dupNames.has(m.name) ? (curDaysById[m.id]?.size || 0) : (curDaysByName[m.name]?.size || 0);
     // A cancelled reconcile (reversal: negative contribution) landing in a window where its original is NOT could push a total below 0 — never write a
     // negative usage rate (same clamp as recomputeUsageStats() in src/store/AppContext.tsx).
-    batch.update(db.collection('meds').doc(m.id), { used30: Math.max(0, Math.round(used30)), usedPrev30: Math.max(0, Math.round(usedPrev30)), dispenseDays30 });
+    batch.update(db.collection('meds').doc(m.id), { used30: Math.max(0, Math.round(used30)), usedPrev30: Math.max(0, Math.round(usedPrev30)), dispenseDays30, ...shortFieldsOf(m) });
     opsInBatch++;
     written++;
     if (opsInBatch >= 400) {

@@ -85,6 +85,25 @@ describe('recompute-usage-stats.mjs — what gets written to each med', () => {
     expect(w.usedPrev30).toBe(50);
   });
 
+  it('"ควรนับก่อน": days and units HOSxP dispensed beyond the shelf since the last floor count, last 14 days only', async () => {
+    const calls = await run({ meds: [{ ...med, lastCountTs: NOW - 10 * DAY }], txs: [
+      fwd(-5, 1, { reportedQty: 20 }), fwd(0, 3, { reportedQty: 8 }), fwd(-9, 2), // short 15 and 8; the middle one was fully covered
+      fwd(-1, 12, { reportedQty: 90 }), // before the last count
+    ] });
+    const w = calls.updates.find((u) => u.path === 'meds/a').data;
+    expect(w.shortDays14).toBe(2);
+    expect(w.shortQty14).toBe(23);
+    expect(w.shortLastTs).toBe(NOW - 1 * DAY);
+  });
+
+  it('removes the figures once there is nothing short any more, and never adds empty ones', async () => {
+    const calls = await run({ meds: [{ ...med, shortDays14: 3, shortQty14: 9, shortLastTs: 1 }, { ...med, id: 'b', name: 'B' }], txs: [fwd(-5, 1)] });
+    const w = calls.updates.find((u) => u.path === 'meds/a').data;
+    expect('shortDays14' in w).toBe(true);
+    expect(typeof w.shortDays14).not.toBe('number'); // FieldValue.delete()
+    expect('shortDays14' in calls.updates.find((u) => u.path === 'meds/b').data).toBe(false);
+  });
+
   it('keeps same-named OPD/IPD twins separate (aggregates by medId, not name)', async () => {
     const twin = { ...med, id: 'b' };
     const calls = await run({ meds: [med, twin], txs: [fwd(-10, 1), { ...fwd(-4, 1), medId: 'b' }] });

@@ -266,6 +266,8 @@ await shot('12b-count-warn');
 await page.click('[data-testid=loc-sub]'); await page.waitForTimeout(600);
 await page.getByLabel(/^จำนวน(กล่อง)?ที่นับได้ AMLODIPINE 10 mg เม็ด/).first().fill('1290');
 await page.waitForTimeout(500); await scrollMain(0); await shot('12c-count-sub');
+await page.click('[data-testid=loc-floor]'); await page.waitForTimeout(500); await page.getByLabel(/^จำนวน(กล่อง)?ที่นับได้ AMLODIPINE 10 mg เม็ด/).first().fill(''); await page.click('[data-testid=first-chip]'); await page.waitForTimeout(700);
+await page.evaluate(() => document.querySelector('[data-testid=filter-row]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(400); await shot('12d-count-first');
 // --- computer: side menu + columns (saved at 1x — a 2x desktop shot would be three times the size of the others)
 await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(500);
 await nav('หน้าหลัก'); await page.waitForTimeout(900); await scrollMain(0); await page.waitForTimeout(500);
