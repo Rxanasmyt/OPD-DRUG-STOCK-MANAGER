@@ -9,7 +9,7 @@ import { WEEKDAY_NAME, WEEKDAY_CLINICS } from '../data/clinics';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 
 // Categories the LINE stock alert can cover: the 4 requisition categories + drugs with no category set yet.
-const NOTIFY_CAT_OPTIONS: { id: string; label: string }[] = [...REQ_CATEGORIES, { id: 'none', label: '❔ ยังไม่ระบุหมวด' }];
+const NOTIFY_CAT_OPTIONS: { id: string; label: string }[] = [...REQ_CATEGORIES, { id: 'none', label: '❓ ยังไม่ระบุหมวด' }];
 
 export default function SettingsScreen() {
   const {

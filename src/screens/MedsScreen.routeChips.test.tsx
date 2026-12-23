@@ -22,7 +22,7 @@ describe('MedsScreen — add/edit form route chips regression', () => {
 
     await user.click(screen.getByText('+ เพิ่มยาใหม่'));
     for (const r of ROUTES) {
-      expect(screen.getByRole('button', { name: r.label })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: r.label.replace(/^\S+ /, '') })).toBeInTheDocument();
     }
   });
 
@@ -35,7 +35,7 @@ describe('MedsScreen — add/edit form route chips regression', () => {
     fireCollection('lots', []);
 
     await user.click(screen.getByText('+ เพิ่มยาใหม่'));
-    const eyeChip = screen.getByRole('button', { name: '👁️ ยาหยอดตา' });
+    const eyeChip = screen.getByRole('button', { name: 'ยาหยอดตา' });
     expect(eyeChip).toHaveStyle({ background: 'var(--bg-card)' }); // not yet selected
     await user.click(eyeChip);
     expect(eyeChip).toHaveStyle({ background: 'var(--grad-brand)' }); // selected after one tap

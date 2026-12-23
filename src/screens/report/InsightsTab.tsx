@@ -48,7 +48,7 @@ export function InsightsTab({
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
               <span style={{ fontSize: 13, fontWeight: 600, minWidth: 0, color: 'var(--ink)' }}>{a.med.name}</span>
               <span style={{ fontSize: 13, fontWeight: 700, color: a.direction === 'up' ? 'var(--red)' : 'var(--amber-ink)', flex: 'none' }}>
-                {a.direction === 'up' ? '📈 +' : '📉 '}{Math.round(a.changePct * 100)}%
+                {a.direction === 'up' ? '▲ +' : '▼ '}{Math.round(a.changePct * 100)}%
               </span>
             </div>
             <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>

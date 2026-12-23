@@ -623,6 +623,7 @@ export interface AppCtx {
   /** Quick-fix counterpart for route (ยากิน/ยาฉีด/อื่นๆ) — see its own doc comment at the
    * implementation. */
   setMedRoute: (medId: MedId, route: '' | RouteType) => void;
+  setMedReqCategory: (medId: MedId, cat: NonNullable<Med['reqCategory']>) => void;
   recomputeUsageStats: () => void;
   /** See its own doc comment at the implementation — computes Med.weekdayPeakFactor/
    * weekdayPeakDay AND Med.peakDayQty/peakDayDate from real reconcile_hosxp history, feeding
@@ -4753,6 +4754,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [canEditMeds, state.meds, toast]);
 
+  /** Which paper requisition (เม็ด/น้ำ/ฉีด/ภายนอก) a drug belongs on — the same one-tap fix as setMedRoute, from the "ข้อมูลยังไม่ครบ" list. */
+  const setMedReqCategory = useCallback(async (medId: MedId, cat: NonNullable<Med['reqCategory']>) => {
+    if (!canEditMeds) return;
+    const prev = state.meds.find((x) => x.id === medId)?.reqCategory;
+    const put = (v: Med['reqCategory']) => setState((st) => ({ ...st, meds: st.meds.map((x) => (x.id === medId ? { ...x, reqCategory: v } : x)) }));
+    put(cat);
+    try {
+      await withTimeout(updateDoc(medRef(medId), { reqCategory: cat }));
+    } catch (e) {
+      console.error(e);
+      toast('บันทึกหมวดใบเบิกไม่สำเร็จ — กำลังดึงค่าจริงกลับมาแสดง');
+      put(prev);
+    }
+  }, [canEditMeds, state.meds, toast]);
+
   /**
    * `used30`/`usedPrev30` (the daily-usage stats behind "แนะนำ par" and the turnover report)
    * come from the seed data and are never touched again on their own — there's no server to
@@ -8384,7 +8400,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
-    applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
+    applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
     goSubstockCardFor, startLateTransfer, startLateTransferBulk, openLookup, closeLookup, goMedsFor, goCountFor, goCountList, clearCountFocus, setSubstockFocusId,
     fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,

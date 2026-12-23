@@ -2,6 +2,7 @@ import { Glyph, iconText } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
 import { StockSnapshot } from '../components/StockSnapshot';
 import RecentCounts from './RecentCounts';
+import { printCountSheet } from '../utils/print';
 import { assessCount } from '../utils/entryGuard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -36,7 +37,7 @@ type Scope = 'all' | 'never' | 'typed' | 'zero' | 'first';
 type Loc = 'floor' | 'sub';
 
 export default function CountScreen() {
-  const { state, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts, goSubstockCardFor, clearCountFocus, goCountList, back } = useApp();
+  const { state, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts, goSubstockCardFor, clearCountFocus, goCountList, back, toast, userName } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // never got the same treatment HomeScreen/TransferScreen/ReceiveScreen/ReportScreen already
   // have. A real gap: hitting a row with "มากกว่าระบบ"/"น้อยกว่าระบบ" during a cycle count is
@@ -192,6 +193,11 @@ export default function CountScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, q, catTab, scope, sort, typedSet, loc, firstRank]);
 
+  const printList = (n: number) => {
+    const rows = meds.slice(0, n).map((m) => { const sh = shortages.get(m.id); return { bin: binOf(m), name: m.name, unit: m.unit, packSize: m.packSize, note: sh ? 'จ่ายเกินยอดบนชั้น ' + sh.days + ' วัน' : undefined }; });
+    if (!printCountSheet(rows, { place: 'หน้างาน (ชั้นจ่ายยา)', printedBy: userName() })) toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');
+  };
+
   // Per-place figures for the switch at the top: how much of each place was counted in 30 days, and how many typed-but-unsaved
   // rows each place is holding — so a count left half-typed on the other tab is visible without switching to it.
   const placeStats = useMemo(() => {
@@ -302,6 +308,11 @@ export default function CountScreen() {
       {loc === 'floor' && scope === 'first' && (
         <div className="count-first-note" role="note" data-testid="count-first-note">
           <b>ยอดบนชั้นในแอปต่ำกว่าของจริง</b> — HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด (ดูย้อนหลัง 14 วัน) มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · เรียงตัวที่เกิดบ่อยสุดไว้บน นับวันละ 10 ตัวแรกก็พอ นับแล้วหายจากรายการทันที
+          <div className="count-first-print">
+            {([[10, 'พิมพ์ใบเดินนับ 10 ตัวแรก'], [150, 'พิมพ์ทั้งรายการ']] as const).filter(([n]) => n === 10 || meds.length > 10).map(([n, label]) => (
+              <button key={n} type="button" onClick={() => printList(n)}><Glyph e="printer" size={17} /> {label}</button>
+            ))}
+          </div>
         </div>
       )}
       <div ref={listRef} key={'list-' + loc} className="card stagger count-list" style={{ overflow: 'hidden', marginTop: 10 }}>

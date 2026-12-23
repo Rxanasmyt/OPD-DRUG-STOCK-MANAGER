@@ -55,7 +55,7 @@ export function LabelPhotoScan({ onLot, onExp, currentLot, currentExp }: {
       {liveOpen && <LabelLiveScan onLot={onLot} onExp={onExp} currentLot={currentLot} currentExp={currentExp} onClose={() => setLiveOpen(false)} />}
       <input ref={inputRef} type="file" accept="image/*" capture="environment" hidden data-testid="label-photo-input" onChange={(e) => void onFile(e.target.files?.[0])} />
       <button type="button" disabled={!!busy} onClick={() => inputRef.current?.click()} style={{ width: '100%', border: '1.5px dashed var(--green)', background: 'var(--green-tint)', color: 'var(--green)', borderRadius: 10, padding: '11px 12px', fontSize: 13.5, fontWeight: 700, minHeight: 46 }}>
-        {busy ? '⏳ ' + busy : '📷 ถ่ายรูปกล่องยา (ทางเลือกสำรอง) — อ่าน Lot และวันหมดอายุ'}
+        {iconText(busy ? '⏳ ' + busy : '📷 ถ่ายรูปกล่องยา (ทางเลือกสำรอง) — อ่าน Lot และวันหมดอายุ')}
       </button>
       {err && <div style={{ color: 'var(--red)', fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>{err}</div>}
       {res && (
