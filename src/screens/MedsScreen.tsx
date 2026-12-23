@@ -980,7 +980,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
         <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>หมวดใบเบิกจากคลัง (เม็ด/น้ำ/ฉีด/ภายนอก)</span>
         <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
           {REQ_CATEGORIES.map((c) => (
-            <button key={c.id} type="button" className="chip" style={chip(v.reqCategory === c.id)} onClick={() => set('reqCategory', v.reqCategory === c.id ? '' : c.id)}>{c.label}</button>
+            <button key={c.id} type="button" className="chip" style={chip(v.reqCategory === c.id)} onClick={() => set('reqCategory', v.reqCategory === c.id ? '' : c.id)}>{iconText(c.label, 17)}</button>
           ))}
         </div>
       </div>

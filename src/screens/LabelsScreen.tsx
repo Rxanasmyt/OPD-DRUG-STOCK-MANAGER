@@ -332,7 +332,7 @@ export default function LabelsScreen() {
                   return (
                     <label key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 11px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer', background: on ? 'var(--green-tint)' : undefined }}>
                       <input type="checkbox" checked={on} onChange={() => toggleLabelSelected(m.id)} style={{ width: 17, height: 17, flex: 'none' }} />
-                      <span style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}><MedDot code={m.code} /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span></span>
+                      <span style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}><MedDot code={m.code} /> <span style={{ overflowWrap: 'anywhere', lineHeight: 1.35 }}>{m.name}</span></span>
                       {bin && <span className="muted" style={{ fontSize: 11, fontWeight: 700, flex: 'none', background: 'var(--bg-subtle)', border: '1px solid var(--border)', borderRadius: 6, padding: '2px 6px' }}>{bin}</span>}
                     </label>
                   );

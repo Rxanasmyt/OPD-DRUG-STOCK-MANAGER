@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useSheetDrag } from '../utils/useSheetDrag';
 
 /**
  * A sheet that slides up from the bottom edge, covering the app shell behind a dimmed backdrop
@@ -101,6 +102,8 @@ export function BottomSheet({ open, onClose, title, header, children }: {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const drag = useSheetDrag(cardRef, onClose);
+
   if (!shown) return null;
   const sheet = (
     <div
@@ -119,8 +122,8 @@ export function BottomSheet({ open, onClose, title, header, children }: {
         aria-label={title}
         tabIndex={-1}
       >
-        {/* Grab-handle affordance — purely visual (no drag gesture wired up), but signals
-            "this is a sheet, there's a ✕ or backdrop tap to dismiss it" at a glance. */}
+        {/* Grab handle: the handle and title row can be pulled down to close the sheet (the content below scrolls as usual). */}
+        <div className="sheet-grab" onTouchStart={drag.start} onTouchMove={drag.move} onTouchEnd={drag.end} onTouchCancel={drag.end}>
         <div className="sheet-grip" style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 4px' }}>
           <div style={{ width: 36, height: 4, borderRadius: 3, background: 'var(--border-strong)' }} />
         </div>
@@ -135,6 +138,7 @@ export function BottomSheet({ open, onClose, title, header, children }: {
           >
             ✕
           </button>
+        </div>
         </div>
         <div style={{ padding: '0 16px' }}>{children}</div>
       </div>

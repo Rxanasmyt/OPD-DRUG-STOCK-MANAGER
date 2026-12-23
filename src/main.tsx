@@ -4,6 +4,7 @@ import App from './App';
 import { AppProvider } from './store/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { initMonitoring, reportError } from './monitoring';
+import './fonts.css';
 import './styles.css';
 import { startAppHeightSync } from './utils/appHeight';
 

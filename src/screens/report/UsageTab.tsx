@@ -109,7 +109,7 @@ export function UsageTab({
               <div key={r.medId} style={{ display: 'flex', padding: '9px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 12.5, alignItems: 'center' }}>
                 <span style={{ width: 28, flex: 'none', color: 'var(--muted)', fontWeight: 700 }}>{i + 1}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{r.medName}</div>
+                  <div style={{ overflowWrap: 'anywhere', lineHeight: 1.35, color: 'var(--ink)' }}>{r.medName}</div>
                   <div className="muted" style={{ fontSize: 11 }}>{categoryLabel(r.category)}</div>
                 </span>
                 <span style={{ width: 90, textAlign: 'right', flex: 'none' }}>{nf(r.qty)} {r.unit}</span>

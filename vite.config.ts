@@ -63,7 +63,9 @@ export default defineConfig({
         theme_color: '#007371',
         background_color: '#f7f6f2',
         display: 'standalone',
-        orientation: 'portrait',
+        // Follows the device. 'portrait' locked the installed app upright, so a tablet turned on its side never reached the wide layout (side menu,
+        // columns) that the same page shows in a browser.
+        orientation: 'any',
         start_url: '.',
         scope: '.',
         icons: [
@@ -76,7 +78,7 @@ export default defineConfig({
       workbox: {
         // Single-page app with no server API to worry about — cache-first for the
         // build output, always revalidate in the background on each load.
-        globPatterns: ['**/*.{js,css,html,png,svg}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         // Bug fix (audit finding — performance): without this, every first-time install
         // downloaded all 40 build chunks in the background, including the xlsx (~143 kB gzip —
         // only needed by Settings' usage-file import / Reconcile / exportAllReports) and
@@ -94,9 +96,7 @@ export default defineConfig({
         // importScripts runs this file in the same worker. Needed so tapping the "ยาใกล้หมดอายุ"
         // notification (src/utils/notify.ts) actually opens the app instead of just dismissing.
         importScripts: ['sw-custom.js'],
-        // Fonts: Bai Jamjuree / Sora come from Google Fonts (index.html). Without a cache rule they were re-requested whenever the browser's own cache was
-        // cleared and were never available offline, so Thai text silently fell back to the system font. CSS revalidates in the background; the font files
-        // themselves are immutable URLs, so cache-first.
+        // The app's own fonts ship with it (src/fonts.css, precached above). Only the print sheets still ask Google Fonts for Sarabun (utils/print.ts).
         runtimeCaching: [
           { urlPattern: /^https:\/\/fonts\.googleapis\.com\//i, handler: 'StaleWhileRevalidate', options: { cacheName: 'google-fonts-css' } },
           { urlPattern: /^https:\/\/fonts\.gstatic\.com\//i, handler: 'CacheFirst', options: { cacheName: 'google-fonts-files', expiration: { maxEntries: 30, maxAgeSeconds: 365 * 24 * 3600 }, cacheableResponse: { statuses: [0, 200] } } },

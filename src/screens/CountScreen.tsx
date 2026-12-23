@@ -378,10 +378,6 @@ export default function CountScreen() {
                   {has && delta === 0 && (
                     <div style={{ fontSize: 11.5, marginTop: 2, fontWeight: 600, color: 'var(--green)' }}>ตรงกับระบบ</div>
                   )}
-                  {has && (() => {
-                    const fs = assessCount({ name: m.name, unit: m.unit, scope: loc, counted: parsed, system: sysQty, other: loc === 'floor' ? subQty(state, m.id) : m.floor, par: loc === 'floor' ? m.parFloor : m.parSub });
-                    return fs.length > 0 ? <div className="eg-warn" data-testid="entry-warn" data-severity={fs[0]!.severity} role="alert">{fs[0]!.severity === 'stop' ? '⛔ ' : '⚠️ '}{fs[0]!.message}</div> : null;
-                  })()}
                 </div>
                 {/* Row itself now navigates to the stock card (rowToCard above) — the inputs
                     and commit button are the row's OTHER real actions, so their own taps must
@@ -453,6 +449,13 @@ export default function CountScreen() {
                   </button>
                 </div>
               </div>
+              {/* Full width, under the row: beside the inputs this text had ~120px on a phone and ran to ten lines — it is the warning that catches a
+                  substock number typed into the shelf. Same arguments as the check at save (commitCount), `pack` included: without it one box on a small
+                  shelf turned red here and was then accepted without a word. */}
+              {has && (() => {
+                const fs = assessCount({ name: m.name, unit: m.unit, scope: loc, counted: parsed, system: sysQty, other: loc === 'floor' ? subQty(state, m.id) : m.floor, par: loc === 'floor' ? m.parFloor : m.parSub, ...(loc === 'floor' ? { pack: m.packSize } : {}) });
+                return fs.length > 0 ? <div className="eg-warn" data-testid="entry-warn" data-severity={fs[0]!.severity} role="alert"><Glyph e="⚠️" size={20} /><span>{fs[0]!.message}</span></div> : null;
+              })()}
               {/* Once something is typed: the same animated card the stock sheets use, counting to the number just counted with the difference from the system as a +/− chip. */}
               {has && <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}><StockSnapshot compact med={m} mode="count" qty={parsed} countLoc={loc} /></div>}
             </div>

@@ -1,22 +1,37 @@
-// Font-loading regression: the Google Fonts stylesheet must not block first paint, and the service worker must cache the font files.
+// The app's fonts ship with it. They used to come from Google Fonts at run time: on a slow or filtered hospital network the first screen changed
+// letter shapes half-way, and a fresh device that was offline never got the real Thai font at all.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
-describe('web-font loading', () => {
-  const html = readFileSync('index.html', 'utf8');
-  it('loads the Google Fonts stylesheet without blocking render (media=print swap) with a noscript fallback', () => {
-    const link = html.split('\n').find((l) => l.includes('fonts.googleapis.com/css2') && l.includes('<link') && !l.includes('<noscript'))!;
-    expect(link).toContain('media="print"');
-    expect(link).toContain("onload=\"this.media='all'\"");
-    expect(html).toMatch(/<noscript><link[^>]*fonts\.googleapis\.com\/css2/);
+const html = readFileSync('index.html', 'utf8');
+const css = readFileSync('src/fonts.css', 'utf8');
+const faces = css.match(/@font-face \{[^}]*\}/g) ?? [];
+
+describe('web fonts', () => {
+  it('asks no third party for fonts', () => {
+    expect(html).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+    expect(css).not.toMatch(/url\(['"]?https?:/);
+    expect(readFileSync('src/main.tsx', 'utf8')).toContain("import './fonts.css'");
   });
-  it('keeps display=swap so text is never invisible while a font loads', () => {
-    expect(html).toContain('display=swap');
+
+  it('every face points at a file that exists, keeps text visible while loading, and says which letters it covers', () => {
+    expect(faces.length).toBeGreaterThan(0);
+    for (const f of faces) {
+      const file = /url\('([^']+)'\)/.exec(f)?.[1] ?? '';
+      expect(existsSync('node_modules/' + file), file).toBe(true);
+      expect(f).toContain('font-display: swap');
+      expect(f).toContain('unicode-range:');
+    }
   });
-  it('service worker caches the font stylesheet and files (offline / cleared-cache cold start)', () => {
-    const cfg = readFileSync('vite.config.ts', 'utf8');
-    expect(cfg).toContain('fonts\\.googleapis\\.com');
-    expect(cfg).toContain('fonts\\.gstatic\\.com');
-    expect(cfg).toContain("handler: 'CacheFirst'");
+
+  it('covers Thai and Latin at every weight the UI font is used in, and is precached for offline use', () => {
+    for (const w of [400, 500, 600, 700]) for (const s of ['thai', 'latin']) expect(css).toContain(`bai-jamjuree-${s}-${w}-normal.woff2`);
+    expect(readFileSync('vite.config.ts', 'utf8')).toMatch(/globPatterns: \['[^']*woff2/);
+  });
+});
+
+describe('installed app', () => {
+  it('follows the device orientation, so a tablet on its side reaches the wide layout', () => {
+    expect(readFileSync('vite.config.ts', 'utf8')).toContain("orientation: 'any'");
   });
 });
