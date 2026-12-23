@@ -1,3 +1,4 @@
+import { iconText } from './Glyph';
 import { useRef, useState } from 'react';
 import { scanLabelPhoto, type LabelScanResult } from '../utils/ocrEngine';
 import { LabelLiveScan } from './LabelLiveScan';
@@ -49,7 +50,7 @@ export function LabelPhotoScan({ onLot, onExp, currentLot, currentExp }: {
   return (
     <div style={{ marginBottom: 9 }}>
       <button type="button" data-testid="live-scan-btn" disabled={!!busy} onClick={() => setLiveOpen(true)} style={{ width: '100%', marginBottom: 7, border: '1.5px solid var(--green)', background: 'var(--grad-brand)', color: '#fff', borderRadius: 12, padding: '13px 14px', fontSize: 15, fontWeight: 800, minHeight: 48 }}>
-        📹 สแกนอัตโนมัติ — เปิดกล้องแล้วอ่านเอง ไม่ต้องกดถ่าย
+        {iconText('📹 สแกนอัตโนมัติ — เปิดกล้องแล้วอ่านเอง ไม่ต้องกดถ่าย')}
       </button>
       {liveOpen && <LabelLiveScan onLot={onLot} onExp={onExp} currentLot={currentLot} currentExp={currentExp} onClose={() => setLiveOpen(false)} />}
       <input ref={inputRef} type="file" accept="image/*" capture="environment" hidden data-testid="label-photo-input" onChange={(e) => void onFile(e.target.files?.[0])} />

@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { BottomSheet } from '../components/BottomSheet';
@@ -65,7 +66,7 @@ export default function MaxCompare() {
         type="button" data-testid="open-max-compare" onClick={() => setOpen(true)} className="btn-outline"
         style={{ width: '100%', padding: 10, borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 42, marginBottom: 8 }}
       >
-        📊 เทียบ Max ชีตใบเบิกเดิม ↔ Max จากการใช้จริงในแอป
+        {iconText('📊 เทียบ Max ชีตใบเบิกเดิม ↔ Max จากการใช้จริงในแอป')}
       </button>
       <BottomSheet open={open} onClose={() => setOpen(false)} title="เทียบ Max ชีตใบเบิก กับ Max จากการใช้จริง">
         <div data-testid="max-compare" style={{ display: 'grid', gap: 10 }}>
@@ -104,7 +105,7 @@ export default function MaxCompare() {
             })}
             {!shown.length && <div className="muted" style={{ fontSize: 13, padding: 8 }}>ไม่มีรายการในตัวกรองนี้</div>}
           </div>
-          <button type="button" className="btn-outline" data-testid="mc-export" onClick={exportCsv} style={{ padding: 11, borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 44 }}>⬇️ ดาวน์โหลดตารางเทียบ (CSV)</button>
+          <button type="button" className="btn-outline" data-testid="mc-export" onClick={exportCsv} style={{ padding: 11, borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 44 }}>{iconText('⬇️ ดาวน์โหลดตารางเทียบ (CSV)')}</button>
         </div>
       </BottomSheet>
     </>

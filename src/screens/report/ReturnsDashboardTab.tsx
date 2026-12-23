@@ -1,3 +1,4 @@
+import { iconText } from '../../components/Glyph';
 // "📊 แดชบอร์ดคืนยา (ผู้บริหาร)": month / quarter / Thai fiscal-year summary of the returns report for presenting to the director and heads.
 // One fetch covers the period + the previous period + the same period last year (see fetchSpan); everything else is computed in utils/returnsDashboard.ts.
 // No patient identifiers (HN) are shown anywhere on this page. Opens from a login-protected link: ?r=dash&k=month|quarter|fy&p=<period key>.
@@ -197,10 +198,10 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
 
           {losses && (
             <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-saved-lost">
-              <div className="dash-card-h"><span>⚖️ นำกลับมาใช้ได้ เทียบกับ สูญเสีย</span></div>
+              <div className="dash-card-h"><span>{iconText('⚖️ นำกลับมาใช้ได้ เทียบกับ สูญเสีย')}</span></div>
               <div className="grid-2" style={{ gap: 8 }}>
-                <div className="dash-sl dash-sl--saved"><small>↩️ ยาคืนที่นำกลับเข้าชั้น</small><b>{nf(cur.value)}</b><small>บาท — ไม่ต้องเบิกใหม่</small></div>
-                <div className="dash-sl dash-sl--lost"><small>🗑 ยาเสีย + ยาหมดอายุ</small><b>{nf(Math.round(losses.damaged + losses.expired))}</b><small>บาท (เสีย {nf(Math.round(losses.damaged))} · หมดอายุ {nf(Math.round(losses.expired))})</small></div>
+                <div className="dash-sl dash-sl--saved"><small>{iconText('↩️ ยาคืนที่นำกลับเข้าชั้น')}</small><b>{nf(cur.value)}</b><small>บาท — ไม่ต้องเบิกใหม่</small></div>
+                <div className="dash-sl dash-sl--lost"><small>{iconText('🗑 ยาเสีย + ยาหมดอายุ')}</small><b>{nf(Math.round(losses.damaged + losses.expired))}</b><small>บาท (เสีย {nf(Math.round(losses.damaged))} · หมดอายุ {nf(Math.round(losses.expired))})</small></div>
               </div>
               {(() => {
                 const lost = Math.max(0, losses.damaged + losses.expired); const saved = Math.max(0, cur.value); const all = saved + lost;
@@ -222,21 +223,21 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
 
           {patterns && (patterns.oftenReturned.length > 0 || patterns.repeatPatients.length > 0) && (
             <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-patterns">
-              <div className="dash-card-h"><span>🔎 รูปแบบที่ควรดู</span></div>
+              <div className="dash-card-h"><span>{iconText('🔎 รูปแบบที่ควรดู')}</span></div>
               {patterns.oftenReturned.length > 0 && <>
-                <div className="muted" style={{ fontSize: 12, margin: '4px 0' }}>💊 ยาที่ถูกคืนจากผู้ป่วยหลายคน (≥ 5 คน) — อาจสั่ง/จ่ายเกินความจำเป็น</div>
+                <div className="muted" style={{ fontSize: 12, margin: '4px 0' }}>{iconText('💊 ยาที่ถูกคืนจากผู้ป่วยหลายคน (≥ 5 คน) — อาจสั่ง/จ่ายเกินความจำเป็น')}</div>
                 <ul className="dash-pat-list">{patterns.oftenReturned.map((x) => <li key={x.medId}><b>{x.name}</b> · {nf(x.patients)} ผู้ป่วย · {nf(x.times)} ครั้ง · {nf(x.value)} บาท</li>)}</ul>
               </>}
               {patterns.repeatPatients.length > 0 && <>
                 {/* no HN on this executive page (patient identifiers stay on the คืนยา screen, where the per-HN history is shown to the pharmacist) */}
-                <div className="muted" style={{ fontSize: 12, margin: '8px 0 4px' }}>👤 ผู้ป่วย {nf(patterns.repeatPatients.length)} รายมาคืนยาซ้ำ (≥ 3 วัน) — ดูประวัติราย HN ได้ที่หน้าคืนยา</div>
+                <div className="muted" style={{ fontSize: 12, margin: '8px 0 4px' }}>{iconText('👤 ผู้ป่วย ')}{nf(patterns.repeatPatients.length)} รายมาคืนยาซ้ำ (≥ 3 วัน) — ดูประวัติราย HN ได้ที่หน้าคืนยา</div>
                 <ul className="dash-pat-list">{patterns.repeatPatients.map((x, i) => <li key={i}>ผู้ป่วยรายที่ {i + 1} · {nf(x.visits)} วัน · {nf(x.items)} รายการ · {nf(x.value)} บาท · คืนบ่อยสุด: {x.topMed}</li>)}</ul>
               </>}
             </div>
           )}
 
           <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-compare">
-            <div className="dash-card-h"><span>📊 เปรียบเทียบ</span></div>
+            <div className="dash-card-h"><span>{iconText('📊 เปรียบเทียบ')}</span></div>
             <table style={{ width: '100%', fontSize: 12.5, borderCollapse: 'collapse' }}>
               <thead><tr className="muted" style={{ textAlign: 'right', fontSize: 11 }}><th style={{ textAlign: 'left', fontWeight: 600 }}>ช่วง</th><th style={{ fontWeight: 600 }}>ครั้ง</th><th style={{ fontWeight: 600 }}>มูลค่า (บาท)</th></tr></thead>
               <tbody>
@@ -253,7 +254,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
 
           {cur.count > 0 && (
             <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-rate">
-              <div className="dash-card-h"><span>📐 อัตราการคืนเทียบกับยาที่จ่าย</span></div>
+              <div className="dash-card-h"><span>{iconText('📐 อัตราการคืนเทียบกับยาที่จ่าย')}</span></div>
               <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 8 }}>ยาที่จ่ายเยอะย่อมคืนเยอะ — อัตราบอกว่ายาตัวไหนคืนมากกว่าที่ปริมาณการจ่ายอธิบาย (คืน ÷ จ่าย จากยอดตัดจ่ายรายวันของ HOSxP)</div>
               {!rates ? (
                 <div className="muted" style={{ fontSize: 12.5 }}>กำลังโหลดข้อมูลยอดจ่าย…</div>
@@ -273,7 +274,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
                     </div>
                   )}
                   {rates.skippedMonths.length > 0 && (
-                    <div style={{ fontSize: 11.5, marginTop: 6, color: 'var(--amber-ink)' }} data-testid="dash-rate-partial">⚠ ใช้ข้อมูล {rates.coveredMonths.length} จาก {rates.periodMonths.length} เดือน ({rates.coveredMonths.map((m) => monthShortTh(m)).join(', ')}) — เดือนที่ยอดจ่ายยังไม่ครบ/ยังไม่มีข้อมูลถูกตัดออก ทั้งยาคืนและยาที่จ่าย</div>
+                    <div style={{ fontSize: 11.5, marginTop: 6, color: 'var(--amber-ink)' }} data-testid="dash-rate-partial">{iconText('⚠ ใช้ข้อมูล ')}{rates.coveredMonths.length} จาก {rates.periodMonths.length} เดือน ({rates.coveredMonths.map((m) => monthShortTh(m)).join(', ')}) — เดือนที่ยอดจ่ายยังไม่ครบ/ยังไม่มีข้อมูลถูกตัดออก ทั้งยาคืนและยาที่จ่าย</div>
                   )}
                   {rates.drugs.length > 0 && (
                     <div style={{ marginTop: 12 }} data-testid="dash-rate-drugs">
@@ -305,7 +306,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
           ) : (
             <>
               <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-trend">
-                <div className="dash-card-h"><span>📈 แนวโน้มมูลค่ายาคืน (บาท)</span><small>{period.kind === 'month' ? 'รายวัน' : 'รายเดือน'}</small></div>
+                <div className="dash-card-h"><span>{iconText('📈 แนวโน้มมูลค่ายาคืน (บาท)')}</span><small>{period.kind === 'month' ? 'รายวัน' : 'รายเดือน'}</small></div>
                 {period.kind === 'month'
                   ? (trend.length > 1 ? <TrendArea points={trend} label={'มูลค่ายาคืนรายวัน ' + labelOf(period)} /> : <div className="muted" style={{ fontSize: 12 }}>ข้อมูลยังไม่พอวาดแนวโน้ม</div>)
                   : <Columns data={series} />}
@@ -313,20 +314,20 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
 
               {busiest && (
                 <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-weekday">
-                  <div className="dash-card-h"><span>📅 วันที่มีการคืนยามากที่สุด</span><small>จำนวนครั้ง</small></div>
+                  <div className="dash-card-h"><span>{iconText('📅 วันที่มีการคืนยามากที่สุด')}</span><small>จำนวนครั้ง</small></div>
                   <div style={{ fontSize: 12.5, marginBottom: 8 }}>วัน<b>{WEEKDAYS_TH[busiest.dow]}</b> มีการคืนมากที่สุด ({nf(busiest.count)} ครั้ง) — ใช้วางกำลังคนที่จุดรับคืนยา</div>
                   <WeekdayBars days={weekdays} />
                 </div>
               )}
 
               <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-cats">
-                <div className="dash-card-h"><span>🗂️ แยกตามหมวดยา</span></div>
+                <div className="dash-card-h"><span>{iconText('🗂️ แยกตามหมวดยา')}</span></div>
                 {cur.byCategory.slice(0, 8).map((g, i) => <BarRow key={g.key} label={g.label} value={nf(g.value)} share={(Math.max(0, g.value) / catTotal) * 100} color={PALETTE[Math.min(i, PALETTE.length - 1)] as string} sub={`${nf(g.count)} ครั้ง · ${Math.round((Math.max(0, g.value) / catTotal) * 100)}% ของมูลค่า`} />)}
                 {cur.byCategory.length > 8 && <div className="muted" style={{ fontSize: 11.5 }}>…และอีก {cur.byCategory.length - 8} หมวด</div>}
               </div>
 
               <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-reasons">
-                <div className="dash-card-h"><span>🧩 แยกตามเหตุผลการคืน</span><small>สัดส่วนมูลค่า</small></div>
+                <div className="dash-card-h"><span>{iconText('🧩 แยกตามเหตุผลการคืน')}</span><small>สัดส่วนมูลค่า</small></div>
                 <div className="dash-donut-wrap">
                   <Donut
                     items={cur.byReason.map((g, i) => ({ key: g.key, value: g.value, color: PALETTE[Math.min(i, PALETTE.length - 1)] as string }))}
@@ -346,12 +347,12 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
               </div>
 
               <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-meds">
-                <div className="dash-card-h"><span>🏆 ยาที่คืนมูลค่าสูงสุด 10 อันดับ</span></div>
+                <div className="dash-card-h"><span>{iconText('🏆 ยาที่คืนมูลค่าสูงสุด 10 อันดับ')}</span></div>
                 {cur.topMeds.map((m, i) => <BarRow key={m.name + i} label={`${i + 1}. ${m.name}`} value={nf(m.value)} share={(Math.max(0, m.value) / maxMed) * 100} color="#0a8f8b" sub={`${nf(m.count)} ครั้ง · ${nf(m.qty)} ${m.unit}`} />)}
               </div>
 
               <div className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="dash-insights">
-                <div className="dash-card-h"><span>💡 ข้อสังเกต</span></div>
+                <div className="dash-card-h"><span>{iconText('💡 ข้อสังเกต')}</span></div>
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.8 }}>{insights.map((t, i) => <li key={i}>{t}</li>)}</ul>
               </div>
             </>
@@ -363,8 +364,8 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
       )}
 
       <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-        <button type="button" className="btn-primary" data-testid="dash-print" onClick={() => window.print()} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 700 }}>🖨 พิมพ์ / บันทึกเป็น PDF</button>
-        <button type="button" className="btn-outline" data-testid="dash-copy" onClick={() => void copyLink()} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 }}>🔗 คัดลอกลิงก์แดชบอร์ด</button>
+        <button type="button" className="btn-primary" data-testid="dash-print" onClick={() => window.print()} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 700 }}>{iconText('🖨 พิมพ์ / บันทึกเป็น PDF')}</button>
+        <button type="button" className="btn-outline" data-testid="dash-copy" onClick={() => void copyLink()} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 }}>{iconText('🔗 คัดลอกลิงก์แดชบอร์ด')}</button>
         <button type="button" className="btn-outline" data-testid="dash-reload" disabled={loading} onClick={() => { cache.clear(); dispensedCache.clear(); setReload((n) => n + 1); }} style={{ minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 }}>{loading ? 'กำลังโหลด…' : '↻ โหลดใหม่'}</button>
       </div>
     </div>

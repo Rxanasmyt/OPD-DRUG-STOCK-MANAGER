@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 import { useMemo } from 'react';
 import { useApp } from '../store/AppContext';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
@@ -41,8 +42,8 @@ export default function RequisitionStatus() {
           : partlyPrinted
             ? <>◐ พิมพ์ใบเบิกรอบที่ {info.current.round} แล้ว {printedCats.length}/{REQ_CATEGORIES.length} หมวด — ยังไม่พิมพ์: {missingCats.map((c) => c.label.replace(/^\S+\s/, '')).join(', ')} · รอบถัดไป {nextLabel}</>
           : info.daysSinceDue === 0
-            ? <>📅 วันนี้ถึงรอบเบิกที่ {info.current.round} — กดพิมพ์ใบเบิกทั้ง 4 หมวดด้านล่าง</>
-            : <>⚠ รอบเบิกที่ {info.current.round} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่เห็นการพิมพ์ใบเบิก · รอบถัดไป {nextLabel}</>}
+            ? <>{iconText('📅 วันนี้ถึงรอบเบิกที่ ')}{info.current.round} — กดพิมพ์ใบเบิกทั้ง 4 หมวดด้านล่าง</>
+            : <>{iconText('⚠ รอบเบิกที่ ')}{info.current.round} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่เห็นการพิมพ์ใบเบิก · รอบถัดไป {nextLabel}</>}
       </div>
       {(SHEET_ONLY.length > 0 || offInApp.length > 0) && (
         <details data-testid="requisition-gaps" style={{ fontSize: 12, color: 'var(--muted)' }}>

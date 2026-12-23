@@ -1,4 +1,4 @@
-import { Glyph } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { LineSendButtons } from '../components/LineSendButtons';
@@ -183,7 +183,9 @@ export default function HomeScreen() {
       <DrugFinder />
       <StockHoldBanner margin="0 0 16px" />
 
-      <div style={{ ...surface, position: 'relative', overflow: 'hidden', padding: '19px 18px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 18 }}>
+      {/* phone: one column in this order; from 720px: health + tiles on the left, today's work on the right */}
+      <div className="home-top">
+      <div className="home-health" style={{ ...surface, position: 'relative', overflow: 'hidden', padding: '19px 18px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 18 }}>
         <div
           aria-hidden="true"
           style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 140% at 102% -12%, rgba(var(--green-rgb), .09), transparent 55%)', pointerEvents: 'none' }}
@@ -204,7 +206,7 @@ export default function HomeScreen() {
       {/* "สรุปงานวันนี้" — รวมสิ่งที่ต้องเช็คทุกเช้าจากหลายหน้าแยกกัน (เร่งด่วนวันนี้ที่หน้าเติม
           หน้างาน, ตัดยอด HOSxP แล้วหรือยัง, คำขอรับเข้าที่รออนุมัติ, ควรเบิกจากคลังใหญ่) ไว้ที่
           เดียว ให้คนเดียวที่คุมทั้งระบบเห็นภาพงานวันนี้ได้ในแวบเดียวไม่ต้องไล่แตะทีละแท็บ */}
-      <div style={{ ...surface, padding: '14px 15px', marginBottom: 16 }}>
+      <div className="home-todo" style={{ ...surface, padding: '14px 15px', marginBottom: 16 }}>
         <div className="section-eyebrow" style={{ marginBottom: 10 }}>สรุปงานวันนี้</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <ChecklistRow
@@ -250,11 +252,12 @@ export default function HomeScreen() {
         </div>
       </div>
 
-      <div className="grid-2 tablet-4 stagger" style={{ marginBottom: 16 }}>
+      <div className="grid-2 tablet-4 stagger home-tiles" style={{ marginBottom: 16 }}>
         <StatTile icon="🔻" label="ต่ำกว่าจุดต้องเติม (Min)" value={low.length} tone={low.length ? 'var(--red)' : 'var(--green)'} note="ควรเติมวันนี้" onClick={low.length ? () => go('transfer') : undefined} />
         <StatTile icon="⏳" label={`ใกล้หมดอายุ < ${W} วัน`} value={expLots.length} tone={expLots.length ? 'var(--amber)' : 'var(--green)'} note={`รวมที่หมดแล้ว ${expiredCount}`} onClick={expLots.length ? () => expRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined} />
         <StatTile icon="📋" label="ธุรกรรมวันนี้" value={txToday} note="audit trail ครบ" />
         <StatTile icon="📦" label="ต่ำกว่า par substock" value={lowSub.length} tone={lowSub.length ? 'var(--red)' : 'var(--green)'} note="ควรเบิกจากคลังใหญ่" onClick={lowSub.length ? () => go('receive') : undefined} />
+      </div>
       </div>
 
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: 'var(--amber-bg)', border: '1px solid var(--amber-border)', borderRadius: 16, padding: '12px 14px', marginBottom: 16 }}>
@@ -289,6 +292,8 @@ export default function HomeScreen() {
         </button>
       </div>
 
+      <div className="home-lists">
+      <div>
       <SectionHeader title="ต้องเติมหน้างาน" actionLabel="ดูทั้งหมด" onAction={() => go('transfer')} accent="var(--red)" />
       <div className="stagger" style={{ ...surface, overflow: 'hidden', marginBottom: 22 }}>
         {low.slice(0, 5).map((m) => (
@@ -302,7 +307,7 @@ export default function HomeScreen() {
                   second line instead. */}
               <MedNameBar name={m.name} code={m.code}>
                 {m.had && <HadTag />}
-                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>🧊</span>}
+                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>{iconText('🧊')}</span>}
               </MedNameBar>
             </div>
             {usesSubstock(m) ? (
@@ -350,6 +355,8 @@ export default function HomeScreen() {
         {low.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>ไม่มีรายการต่ำกว่า par หน้างาน</div>}
       </div>
 
+      </div>
+      <div>
       <SectionHeader title="ควรเบิกจากคลังยาใหญ่" actionLabel="ไปหน้ารับเข้า" onAction={() => go('receive')} accent="var(--amber)" />
       <div className="stagger" style={{ ...surface, overflow: 'hidden', marginBottom: 22 }}>
         {lowSub.slice(0, 5).map((m) => (
@@ -358,7 +365,7 @@ export default function HomeScreen() {
             <div style={{ minWidth: 0, flex: 1 }}>
               <MedNameBar name={m.name} code={m.code}>
                 {m.had && <HadTag />}
-                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>🧊</span>}
+                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>{iconText('🧊')}</span>}
               </MedNameBar>
             </div>
             <button onClick={stopRowNav(() => goReceiveFor(m.id))} className="btn-outline press-spring" style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, flex: 'none', minHeight: 40, border: '1px solid var(--green)' }}>รับเข้า</button>
@@ -374,6 +381,9 @@ export default function HomeScreen() {
       </div>
 
       {(myProfile?.role === 'admin' || myProfile?.role === 'pharm') && zeroSub.length > 0 && <LineSendButtons count={zeroSub.length} toast={toast} />}
+
+      </div>
+      </div>
 
       <div ref={expRef} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, margin: '0 2px 9px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

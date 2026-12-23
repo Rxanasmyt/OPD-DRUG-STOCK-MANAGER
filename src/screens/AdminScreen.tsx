@@ -300,7 +300,7 @@ export default function AdminScreen() {
 
             {resetHelp && (
               <div role="dialog" aria-label="วิธีรีเซ็ตรหัสผ่าน" className="card" style={{ padding: 13, marginBottom: 16, border: '1px solid var(--amber)', background: 'var(--amber-bg)', animation: 'fade .18s var(--ease-out)' }} data-testid="reset-help">
-                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--amber-ink)', marginBottom: 6 }}>🔑 รีเซ็ตรหัสผ่านของ {resetHelp.name} (@{resetHelp.username})</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--amber-ink)', marginBottom: 6 }}>{iconText('🔑 รีเซ็ตรหัสผ่านของ ')}{resetHelp.name} (@{resetHelp.username})</div>
                 <ol style={{ margin: '0 0 8px', paddingLeft: 18, fontSize: 12, lineHeight: 1.75, color: 'var(--amber-ink)' }}>
                   <li>กด "เปิดหน้ารีเซ็ต" ด้านล่าง (ต้องล็อกอิน GitHub ที่มีสิทธิ์ใน repo นี้)</li>
                   <li>กด <b>Run workflow</b> แล้วกรอก username: <code style={{ background: 'var(--bg-card)', padding: '1px 6px', borderRadius: 6, userSelect: 'all' }}>{resetHelp.username}</code></li>
@@ -394,11 +394,11 @@ export default function AdminScreen() {
                           account) used to be unreadable at a glance. Text label now, not just
                           an icon; aria-label kept for screen readers. */}
                       <button type="button" data-testid={'edit-user-' + u.username} onClick={() => openEdit(u)} aria-label={'แก้ไขชื่อและแผนก ' + u.name} className="btn-outline" style={{ flex: '1 1 100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '9px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}>
-                        <span aria-hidden="true">✏️</span> แก้ไขชื่อ / แผนก
+                        <span aria-hidden="true">{iconText('✏️')}</span> แก้ไขชื่อ / แผนก
                       </button>
                       {!isMe && (
                         <button onClick={() => openResetHelp(u)} aria-label={'รีเซ็ตรหัสผ่าน ' + u.name} className="btn-outline" style={{ flex: '1 1 100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, marginTop: 4 }}>
-                          <span aria-hidden="true">🔑</span> รีเซ็ตรหัสผ่าน (ลืมรหัส)
+                          <span aria-hidden="true">{iconText('🔑')}</span> รีเซ็ตรหัสผ่าน (ลืมรหัส)
                         </button>
                       )}
                       <button onClick={() => toggleUserActive(u.id)} title="ปิดใช้งานบัญชี" aria-label={'ปิดใช้งานบัญชี ' + u.name} className="btn-danger" style={{ flex: '1 1 100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, marginTop: 4 }}>
@@ -579,7 +579,7 @@ export default function AdminScreen() {
                 independent of the type filter, so this warning survives switching tabs. */}
             {isHistory && state.historyTruncated && (
               <div style={{ fontSize: 11.5, lineHeight: 1.5, color: 'var(--amber-ink)', background: 'var(--amber-bg)', border: '1px solid var(--amber-border)', borderRadius: 9, padding: '8px 10px', marginBottom: 9 }}>
-                ⚠ ช่วงวันที่นี้มีรายการมากกว่าที่ระบบแสดงได้ (แสดงเฉพาะ 1,500 รายการล่าสุด) — รายการที่เก่ากว่านั้นในช่วงนี้อาจไม่ถูกนับรวม ไม่ว่าจะกรองด้วยตัวกรองไหนก็ตาม ลองย่อช่วงวันที่ให้แคบลงเพื่อดูให้ครบ
+                {iconText('⚠ ช่วงวันที่นี้มีรายการมากกว่าที่ระบบแสดงได้ (แสดงเฉพาะ 1,500 รายการล่าสุด) — รายการที่เก่ากว่านั้นในช่วงนี้อาจไม่ถูกนับรวม ไม่ว่าจะกรองด้วยตัวกรองไหนก็ตาม ลองย่อช่วงวันที่ให้แคบลงเพื่อดูให้ครบ')}
               </div>
             )}
             <div className="card stagger" style={{ overflow: 'hidden' }}>

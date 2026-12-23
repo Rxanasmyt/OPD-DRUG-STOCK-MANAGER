@@ -299,7 +299,7 @@ export default function TransferScreen() {
         <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginTop: 9, overflowX: 'auto', paddingBottom: 2 }}>
           {/* "เร่งด่วนวันนี้" — ต่ำกว่าครึ่งหนึ่งของ Min เท่านั้น (isUrgentLow) — วันที่กำลังคนน้อย
               กดดูแค่กลุ่มนี้ก่อนได้ ไม่ต้องเติมทุกอย่างที่ต่ำกว่า Min ในครั้งเดียว */}
-          <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => setFilter('urgent')}>🔴 เร่งด่วนวันนี้ ({urgentShown.length})</button>
+          <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => setFilter('urgent')}>{iconText('🔴 เร่งด่วนวันนี้ (')}{urgentShown.length})</button>
           <button className="chip" style={chip(state.filter === 'low')} onClick={() => setFilter('low')}>ต่ำกว่า Min ({lowShown.length})</button>
           {/* เติมก่อนหยุด — น้อยกว่า 85% ของ Max (ศุกร์/ก่อนวันหยุด): กันชั้นว่างช่วงที่ไม่มีการเติม */}
           <button
@@ -307,10 +307,10 @@ export default function TransferScreen() {
             style={{ ...chip(state.filter === 'pregap'), ...(preGapDay && state.filter !== 'pregap' && preGapShown.length ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)', fontWeight: 700 } : {}) }}
             onClick={() => setFilter('pregap')}
             title="ชั้นวางที่ต่ำกว่า 85% ของ Max — เติมก่อนวันหยุด (เสาร์–อาทิตย์/นักขัตฤกษ์) เพื่อไม่ให้ชั้นว่างช่วงที่ไม่มีการเติม"
-          >🗓 เติมก่อนหยุด ({preGapShown.length})</button>
+          >{iconText('🗓 เติมก่อนหยุด (')}{preGapShown.length})</button>
           <button className="chip" style={chip(state.filter === 'all')} onClick={() => setFilter('all')}>ทั้งหมด</button>
           <button className="chip" style={chip(state.filter === 'had')} onClick={() => setFilter('had')}>High alert</button>
-          <button className="chip" style={{ ...chip(state.filter === 'fridge'), ...(state.filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)', color: 'var(--ink-soft)' } : {}) }} onClick={() => setFilter('fridge')}>🧊 ตู้เย็น</button>
+          <button className="chip" style={{ ...chip(state.filter === 'fridge'), ...(state.filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)', color: 'var(--ink-soft)' } : {}) }} onClick={() => setFilter('fridge')}>{iconText('🧊 ตู้เย็น')}</button>
           {(state.filter === 'pregap' || preGapDay) && preGapShown.length > 0 && (
             <button className="chip" data-testid="pregap-fill" style={{ border: '1px dashed var(--amber)', background: 'transparent', color: 'var(--amber-ink)' }} onClick={fillPreGap} title="ใส่จำนวนเติมให้ถึง par ทุกรายการที่ชั้นต่ำกว่า 85% ของ Max">เติมก่อนหยุดทั้งหมด</button>
           )}
@@ -354,7 +354,7 @@ export default function TransferScreen() {
         {shortfalls.length > 0 && (
           <div data-testid="shortfall-note" style={{ marginBottom: 10, border: '1px solid var(--amber)', background: 'var(--amber-bg)', borderRadius: 11, padding: '8px 11px' }}>
             <button type="button" aria-expanded={showShort} onClick={() => setShowShort((v) => !v)} style={{ border: 0, background: 'transparent', width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--amber-ink)', minHeight: 32, padding: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ flex: 1 }}>⚠ substock ไม่พอสำหรับ {nf(shortfalls.length)} รายการที่ต่ำกว่า Min — เติมได้ไม่ครบ{shortfalls.some((x) => x.avail <= 0) ? ' (บางตัวไม่มีเลย)' : ''}</span>
+              <span style={{ flex: 1 }}>{iconText('⚠ substock ไม่พอสำหรับ ')}{nf(shortfalls.length)} รายการที่ต่ำกว่า Min — เติมได้ไม่ครบ{shortfalls.some((x) => x.avail <= 0) ? ' (บางตัวไม่มีเลย)' : ''}</span>
               <span aria-hidden="true">{showShort ? '▲' : '▾'}</span>
             </button>
             {showShort && <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -372,10 +372,10 @@ export default function TransferScreen() {
           const groupRows = visibleRows.filter((m) => effectiveRouteOf(m) === group.key);
           if (!groupRows.length) return null;
           return (
-            <div key={group.key}>
+            <div key={group.key} className="tf-grid">
               {nonEmptyRouteGroupCount > 1 && (
-                <div className="muted" style={{ fontSize: 11.5, fontWeight: 700, margin: '4px 2px 7px', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {group.label} ({groupRows.length})
+                <div className="muted tf-grid-head" style={{ fontSize: 11.5, fontWeight: 700, margin: '4px 2px 7px', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span>{iconText(group.label)} ({groupRows.length})</span>
                 </div>
               )}
               {groupRows.map((m, i) => {
@@ -409,7 +409,7 @@ export default function TransferScreen() {
                         {/* Name bar first (name big, strength+form as a tinted pill, HAD / fridge marks), the where-is-it chips on a line of their own under it. */}
                         <MedNameBar name={m.name} code={m.code}>
                           {m.had && <HadTag />}
-                          {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>🧊</span>}
+                          {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>{iconText('🧊')}</span>}
                         </MedNameBar>
                         {/* Where-is-it lives in the two tiles below (floor tile title = destination shelf, substock tile title = "หยิบ <bin>") — no separate chip row repeating it. */}
                       </div>
@@ -516,12 +516,12 @@ export default function TransferScreen() {
                               {guide && <span data-testid="press-guide" data-tone={guide.tone} className={'tf-guide tf-guide--' + guide.tone} role="status">{guide.text}</span>}
                               {needsZeroFloorCheck(m) && (
                                 <button data-testid="zero-check" onClick={stopRowNav(() => goCountFor(m.id))} title="ยอดหน้างานในแอปเป็น 0 — ไปนับยืนยันว่ายาหมดจริงหรือไม่" className="tf-zero-check">
-                                  ⚠ ยอด 0 — ยังไม่ได้นับ? นับ ›
+                                  {iconText('⚠ ยอด 0 — ยังไม่ได้นับ? นับ ›')}
                                 </button>
                               )}
                               {m.weekdayPeakDay === todayWeekday && (
                                 <span title="ยานี้มักใช้มากกว่าปกติในวันนี้ของสัปดาห์ จากสถิติ HOSxP ย้อนหลัง — ลองเผื่อเติมมากกว่าปกติ" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 20, padding: '2.5px 8px' }}>
-                                  📅 มักใช้มากวันนี้
+                                  {iconText('📅 มักใช้มากวันนี้')}
                                 </span>
                               )}
                             </div>

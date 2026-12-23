@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 // "เติมหน้างาน / รับเข้าล่าสุดของฉัน" — the caller's own moves from the last 24h, each cancellable (ลงผิดยา/ผิดจำนวน).
 // A cancel puts the stock back into the same lots and appends reversal rows (see AppContext.reverseMove).
 import { useMemo, useState } from 'react';
@@ -31,7 +32,7 @@ export default function RecentMoves({ kind }: { kind: 'transfer' | 'receive' }) 
   return (
     <section className="rt-today card" data-testid={'recent-moves-' + kind} style={{ marginTop: 14 }}>
       <button type="button" className="rt-today-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span aria-hidden="true">🕘</span>
+        <span aria-hidden="true">{iconText('🕘')}</span>
         <span className="rt-today-title"><b>{label}ล่าสุดของฉัน</b><small>{rows.length} รายการใน 24 ชม. — ลงผิดยา/ผิดจำนวน กด “ยกเลิก” ได้ที่นี่</small></span>
         <span className="rt-chev" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>

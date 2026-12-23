@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 import { useApp } from '../store/AppContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { subQty, daysUntil, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, topUsageByMed, usageByCategory, usageByMonth, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes, discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed } from '../store/selectors';
@@ -471,18 +472,18 @@ export default function ReportScreen() {
   const stockAsOfNegativeCount = stockAsOfRows.filter((r) => r.floor < 0 || r.sub < 0).length;
 
   return (
-    <div style={{ animation: 'fade .18s' }}>
-      <div style={{ padding: '12px 14px 0' }}>
+    <div className="rpt-layout" style={{ animation: 'fade .18s' }}>
+      <div className="rpt-side" style={{ padding: '12px 14px 0' }}>
         <ReportPicker active={state.reportTab} onSelect={setReportTab} />
       </div>
-      <div style={{ padding: '12px 14px 24px' }}>
+      <div className="rpt-main" style={{ padding: '12px 14px 24px' }}>
         <button
           onClick={exportAllReports}
           disabled={!!state.busy['exportAll']}
           className="btn-primary"
           style={{ width: '100%', padding: 13, borderRadius: 11, fontSize: 14, fontWeight: 700, minHeight: 48, marginBottom: 8, opacity: state.busy['exportAll'] ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
         >
-          {state.busy['exportAll'] ? 'กำลังรวบรวมข้อมูล…' : '📦 ดาวน์โหลดข้อมูลทั้งหมด (.xlsx ไฟล์เดียว)'}
+          {state.busy['exportAll'] ? 'กำลังรวบรวมข้อมูล…' : iconText('📦 ดาวน์โหลดข้อมูลทั้งหมด (.xlsx ไฟล์เดียว)', 19)}
         </button>
         <details className="rpt-all-info">
           <summary>ไฟล์ .xlsx นี้รวมอะไรบ้าง</summary>
@@ -504,7 +505,7 @@ export default function ReportScreen() {
             </button>
             {state.reportTab === 'exec' && (
               <button onClick={printExecutiveSummary} className="btn-primary" style={{ flex: 1, padding: 12, borderRadius: 11, fontSize: 13, fontWeight: 700, minHeight: 44 }}>
-                🖨 พิมพ์สรุปสำหรับ PTC
+                {iconText('🖨 พิมพ์สรุปสำหรับ PTC')}
               </button>
             )}
           </div>

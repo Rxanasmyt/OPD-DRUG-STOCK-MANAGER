@@ -1,5 +1,5 @@
 import { revealTheme } from '../utils/revealTheme';
-import { Glyph } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import AppIcon from '../components/AppIcon';
 import LoginArt from '../components/LoginArt';
 import LoginFlow from './LoginFlow';
@@ -75,7 +75,7 @@ export default function LoginScreen() {
         <div className="login-pattern" aria-hidden="true" />
         {OnlineBadge}
         {ThemeToggleBtn}
-        <div style={{ position: 'relative', width: 62, height: 62, borderRadius: '50%', background: 'rgba(242,245,239,.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, margin: '0 auto 18px' }}>⏳</div>
+        <div style={{ position: 'relative', width: 62, height: 62, borderRadius: '50%', background: 'rgba(242,245,239,.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, margin: '0 auto 18px' }}>{iconText('⏳', 32)}</div>
         <div style={{ position: 'relative', fontSize: 19, fontWeight: 700, marginBottom: 6 }}>
           {myProfile?.rejectedAt ? 'คำขอสมัครไม่ได้รับการอนุมัติ' : myProfile?.approvedAt || myProfile?.disabledAt ? 'บัญชีนี้ถูกปิดใช้งาน' : 'รอ Admin อนุมัติบัญชี'}
         </div>

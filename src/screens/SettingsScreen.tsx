@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { suggestPar, defaultFloorMin, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
@@ -127,7 +128,7 @@ export default function SettingsScreen() {
   const usageCanCommit = usageRows.length > 0 && usagePeriodDays > 0 && (usageFuzzy === 0 || state.usageConfirmFuzzy);
 
   return (
-    <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
+    <div className="settings-screen" style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
       <div className="card" style={{ padding: 13, marginBottom: 13 }}>
         <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>เกณฑ์แจ้งเตือนวันหมดอายุ</div>
         <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>แจ้งเตือนเมื่อ lot เหลืออายุน้อยกว่าจำนวนวันนี้</div>
@@ -249,7 +250,7 @@ export default function SettingsScreen() {
                 onClick={() => setNotifyDraft((d) => (d.includes(o.id) ? d.filter((x) => x !== o.id) : [...d, o.id]))}
                 style={{ border: '1px solid ' + (on ? 'var(--green)' : 'var(--border)'), background: on ? 'var(--green-soft, var(--bg-card))' : 'var(--bg-card)', color: 'var(--ink)', padding: '9px 13px', borderRadius: 20, fontSize: 13, fontWeight: on ? 700 : 500, minHeight: 44, whiteSpace: 'nowrap' }}
               >
-                {on ? '✓ ' : ''}{o.label}
+                {on ? '✓ ' : ''}{iconText(o.label, 17)}
               </button>
             );
           })}
@@ -336,7 +337,7 @@ export default function SettingsScreen() {
             สูงสุด ~2-3 สัปดาห์แล้วแต่ปฏิทิน) บวกเผื่อดีเลย์จากบริษัทยาไม่มาส่ง (พบได้จริงถึง ~1
             สัปดาห์) — ไม่งั้นวันที่ของมาช้า substock อาจหมดพอดีโดยไม่มีกันชนเหลือเลย ปกติแนะนำ ~28
             วัน (รอบเบิกที่ยาวสุด + เผื่อดีเลย์ 1 สัปดาห์) */}
-        <div style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 4, color: 'var(--muted)' }}>💡 par substock สำรอง ควรตั้งให้ครอบคลุม 1 รอบเบิกจากคลังใหญ่ ({WH_ROUND_DAYS} วัน) + เวลาที่ของมาส่ง (~{WH_LEAD_DAYS} วัน) = ~{WH_ROUND_DAYS + WH_LEAD_DAYS} วัน — ตั้งเพิ่มอีกราว 1 สัปดาห์ (~{WH_ROUND_DAYS + WH_LEAD_DAYS + 7} วัน) ถ้าอยากเผื่อบริษัทยาส่งช้า (ถ้ามีข้อมูลรับของจริง กล่อง ⏱ ด้านล่างจะบอกตัวเลขที่วัดได้)</div>
+        <div style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 4, color: 'var(--muted)' }}>{iconText('💡 par substock สำรอง ควรตั้งให้ครอบคลุม 1 รอบเบิกจากคลังใหญ่ (')}{WH_ROUND_DAYS} วัน) + เวลาที่ของมาส่ง (~{WH_LEAD_DAYS} วัน) = ~{WH_ROUND_DAYS + WH_LEAD_DAYS} วัน — ตั้งเพิ่มอีกราว 1 สัปดาห์ (~{WH_ROUND_DAYS + WH_LEAD_DAYS + 7} วัน) ถ้าอยากเผื่อบริษัทยาส่งช้า (ถ้ามีข้อมูลรับของจริง กล่อง ⏱ ด้านล่างจะบอกตัวเลขที่วัดได้)</div>
         {state.whLeadStats && (() => {
           const rec = recommendedSubCoverDays(WH_ROUND_DAYS, state.whLeadStats);
           const short = rec > state.parSubCoverDays;
@@ -361,7 +362,7 @@ export default function SettingsScreen() {
         {/* par หน้างานสำรอง ต้องครอบคลุมช่วงวันศุกร์-จันทร์ (เติมหน้างานทุกวันทำการ แต่ไม่เติม
             เสาร์-อาทิตย์) ที่เติมวันศุกร์ต้องอยู่ได้ถึงวันจันทร์ = ช่องว่างจริง 3 วัน + เผื่ออีก 1 วัน
             สำหรับความผันผวน/กำลังคนน้อยที่บางวันอาจเติมไม่ครบทุกตัว */}
-        <div style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 9, color: 'var(--muted)' }}>💡 par หน้างานสำรอง ต้องครอบคลุมช่วงศุกร์–จันทร์ (เติมหน้างานทุกวันทำการ แต่ไม่เติมเสาร์-อาทิตย์ — ของที่เติมวันศุกร์ต้องอยู่ได้ถึงเช้าวันจันทร์ ช่องว่างจริง 3 วัน) บวกเผื่ออีก 1 วันสำหรับกำลังคนน้อย — แนะนำ ~4 วัน</div>
+        <div style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 9, color: 'var(--muted)' }}>{iconText('💡 par หน้างานสำรอง ต้องครอบคลุมช่วงศุกร์–จันทร์ (เติมหน้างานทุกวันทำการ แต่ไม่เติมเสาร์-อาทิตย์ — ของที่เติมวันศุกร์ต้องอยู่ได้ถึงเช้าวันจันทร์ ช่องว่างจริง 3 วัน) บวกเผื่ออีก 1 วันสำหรับกำลังคนน้อย — แนะนำ ~4 วัน')}</div>
         {canEdit && (
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', marginBottom: 10, flexWrap: 'wrap' }}>
             <label>

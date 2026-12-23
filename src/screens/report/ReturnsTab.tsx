@@ -1,3 +1,4 @@
+import { iconText } from '../../components/Glyph';
 import { nf, thDate, fiscalYearStartIso, isoDate } from '../../utils/format';
 import type { DrugReturnRecord } from '../../types';
 import { liveReturnRecords } from '../../utils/returnReasons';
@@ -44,7 +45,7 @@ export function SendToLineCard({ month, toast }: { month: string; toast: (t: str
   const btn = { minHeight: 44, padding: '8px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600 } as const;
   return (
     <div className="card" style={{ padding: 13, marginBottom: 14 }} data-testid="send-line-card">
-      <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 4 }}>📨 ส่งรายงานคืนยาเดือน {month} เข้ากลุ่ม LINE (Admin)</div>
+      <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 4 }}>{iconText('📨 ส่งรายงานคืนยาเดือน ')}{month} เข้ากลุ่ม LINE (Admin)</div>
       <div className="muted" style={{ fontSize: 12, lineHeight: 1.7, marginBottom: 10 }}>
         ระบบส่งอัตโนมัติวันทำการแรกของเดือนอยู่แล้ว — ใช้การ์ดนี้เมื่อต้องการส่งซ้ำหรือส่งเดือนอื่น ข้อความเข้ากลุ่มภายใน ~1 นาทีหลังกดส่ง
       </div>

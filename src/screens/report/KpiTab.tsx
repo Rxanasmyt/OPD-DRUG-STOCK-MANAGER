@@ -1,3 +1,4 @@
+import { iconText } from '../../components/Glyph';
 import { nf, isoDate, DAY } from '../../utils/format';
 import type { DailyMetrics } from '../../types';
 import { EmptyState } from '../../components/EmptyState';
@@ -87,7 +88,7 @@ export function KpiTab({
               className="btn-primary"
               style={{ flex: 1, padding: 12, borderRadius: 11, fontSize: 13, fontWeight: 700, minHeight: 44 }}
             >
-              🖨 พิมพ์รายงานทางการ
+              {iconText('🖨 พิมพ์รายงานทางการ')}
             </button>
           </div>
 

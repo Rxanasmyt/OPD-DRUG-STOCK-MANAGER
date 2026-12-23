@@ -1,3 +1,4 @@
+import { iconText } from '../../components/Glyph';
 import { nf } from '../../utils/format';
 import type { Med, MedId } from '../../types';
 import { asMedId } from '../../types';
@@ -34,7 +35,7 @@ export function InsightsTab({
       </div>
 
       <div style={{ fontSize: 13, margin: '0 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span className="ai-text" style={{ fontWeight: 800 }}>📊 การใช้ยาผิดปกติ</span>
+        <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('📊 การใช้ยาผิดปกติ')}</span>
         {anomalies.length > 0 && <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>({anomalies.length} รายการ)</span>}
       </div>
       <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 16 }}>
@@ -64,7 +65,7 @@ export function InsightsTab({
       </div>
 
       <div style={{ fontSize: 13, margin: '0 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span className="ai-text" style={{ fontWeight: 800 }}>⏳ คาดว่าจะหมดใน 21 วัน</span>
+        <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('⏳ คาดว่าจะหมดใน 21 วัน')}</span>
         {stockoutRows.length > 0 && <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>({stockoutRows.length} รายการ)</span>}
       </div>
       <div className="card stagger" style={{ overflow: 'hidden' }}>
@@ -88,7 +89,7 @@ export function InsightsTab({
       {leadTime?.degraded && (
         <>
           <div style={{ fontSize: 13, margin: '16px 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="ai-text" style={{ fontWeight: 800 }}>⏱ เวลารอเบิกยาช้าลงผิดปกติ</span>
+            <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('⏱ เวลารอเบิกยาช้าลงผิดปกติ')}</span>
           </div>
           <div className="card" style={{ padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6 }}>
             7 วันล่าสุด เฉลี่ย <strong>{leadTime.recentAvgHours.toFixed(1)} ชม.</strong> ต่อครั้ง —
@@ -101,7 +102,7 @@ export function InsightsTab({
       {stockoutStreaks.length > 0 && (
         <>
           <div style={{ fontSize: 13, margin: '16px 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="ai-text" style={{ fontWeight: 800 }}>🔁 ขาดสต็อกจริงซ้ำๆ</span>
+            <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('🔁 ขาดสต็อกจริงซ้ำๆ')}</span>
             <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>({stockoutStreaks.length} รายการ)</span>
           </div>
           <div className="card stagger" style={{ overflow: 'hidden' }}>
@@ -132,7 +133,7 @@ export function InsightsTab({
       {frequentRefills.length > 0 && (
         <>
           <div style={{ fontSize: 13, margin: '16px 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="ai-text" style={{ fontWeight: 800 }}>🔄 เติมหน้างานบ่อยผิดปกติ</span>
+            <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('🔄 เติมหน้างานบ่อยผิดปกติ')}</span>
             <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>({frequentRefills.length} รายการ)</span>
           </div>
           <div className="card stagger" style={{ overflow: 'hidden' }}>
@@ -158,7 +159,7 @@ export function InsightsTab({
       {parOutcomes.length > 0 && (
         <>
           <div style={{ fontSize: 13, margin: '16px 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="ai-text" style={{ fontWeight: 800 }}>📐 ผลลัพธ์หลังปรับ par</span>
+            <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('📐 ผลลัพธ์หลังปรับ par')}</span>
             {parOutcomesVolatile.length > 0 && <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>({parOutcomesVolatile.length} รายการยังผันผวน)</span>}
           </div>
           <div className="card stagger" style={{ overflow: 'hidden' }}>
@@ -197,7 +198,7 @@ export function InsightsTab({
       {discByCategoryTotal >= 3 && (
         <>
           <div style={{ fontSize: 13, margin: '16px 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="ai-text" style={{ fontWeight: 800 }}>📦 หมวดยาที่มีรายการผิดปกติบ่อย</span>
+            <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('📦 หมวดยาที่มีรายการผิดปกติบ่อย')}</span>
           </div>
           <div className="card stagger" style={{ overflow: 'hidden' }}>
             {discByCategory.slice(0, 5).map((c) => {

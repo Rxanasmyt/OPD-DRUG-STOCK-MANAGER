@@ -37,7 +37,7 @@ describe('TransferScreen — unconditional box-size badge regression', () => {
     // what's under test here).
     await user.click(screen.getByRole('button', { name: 'ทั้งหมด' }));
     await screen.findByText(PLAIN_MED_NO_DEFICIT.name);
-    expect(screen.getByText('📦 กล่องละ 30 เม็ด')).toBeInTheDocument();
+    expect(screen.getByText('กล่องละ 30 เม็ด')).toBeInTheDocument();
     expect(screen.queryByText(/ต้องเติม/)).not.toBeInTheDocument();
   });
 });

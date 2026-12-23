@@ -1,15 +1,12 @@
 import { Glyph } from '../components/Glyph';
 import { useApp } from '../store/AppContext';
-import type { Screen } from '../types';
 import { useState } from 'react';
 import { MENU } from '../navLabels';
+import { moreMenuGroups } from '../moreMenu';
 import UserManual from './UserManual';
 import versionRaw from '../../VERSION?raw';
 
 const APP_VERSION = versionRaw.trim();
-
-interface MenuItem { icon: string; tone?: 'red' | 'amber' | undefined; label: string; sub: string; screen: Screen; badge?: number }
-interface MenuGroup { title: string; items: MenuItem[] }
 
 /**
  * Every new feature this session landed as one more row in a flat list — reasonable one at a
@@ -22,46 +19,15 @@ interface MenuGroup { title: string; items: MenuItem[] }
 export default function MoreScreen() {
   const { state, go, userName, roleLabel, logout, checkForUpdateNow } = useApp();
   const [manualOpen, setManualOpen] = useState(false);
-  // Real-world request: editing the master drug record is Admin-only now (was pharm+admin) —
-  // hide the menu item entirely for anyone else, same as MedsScreen's own full-page block for
-  // a non-admin who reaches it some other way (e.g. a bookmarked/QR deep link).
-  const canEditMeds = state.role === 'admin';
   // Same count the bottom nav's "เพิ่มเติม" tab badges now (see App.tsx) — repeated right on
   // the row itself so it still reads clearly once someone's actually inside this screen and
   // the nav's own badge is out of view.
   const pendingUsers = state.users.filter((u) => !u.active).length;
 
-  const groups: MenuGroup[] = [
-    {
-      title: 'งานประจำวัน',
-      items: [
-        { icon: '🗑', tone: 'red', label: MENU.adjust, sub: 'ยาเสีย/ชำรุด · ตัดหมดอายุ — บันทึกเหตุผลทุกครั้ง', screen: 'adjust' },
-        { icon: '🔢', label: MENU.count, sub: 'ใช้เมื่อสงสัยยอดคลาดเคลื่อน — ไม่บังคับ', screen: 'count' },
-      ],
-    },
-    {
-      title: 'จัดการยาและชั้นวาง',
-      items: [
-        ...(canEditMeds ? [{ icon: '💊', label: MENU.meds, sub: 'ชื่อ ขนาด หน่วย ราคา par ชั้นวาง — แก้ทุกอย่างของยาที่นี่', screen: 'meds' as Screen }] : []),
-        { icon: '📈', label: MENU.par, sub: 'คำนวณ par แนะนำจากสถิติการใช้ · ตั้งวันแจ้งเตือนหมดอายุ', screen: 'settings' },
-      ],
-    },
-    {
-      title: 'รายงานและเอกสาร',
-      items: [
-        { icon: '📊', label: MENU.report, sub: 'stock aging · turnover · discrepancy', screen: 'report' },
-        { icon: '🗂️', tone: 'amber', label: MENU.substockcard, sub: 'รับ-จ่าย-คงเหลือ real-time แทนบัตรกระดาษ — ทุกยา รวมยาที่ไม่มี substock', screen: 'substockcard' },
-        { icon: '▣', label: MENU.labels, sub: 'พิมพ์ฉลากตัวยา lot และชั้นวาง', screen: 'labels' },
-      ],
-    },
-    ...(state.role === 'admin' ? [{
-      title: 'ผู้ดูแลระบบ',
-      items: [{ icon: '🛡️', label: MENU.admin, sub: 'ควบคุมบัญชีผู้ใช้ ตามรอยทุกธุรกรรมในระบบ', screen: 'admin' as Screen, badge: pendingUsers }],
-    }] : []),
-  ];
+  const groups = moreMenuGroups(state.role, pendingUsers);
 
   return (
-    <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
+    <div className="more-screen" style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
       {/* คืนยา is daily work at the dispensing counter — its own screen and the first, biggest thing here (real request: "ต้องแยกออกจากยาเสีย/ยาหมดอายุ
           ... ต้องมีความเด่น") */}
       <button type="button" data-testid="more-returns" onClick={() => go('returns')} className="more-hero press-spring">
@@ -70,7 +36,7 @@ export default function MoreScreen() {
         <span className="more-hero-go" aria-hidden="true">→</span>
       </button>
       {groups.map((g) => (
-        <div key={g.title} style={{ marginBottom: 16 }}>
+        <div key={g.title} className="more-group" style={{ marginBottom: 16 }}>
           <div className="section-eyebrow" style={{ fontSize: 11.5, margin: '0 3px 7px' }}>{g.title.toUpperCase()}</div>
           <div className="card stagger" style={{ overflow: 'hidden' }}>
             {g.items.map((m) => (

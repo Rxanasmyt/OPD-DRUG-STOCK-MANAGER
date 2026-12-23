@@ -1,0 +1,56 @@
+// Wide screens (≥1024px) swap the bottom tab bar for a side menu that lists every screen; phones keep the bar exactly as it was.
+import { afterEach, describe, it, expect } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import App from './App';
+import { renderWithApp } from './test-utils/renderWithApp';
+import { signInAs, fireCollection, hasListener } from './test-utils/firebaseTestDouble';
+import { MENU, TAB } from './navLabels';
+import { WIDE_QUERY } from './utils/useWide';
+
+const MED = {
+  id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
+  price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 10, bin: 'A1', used30: 0, usedPrev30: 0, volatility: 0,
+};
+const realMatchMedia = window.matchMedia;
+afterEach(() => { window.matchMedia = realMatchMedia; });
+function setWide(on: boolean) {
+  window.matchMedia = ((q: string) => ({ matches: on && q === WIDE_QUERY, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia;
+}
+async function open(role: 'pharm' | 'admin') {
+  renderWithApp(<App />);
+  await signInAs('u1', { role, name: 'ภก.ทดสอบ', username: 'test' });
+  await waitFor(() => expect(hasListener('meds')).toBe(true));
+  fireCollection('meds', [MED]);
+  fireCollection('lots', []);
+  return screen.findByRole('navigation');
+}
+
+describe('side menu on wide screens', () => {
+  it('lists the tabs and every เพิ่มเติม screen, opens them in one click and marks where you are', async () => {
+    setWide(true);
+    const nav = await open('admin');
+    expect(nav).toHaveClass('side-rail');
+    for (const label of [TAB.home, TAB.transfer, TAB.reconcile, TAB.receive, ...Object.values(MENU)]) {
+      expect(within(nav).getByRole('button', { name: label })).toBeInTheDocument();
+    }
+    fireEvent.click(within(nav).getByRole('button', { name: MENU.substockcard }));
+    await screen.findByText(/ค้นหายาเพื่อเปิดบัตรคุมยา/);
+    expect(within(nav).getByRole('button', { name: MENU.substockcard })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getAllByRole('button').filter((b) => b.getAttribute('aria-current'))).toHaveLength(1);
+  });
+
+  it('hides admin-only screens from a pharmacist', async () => {
+    setWide(true);
+    const nav = await open('pharm');
+    expect(within(nav).queryByRole('button', { name: MENU.meds })).toBeNull();
+    expect(within(nav).queryByRole('button', { name: MENU.admin })).toBeNull();
+    expect(within(nav).getByRole('button', { name: MENU.par })).toBeInTheDocument();
+  });
+
+  it('a phone keeps the five-tab bar', async () => {
+    setWide(false);
+    const nav = await open('admin');
+    expect(nav).not.toHaveClass('side-rail');
+    expect(within(nav).getAllByRole('button')).toHaveLength(5);
+  });
+});

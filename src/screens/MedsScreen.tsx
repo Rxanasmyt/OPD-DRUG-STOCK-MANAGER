@@ -1,4 +1,4 @@
-import { Glyph } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
@@ -279,7 +279,7 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
             <MedDot code={m.code} />
             <span>{m.name}</span>
             {m.had && <HadTag />}
-            {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
+            {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>{iconText('🧊')}</span>}
           </div>
           <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
             {m.code}{m.whCode ? ' · รหัสคลัง ' + m.whCode : ''} · ชั้น {isSharedMed(m) ? ('OPD ' + (m.bin || '—') + ' / IPD ' + (m.binIpd || '—')) : (m.bin || '—')}{!m.noSubstock && m.binSub ? ' · substock ' + m.binSub : ''} · {m.unit} · {nf(m.price)} บาท
@@ -306,7 +306,7 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
             )}
             {m.noSubstock && <Badge color="var(--amber-ink)" bg="var(--amber-bg)">ไม่มี substock</Badge>}
             {!!m.packSize && m.packSize > 1 && <Badge color="var(--ink)" bg="var(--bg-subtle)">เบิกเป็นกล่อง ×{nf(m.packSize)}</Badge>}
-            {isOnStockHold(m) && <Badge color="var(--red)" bg="var(--red-bg)">⏸ ขาดชั่วคราว</Badge>}
+            {isOnStockHold(m) && <Badge color="var(--red)" bg="var(--red-bg)">{iconText('⏸ ขาดชั่วคราว')}</Badge>}
           </div>
           {isOnStockHold(m) && (
             <div className="muted" style={{ fontSize: 11, marginTop: 3, color: 'var(--red)' }}>
@@ -612,7 +612,7 @@ export default function MedsScreen() {
           style={{ flex: 'none', padding: '13px 14px', borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 48 }}
           title="ดาวน์โหลดรายชื่อยาทั้งหมดในแอป (รหัส ชื่อ หน่วย ใบเบิก รหัสคลัง สถานะ — ไม่มียอดคงเหลือหรือราคา) ไว้เทียบกับใบเบิก/รายการยา รพ."
         >
-          ⬇️ CSV
+          {iconText('⬇️ CSV')}
         </button>
         <button onClick={() => openScanSearch('viewMed')} className="btn-outline" style={{ flex: 'none', padding: '13px 16px', borderRadius: 11, fontSize: 17, minHeight: 48 }} title="สแกน QR ดูข้อมูลยา" aria-label="สแกน QR ดูข้อมูลยา"><Glyph e="scan" size={22} /></button>
       </div>
@@ -803,7 +803,7 @@ export default function MedsScreen() {
         )}
       </div>
 
-      <div className="card stagger" style={{ overflow: 'hidden' }}>
+      <div className="card stagger meds-list" style={{ overflow: 'hidden' }}>
         {/* Category headers only render in the "ทุกหมวด" view — picking one category tab
             above is already the narrowed view, so repeating that same name as a lone header
             here would just be noise. groups (when present) determines display order, which

@@ -6,6 +6,9 @@ import NotifyHealthBanner from './components/NotifyHealthBanner';
 import LoginArt from './components/LoginArt';
 import { Glyph } from './components/Glyph';
 import { revealTheme } from './utils/revealTheme';
+import { useWide } from './utils/useWide';
+import { moreMenuGroups } from './moreMenu';
+import { SideRail } from './components/SideRail';
 import AppIcon from './components/AppIcon';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from './store/AppContext';
@@ -96,7 +99,8 @@ export function navTabOf(screen: Screen, doneKind: 'transfer' | 'receive' | 'rec
 }
 
 export default function App() {
-  const { state, myProfile, roleLabel, go, theme, toggleTheme, openScanSearch, setReportTab } = useApp();
+  const { state, myProfile, roleLabel, userName, go, theme, toggleTheme, openScanSearch, setReportTab } = useApp();
+  const wide = useWide();
 
   // Direction-aware screen transition — every screen already fades itself in on mount, but
   // that read identical whether you'd just drilled into a screen or backed out of one. Nav
@@ -201,8 +205,20 @@ export default function App() {
   const canBack = CAN_BACK.includes(state.screen);
   const navTab = navTabOf(state.screen, state.doneKind);
 
+  // A pending receive is real, actionable work sitting on someone's desk, so "รับเข้า" carries a live count from the same subscription the receive
+  // screen uses. Same for a pending user account, which sits two taps deep behind "เพิ่มเติม"; state.users is only ever subscribed for an admin.
+  const pendingUsers = state.users.filter((u) => !u.active).length;
+  const badgeOf = (s: Screen) => (s === 'receive' && state.role !== 'tech' ? state.pending : s === 'more' ? pendingUsers : 0);
+
   return (
-    <div className="app-shell">
+    <div className={'app-shell' + (wide ? ' app-shell--rail' : '')}>
+      {wide && (
+        <SideRail
+          screen={state.screen} tab={navTab} onGo={go} userName={userName()} roleLabel={roleLabel()}
+          tabs={NAV_DEF.map(([s, label, icon]) => ({ screen: s, label, icon, badge: badgeOf(s) }))}
+          groups={moreMenuGroups(state.role, pendingUsers)}
+        />
+      )}
       <header className={'app-header' + (headerCompact ? ' app-header--compact' : '')} data-compact={headerCompact ? '1' : '0'} style={{ background: 'var(--hd-bg)', color: 'var(--hd-ink)', padding: 'calc(env(safe-area-inset-top, 0px) + 12px) var(--header-pad-x) 13px', flex: 'none', boxShadow: '0 4px 14px -6px rgba(0,76,75,.5)', position: 'relative', overflow: 'hidden', zIndex: 3 }}>
         <LoginArt calm />
         <div className="mesh-bg" aria-hidden="true" />
@@ -222,7 +238,7 @@ export default function App() {
           // is the back button's the moment there's somewhere to go back to. Sized to match the
           // back button above (44px) so the header doesn't jump in height depending on which of
           // the two this slot is showing.
-          <div aria-hidden="true" style={{ gridArea: 'lead', position: 'relative', width: 44, height: 44, flex: 'none', filter: 'drop-shadow(0 3px 8px rgba(0,40,40,.45))' }}><AppIcon size={44} /></div>
+          <div aria-hidden="true" className="hd-logo" style={{ gridArea: 'lead', position: 'relative', width: 44, height: 44, flex: 'none', filter: 'drop-shadow(0 3px 8px rgba(0,40,40,.45))' }}><AppIcon size={44} /></div>
         )}
         <div className="app-header-brand" style={{ gridArea: 'brand', position: 'relative', minWidth: 0 }}>
           {/* App name — always visible so nobody has to guess which app they are in. Decorative
@@ -320,7 +336,7 @@ export default function App() {
         </div>
       </main>
 
-      <nav className="nav-float" style={{ flex: 'none', display: 'flex', background: 'var(--glass-bg)', backdropFilter: 'blur(18px) saturate(1.6)', WebkitBackdropFilter: 'blur(18px) saturate(1.6)', border: '1px solid var(--border)', position: 'relative', zIndex: 3 }}>
+      {!wide && <nav className="nav-float" style={{ flex: 'none', display: 'flex', background: 'var(--glass-bg)', backdropFilter: 'blur(18px) saturate(1.6)', WebkitBackdropFilter: 'blur(18px) saturate(1.6)', border: '1px solid var(--border)', position: 'relative', zIndex: 3 }}>
         <span
           className="nav-pill"
           aria-hidden="true"
@@ -328,17 +344,7 @@ export default function App() {
         />
         {NAV_DEF.map(([s, label, icon]) => {
           const active = navTab === s;
-          // A pending receive is real, actionable work sitting on someone's desk — pharm/admin
-          // need to notice it without hunting for it, so badge the "รับเข้า" tab with a live
-          // count from the same subscription the receive screen's own list uses.
-          // Same reasoning for a pending user account: it sits inside "เพิ่มเติม" → "จัดการ
-          // ผู้ใช้ & Audit log", two taps deep, with nothing on the way in hinting it's there —
-          // an admin only found out by opening that screen speculatively. state.users is only
-          // ever subscribed for role === 'admin' (see AppContext.tsx), so this is naturally 0
-          // for every other role without needing its own guard here.
-          const badge = s === 'receive' && state.role !== 'tech' ? state.pending
-            : s === 'more' ? state.users.filter((u) => !u.active).length
-            : 0;
+          const badge = badgeOf(s);
           return (
             <button
               key={s}
@@ -357,7 +363,7 @@ export default function App() {
             </button>
           );
         })}
-      </nav>
+      </nav>}
 
       <Suspense fallback={null}>
         <QrModal />

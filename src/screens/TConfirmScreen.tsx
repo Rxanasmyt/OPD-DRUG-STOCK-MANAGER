@@ -1,3 +1,4 @@
+import { iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { useApp } from '../store/AppContext';
 import { nf, thTime, lotLabel, expLabel, fiscalYear } from '../utils/format';
@@ -154,15 +155,15 @@ export default function TConfirmScreen() {
                 <MedDot code={m.code} />
                 <span>{m.name}</span>
                 {m.had && <HadTag />}
-                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>🧊</span>}
+                {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>{iconText('🧊')}</span>}
               </div>
               <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>{used.join('  ·  ')}</div>
               {/* The last look before the stock really moves: shelf up / substock down by exactly this quantity */}
               {short && (
-                <div style={{ fontSize: 11.5, marginTop: 2, fontWeight: 600, color: 'var(--red)' }}>⚠ substock อาจไม่พอ — ระบบจะตรวจสอบซ้ำอีกครั้งตอนยืนยัน</div>
+                <div style={{ fontSize: 11.5, marginTop: 2, fontWeight: 600, color: 'var(--red)' }}>{iconText('⚠ substock อาจไม่พอ — ระบบจะตรวจสอบซ้ำอีกครั้งตอนยืนยัน')}</div>
               )}
               {m.fridge && (
-                <div style={{ fontSize: 11.5, marginTop: 2, fontWeight: 600, color: 'var(--fridge)' }}>🧊 ยาตู้เย็น — รีบนำเข้าตู้เย็นทันทีหลังเติมหน้างาน</div>
+                <div style={{ fontSize: 11.5, marginTop: 2, fontWeight: 600, color: 'var(--fridge)' }}>{iconText('🧊 ยาตู้เย็น — รีบนำเข้าตู้เย็นทันทีหลังเติมหน้างาน')}</div>
               )}
               {m.had && state.requireHadScan && (
                 <div style={{ fontSize: 11.5, marginTop: 2, fontWeight: 600, color: state.hadOk[id] ? 'var(--green)' : 'var(--had)' }}>
