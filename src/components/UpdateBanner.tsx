@@ -20,6 +20,7 @@ export default function UpdateBanner() {
 
   return (
     <div
+      className="update-banner"
       // Bug fix: Toast.tsx sits at bottom:78 (fires on nearly every action, so it's up often)
       // — placing this at a similar height would let the two overlap and fight for the same
       // strip of screen. Clearing well above it (and the bottom nav bar under that) keeps both

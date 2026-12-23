@@ -196,7 +196,7 @@ export default function ReceiveScreen() {
       {/* Folded once every category sheet of this round is printed (it is printed twice a month) — the list of drugs to request comes up
           first then; open while the round still needs printing. */}
       <details className="print-block" open={!roundFullyPrinted} data-testid="print-block">
-      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 40, display: 'flex', alignItems: 'center', marginBottom: 6 }}>{iconText('🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ (แยกตามหมวด)')}{roundFullyPrinted ? ' — รอบนี้พิมพ์ครบแล้ว' : ''}</summary>
+      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 40, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>{iconText('🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ (แยกตามหมวด)')}{roundFullyPrinted ? ' — รอบนี้พิมพ์ครบแล้ว' : ''}</summary>
       <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>รอบ 2 สัปดาห์ · แยกตามหมวดเดิม</div>
       <div className="req-grid">
         {REQ_CATEGORIES.map((c) => (

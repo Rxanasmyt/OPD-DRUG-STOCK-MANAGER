@@ -416,7 +416,7 @@ export default function CountScreen() {
                             onFocus={(e) => e.currentTarget.select()}
                             style={{ width: 54 }}
                           />
-                          <span className="muted" style={{ fontSize: 11, maxWidth: 56, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.unit}</span>
+                          <span className="muted clip1" style={{ fontSize: 11, maxWidth: 56 }}>{m.unit}</span>
                         </label>
                       </div>
                       {has && <span className="muted" style={{ fontSize: 11 }}>= {nf(parsed)} {m.unit}</span>}

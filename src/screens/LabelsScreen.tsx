@@ -52,7 +52,8 @@ function AutoFitText({ text, maxPx, minPx, color, style }: { text: string; maxPx
   return (
     <div
       ref={ref}
-      style={{ fontSize, fontWeight: 800, lineHeight: 1.2, color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', ...style }}
+      className="clip1"
+      style={{ fontSize, fontWeight: 800, lineHeight: 1.2, color, ...style }}
     >
       {text}
     </div>
