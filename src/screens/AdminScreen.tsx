@@ -393,12 +393,12 @@ export default function AdminScreen() {
                           triggers — so this destructive-ish action (deactivates someone else's
                           account) used to be unreadable at a glance. Text label now, not just
                           an icon; aria-label kept for screen readers. */}
-                      <button type="button" data-testid={'edit-user-' + u.username} onClick={() => openEdit(u)} aria-label={'แก้ไขชื่อและแผนก ' + u.name} className="btn-outline" style={{ flex: '1 1 100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '9px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}>
+                      <button type="button" data-testid={'edit-user-' + u.username} onClick={() => openEdit(u)} aria-label={'แก้ไขชื่อและแผนก ' + u.name} className="btn-outline" style={{ flex: '1 1 150px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '9px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}>
                         <span aria-hidden="true">{iconText('✏️')}</span> แก้ไขชื่อ / แผนก
                       </button>
                       {!isMe && (
-                        <button onClick={() => openResetHelp(u)} aria-label={'รีเซ็ตรหัสผ่าน ' + u.name} className="btn-outline" style={{ flex: '1 1 100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, marginTop: 4 }}>
-                          <span aria-hidden="true">{iconText('🔑')}</span> รีเซ็ตรหัสผ่าน (ลืมรหัส)
+                        <button onClick={() => openResetHelp(u)} aria-label={'รีเซ็ตรหัสผ่าน ' + u.name} className="btn-outline" style={{ flex: '1 1 150px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, marginTop: 4 }}>
+                          <span aria-hidden="true">{iconText('🔑')}</span> รีเซ็ตรหัสผ่าน
                         </button>
                       )}
                       <button onClick={() => toggleUserActive(u.id)} title="ปิดใช้งานบัญชี" aria-label={'ปิดใช้งานบัญชี ' + u.name} className="btn-danger" style={{ flex: '1 1 100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px 4px', borderRadius: 9, fontSize: 12, fontWeight: 600, minHeight: 44, marginTop: 4 }}>

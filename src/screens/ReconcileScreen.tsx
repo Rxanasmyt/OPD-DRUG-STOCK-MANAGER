@@ -676,7 +676,7 @@ export default function ReconcileScreen() {
                 {(showAllMiss ? missView.worth : missView.worth.slice(0, 30)).map(({ med, reason }) => (
                   <div key={med.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-soft)', borderRadius: 9, padding: '8px 10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{med.name}</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}>{med.name}</span>
                       {reason.kind === 'zero_qty' && <Badge flexNone size={11} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">ปกติ</Badge>}
                       {reason.kind === 'not_in_file' && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">ไม่พบในไฟล์</Badge>}
                       {reason.kind === 'ambiguous' && <Badge flexNone size={11} padding="2px 7px" color="var(--red)" bg="var(--red-bg)">ต้องตรวจสอบ</Badge>}

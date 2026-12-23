@@ -30,10 +30,7 @@ export function StockAsOfTab({
   return (
     <>
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, padding: '0 2px', marginBottom: 11 }}>
-        คำนวณยอดคงคลัง ณ วันที่เลือก โดยเริ่มจากยอดจริงปัจจุบัน แล้วย้อนลบธุรกรรมทุกรายการที่เกิด
-        ขึ้น "หลังจาก" วันนั้น — ไม่ได้มาจากข้อมูลที่บันทึกไว้ตรงๆ (Firestore เก็บแค่ยอดปัจจุบัน
-        เท่านั้น ไม่มีประวัติยอดคงคลังในตัว) จึงแม่นยำที่สุดสำหรับวันที่ไม่นานมานี้ — ยิ่งย้อนไปไกล
-        ยิ่งมีโอกาสสะสมความเพี้ยนถ้าบางช่วงมีการเคลื่อนไหวสต็อกที่ไม่ได้บันทึกเป็นธุรกรรม
+        เริ่มจากยอดจริงปัจจุบัน แล้วย้อนลบทุกรายการที่เกิด "หลังจาก" วันที่เลือก — แม่นยำที่สุดสำหรับวันที่ไม่นานมานี้ ยิ่งย้อนไปไกลยิ่งคลาดเคลื่อนได้ ถ้าบางช่วงมีการเคลื่อนไหวที่ไม่ได้บันทึกในแอป
       </div>
       <div className="grid-2" style={{ gap: 8, marginBottom: 10 }}>
         <label>
@@ -86,7 +83,7 @@ export function StockAsOfTab({
                 style={{ display: 'flex', width: '100%', border: 0, background: 'transparent', textAlign: 'left', padding: '9px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 12.5, alignItems: 'center' }}
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{r.medName}</div>
+                  <div style={{ overflowWrap: 'anywhere', lineHeight: 1.35, color: 'var(--ink)' }}>{r.medName}</div>
                   <div className="muted" style={{ fontSize: 11 }}>{categoryLabel(r.category)}</div>
                 </span>
                 <span style={{ width: 70, textAlign: 'right', flex: 'none', color: r.floor < 0 ? 'var(--red)' : 'var(--ink)' }}>{nf(r.floor)}</span>

@@ -1,7 +1,7 @@
 {
   "name": "kpnhos-drug-substock-opd-ipd-management",
   "private": true,
-  "version": "3.380.0",
+  "version": "3.381.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -32,6 +32,9 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",
+    "@fontsource/bai-jamjuree": "5.3.1",
+    "@fontsource/mali": "5.3.1",
+    "@fontsource/sora": "5.3.1",
     "@google-cloud/firestore": "^9.1.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",

@@ -19,7 +19,7 @@ import { UsageTab } from './report/UsageTab';
 import { ReturnsTab } from './report/ReturnsTab';
 import { StockAsOfTab } from './report/StockAsOfTab';
 import { ReplenishTab } from './report/ReplenishTab';
-import { ReportPicker } from './report/ReportPicker';
+import { ReportPicker, plainTabName } from './report/ReportPicker';
 import { ParBacktestTab } from './report/ParBacktestTab';
 import { ReturnsDashboardTab } from './report/ReturnsDashboardTab';
 
@@ -471,12 +471,27 @@ export default function ReportScreen() {
   const stockAsOfTotalValue = stockAsOfRows.reduce((s, r) => s + Math.round(r.value), 0);
   const stockAsOfNegativeCount = stockAsOfRows.filter((r) => r.floor < 0 || r.sub < 0).length;
 
+  // First visit (nothing chosen yet) starts on the list; coming back, or arriving from a dashboard link, starts on that report.
+  const [pickerOpen, setPickerOpen] = useState(state.reportTab === 'aging');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const chooseReport = (t: Parameters<typeof setReportTab>[0]) => {
+    setReportTab(t);
+    setPickerOpen(false);
+    const main = rootRef.current?.closest('main');
+    if (main) main.scrollTop = 0;
+  };
+
   return (
-    <div className="rpt-layout" style={{ animation: 'fade .18s' }}>
+    <div className="rpt-layout" data-picker={pickerOpen ? 'open' : 'closed'} ref={rootRef} style={{ animation: 'fade .18s' }}>
+      {/* Phones / upright tablets: the list of 13 reports is ~2 screens tall and used to stay above the report, so every choice meant scrolling past
+          it to find the result. Now choosing folds the list into this bar. From 1280px the list is a column of its own and the bar is hidden (CSS). */}
+      <button type="button" className="rpt-bar" aria-expanded={pickerOpen} data-testid="report-bar" onClick={() => setPickerOpen((o) => !o)}>
+        <span className="rpt-bar-txt"><small>{pickerOpen ? 'เลือกรายงาน' : 'กำลังดู'}</small><b>{plainTabName(TABS.find(([k]) => k === state.reportTab)?.[1] ?? '')}</b></span>
+        <span className="rpt-bar-go">{pickerOpen ? 'ปิดรายการ' : 'เปลี่ยนรายงาน'}</span>
+      </button>
       <div className="rpt-side" style={{ padding: '12px 14px 0' }}>
-        <ReportPicker active={state.reportTab} onSelect={setReportTab} />
-      </div>
-      <div className="rpt-main" style={{ padding: '12px 14px 24px' }}>
+        <ReportPicker active={state.reportTab} onSelect={chooseReport} />
+        <div style={{ paddingTop: 12 }}>
         <button
           onClick={exportAllReports}
           disabled={!!state.busy['exportAll']}
@@ -491,6 +506,9 @@ export default function ReportScreen() {
             
           </div>
         </details>
+        </div>
+      </div>
+      <div className="rpt-main" key={state.reportTab} style={{ padding: '12px 14px 24px' }}>
         <div className="rpt-now" data-testid="report-now">
           กำลังดู: <b>{TABS.find(([k]) => k === state.reportTab)?.[1]}</b>
         </div>

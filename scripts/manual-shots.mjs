@@ -248,6 +248,7 @@ for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมด�
 }
 // --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
 await more('รายงานและ Export');
+if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
 await page.getByRole('button', { name: '📊 แดชบอร์ดคืนยา (ผู้บริหาร)' }).click(); await page.waitForTimeout(1200);
 await page.evaluate(() => document.querySelector('[data-testid=returns-dash]')?.scrollIntoView({ block: 'start' })); await shot('15b-returns-dash');
 await page.evaluate(() => document.querySelector('[data-testid=dash-trend]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(1300); await shot('15f-returns-dash-trend');

@@ -321,6 +321,8 @@ export default function SettingsScreen() {
       <div style={{ background: 'var(--green-tint)', borderRadius: 12, padding: '12px 13px', marginBottom: 13 }}>
         <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>par อัตโนมัติจากสถิติการใช้</div>
         {/* keep in step with selectors.ts parBreakdown() — every rule that can set a number is listed here */}
+        <details className="par-rules">
+          <summary>{iconText('ℹ วิธีคำนวณ Min / Max / par (แตะเพื่ออ่าน)')}</summary>
         <div data-testid="par-auto-rules" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 9 }}>
           <div>คำนวณจากยอดจ่ายจริงใน HOSxP ของแต่ละรายการ แล้ว<b>เลือกค่าที่สูงที่สุด</b>จากหลายเกณฑ์:</div>
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
@@ -333,6 +335,7 @@ export default function SettingsScreen() {
           </ul>
           <div className="muted" style={{ marginTop: 4 }}>ดูว่าแต่ละตัวยาได้เลขจากเกณฑ์ไหนที่ “🔍 ทำไมได้เลขนี้” ในหน้าแก้ไขยา</div>
         </div>
+        </details>
         {/* "par substock สำรอง" ควรครอบคลุมรอบเบิกจากคลังใหญ่จริง (สัปดาห์ที่ 1/3 ของเดือน — ห่างกัน
             สูงสุด ~2-3 สัปดาห์แล้วแต่ปฏิทิน) บวกเผื่อดีเลย์จากบริษัทยาไม่มาส่ง (พบได้จริงถึง ~1
             สัปดาห์) — ไม่งั้นวันที่ของมาช้า substock อาจหมดพอดีโดยไม่มีกันชนเหลือเลย ปกติแนะนำ ~28
@@ -414,7 +417,7 @@ export default function SettingsScreen() {
             <div className="stagger" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {unstableSuggestions.slice(0, 8).map((a) => (
                 <div key={a.med.id} style={{ fontSize: 11, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.med.name}</span>
+                  <span style={{ overflowWrap: 'anywhere', lineHeight: 1.35 }}>{a.med.name}</span>
                   <span style={{ flex: 'none', fontWeight: 600 }}>{nf(a.med.usedPrev30)} → {nf(a.med.used30)} ({a.direction === 'up' ? '+' : ''}{Math.round(a.changePct * 100)}%)</span>
                 </div>
               ))}
@@ -510,7 +513,7 @@ export default function SettingsScreen() {
               return (
                 <div key={m.id} style={{ background: 'var(--bg-card)', borderRadius: 9, padding: '8px 10px', border: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{m.name}</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35, flex: 1 }}>{m.name}</span>
                     <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--ipd)' }}>×{m.weekdayPeakFactor?.toFixed(2)}</span>
                   </div>
                   <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>
@@ -565,7 +568,7 @@ export default function SettingsScreen() {
               return (
                 <div key={m.id} style={{ background: 'var(--bg-card)', borderRadius: 9, padding: '8px 10px', border: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{m.name}</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35, flex: 1 }}>{m.name}</span>
                     <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: exceedsMax ? 'var(--red)' : 'var(--amber-ink)' }}>จ่ายสูงสุด 1 วัน {nf(m.peakDayQty || 0)} {m.unit}</span>
                   </div>
                   <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>
@@ -608,7 +611,7 @@ export default function SettingsScreen() {
                   <span style={{ fontSize: 11, fontWeight: 700, color: a.severity === 'error' ? 'var(--red)' : 'var(--amber-ink)' }}>
                     {a.severity === 'error' ? 'ผิดพลาด' : 'ควรทบทวน'}
                   </span>
-                  <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.med.name}</span>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35 }}>{a.med.name}</span>
                 </div>
                 <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>{a.note}</div>
               </div>

@@ -16,6 +16,9 @@ export const REPORT_CATEGORIES: Cat[] = [
   { id: 'audit', title: 'ตรวจสอบ & ย้อนหลัง', hint: 'ความคลาดเคลื่อน การคืนยา ตัวชี้วัดรายวัน', c1: '#d1850f', c2: '#b45309', tabs: ['disc', 'returns', 'kpi'] },
 ];
 
+/** A report's name without the emoji its label starts with (the icon is drawn beside it). */
+export const plainTabName = (s: string) => s.replace(/^[^\p{L}\p{N}]+/u, '').trim() || s;
+
 const TAB_INFO: Record<ReportTab, { icon: string; desc: string }> = {
   exec: { icon: '📊', desc: 'มูลค่ารวม สุขภาพสต็อก ยาเสี่ยงสูง' },
   aging: { icon: '⏳', desc: 'ล็อตแยกตามระยะเวลาก่อนหมดอายุ' },
@@ -36,7 +39,6 @@ export function ReportPicker({ active, onSelect }: { active: ReportTab; onSelect
   const label = (t: ReportTab) => TABS.find(([k]) => k === t)?.[1] ?? t;
   // Strip the leading emoji from the visible title (the tile shows its own icon); aria-label
   // keeps the full original label.
-  const plain = (s: string) => s.replace(/^[^\p{L}\p{N}]+/u, '').trim() || s;
   return (
     <div className="rpt-picker" data-testid="report-picker">
       {REPORT_CATEGORIES.map((cat) => {
@@ -60,7 +62,7 @@ export function ReportPicker({ active, onSelect }: { active: ReportTab; onSelect
                 >
                   <span className="rpt-tile-ic" aria-hidden="true"><Glyph e={TAB_INFO[t].icon} size={21} /></span>
                   <span className="rpt-tile-tx" aria-hidden="true">
-                    <b>{plain(label(t))}</b>
+                    <b>{plainTabName(label(t))}</b>
                     <small>{TAB_INFO[t].desc}</small>
                   </span>
                 </button>

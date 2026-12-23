@@ -26,4 +26,21 @@ describe('ReportScreen — grouped report picker', () => {
     expect(first).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('report-now')).toHaveTextContent('ภาพรวมผู้บริหาร');
   });
+
+  it('choosing a report folds the list behind a bar that names it, and the bar brings the list back', async () => {
+    const user = userEvent.setup();
+    const { container } = renderWithApp(<ReportScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', []);
+    fireCollection('lots', []);
+    const bar = await screen.findByTestId('report-bar');
+    const layout = container.querySelector('.rpt-layout')!;
+    expect(layout).toHaveAttribute('data-picker', 'open'); // nothing chosen yet
+    await user.click(screen.getByRole('button', { name: /Turnover/ }));
+    expect(layout).toHaveAttribute('data-picker', 'closed');
+    expect(bar).toHaveTextContent('Turnover');
+    await user.click(bar);
+    expect(layout).toHaveAttribute('data-picker', 'open');
+  });
 });

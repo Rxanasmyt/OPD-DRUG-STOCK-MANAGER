@@ -31,7 +31,7 @@ export function ExecTab({
       <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 18 }}>
         {execByValue.map((r) => (
           <button key={r.m.id} onClick={() => goSubstockCardFor(r.m.id)} className="row-interactive" style={{ display: 'flex', justifyContent: 'space-between', gap: 10, width: '100%', border: 0, background: 'transparent', textAlign: 'left', padding: '10px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
-            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.m.name}</span>
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35 }}>{r.m.name}</span>
             <span style={{ flex: 'none', fontWeight: 700 }}>{nf(Math.round(r.value))} บาท</span>
           </button>
         ))}
@@ -42,7 +42,7 @@ export function ExecTab({
       <div className="card stagger" style={{ overflow: 'hidden' }}>
         {execByUsage.map((m) => (
           <button key={m.id} onClick={() => goSubstockCardFor(m.id)} className="row-interactive" style={{ display: 'flex', justifyContent: 'space-between', gap: 10, width: '100%', border: 0, background: 'transparent', textAlign: 'left', padding: '10px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
-            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
+            <span style={{ minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35 }}>{m.name}</span>
             <span style={{ flex: 'none', fontWeight: 700 }}>{nf(m.used30)} {m.unit}</span>
           </button>
         ))}

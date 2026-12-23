@@ -32,4 +32,16 @@ describe('CountScreen — entry guard UI', () => {
     await user.click(screen.getByRole('button', { name: 'นับ substock' }));
     expect(screen.getByTestId('count-scope')).toHaveAttribute('data-loc', 'sub');
   });
+
+  it('one whole box on a small shelf is not a red “wrong place” warning while typing (the check at save accepts it too)', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<CountScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, parFloor: 100, floor: 40, packSize: 500 }]);
+    fireCollection('lots', []);
+    await user.type(await screen.findByLabelText('จำนวนกล่องที่นับได้ ' + MED.name), '1');
+    await screen.findByText(/= 500 เม็ด/);
+    expect(document.querySelector('[data-testid=entry-warn][data-severity=stop]')).toBeNull();
+  });
 });

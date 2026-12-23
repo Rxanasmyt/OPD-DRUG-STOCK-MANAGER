@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph';
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 
@@ -107,7 +108,12 @@ export function QrScanner({ active, onDecode }: { active: boolean; onDecode: (ra
   }, [active, onDecode]);
 
   if (error) {
-    return <div style={{ padding: '0 14px', textAlign: 'center', fontSize: 12, lineHeight: 1.55, opacity: 0.85 }}>{error}</div>;
+    return (
+      <div className="qr-error" role="alert">
+        <span className="qr-error-ico"><Glyph e="camera" size={30} /></span>
+        <span>{error}</span>
+      </div>
+    );
   }
   return (
     <>
