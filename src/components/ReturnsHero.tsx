@@ -1,5 +1,6 @@
 // คืนยา screen chrome: the "today" hero with the 4-step guide, the "บันทึกคืนยาแล้ว" card, and today's most-returned drugs
 // as one-tap picks. All three read today's `returns` rows that TodayReturns already loads (state.todayReturns) — no extra reads.
+import { Glyph } from './Glyph';
 import { useEffect, useMemo } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf } from '../utils/format';
@@ -26,7 +27,7 @@ export function ReturnsHero({ step }: { step: 1 | 2 | 3 | 4 }) {
     <section className="rt-hero" data-testid="rt-hero">
       <div className="rt-hero-glow" aria-hidden="true" />
       <div className="rt-hero-top">
-        <div className="rt-hero-ico" aria-hidden="true">↩️</div>
+        <div className="rt-hero-ico" aria-hidden="true"><Glyph e="↩️" size={24} /></div>
         <div className="rt-hero-main">
           <small>คืนยาวันนี้ · นำกลับเข้าชั้นแล้ว</small>
           <div className="rt-hero-val"><b key={value} className="num-rise" data-testid="rt-hero-value">{nf(value)}</b><span>บาท</span></div>

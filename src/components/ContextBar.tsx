@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph';
 import type { AdjType, Screen, Ward } from '../types';
 
 type Zone = { key: 'substock' | 'floor'; label: string; icon: string; color: string; bg: string; border: string };
@@ -57,7 +58,7 @@ export function ContextBar({ screen, wardFilter, adjType, doneKind }: {
         color: zone.color, animation: 'fade .22s var(--ease-out)', position: 'relative', zIndex: 2,
       }}
     >
-      <span aria-hidden="true" style={{ fontSize: 14, lineHeight: 1 }}>{zone.icon}</span>
+      <Glyph e={zone.icon} size={18} />
       <span>กำลังทำงานที่ {zone.label}</span>
       {showWard && (
         <span

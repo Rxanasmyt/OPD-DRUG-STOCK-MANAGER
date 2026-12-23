@@ -1,6 +1,7 @@
 // "ใช้งานแอพนี้อย่างไร" — the daily flow of the pharmacy, shown on the login screen so everyone sees it before
 // every sign-in. Wording mirrors the real bottom-nav tab names (App.tsx NAV_DEF) so "tap here" is literal.
 
+import { Glyph } from '../components/Glyph';
 import { TAB, MENU } from '../navLabels';
 
 export interface GuideStep { when: string; icon: string; title: string; where: string; desc: string }
@@ -34,7 +35,7 @@ export default function LoginGuide() {
             <div className="lg-dot" aria-hidden="true">{i + 1}</div>
             <div className="lg-body">
               <div className="lg-when">{s.when}</div>
-              <div className="lg-step-title"><span aria-hidden="true">{s.icon}</span> {s.title}</div>
+              <div className="lg-step-title"><span className="lg-ico" aria-hidden="true"><Glyph e={s.icon} size={19} /></span> {s.title}</div>
               <div className="lg-where">กดที่: {s.where}</div>
               <div className="lg-desc">{s.desc}</div>
             </div>
@@ -44,7 +45,7 @@ export default function LoginGuide() {
 
       <div className="lg-periodic" data-testid="login-guide-periodic" style={{ animationDelay: '520ms' }}>
         <div className="lg-when lg-when--periodic">🗓 ทุก 2 สัปดาห์ · {PERIODIC_STEP.when}</div>
-        <div className="lg-step-title"><span aria-hidden="true">{PERIODIC_STEP.icon}</span> {PERIODIC_STEP.title}</div>
+        <div className="lg-step-title"><span className="lg-ico" aria-hidden="true"><Glyph e={PERIODIC_STEP.icon} size={19} /></span> {PERIODIC_STEP.title}</div>
         <div className="lg-where">กดที่: {PERIODIC_STEP.where}</div>
         <div className="lg-desc">{PERIODIC_STEP.desc}</div>
       </div>

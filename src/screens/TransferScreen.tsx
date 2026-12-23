@@ -1,3 +1,4 @@
+import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
@@ -79,7 +80,7 @@ function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | und
         // Bug fix (mobile fit): under 16px, iOS Safari zooms the whole page in on focus — this is
         // the highest-traffic numeric field on the busiest screen in the app (walking the shelf,
         // bumping cart quantities item by item).
-        style={{ width: boxed ? 80 : 62, height: 44, textAlign: 'center', border: '1px solid var(--border)', borderRadius: 10, fontSize: boxed ? 14 : 16, fontWeight: 600 }}
+        style={{ width: boxed ? 80 : 62, height: 44, textAlign: 'center', background: 'var(--bg-card)', color: 'var(--ink)', border: '1px solid var(--border)', borderRadius: 10, fontSize: boxed ? 14 : 16, fontWeight: 600 }}
       />
       {typedBoxes && (
         <span data-testid="typed-boxes" role="status" style={{ position: 'absolute', top: '100%', right: 0, marginTop: 2, zIndex: 5, whiteSpace: 'nowrap', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: '2px 8px', boxShadow: '0 4px 12px -6px rgba(0,0,0,.35)' }}>
@@ -261,7 +262,7 @@ export default function TransferScreen() {
   const nonEmptyRouteGroupCount = useMemo(() => routeGroups.filter((g) => visibleRows.some((m) => effectiveRouteOf(m) === g.key)).length, [visibleRows]);
 
   const cartIds = Object.keys(state.cart);
-  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)' });
+  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 
   return (
     <div className="work-screen" style={{ animation: 'fade .18s' }}>
@@ -271,7 +272,7 @@ export default function TransferScreen() {
           รายการอื่นที่เหลือ ("ตรวจทั่วไป" ใช้ยาแทบทุกหมวดอยู่แล้วทุกวัน ไม่ต้องระบุแยก) */}
       {todayClinics && showClinicInfo && (
         <div style={{ margin: '10px 14px 0', padding: '9px 12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-soft)', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-          <span style={{ flex: 'none', fontSize: 14 }}>📅</span>
+          <Glyph e="📅" size={20} />
           <span className="muted" style={{ flex: 1, lineHeight: 1.4 }}>คลินิกวันนี้ — {todayClinics} · ยากลุ่มนี้อาจใช้เร็วกว่าปกติ</span>
           <button onClick={() => { dismissToday('opd-clinic-banner-dismissed'); setShowClinicInfo(false); }} aria-label="ปิดข้อความนี้" style={{ flex: 'none', border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 15, padding: '10px 12px', margin: '-8px -8px -8px 0', lineHeight: 1 }}>✕</button>
         </div>
@@ -280,7 +281,7 @@ export default function TransferScreen() {
           ต้องอยู่ได้ถึงเช้าวันจันทร์ เติมแค่ถึง Min แบบวันธรรมดาทั่วไปไม่พอ */}
       {isFriday && showFridayNudge && (
         <div style={{ margin: '10px 14px 0', padding: '9px 12px', background: 'var(--amber-bg)', border: '1px solid var(--amber)', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-          <span style={{ flex: 'none', fontSize: 14 }}>⚠️</span>
+          <span style={{ flex: 'none', color: 'var(--amber-ink)' }}><Glyph e="⚠️" size={20} /></span>
           <span style={{ flex: 1, lineHeight: 1.4, color: 'var(--amber-ink)' }}>วันนี้ศุกร์ — เสาร์-อาทิตย์ไม่มีเติมหน้างาน แนะนำเติมให้เต็ม Max แทนแค่ถึง Min เผื่อของอยู่ได้ถึงวันจันทร์</span>
           <button onClick={() => { dismissToday('opd-friday-nudge-dismissed'); setShowFridayNudge(false); }} aria-label="ปิดข้อความนี้" style={{ flex: 'none', border: 0, background: 'transparent', color: 'var(--amber-ink)', fontSize: 15, padding: '10px 12px', margin: '-8px -8px -8px 0', lineHeight: 1 }}>✕</button>
         </div>
@@ -293,12 +294,12 @@ export default function TransferScreen() {
             placeholder="ค้นหาชื่อยา / สแกน QR"
             style={{ flex: 1, minWidth: 0 }}
           />
-          <button onClick={() => openScanSearch('transfer')} title="สแกน QR เติมหน้างาน" aria-label="สแกน QR เติมหน้างาน" style={{ border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', borderRadius: 10, width: 46, minHeight: 44, fontSize: 17, flex: 'none' }}>▣</button>
+          <button onClick={() => openScanSearch('transfer')} title="สแกน QR เติมหน้างาน" aria-label="สแกน QR เติมหน้างาน" style={{ border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', borderRadius: 10, width: 46, minHeight: 44, fontSize: 17, flex: 'none' }}><Glyph e="scan" size={22} /></button>
         </div>
         <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginTop: 9, overflowX: 'auto', paddingBottom: 2 }}>
           {/* "เร่งด่วนวันนี้" — ต่ำกว่าครึ่งหนึ่งของ Min เท่านั้น (isUrgentLow) — วันที่กำลังคนน้อย
               กดดูแค่กลุ่มนี้ก่อนได้ ไม่ต้องเติมทุกอย่างที่ต่ำกว่า Min ในครั้งเดียว */}
-          <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => setFilter('urgent')}>🔴 เร่งด่วนวันนี้ ({urgentShown.length})</button>
+          <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => setFilter('urgent')}>🔴 เร่งด่วนวันนี้ ({urgentShown.length})</button>
           <button className="chip" style={chip(state.filter === 'low')} onClick={() => setFilter('low')}>ต่ำกว่า Min ({lowShown.length})</button>
           {/* เติมก่อนหยุด — น้อยกว่า 85% ของ Max (ศุกร์/ก่อนวันหยุด): กันชั้นว่างช่วงที่ไม่มีการเติม */}
           <button
@@ -309,7 +310,7 @@ export default function TransferScreen() {
           >🗓 เติมก่อนหยุด ({preGapShown.length})</button>
           <button className="chip" style={chip(state.filter === 'all')} onClick={() => setFilter('all')}>ทั้งหมด</button>
           <button className="chip" style={chip(state.filter === 'had')} onClick={() => setFilter('had')}>High alert</button>
-          <button className="chip" style={{ ...chip(state.filter === 'fridge'), ...(state.filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)' } : {}) }} onClick={() => setFilter('fridge')}>🧊 ตู้เย็น</button>
+          <button className="chip" style={{ ...chip(state.filter === 'fridge'), ...(state.filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)', color: 'var(--ink-soft)' } : {}) }} onClick={() => setFilter('fridge')}>🧊 ตู้เย็น</button>
           {(state.filter === 'pregap' || preGapDay) && preGapShown.length > 0 && (
             <button className="chip" data-testid="pregap-fill" style={{ border: '1px dashed var(--amber)', background: 'transparent', color: 'var(--amber-ink)' }} onClick={fillPreGap} title="ใส่จำนวนเติมให้ถึง par ทุกรายการที่ชั้นต่ำกว่า 85% ของ Max">เติมก่อนหยุดทั้งหมด</button>
           )}
@@ -329,9 +330,13 @@ export default function TransferScreen() {
             disabled={low.length === 0}
             title="พิมพ์รายการที่ต้องเติมวันนี้ให้ถึง par — ไม่กระทบตะกร้า"
           >
-            🖨 พิมพ์ใบเติมหน้างานวันนี้{low.length > 0 ? ' (' + low.length + ')' : ''}
+            {iconText('🖨 พิมพ์ใบเติมหน้างานวันนี้')}{low.length > 0 ? ' (' + low.length + ')' : ''}
           </button>
         </div>
+      </div>
+      {/* Only search + the quick filters stay pinned. Category and sort used to be pinned too, and the bar then covered ~40% of a phone screen, leaving
+          about one drug card visible at a time; they are set once and scroll away with the list. */}
+      <div style={{ padding: '2px 14px 0' }} data-testid="transfer-view-options">
         {/* หมวดกลุ่มยา — คนละมิติกับตัวกรอง low/all/had ด้านบน ใช้ร่วมกันได้ ให้เลือกดูเฉพาะกลุ่มที่
             จ่ายออกเยอะทุกวันแยกจากกลุ่มที่ใช้นาน ๆ ครั้งได้ ไม่ต้องไล่สายตาผ่านทั้งฟอร์มมิวลารี */}
         <CategoryPicker value={catTab} onChange={setCatTab} counts={catCounts} total={Object.values(catCounts).reduce((a, b) => a + b, 0)} />
@@ -532,7 +537,7 @@ export default function TransferScreen() {
                             aria-label={'นับหน้างาน ' + m.name}
                             className="tf-quiet"
                           >
-                            🔢 นับหน้างาน
+                            {iconText('🔢 นับหน้างาน')}
                           </button>
                           <button
                             data-testid="count-sub-shortcut"
@@ -541,7 +546,7 @@ export default function TransferScreen() {
                             aria-label={'นับ substock ' + m.name}
                             className="tf-quiet"
                           >
-                            📦 นับ substock
+                            {iconText('📦 นับ substock')}
                           </button>
                           <button
                             onClick={stopRowNav(() => setExpandedId(expandedId === m.id ? null : m.id))}
@@ -574,8 +579,8 @@ export default function TransferScreen() {
               <span style={{ display: 'block', color: 'var(--had)', fontWeight: 600 }}>มียา high alert — ต้องสแกน QR ยืนยัน</span>
             )}
           </div>
-          <button onClick={clearCart} title="ล้างตะกร้าทั้งหมด" aria-label="ล้างตะกร้าทั้งหมด" style={{ flex: 'none', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--muted)', width: 50, height: 50, borderRadius: 12, fontSize: 18 }}>🗑</button>
-          <button onClick={printPickList} title="พิมพ์ใบจัดยาเติมชั้น" aria-label="พิมพ์ใบจัดยาเติมชั้น" style={{ flex: 'none', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', width: 50, height: 50, borderRadius: 12, fontSize: 18 }}>🖨</button>
+          <button onClick={clearCart} title="ล้างตะกร้าทั้งหมด" aria-label="ล้างตะกร้าทั้งหมด" style={{ flex: 'none', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--muted)', width: 50, height: 50, borderRadius: 12, display: 'grid', placeItems: 'center' }}><Glyph e="🗑" size={21} /></button>
+          <button onClick={printPickList} title="พิมพ์ใบจัดยาเติมชั้น" aria-label="พิมพ์ใบจัดยาเติมชั้น" style={{ flex: 'none', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', width: 50, height: 50, borderRadius: 12, display: 'grid', placeItems: 'center' }}><Glyph e="🖨" size={21} /></button>
           <button onClick={() => go('tconfirm')} className="btn-primary" style={{ padding: '14px 22px', borderRadius: 12, fontSize: 15, fontWeight: 600, minHeight: 50, boxShadow: '0 6px 18px -6px rgba(23,85,47,.7)' }}>ตรวจสอบ →</button>
         </div>
       )}

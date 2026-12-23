@@ -1,3 +1,5 @@
+import { revealTheme } from '../utils/revealTheme';
+import { Glyph } from '../components/Glyph';
 import AppIcon from '../components/AppIcon';
 import LoginArt from '../components/LoginArt';
 import LoginFlow from './LoginFlow';
@@ -29,13 +31,13 @@ export default function LoginScreen() {
 
   const ThemeToggleBtn = (
     <button
-      onClick={toggleTheme}
-      className="theme-toggle press-spring"
+      onClick={(e) => revealTheme(e.currentTarget, toggleTheme)}
+      className="hd-btn"
       style={{ position: 'absolute', top: 'calc(env(safe-area-inset-top, 0px) + 16px)', right: 20, zIndex: 2 }}
       title={theme === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด'}
       aria-label={theme === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด'}
     >
-      <span key={theme} className="icon">{theme === 'dark' ? '☾' : '☀'}</span>
+      <span key={theme} className="hd-theme-ico"><Glyph e={theme === 'dark' ? 'moon' : 'sun'} size={22} /></span>
     </button>
   );
 
@@ -127,7 +129,7 @@ export default function LoginScreen() {
             <div className="login-brand-tag"><span className="login-brand-tag-1">Drug Substock</span><span className="login-brand-tag-2">OPD · IPD Management</span></div>
             <div style={{ fontSize: 13.5, color: 'rgba(242,245,239,.72)', marginTop: 9, letterSpacing: '.01em' }}>โรงพยาบาลกรงปินัง · งานเภสัชกรรม จ.ยะลา</div>
             <button type="button" className="login-manual-btn press-spring" data-testid="open-manual" onClick={() => setManual({ open: true })}>
-              <span aria-hidden="true">📖</span> คู่มือการใช้งานฉบับสมบูรณ์ <span aria-hidden="true" className="login-arrow">›</span>
+              <Glyph e="📖" size={20} /> คู่มือการใช้งานฉบับสมบูรณ์ <span aria-hidden="true" className="login-arrow">›</span>
             </button>
           </div>
         </div>
@@ -143,7 +145,7 @@ export default function LoginScreen() {
               not moving. */}
           <div aria-hidden="true" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: 'linear-gradient(90deg, var(--green-bright), rgba(var(--brand-coral-rgb),.9), var(--green-bright))' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 5 }}>
-            <div style={{ width: 40, height: 40, borderRadius: 12, background: 'linear-gradient(140deg, var(--login-ink), #d8e6dc)', color: 'var(--green-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17, flex: 'none', boxShadow: '0 4px 14px -4px rgba(0,0,0,.35)' }}>🔒</div>
+            <div style={{ width: 40, height: 40, borderRadius: 12, background: 'linear-gradient(140deg, var(--login-ink), #d8e6dc)', color: 'var(--green-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17, flex: 'none', boxShadow: '0 4px 14px -4px rgba(0,0,0,.35)' }}><Glyph e="🔒" size={22} /></div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 19.5, fontWeight: 700, color: 'var(--login-ink)', lineHeight: 1.25 }}>{isRegister ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}</div>
               <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: '.06em', textTransform: 'uppercase', color: 'rgba(242,245,239,.5)', marginTop: 1 }}>บัญชีเจ้าหน้าที่ห้องยา</div>
@@ -242,7 +244,7 @@ export default function LoginScreen() {
                 animation: 'fade .4s var(--ease-out) both', animationDelay: `${120 + i * 70}ms`,
               }}
             >
-              <div style={{ width: 30, height: 30, borderRadius: 9, background: 'rgba(255,255,255,.1)', color: 'var(--login-ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flex: 'none' }}>{icon}</div>
+              <div style={{ width: 30, height: 30, borderRadius: 9, background: 'rgba(255,255,255,.1)', color: 'var(--login-ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, flex: 'none' }}><Glyph e={icon} size={17} /></div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--login-ink)' }}>{title}</div>
                 <div style={{ fontSize: 11, color: 'rgba(242,245,239,.6)', lineHeight: 1.5, marginTop: 1 }}>{sub}</div>
@@ -299,7 +301,7 @@ function Field({ icon, label, value, onChange, type = 'text', placeholder, autoC
     <label style={{ display: 'block' }}>
       <span style={{ display: 'block', fontSize: 12, color: 'rgba(242,245,239,.86)', marginBottom: 5, fontWeight: 700, letterSpacing: '.01em' }}>{label}</span>
       <div style={{ position: 'relative' }}>
-        <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', fontSize: 14, opacity: 0.55, pointerEvents: 'none' }}>{icon}</span>
+        <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', display: 'flex', opacity: 0.75, color: 'var(--login-ink)', pointerEvents: 'none' }}><Glyph e={icon} size={18} /></span>
         <input
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -327,7 +329,7 @@ function PasswordField({ value, onChange, placeholder, autoComplete, valid }: { 
     <label style={{ display: 'block' }}>
       <span style={{ display: 'block', fontSize: 12, color: 'rgba(242,245,239,.86)', marginBottom: 5, fontWeight: 700, letterSpacing: '.01em' }}>รหัสผ่าน</span>
       <div style={{ position: 'relative' }}>
-        <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', fontSize: 14, opacity: 0.55, pointerEvents: 'none' }}>🔑</span>
+        <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', display: 'flex', opacity: 0.75, color: 'var(--login-ink)', pointerEvents: 'none' }}><Glyph e="🔑" size={18} /></span>
         <input
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -353,7 +355,7 @@ function PasswordField({ value, onChange, placeholder, autoComplete, valid }: { 
           className="press-spring"
           style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%)', border: 0, background: 'transparent', color: 'var(--login-ink)', opacity: 0.75, width: 44, height: 44, borderRadius: 8, fontSize: 15, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         >
-          {show ? '🙈' : '👁️'}
+          <Glyph e={show ? 'eyeoff' : 'eye'} size={20} />
         </button>
       </div>
     </label>

@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph';
 import { useEffect, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
 import { QrScanner } from './QrScanner';
@@ -91,7 +92,7 @@ export default function QrModal() {
         {theme.flow && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 9 }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: `rgba(${theme.accentRgb},.9)`, color: '#1a1408', fontWeight: 800, fontSize: 12, padding: '4px 11px 4px 8px', borderRadius: 20 }}>
-              <span style={{ fontSize: 15, lineHeight: 1 }}>{theme.icon}</span> {theme.flow}
+              <Glyph e={theme.icon} size={17} /> {theme.flow}
             </div>
             {cartCount > 0 && (
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(0,0,0,.55)', color: '#fff', fontWeight: 700, fontSize: 12, padding: '4px 11px', borderRadius: 20 }}>

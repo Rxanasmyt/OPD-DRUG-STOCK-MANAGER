@@ -1,3 +1,4 @@
+import { iconText } from './Glyph';
 import { useApp } from '../store/AppContext';
 import { daysOfStockLeft, usesSubstock, isOnStockHold } from '../store/selectors';
 import { nf, daysUntil, thDate, lotLabel, isPlaceholderExp } from '../utils/format';
@@ -81,8 +82,8 @@ export default function DrugLookupSheet() {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 12 }}>
             <button className="btn-outline" onClick={go(() => { closeLookup(); goSubstockCardFor(med.id); })} style={actionStyle}>📋 บัตรคุมยา</button>
-            <button className="btn-outline" onClick={go(() => { closeLookup(); goCountFor(med.id, 'floor'); })} style={actionStyle}>🔢 นับสต็อก</button>
-            {med.active && <button className="btn-primary" onClick={go(() => { closeLookup(); goReceiveFor(med.id); })} style={{ ...actionStyle, gridColumn: state.role === 'admin' ? undefined : '1 / -1' }}>📦 รับเข้า</button>}
+            <button className="btn-outline" onClick={go(() => { closeLookup(); goCountFor(med.id, 'floor'); })} style={actionStyle}>{iconText('🔢 นับสต็อก')}</button>
+            {med.active && <button className="btn-primary" onClick={go(() => { closeLookup(); goReceiveFor(med.id); })} style={{ ...actionStyle, gridColumn: state.role === 'admin' ? undefined : '1 / -1' }}>{iconText('📦 รับเข้า')}</button>}
             {state.role === 'admin' && <button className="btn-outline" onClick={go(() => goMedsFor(med.id))} style={actionStyle}>✏️ แก้ไขข้อมูลยา</button>}
           </div>
         </div>

@@ -1,5 +1,6 @@
 // Animated one-glance map of how drugs and records move through the pharmacy, shown on the login page.
 // Each node opens the matching section of the full manual (UserManual). Wording follows the real tab names.
+import { Glyph } from '../components/Glyph';
 import { TAB, MENU, SCREEN_MANUAL } from '../navLabels';
 
 export interface FlowNode { id: string; icon: string; title: string; sub: string; section: string }
@@ -32,7 +33,7 @@ export default function LoginFlow({ onOpen }: { onOpen: (section: string) => voi
         {FLOW_NODES.map((n, i) => (
           <div key={n.id}>
             <button type="button" className="lf-node" data-testid={'flow-node-' + n.id} onClick={() => onOpen(n.section)} style={{ animationDelay: i * 120 + 'ms' }}>
-              <span className="lf-ico" aria-hidden="true">{n.icon}</span>
+              <span className="lf-ico" aria-hidden="true"><Glyph e={n.icon} size={22} /></span>
               <span className="lf-txt"><b>{n.title}</b><small>{n.sub}</small></span>
               <span className="lf-go" aria-hidden="true">›</span>
             </button>
@@ -46,7 +47,7 @@ export default function LoginFlow({ onOpen }: { onOpen: (section: string) => voi
         ))}
       </div>
       <button type="button" className="lf-return" data-testid="flow-return" onClick={() => onOpen(SCREEN_MANUAL.returns ?? 'adjust')}>
-        <span aria-hidden="true">↩️</span>
+        <Glyph e="↩️" size={20} />
         <span className="lf-return-txt"><b>ยาที่ผู้ป่วยคืน</b> กลับเข้าชั้นวาง — เวรบ่าย ลงใน <b>{TAB.more} → {MENU.returns}</b></span>
         <span className="lf-go" aria-hidden="true">›</span>
       </button>

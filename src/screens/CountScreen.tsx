@@ -1,3 +1,4 @@
+import { Glyph } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
 import { StockSnapshot } from '../components/StockSnapshot';
 import RecentCounts from './RecentCounts';
@@ -218,7 +219,7 @@ export default function CountScreen() {
           const st = placeStats[l];
           return (
             <button key={l} type="button" className="loc-switch__btn" aria-pressed={loc === l} aria-label={l === 'floor' ? 'นับหน้างาน (floor)' : 'นับ substock'} onClick={() => setLoc(l)} data-testid={'loc-' + l}>
-              <span className="loc-switch__icon" aria-hidden="true">{l === 'floor' ? '🏥' : '📦'}</span>
+              <span className="loc-switch__icon" aria-hidden="true"><Glyph e={l === 'floor' ? '🏥' : '📦'} size={20} /></span>
               <span className="loc-switch__text">
                 <b>{l === 'floor' ? 'หน้างาน' : 'Substock'}</b>
                 <small>{l === 'floor' ? 'ชั้นจ่ายยา' : 'คลังย่อย'} · {nf(st.recent)}/{nf(st.total)}</small>
@@ -230,10 +231,10 @@ export default function CountScreen() {
       </div>
       <div key={'scope-' + loc} className="eg-scope" data-loc={loc} data-testid="count-scope" role="status">
         <div className="count-scope__head">
-          <span className="count-scope__icon" aria-hidden="true">{loc === 'floor' ? '🏥' : '📦'}</span>
+          <span className="count-scope__icon" aria-hidden="true"><Glyph e={loc === 'floor' ? '🏥' : '📦'} size={24} /></span>
           <div style={{ minWidth: 0 }}>
             <div className="count-scope__title">กำลังนับ <b>{loc === 'floor' ? 'หน้างาน (ชั้นจ่ายยา)' : 'substock (คลังย่อย)'}</b></div>
-            <div className="count-scope__sub">ตัวเลขที่กรอกจะกลายเป็นยอด{loc === 'floor' ? 'หน้างาน' : ' substock'}ของแต่ละยา — ตรวจให้แน่ใจว่ายืนอยู่ที่{loc === 'floor' ? 'ชั้นหน้างาน' : 'คลัง substock'}จริง</div>
+            <div className="count-scope__sub">ตัวเลขที่กรอกจะกลายเป็นยอด{loc === 'floor' ? 'หน้างาน' : ' substock '}ของแต่ละยา — ตรวจให้แน่ใจว่ายืนอยู่ที่{loc === 'floor' ? 'ชั้นหน้างาน' : 'คลัง substock '}จริง</div>
           </div>
         </div>
         {/* Coverage bar — a cycle count is a long-running job, not a one-sitting task, so the screen answers "how far through
@@ -470,7 +471,7 @@ export default function CountScreen() {
         >
           {state.busy[allBusyKey]
             ? 'กำลังบันทึก…'
-            : `บันทึกยอดนับ${locLabel} ที่กรอกไว้ทั้งหมด (${nf(typedIds.length)} รายการ` + (typedDiffCount > 0 ? ` · มีส่วนต่าง ${nf(typedDiffCount)})` : ' · ตรงกับระบบทุกรายการ)')}
+            : `บันทึกยอดนับ${loc === 'sub' ? ' ' : ''}${locLabel} ที่กรอกไว้ทั้งหมด (${nf(typedIds.length)} รายการ` + (typedDiffCount > 0 ? ` · มีส่วนต่าง ${nf(typedDiffCount)})` : ' · ตรงกับระบบทุกรายการ)')}
         </button>
       )}
       <RecentCounts />

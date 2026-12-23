@@ -4,6 +4,7 @@
 // whose own "Bug fix (usability)" comment established 44px as the app-wide standard) — a real
 // mis-tap risk on a phone used one-handed. Locks in the fix for each one so none of them regress
 // back to an undersized hit area.
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -51,15 +52,11 @@ describe('Mobile tap-target-size regression (real-device UX audit)', () => {
     const parBtn = await screen.findByText('par อัตโนมัติ & เกณฑ์แจ้งเตือน');
     await user.click(parBtn);
 
-    const backBtn = await screen.findByText('←');
-    // Without the fix, this was 32x32.
-    expect(backBtn.style.width).toBe('44px');
-    expect(backBtn.style.height).toBe('44px');
-
-    const qrBtn = await screen.findByLabelText('สแกน QR ค้นหายา');
-    // Without the fix, this was 32x32.
-    expect(qrBtn.style.width).toBe('44px');
-    expect(qrBtn.style.height).toBe('44px');
+    // Without the fix, these were 32x32. All header buttons share one class now, so the size is checked where it is set.
+    expect(await screen.findByLabelText('ย้อนกลับ')).toHaveClass('hd-btn');
+    expect(await screen.findByLabelText('สแกน QR ค้นหายา')).toHaveClass('hd-btn');
+    const rule = /\.hd-btn \{([^}]*)\}/.exec(readFileSync('src/styles.css', 'utf8'))?.[1] ?? '';
+    expect(rule).toMatch(/width: 44px; height: 44px/);
   });
 
   it('sizes the QR-scanner close button and manual-entry close button to 44px', async () => {

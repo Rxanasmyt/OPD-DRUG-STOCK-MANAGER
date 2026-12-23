@@ -1,3 +1,4 @@
+import { Glyph } from '../components/Glyph';
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
@@ -207,7 +208,7 @@ function parseHosxpAliases(raw: string, name: string): string[] {
  */
 function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[] }) {
   const { setMedBin, setMedBinSub, setMedCategory, setMedRoute } = useApp();
-  const routeChip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)' });
+  const routeChip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
   // Bug fix (reported live while testing): missing's live value tracks "is this STILL
   // missing right now" — if the bin input's own presence were driven by that same live value,
   // typing a single non-blank character into it (bin.trim() is now truthy) would make the
@@ -569,7 +570,7 @@ export default function MedsScreen() {
       .filter((g) => g.items.length > 0)
     : null), [catTab, meds]);
 
-  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)' });
+  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 
   if (!canEdit) {
     return (
@@ -578,6 +579,8 @@ export default function MedsScreen() {
       </div>
     );
   }
+
+  const bulkToolCount = [autoCategorizableCount, autoRoutableCount, shareAllCount, mergeablePairCount].filter((n) => n > 0).length;
 
   return (
     <div style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
@@ -611,7 +614,7 @@ export default function MedsScreen() {
         >
           ⬇️ CSV
         </button>
-        <button onClick={() => openScanSearch('viewMed')} className="btn-outline" style={{ flex: 'none', padding: '13px 16px', borderRadius: 11, fontSize: 17, minHeight: 48 }} title="สแกน QR ดูข้อมูลยา" aria-label="สแกน QR ดูข้อมูลยา">▣</button>
+        <button onClick={() => openScanSearch('viewMed')} className="btn-outline" style={{ flex: 'none', padding: '13px 16px', borderRadius: 11, fontSize: 17, minHeight: 48 }} title="สแกน QR ดูข้อมูลยา" aria-label="สแกน QR ดูข้อมูลยา"><Glyph e="scan" size={22} /></button>
       </div>
 
       <BottomSheet open={addOpen} onClose={async () => { if (await confirmLeaveIfDirty()) setAddOpen(false); }} title="เพิ่มยาใหม่">
@@ -637,56 +640,16 @@ export default function MedsScreen() {
           count actually means what its label says. Wraps to 2 rows on a narrow phone instead of
           squeezing 4 chips onto one (flex-wrap, not overflow-x scroll — every group is meant to
           be visible at a glance here, not tucked off-screen). */}
-      <div style={{ display: 'flex', gap: 7, marginBottom: 8, flexWrap: 'wrap' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 7, marginBottom: 8 }}>
         <button className="chip" style={{ ...chip(wardTab === 'all'), flex: 1, textAlign: 'center' }} onClick={() => setWardTab('all')}>ทุกหอผู้ป่วย ({wardCounts.all})</button>
-        <button className="chip" style={{ ...chip(wardTab === 'shared'), flex: 1, textAlign: 'center', ...(wardTab === 'shared' ? { background: 'var(--green)', borderColor: 'var(--green)' } : {}) }} onClick={() => setWardTab('shared')}>ร่วม OPD+IPD ({wardCounts.shared})</button>
-        <button className="chip" style={{ ...chip(wardTab === 'opd'), flex: 1, textAlign: 'center', ...(wardTab === 'opd' ? { background: WARD_COLOR.opd, borderColor: WARD_COLOR.opd } : {}) }} onClick={() => setWardTab('opd')}>OPD ({wardCounts.opd})</button>
-        <button className="chip" style={{ ...chip(wardTab === 'ipd'), flex: 1, textAlign: 'center', ...(wardTab === 'ipd' ? { background: WARD_COLOR.ipd, borderColor: WARD_COLOR.ipd } : {}) }} onClick={() => setWardTab('ipd')}>IPD ({wardCounts.ipd})</button>
+        <button className="chip" style={{ ...chip(wardTab === 'shared'), flex: 1, textAlign: 'center' }} onClick={() => setWardTab('shared')}>ร่วม OPD+IPD ({wardCounts.shared})</button>
+        <button className="chip" style={{ ...chip(wardTab === 'opd'), flex: 1, textAlign: 'center' }} onClick={() => setWardTab('opd')}>OPD ({wardCounts.opd})</button>
+        <button className="chip" style={{ ...chip(wardTab === 'ipd'), flex: 1, textAlign: 'center', ...(wardTab === 'ipd' ? { background: WARD_COLOR.ipd, borderColor: WARD_COLOR.ipd, color: 'var(--ink-soft)' } : {}) }} onClick={() => setWardTab('ipd')}>IPD ({wardCounts.ipd})</button>
       </div>
 
-      {autoCategorizableCount > 0 && (
-        <button
-          onClick={autoCategorizeAll}
-          disabled={!!state.busy['autoCategorizeAll']}
-          title="จับคู่จากชื่อยาสามัญที่ระบบรู้จัก — ยาที่ตั้งหมวดไว้แล้วจะไม่ถูกแก้ไข ยาที่ระบบไม่รู้จักชื่อจะยังไม่ถูกแตะต้อง"
-          style={{ width: '100%', border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['autoCategorizeAll'] ? 0.7 : 1 }}
-        >
-          {state.busy['autoCategorizeAll'] ? 'กำลังจัดหมวด…' : `🏷 จัดหมวดหมู่ยาทั้งหมดอัตโนมัติ (${autoCategorizableCount} รายการ)`}
-        </button>
-      )}
-
-      {autoRoutableCount > 0 && (
-        <button
-          onClick={autoRouteAll}
-          disabled={!!state.busy['autoRouteAll']}
-          title="จับคู่จากหน่วย/รูปแบบยาที่ระบบรู้จัก (Vial/Amp → ยาฉีด, เม็ด/แคปซูล → ยากิน, MDI/เนบูไลเซอร์ → ยาพ่น, ครีม/ขี้ผึ้ง → ยาทาภายนอก, หยอดตา/หยอดหู/ป้าย ก็แยกได้) — ยาที่ระบุไว้แล้วจะไม่ถูกแก้ไข ยาที่ระบบไม่มั่นใจจะยังไม่ถูกแตะต้อง"
-          style={{ width: '100%', border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['autoRouteAll'] ? 0.7 : 1 }}
-        >
-          {state.busy['autoRouteAll'] ? 'กำลังแยกประเภท…' : `💊💉 แยกประเภทการให้ยาทั้งหมดอัตโนมัติ (${autoRoutableCount} รายการ)`}
-        </button>
-      )}
       {/* หมวดกลุ่มยา — เลื่อนดูได้ทางขวา แต่ละชิปโชว์จำนวนยาในหมวดนั้นภายใต้ตัวกรองด้านบน ทำให้
           เห็นได้ทันทีว่ากลุ่มไหนมีของเยอะ (จ่ายออกบ่อย) กลุ่มไหนมีน้อย (ใช้นาน ๆ ครั้ง) */}
       <CategoryPicker value={catTab} onChange={setCatTab} counts={catCounts} total={medsBeforeCat.length} />
-      {shareAllCount > 0 && (
-        <button
-          onClick={shareAllMeds}
-          disabled={!!state.busy['shareAllMeds']}
-          className="btn-primary"
-          style={{ width: '100%', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 8, opacity: state.busy['shareAllMeds'] ? 0.7 : 1 }}
-        >
-          {state.busy['shareAllMeds'] ? 'กำลังตั้งค่า…' : `🔗 ใช้ยาทั้งหมดร่วมกันทั้ง OPD/IPD เลย (${shareAllCount} รายการ)`}
-        </button>
-      )}
-      {mergeablePairCount > 0 && (
-        <button
-          onClick={mergeAllWardPairs}
-          disabled={!!state.busy['mergeAllWardPairs']}
-          style={{ width: '100%', border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['mergeAllWardPairs'] ? 0.7 : 1 }}
-        >
-          {state.busy['mergeAllWardPairs'] ? 'กำลังรวมสต็อก…' : `🔗 รวมสต็อก OPD+IPD ที่แยกเป็นคนละรายการอยู่ (${mergeablePairCount} คู่)`}
-        </button>
-      )}
       <div style={{ display: 'flex', gap: 7, marginBottom: parOneCount > 0 ? 8 : 10, flexWrap: 'wrap' }}>
         <button className="chip" style={chip(filter === 'active')} onClick={() => setFilter('active')}>ใช้งานอยู่</button>
         <button className="chip" style={chip(filter === 'inactive')} onClick={() => setFilter('inactive')}>ปิดใช้งาน</button>
@@ -722,6 +685,59 @@ export default function MedsScreen() {
           </button>
         )}
       </div>
+      {/* The four whole-catalogue actions used to be full-width buttons stacked above the search box — the loudest one ("ใช้ยาทั้งหมดร่วมกัน") rewrites every
+          drug and is used once, yet sat where the thumb lands. Same buttons and confirms, now folded behind one line. */}
+      {bulkToolCount > 0 && (
+        <details className="bulk-tools" data-testid="bulk-tools">
+          <summary>
+            <span className="ico-tile ico-tile--sm" data-tone="brand" aria-hidden="true"><Glyph e="spark" size={18} /></span>
+            <span className="bulk-tools-txt"><b>เครื่องมือจัดการยาทั้งชุด</b><small>จัดหมวด · แยกประเภท · รวม OPD/IPD — แตะเพื่อเปิด</small></span>
+            <span className="bulk-tools-n">{bulkToolCount}</span>
+          </summary>
+          <div className="bulk-tools-body">
+          {autoCategorizableCount > 0 && (
+            <button
+              onClick={autoCategorizeAll}
+              disabled={!!state.busy['autoCategorizeAll']}
+              title="จับคู่จากชื่อยาสามัญที่ระบบรู้จัก — ยาที่ตั้งหมวดไว้แล้วจะไม่ถูกแก้ไข ยาที่ระบบไม่รู้จักชื่อจะยังไม่ถูกแตะต้อง"
+              style={{ width: '100%', border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['autoCategorizeAll'] ? 0.7 : 1 }}
+            >
+              {state.busy['autoCategorizeAll'] ? 'กำลังจัดหมวด…' : `🏷 จัดหมวดหมู่ยาทั้งหมดอัตโนมัติ (${autoCategorizableCount} รายการ)`}
+            </button>
+          )}
+
+          {autoRoutableCount > 0 && (
+            <button
+              onClick={autoRouteAll}
+              disabled={!!state.busy['autoRouteAll']}
+              title="จับคู่จากหน่วย/รูปแบบยาที่ระบบรู้จัก (Vial/Amp → ยาฉีด, เม็ด/แคปซูล → ยากิน, MDI/เนบูไลเซอร์ → ยาพ่น, ครีม/ขี้ผึ้ง → ยาทาภายนอก, หยอดตา/หยอดหู/ป้าย ก็แยกได้) — ยาที่ระบุไว้แล้วจะไม่ถูกแก้ไข ยาที่ระบบไม่มั่นใจจะยังไม่ถูกแตะต้อง"
+              style={{ width: '100%', border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['autoRouteAll'] ? 0.7 : 1 }}
+            >
+              {state.busy['autoRouteAll'] ? 'กำลังแยกประเภท…' : `💊💉 แยกประเภทการให้ยาทั้งหมดอัตโนมัติ (${autoRoutableCount} รายการ)`}
+            </button>
+          )}
+          {shareAllCount > 0 && (
+            <button
+              onClick={shareAllMeds}
+              disabled={!!state.busy['shareAllMeds']}
+              className="btn-outline"
+              style={{ width: '100%', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 8, opacity: state.busy['shareAllMeds'] ? 0.7 : 1 }}
+            >
+              {state.busy['shareAllMeds'] ? 'กำลังตั้งค่า…' : `🔗 ใช้ยาทั้งหมดร่วมกันทั้ง OPD/IPD เลย (${shareAllCount} รายการ)`}
+            </button>
+          )}
+          {mergeablePairCount > 0 && (
+            <button
+              onClick={mergeAllWardPairs}
+              disabled={!!state.busy['mergeAllWardPairs']}
+              style={{ width: '100%', border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', padding: '11px 14px', borderRadius: 11, fontSize: 12.5, fontWeight: 600, minHeight: 44, marginBottom: 10, opacity: state.busy['mergeAllWardPairs'] ? 0.7 : 1 }}
+            >
+              {state.busy['mergeAllWardPairs'] ? 'กำลังรวมสต็อก…' : `🔗 รวมสต็อก OPD+IPD ที่แยกเป็นคนละรายการอยู่ (${mergeablePairCount} คู่)`}
+            </button>
+          )}
+          </div>
+        </details>
+      )}
       {parOneOnly && (
         <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, marginBottom: 10, background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '9px 11px' }}>
           ยา {parOneCount} รายการนี้มีจุดต่ำสุด (Min) เท่ากับจุดสูงสุด (Max) พอดี = 1 หน่วย — เกิดจากมีคนกรอก
@@ -936,7 +952,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
   const subMinTyped = v.subMin.trim() !== '' ? parseInt(v.subMin, 10) || 0 : null;
   const subMinExceedsPar = !v.noSubstock && subMinTyped !== null && parSubNum > 0 && subMinTyped > parSubNum;
   const setShared = (on: boolean) => setV((s) => ({ ...s, shared: on, binIpd: on ? s.binIpd : '' }));
-  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? 'var(--ink-soft)' : 'var(--ink)' });
+  const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 
   return (
     <div className="card" style={{ padding: 13, marginBottom: 14, animation: 'fade .16s var(--ease-out)' }}>

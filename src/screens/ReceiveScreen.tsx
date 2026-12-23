@@ -1,3 +1,4 @@
+import { Glyph } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
@@ -297,7 +298,7 @@ export default function ReceiveScreen() {
             style={{ flex: 1, minWidth: 0 }}
             onEnter={options.length === 1 ? () => pickRecvMed(options[0].id) : undefined}
           />
-          <button onClick={() => openScanSearch('receive')} title="สแกน QR รับเข้า substock" aria-label="สแกน QR รับเข้า substock" style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, width: 46, minHeight: 44, fontSize: 17, flex: 'none' }}>▣</button>
+          <button onClick={() => openScanSearch('receive')} title="สแกน QR รับเข้า substock" aria-label="สแกน QR รับเข้า substock" style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, width: 46, minHeight: 44, flex: 'none', display: 'grid', placeItems: 'center' }}><Glyph e="scan" size={22} /></button>
         </div>
 
         {recentMeds.length > 0 && (

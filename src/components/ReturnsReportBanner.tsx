@@ -1,5 +1,6 @@
 // "รายงานคืนยาเดือน… พร้อมแล้ว" — shown on the HOME screen from the 1st of a month until this device has opened the previous
 // month's returns report (from this banner, the LINE link, or the "เดือนที่แล้ว" chip). Per device (localStorage), no server data.
+import { Glyph } from './Glyph';
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { getSeenReturnsMonth, markReturnsMonthSeen, stashReturnsDeepLink } from '../utils/deepLink';
@@ -20,7 +21,7 @@ export default function ReturnsReportBanner() {
   };
   return (
     <div className="rr-banner" data-level="info" role="status" data-testid="returns-report-banner">
-      <span className="rr-ico" aria-hidden="true">📊</span>
+      <span className="rr-ico" aria-hidden="true"><Glyph e="📊" size={22} /></span>
       <div className="rr-txt">
         <b>รายงานคืนยาเดือน{monthLabelTh(month)} พร้อมแล้ว</b>
         <span>ภาพรวม แนวโน้ม แยกตามหมวดยาและเหตุผลการคืน — กดเพื่อดู</span>
