@@ -15,14 +15,14 @@ import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTes
 const EXISTING_MED = {
   id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 50, bin: 'C9', binSub: 'S1',
-  category: 'antimicrobial', noSubstock: false, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
+  category: 'antimicrobial', noSubstock: false, reqCategory: 'tab' as const, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
 };
 // Missing its floor bin — shows up in the "ข้อมูลยังไม่ครบ" quick-fix row this bug came from.
 // Same shape as MedsScreen.incomplete.test.tsx's own MISSING_BIN_MED (deliberately reused as-is).
 const MISSING_BIN_MED = {
   id: 'm2', code: 'MED-0002', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 50, bin: '', binSub: 'S2',
-  noSubstock: false, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
+  noSubstock: false, reqCategory: 'tab' as const, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
 };
 
 describe('setMedBin — bin-collision warning regression', () => {

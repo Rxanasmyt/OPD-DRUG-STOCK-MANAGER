@@ -17,25 +17,25 @@ import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTes
 const COMPLETE_MED = {
   id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 50, bin: 'A1', binSub: 'S1',
-  category: 'antimicrobial', noSubstock: false, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
+  category: 'antimicrobial', noSubstock: false, reqCategory: 'tab' as const, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
 };
 // Missing floor bin AND category (route set, so it doesn't also show up as missing that).
 const MISSING_BIN_MED = {
   id: 'm2', code: 'MED-0002', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 50, bin: '', binSub: 'S2',
-  noSubstock: false, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
+  noSubstock: false, reqCategory: 'tab' as const, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
 };
 // noSubstock — missing substock bin must NOT count against it (no substock stage to have one).
 const NOSUBSTOCK_COMPLETE_MED = {
   id: 'm3', code: 'MED-0003', name: 'Ventolin inhaler', unit: 'ขวด', dosageForm: 'พ่น',
   price: 1, had: false, active: true, parSub: 0, parFloor: 20, floor: 10, bin: 'B3',
-  category: 'respiratory', noSubstock: true, used30: 0, usedPrev30: 0, volatility: 0, route: 'other' as const,
+  category: 'respiratory', noSubstock: true, reqCategory: 'tab' as const, used30: 0, usedPrev30: 0, volatility: 0, route: 'other' as const,
 };
 // Everything else complete — missing ONLY route.
 const MISSING_ROUTE_MED = {
   id: 'm4', code: 'MED-0004', name: 'Cefazolin 1g', unit: 'Vial', dosageForm: '',
   price: 1, had: false, active: true, parSub: 60, parFloor: 20, floor: 10, bin: 'C4', binSub: 'S4',
-  category: 'antimicrobial', noSubstock: false, used30: 0, usedPrev30: 0, volatility: 0,
+  category: 'antimicrobial', noSubstock: false, reqCategory: 'tab' as const, used30: 0, usedPrev30: 0, volatility: 0,
 };
 // Disabled AND missing its floor bin/category — a disabled med is never getting restocked, so
 // nobody's expected to go complete its data either. Must never count against (or show up under)
@@ -43,7 +43,7 @@ const MISSING_ROUTE_MED = {
 const DISABLED_MISSING_MED = {
   id: 'm5', code: 'MED-0005', name: 'Metformin 500mg (เลิกใช้)', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: false, parSub: 500, parFloor: 100, floor: 50, bin: '', binSub: 'S5',
-  noSubstock: false, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
+  noSubstock: false, reqCategory: 'tab' as const, used30: 0, usedPrev30: 0, volatility: 0, route: 'oral' as const,
 };
 
 describe('MedsScreen — data-completeness diagnostic regression', () => {
@@ -104,7 +104,7 @@ describe('MedsScreen — data-completeness diagnostic regression', () => {
     expect(screen.queryByText(COMPLETE_MED.name)).not.toBeInTheDocument();
     expect(screen.getByText(/ขาด: ประเภทการให้ยา/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '💉 ยาฉีด' }));
+    await user.click(screen.getByRole('button', { name: 'ยาฉีด' }));
     await waitFor(() => expect(vi.mocked(updateDoc).mock.calls.some((c) => (c[1] as unknown as Record<string, unknown>).route === 'injection')).toBe(true));
   });
 
@@ -123,5 +123,20 @@ describe('MedsScreen — data-completeness diagnostic regression', () => {
 
     await screen.findByText(MISSING_BIN_MED.name);
     expect(screen.queryByText(DISABLED_MISSING_MED.name)).not.toBeInTheDocument();
+  });
+});
+
+describe('requisition category, Max, par and price count as missing too', () => {
+  it('lists such a drug, names what is missing, and sets the requisition category with one tap', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<MedsScreen />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [COMPLETE_MED, { ...COMPLETE_MED, id: 'n1', code: 'MED-0099', name: 'Newdrug 10mg', reqCategory: undefined, parFloor: 0, parSub: 0, price: 0 }]);
+    fireCollection('lots', []);
+    await user.click(await screen.findByRole('button', { name: /ข้อมูลยังไม่ครบ \(1\)/ }));
+    expect(document.body.textContent).toContain('หมวดใบเบิก · Max หน้างาน · par substock · ราคา');
+    await user.click(screen.getByRole('button', { name: 'น้ำ' }));
+    expect(vi.mocked(updateDoc).mock.calls.slice(-1)[0]![1]).toEqual({ reqCategory: 'liquid' });
   });
 });

@@ -1382,3 +1382,41 @@ export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: stri
   win.document.close();
   return true;
 }
+
+export interface CountSheetRow { bin: string; name: string; unit: string; packSize?: number | undefined; note?: string | undefined }
+/** ใบเดินนับ: the drugs to count, in shelf order, with empty boxes to write in. The app's own number is left out on purpose — someone who sees "30" tends
+ * to find 30 — and the sheet says so. */
+export function printCountSheet(rows: CountSheetRow[], meta: { place: string; printedBy: string }): boolean {
+  const e = escapeHtml;
+  const sorted = rows.slice().sort((a, b) => (!a.bin !== !b.bin ? (a.bin ? -1 : 1) : a.bin.localeCompare(b.bin, 'en', { numeric: true }) || a.name.localeCompare(b.name, 'th')));
+  const when = new Date().toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
+  const body = sorted.map((r, i) => {
+    const boxed = !!r.packSize && r.packSize > 1;
+    return `<tr><td class="c">${i + 1}</td><td class="bin">${e(r.bin || '—')}</td><td class="n">${e(r.name)}${r.note ? `<small>${e(r.note)}</small>` : ''}</td><td class="c">${boxed ? r.packSize!.toLocaleString('en-US') : '—'}</td><td class="w${boxed ? '' : ' x'}"></td><td class="w"></td><td class="w"></td><td class="c">${e(r.unit)}</td></tr>`;
+  }).join('');
+  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบเดินนับสต็อก</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Sarabun', 'TH Sarabun New', sans-serif; font-size: 12pt; color: #111; margin: 0; }
+  h1 { font-size: 17pt; margin: 0; } .sub { font-size: 11pt; margin: 2px 0 8px; }
+  table { width: 100%; border-collapse: collapse; } thead { display: table-header-group; } tr { break-inside: avoid; }
+  th, td { border: 1px solid #555; padding: 5px 6px; vertical-align: middle; } th { background: #eee; font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .c { text-align: center; } .bin { text-align: center; font-weight: 700; white-space: nowrap; } .n { font-weight: 600; } .n small { display: block; font-weight: 400; font-size: 10pt; color: #444; }
+  .w { width: 19mm; height: 10mm; } .x { background: repeating-linear-gradient(135deg, #fff 0 4px, #ddd 4px 5px); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sign { display: flex; justify-content: space-between; margin-top: 12mm; font-size: 11pt; }
+</style></head><body>
+<h1>ใบเดินนับสต็อก — ${e(meta.place)}</h1>
+<div class="sub">กลุ่มงานเภสัชกรรม โรงพยาบาลกรงปินัง · ${sorted.length} รายการ เรียงตามชั้น · พิมพ์ ${e(when)} โดย ${e(meta.printedBy)}<br>ไม่แสดงยอดในระบบ เพื่อให้นับจากของจริง · นับแล้วกรอกที่หน้า “นับสต็อก” วันเดียวกัน</div>
+<table><thead><tr><th>ที่</th><th>ชั้น</th><th>ชื่อยา</th><th>กล่องละ</th><th>กล่อง</th><th>เศษ</th><th>รวม</th><th>หน่วย</th></tr></thead><tbody>${body}</tbody></table>
+<div class="sign"><span>ผู้นับ ........................................</span><span>วันที่/เวลา ........................................</span><span>ผู้กรอกในแอป ........................................</span></div>
+<script>window.onload = function () { var go = function () { window.print(); }; if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go); } else { go(); } };</script>
+</body></html>`;
+  const win = window.open('', '_blank');
+  if (!win) return false;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  return true;
+}

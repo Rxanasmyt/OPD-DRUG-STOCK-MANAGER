@@ -5,7 +5,7 @@ import { nf, isoDate, digitsOnly, stockHoldDetail } from '../utils/format';
 import { holdLine } from '../components/StockHoldBanner';
 import { downloadCsv } from '../utils/csv';
 import { MED_LIST_HEADER, medListRows } from '../utils/medListCsv';
-import { wardOf, floorMinOf, subMinOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
+import { wardOf, floorMinOf, subMinOf, reqCategoryOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
 import { MedDot } from '../components/MedDot';
 import { Badge, HadTag } from '../components/Badge';
 import { BottomSheet } from '../components/BottomSheet';
@@ -43,8 +43,10 @@ type Filter = 'active' | 'inactive' | 'all' | 'parOne' | 'onHold' | 'incomplete'
  *   DISPLAY purposes on TransferScreen. A live guess is not the same thing as a pharmacist having
  *   actually confirmed it: a wrong guess for one specific drug would otherwise never surface
  *   anywhere for someone to notice and correct, since TransferScreen looks identical either way. */
-type MissingField = 'bin' | 'binSub' | 'category' | 'route';
-const MISSING_LABEL: Record<MissingField, string> = { bin: 'ชั้นหน้างาน', binSub: 'ชั้น substock', category: 'หมวดกลุ่มยา', route: 'ประเภทการให้ยา (ยากิน/ยาฉีด)' };
+type MissingField = 'bin' | 'binSub' | 'category' | 'route' | 'reqCategory' | 'parFloor' | 'parSub' | 'price';
+const MISSING_LABEL: Record<MissingField, string> = { bin: 'ชั้นหน้างาน', binSub: 'ชั้น substock', category: 'หมวดกลุ่มยา', route: 'ประเภทการให้ยา (ยากิน/ยาฉีด)', reqCategory: 'หมวดใบเบิก', parFloor: 'Max หน้างาน', parSub: 'par substock', price: 'ราคา' };
+/** Numbers that need thought (and the par guards of the full form), so they are named here but typed there. */
+const IN_FORM: MissingField[] = ['parFloor', 'parSub', 'price'];
 
 function missingFields(m: Med): MissingField[] {
   const out: MissingField[] = [];
@@ -52,6 +54,12 @@ function missingFields(m: Med): MissingField[] {
   if (usesSubstock(m) && !m.binSub?.trim()) out.push('binSub');
   if (categoryOf(m) === UNCATEGORIZED) out.push('category');
   if (!m.route) out.push('route');
+  // Live finding (Dec 2026): 22 drugs without a requisition category and 5 new ones without Max/par/price never showed under "ข้อมูลยังไม่ครบ" — a drug
+  // with no category is on none of the four printed requisitions, and one with no Max or par is never suggested for refill or ordering.
+  if (!reqCategoryOf(m)) out.push('reqCategory');
+  if (!(m.parFloor > 0)) out.push('parFloor');
+  if (usesSubstock(m) && !(m.parSub > 0)) out.push('parSub');
+  if (!(m.price > 0)) out.push('price');
   return out;
 }
 
@@ -208,7 +216,7 @@ function parseHosxpAliases(raw: string, name: string): string[] {
  * incomplete meds without leaving this filtered list.
  */
 function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[] }) {
-  const { setMedBin, setMedBinSub, setMedCategory, setMedRoute } = useApp();
+  const { setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory } = useApp();
   const routeChip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
   // Bug fix (reported live while testing): missing's live value tracks "is this STILL
   // missing right now" — if the bin input's own presence were driven by that same live value,
@@ -222,7 +230,7 @@ function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[
   return (
     <div style={{ marginTop: 6, padding: 9, background: 'var(--amber-bg)', borderRadius: 9, display: 'flex', flexDirection: 'column', gap: 7 }}>
       <div style={{ fontSize: 11, color: 'var(--amber-ink)', fontWeight: 700 }}>
-        📋 ขาด: {frozenMissing.map((f) => MISSING_LABEL[f]).join(' · ')} — กรอกตรงนี้ได้เลย ไม่ต้องเปิดฟอร์มเต็ม
+        {iconText('📋 ขาด: ')}{missing.map((f) => MISSING_LABEL[f]).join(' · ')}{missing.some((f) => IN_FORM.includes(f)) ? ' — Max / par / ราคา กรอกที่ปุ่ม “แก้ไขข้อมูล”' : ' — กรอกตรงนี้ได้เลย ไม่ต้องเปิดฟอร์มเต็ม'}
       </div>
       {frozenMissing.includes('bin') && (
         <label style={{ display: 'block' }}>
@@ -245,12 +253,22 @@ function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[
           </select>
         </label>
       )}
+      {frozenMissing.includes('reqCategory') && (
+        <div role="group" aria-label="หมวดใบเบิก">
+          <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>หมวดใบเบิกจากคลัง</span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {REQ_CATEGORIES.map((c) => (
+              <button key={c.id} type="button" className="chip" aria-pressed={med.reqCategory === c.id} style={routeChip(med.reqCategory === c.id)} onClick={() => setMedReqCategory(med.id, c.id)}>{iconText(c.label)}</button>
+            ))}
+          </div>
+        </div>
+      )}
       {frozenMissing.includes('route') && (
         <div>
           <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>ประเภทการให้ยา</span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {ROUTES.map((r) => (
-              <button key={r.id} type="button" className="chip" style={routeChip(med.route === r.id)} onClick={() => setMedRoute(med.id, med.route === r.id ? '' : r.id)}>{r.label}</button>
+              <button key={r.id} type="button" className="chip" style={routeChip(med.route === r.id)} onClick={() => setMedRoute(med.id, med.route === r.id ? '' : r.id)}>{iconText(r.label)}</button>
             ))}
           </div>
         </div>
@@ -750,7 +768,7 @@ export default function MedsScreen() {
       )}
       {incompleteOnly && (
         <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, marginBottom: 10, background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '9px 11px' }}>
-          ยา {incompleteCount} รายการนี้ยังขาดข้อมูลสำคัญ — รหัสชั้นหน้างาน, รหัสชั้น substock
+          ยา {incompleteCount} รายการนี้ยังขาดข้อมูลสำคัญ — หมวดใบเบิก, Max, par, ราคา, รหัสชั้นหน้างาน, รหัสชั้น substock
           (เฉพาะยาที่มี substock), หมวดกลุ่มยา หรือประเภทการให้ยา (ยากิน/ยาฉีด) ยังไม่ได้กรอกไว้
           ทำให้ฟีเจอร์ที่ต้องใช้ข้อมูลนี้ (เช่น ป้ายบอกตำแหน่งหยิบบนหน้าเติมหน้างาน, การจัดกลุ่มยากิน/
           ยาฉีด) ใช้งานไม่ได้เต็มที่สำหรับยาตัวนี้ — ดูรายละเอียดว่าขาดอะไรใต้ชื่อยาแต่ละตัวด้านล่าง
@@ -994,7 +1012,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
         <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>ประเภทการให้ยา</span>
         <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
           {ROUTES.map((r) => (
-            <button key={r.id} type="button" className="chip" style={chip(v.route === r.id)} onClick={() => set('route', v.route === r.id ? '' : r.id)}>{r.label}</button>
+            <button key={r.id} type="button" className="chip" style={chip(v.route === r.id)} onClick={() => set('route', v.route === r.id ? '' : r.id)}>{iconText(r.label)}</button>
           ))}
         </div>
         {/* Suggested from unit/รูปแบบยา/name (see data/routeSuggest.ts) — same "one-tap accept,
@@ -1006,7 +1024,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
             onClick={() => set('route', suggestedRoute)}
             style={{ display: 'block', width: '100%', textAlign: 'left', border: '1px dashed var(--green)', background: 'var(--green-tint)', color: 'var(--green)', borderRadius: 9, padding: '7px 10px', fontSize: 11.5, fontWeight: 600, marginTop: 7 }}
           >
-            ระบบแนะนำ: {routeLabel(suggestedRoute)} — แตะเพื่อใช้
+            ระบบแนะนำ: {iconText(routeLabel(suggestedRoute))} — แตะเพื่อใช้
           </button>
         )}
       </div>

@@ -180,6 +180,9 @@ export default function ReceiveScreen() {
     const due = Date.parse(requisitionRoundFor(isoDate(Date.now())).current.iso + 'T00:00:00+07:00');
     return REQ_CATEGORIES.every((c) => (state.whRoundPrintedByCat[c.id] ?? 0) >= due);
   }, [state.whRoundPrintedByCat]);
+  // Open on the round's own day and the day after; later the red line above it already says the round is unprinted, and this block pushed the box used
+  // on every delivery ~200px down a phone for the rest of the fortnight.
+  const printToday = !roundFullyPrinted && requisitionRoundFor(isoDate(Date.now())).daysSinceDue <= 1;
   const pending = state.pendingReceives.filter((r) => r.status === 'pending');
   const myPending = pending.filter((r) => r.requestedByUid === state.myUid);
 
@@ -195,7 +198,7 @@ export default function ReceiveScreen() {
       <RequisitionStatus />
       {/* Folded once every category sheet of this round is printed (it is printed twice a month) — the list of drugs to request comes up
           first then; open while the round still needs printing. */}
-      <details className="print-block" open={!roundFullyPrinted} data-testid="print-block">
+      <details className="print-block" open={printToday} data-testid="print-block">
       <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 40, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>{iconText('🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ (แยกตามหมวด)')}{roundFullyPrinted ? ' — รอบนี้พิมพ์ครบแล้ว' : ''}</summary>
       <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>รอบ 2 สัปดาห์ · แยกตามหมวดเดิม</div>
       <div className="req-grid">
