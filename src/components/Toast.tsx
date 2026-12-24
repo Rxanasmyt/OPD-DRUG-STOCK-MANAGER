@@ -21,6 +21,26 @@ export function toastTone(t: string): Tone {
   return 'info';
 }
 
+/** Distance from the bottom of the app to just above whichever bar is docked there now, 0 when none is. Checked again shortly after: the action that shows the
+ * toast is often the one that brings the bar in. */
+function useDockedBar(text: string | undefined): number {
+  const [lift, setLift] = useState(0);
+  useEffect(() => {
+    if (!text) return;
+    const measure = () => {
+      const shell = document.querySelector('.app-shell')?.getBoundingClientRect();
+      if (!shell) return;
+      let top = shell.bottom;
+      document.querySelectorAll('.tf-bar, .count-bar, .rt-bar').forEach((el) => { const r = el.getBoundingClientRect(); if (r.height > 0 && r.top < shell.bottom && r.bottom > shell.bottom - 190) top = Math.min(top, r.top); });
+      setLift(top < shell.bottom ? Math.round(shell.bottom - top + 8) : 0);
+    };
+    measure();
+    const ts = [80, 420].map((ms) => window.setTimeout(measure, ms));
+    return () => ts.forEach((t) => window.clearTimeout(t));
+  }, [text]);
+  return lift;
+}
+
 export default function Toast() {
   // Bug fix (audit finding — performance): reads the narrower chrome-only context instead of
   // useApp() — this always-mounted component only ever needs `toast`, so subscribing to the
@@ -43,6 +63,8 @@ export default function Toast() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toast]);
 
+  // A docked action bar (the refill cart, "save every count") stays readable: the toast sits on top of it, not over its buttons.
+  const lift = useDockedBar(shown?.text);
   if (!shown) return null;
   const tone = toastTone(shown.text);
   return (
@@ -52,7 +74,7 @@ export default function Toast() {
       className="toast"
       data-tone={tone}
       style={{
-        position: 'absolute', left: 14, right: 14, bottom: 78,
+        position: 'absolute', left: 14, right: 14, bottom: Math.max(78, lift), ['--toast-lift' as string]: lift + 'px', transition: 'bottom .2s var(--ease-out)',
         zIndex: 30, animation: shown.exiting ? 'toastOut .2s var(--ease) both' : 'toastIn .38s var(--ease-spring)',
         // Bug fix (real flow friction): this toast has no interactive element of its own — it's
         // pure feedback text — but without this it still captured taps in its own screen region

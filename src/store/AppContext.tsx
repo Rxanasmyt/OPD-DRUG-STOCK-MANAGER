@@ -521,6 +521,7 @@ export interface AppCtx {
   fillUrgent: () => void;
   /** "เติมก่อนหยุด": queue every shelf under the pre-gap level (85% of Max) up to par — see needsPreGapTopUp() in selectors.ts. */
   fillPreGap: () => void;
+  fillThese: (ids: readonly MedId[]) => void;
   printPickList: () => void;
   printTodayReplenishList: () => void;
   printWarehouseRequestList: () => void;
@@ -2312,6 +2313,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ...st, cart, filter: 'low' };
     });
     toast('ใส่จำนวนตาม par ให้ทุกรายการที่ต่ำกว่าเกณฑ์แล้ว — ปรับได้ก่อนยืนยัน');
+  }, [toast]);
+  /** Fill exactly the drugs on screen ("เติมได้เลย"), leaving the filter where it is: fillAll() from that list queued 84 drugs for the 30 shown, most of them
+   * with a shelf number that should be counted first. A quantity already typed by hand is kept. */
+  const fillThese = useCallback((ids: readonly MedId[]) => {
+    setState((st) => {
+      const cart = { ...st.cart };
+      for (const id of ids) { const m = st.meds.find((x) => x.id === id); if (!m || cart[id]) continue; const q = suggestTransferQty(st, m); if (q > 0) cart[id] = q; }
+      return { ...st, cart };
+    });
+    toast('ใส่จำนวนให้ ' + nf(ids.length) + ' ตัวแล้ว — ปรับได้ก่อนยืนยัน');
   }, [toast]);
   // "เติมเฉพาะเร่งด่วนวันนี้" — a deliberately SMALLER bulk-fill than fillAll(): only queues
   // items already at/below half their Min (isUrgentLow(), selectors.ts), not everything under
@@ -8495,7 +8506,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify, go, back, setFormDirty, confirmLeaveIfDirty,
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
-    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer,
+    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer,
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,

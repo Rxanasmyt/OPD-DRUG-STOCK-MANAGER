@@ -101,6 +101,8 @@ const more = async (label) => { await nav('เพิ่มเติม'); await 
 // --- เติมหน้างาน
 await nav('เติมหน้างาน');
 await shot('03-transfer');
+await page.locator('.chip:has-text("เติมได้เลย")').first().click(); await page.waitForTimeout(700); await shot('03e-transfer-ready');
+await page.locator('.chip:has-text("ต่ำกว่า Min")').first().click(); await page.waitForTimeout(600);
 // --- นำเข้า HOSxP
 await nav('นำเข้า HOSxP');
 await shot('04-hosxp-empty');

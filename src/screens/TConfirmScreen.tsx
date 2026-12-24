@@ -1,7 +1,7 @@
 import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { useApp } from '../store/AppContext';
-import { nf, thTime, lotLabel, expLabel, fiscalYear } from '../utils/format';
+import { nf, thTime, lotLabel, expLabel, hasRealExp, fiscalYear } from '../utils/format';
 import { wardOf, isSharedMed, usesSubstock } from '../store/selectors';
 import { useEffect, useRef, useState } from 'react';
 import { PaperLedger, type LedgerRow } from '../components/PaperLedger';
@@ -85,6 +85,7 @@ export default function TConfirmScreen() {
       const m = meds.find((x) => x.id === id);
       if (!m) return null;
       let need = state.cart[id];
+      let plain = 0; // from lots nobody has a number or a date for: one short line, not the same sentence for each
       const used = state.lots
         // Bug fix (audit finding): commitTransfer never draws from an already-expired lot
         // (`!(l.exp && l.exp <= now)`), but this "what will be drawn" preview used to list one
@@ -99,9 +100,11 @@ export default function TConfirmScreen() {
         .map((l) => {
           const take = Math.min(need, l.qty);
           need -= take;
+          if (take > 0 && !hasRealExp(l.exp) && (!l.lotNo?.trim() || l.lotNo === 'ปรับยอด (นับสต็อก)')) { plain += take; return null; }
           return take > 0 ? `lot ${lotLabel(l.lotNo)} exp ${expLabel(l.exp)} × ${nf(take)}` : null;
         })
         .filter(Boolean);
+      if (plain > 0) used.push(`ไม่ทราบ lot/วันหมดอายุ × ${nf(plain)}`);
       // Bug fix (data-integrity UX): carts are local-only, never reflected in Firestore until
       // commit — another device transferring out the same lots between adding this to the cart
       // and reaching this screen can leave less substock than the cart still asks for. commitTransfer

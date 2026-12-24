@@ -105,6 +105,9 @@ export default function HomeScreen() {
   const countTodo = useMemo(() => countTodoIds(state.meds, shelfShortages(state.meds, state.txs)), [state.meds, state.txs]);
   const countFirst = countTodo.length;
   const refill = useMemo(() => refillSplit(meds, new Set(countTodo), sub), [meds, countTodo, sub]);
+  // What the list below offers: only shelves that can be refilled now (emptiest first), then drugs with no substock, which are received instead. It used to
+  // open with drugs whose shelf number should be counted first, right under a plan that said so.
+  const refillRows = useMemo(() => [...refill.ready].sort((a, b) => a.floor / (floorMinOf(a) || 1) - b.floor / (floorMinOf(b) || 1)).concat(low.filter((m) => !usesSubstock(m))), [refill, low]);
   // Friday = last working day before the weekend: shelves under 85% of Max should be topped up now, not only those below Min (see needsPreGapTopUp()).
   const preGapDay = isPreGapDay(Date.now());
   const preGapCount = useMemo(() => (preGapDay ? meds.filter((m) => m.active && needsPreGapTopUp(m)).length : 0), [meds, preGapDay]);
@@ -298,9 +301,9 @@ export default function HomeScreen() {
 
       <div className="home-lists">
       <div>
-      <SectionHeader title="ต้องเติมหน้างาน" actionLabel="ดูทั้งหมด" onAction={() => go('transfer')} accent="var(--red)" />
+      <SectionHeader title="ต้องเติมหน้างาน" actionLabel="ดูทั้งหมด" onAction={() => { setFilter(refill.ready.length ? 'ready' : 'low'); go('transfer'); }} accent="var(--red)" />
       <div className="stagger" style={{ ...surface, overflow: 'hidden', marginBottom: 22 }}>
-        {low.slice(0, 5).map((m) => (
+        {refillRows.slice(0, 5).map((m) => (
           <div key={m.id} className="row-interactive" {...rowToCard(m.id)} style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -356,7 +359,7 @@ export default function HomeScreen() {
               </div>
           </div>
         ))}
-        {low.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>ไม่มีรายการต่ำกว่า par หน้างาน</div>}
+        {refillRows.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>{low.length === 0 ? 'ไม่มีรายการต่ำกว่า par หน้างาน' : 'ยังไม่มีตัวที่เติมได้ตอนนี้ — ที่ต่ำกว่า Min ควรนับชั้นก่อน หรือ substock หมด'}</div>}
       </div>
 
       </div>
