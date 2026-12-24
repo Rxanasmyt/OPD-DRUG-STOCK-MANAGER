@@ -1,0 +1,136 @@
+import { useMemo, useState } from 'react';
+import { useApp } from '../store/AppContext';
+import { Glyph } from '../components/Glyph';
+import { NearSpelling } from '../components/SearchNotes';
+import { MedNameBar } from '../components/MedNameBar';
+import { REQ_CATEGORIES } from '../data/reqCategories';
+import { isDeliveryOverdue, reqCategoryOf, requisitionCodeOf, sheetOrderOf, usesSubstock, whOutstanding } from '../store/selectors';
+import type { WhRequestLine } from '../store/selectors';
+import type { Med } from '../types';
+import { digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
+import { drugSearch } from '../utils/drugSearch';
+import { printDeliveryChase } from '../utils/print';
+
+const plain = (label: string) => label.replace(/^\S+\s/, '');
+const DAY = 86400000;
+
+/** "ติดตามใบเบิก": every drug on the latest printed requisitions — asked, received, still owed — and the quickest way to book a delivery: one quantity per
+ * line, in the order of the paper sheet the goods come with. Live finding (24 Dec 2026): 176 drugs asked on four sheets, 141 with nothing received, and the
+ * only place that showed any of it was a list of the first 15 overdue names. */
+export function RequisitionTracker({ leadDays }: { leadDays: number }) {
+  const { state, sub, addRecvMany, toast, userName } = useApp();
+  const [open, setOpen] = useState(false);
+  const [cat, setCat] = useState<string>('all');
+  const [only, setOnly] = useState<'owed' | 'overdue'>('owed');
+  const [q, setQ] = useState('');
+  const [max, setMax] = useState(40);
+  const [got, setGot] = useState<Record<string, { qty: string; lot: string; exp: string; more?: boolean }>>({});
+
+  const all = useMemo(() => state.meds.flatMap((m) => {
+    const line = state.whRequested[m.id];
+    const c = reqCategoryOf(m);
+    return m.active && line && line.qty > 0 && c ? [{ m, line, cat: c as string, owed: whOutstanding(line), overdue: isDeliveryOverdue(line, Date.now(), leadDays) }] : [];
+  }).sort((a, b) => REQ_CATEGORIES.findIndex((x) => x.id === a.cat) - REQ_CATEGORIES.findIndex((x) => x.id === b.cat)
+    || (sheetOrderOf(a.m) ?? 9999) - (sheetOrderOf(b.m) ?? 9999) || a.m.name.localeCompare(b.m.name, 'th')), [state.meds, state.whRequested, leadDays]);
+  const search = useMemo(() => drugSearch(all.map((r) => r.m), q), [all, q]);
+  if (!all.length) return null;
+
+  const owed = all.filter((r) => r.owed > 0);
+  const overdue = owed.filter((r) => r.overdue);
+  const doneN = all.length - owed.length;
+  const list = (only === 'overdue' ? overdue : owed).filter((r) => (cat === 'all' || r.cat === cat) && search.has(r.m));
+  const inCart = new Map<string, number>();
+  for (const it of state.recvItems) inCart.set(it.medId, (inCart.get(it.medId) ?? 0) + it.qty);
+  const typed = Object.entries(got).filter(([, v]) => parseIntSafe(v.qty) > 0);
+  const set = (id: string, patch: Partial<{ qty: string; lot: string; exp: string; more: boolean }>) => setGot((g) => ({ ...g, [id]: { ...(g[id] ?? { qty: '', lot: '', exp: '' }), ...patch } }));
+  const add = async () => {
+    const ok = await addRecvMany(typed.map(([medId, v]) => ({ medId, qty: parseIntSafe(v.qty), lotNo: v.lot.trim() || undefined, exp: v.exp ? new Date(v.exp).getTime() : undefined })));
+    if (ok) setGot({});
+  };
+  const print = () => {
+    if (!printDeliveryChase(list.map(({ m, line, owed: o }) => ({ code: requisitionCodeOf(m), name: m.name, unit: m.unit, asked: line.qty, received: line.received, owed: o, left: usesSubstock(m) ? sub(m.id) : m.floor, date: thDate(line.printedAt) })), { printedBy: userName() }))
+      toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');
+  };
+  const pct = Math.round((doneN / all.length) * 100);
+
+  return (
+    <section className="card rq" data-testid="requisition-tracker" data-late={overdue.length ? '1' : undefined}>
+      <button type="button" className="rq-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="rq-ring" style={{ ['--p' as string]: doneN / all.length }} role="img" aria-label={'ได้ครบ ' + pct + '%'}>
+          <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" /><circle cx="32" cy="32" r="27" pathLength={1} /></svg><b>{pct}%</b>
+        </span>
+        <span className="rq-txt">
+          <b>ติดตามใบเบิก</b>
+          <span>ขอ {nf(all.length)} · ได้ครบ {nf(doneN)} · <b>ค้าง {nf(owed.length)}</b></span>
+          {overdue.length > 0 ? <span className="rq-late">เกินกำหนด {nf(overdue.length)} ตัว — ควรตามคลัง</span> : <span>{owed.length ? 'แตะเพื่อรับของตามใบเบิก หรือพิมพ์ใบตามของ' : 'ได้รับครบทุกตัวแล้ว'}</span>}
+        </span>
+        <span className="rq-chev" aria-hidden="true">⌄</span>
+      </button>
+      {open && (
+        <div className="rq-body">
+          <div className="rq-cats">
+            {[{ id: 'all', label: 'ทุกหมวด' }, ...REQ_CATEGORIES.map((c) => ({ id: c.id as string, label: plain(c.label) }))].map((c) => {
+              const rows = c.id === 'all' ? all : all.filter((r) => r.cat === c.id);
+              if (!rows.length) return null;
+              const left = rows.filter((r) => r.owed > 0).length;
+              return (
+                <button key={c.id} type="button" aria-pressed={cat === c.id} onClick={() => { setCat(c.id); setMax(40); }}>
+                  <b>{c.label}</b><small>ค้าง {nf(left)}/{nf(rows.length)}{c.id !== 'all' ? ' · ' + nf(Math.floor((Date.now() - rows[0]!.line.printedAt) / DAY)) + ' วัน' : ''}</small>
+                  <i style={{ width: Math.round(((rows.length - left) / rows.length) * 100) + '%' }} />
+                </button>
+              );
+            })}
+          </div>
+          <div className="rq-tools">
+            <input value={q} onChange={(e) => { setQ(e.target.value); setMax(40); }} placeholder="ค้นหาในใบเบิก" aria-label="ค้นหายาในใบเบิก" />
+            {overdue.length > 0 && <button type="button" className="chip" aria-pressed={only === 'overdue'} onClick={() => setOnly((o) => (o === 'overdue' ? 'owed' : 'overdue'))}>เกินกำหนด ({nf(overdue.length)})</button>}
+            <button type="button" className="chip" onClick={print} disabled={!list.length}><Glyph e="printer" size={16} /> ใบตามของ</button>
+          </div>
+          <NearSpelling show={search.fuzzy && list.length > 0} q={q} />
+          <p className="rq-hint">เรียงตามใบเบิกกระดาษ — ใส่จำนวนที่<b>ได้รับจริง</b>ของแต่ละตัว แล้วกด “เพิ่มลงใบรับ” ครั้งเดียว ตัวที่ยังไม่มาเว้นว่างไว้</p>
+          <div className="rq-list">
+            {list.slice(0, max).map((r) => <Row key={r.m.id} r={r} left={usesSubstock(r.m) ? sub(r.m.id) : r.m.floor} cart={inCart.get(r.m.id) ?? 0} v={got[r.m.id]} set={set} />)}
+            {!list.length && <div className="rq-none">{owed.length ? 'ไม่มียาที่ค้างในเงื่อนไขนี้' : 'ได้รับครบทุกตัวแล้ว'}</div>}
+          </div>
+          {list.length > max && <button type="button" className="btn-outline rq-more" onClick={() => setMax((n) => n + 60)}>แสดงเพิ่ม (เหลืออีก {nf(list.length - max)})</button>}
+          {typed.length > 0 && (
+            <div className="rq-bar">
+              <span>กรอกแล้ว <b>{nf(typed.length)}</b> ตัว</span>
+              <button type="button" className="btn-outline" onClick={() => setGot({})}>ล้าง</button>
+              <button type="button" className="btn-primary" onClick={() => void add()}>เพิ่มลงใบรับ</button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Row({ r, left, cart, v, set }: {
+  r: { m: Med; line: WhRequestLine; owed: number; overdue: boolean }; left: number; cart: number;
+  v: { qty: string; lot: string; exp: string; more?: boolean } | undefined; set: (id: string, patch: Partial<{ qty: string; lot: string; exp: string; more: boolean }>) => void;
+}) {
+  const { m, line, owed } = r;
+  const n = parseIntSafe(v?.qty ?? '');
+  const label = m.name;
+  return (
+    <div className="rq-row" data-on={n > 0 ? '1' : undefined} data-late={r.overdue ? '1' : undefined}>
+      <div className="rq-main">
+        <MedNameBar name={m.name} code={m.code} />
+        <div className="rq-nums">ขอ {nf(line.qty)}{line.received > 0 && <> · ได้ {nf(line.received)}</>} · <b>ค้าง {nf(owed)}</b> {m.unit} · คงเหลือ {nf(left)}</div>
+        {cart > 0 && <div className="rq-cart"><Glyph e="ok" size={14} /> อยู่ในใบรับแล้ว {nf(cart)}</div>}
+        {n > 0 && n !== owed && <div className="rq-diff">{n < owed ? 'ได้ไม่ครบ ขาดอีก ' + nf(owed - n) : 'มากกว่าที่ค้าง ' + nf(n - owed)} {m.unit}</div>}
+        {n > 0 && (v?.more ? (
+          <div className="rq-lot">
+            <input value={v.lot} onChange={(e) => set(m.id, { lot: e.target.value })} placeholder="Lot" aria-label={'Lot ' + label} />
+            <input type="date" value={v.exp} onChange={(e) => set(m.id, { exp: e.target.value })} aria-label={'วันหมดอายุ ' + label} />
+          </div>
+        ) : <button type="button" className="rq-addlot" onClick={() => set(m.id, { more: true })}>+ Lot / วันหมดอายุ</button>)}
+      </div>
+      <div className="rq-in">
+        <input inputMode="numeric" value={v?.qty ?? ''} onChange={(e) => set(m.id, { qty: digitsOnly(e.target.value) })} placeholder="ได้รับ" aria-label={'จำนวนที่ได้รับ ' + label} />
+        {n !== owed && <button type="button" onClick={() => set(m.id, { qty: String(owed) })} aria-label={'ได้ครบ ' + label}>ครบ</button>}
+      </div>
+    </div>
+  );
+}

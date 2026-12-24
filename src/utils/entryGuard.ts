@@ -6,7 +6,7 @@
 // Each finding has a plain-Thai message that reads back the numbers so the person can tell at a glance whether it is a typo.
 import { nf } from './format';
 
-export type FindingCode = 'scope_mixup' | 'over_shelf' | 'extra_digit' | 'zero_count' | 'big_delta' | 'over_max' | 'over_par' | 'pack_multiple';
+export type FindingCode = 'scope_mixup' | 'over_shelf' | 'extra_digit' | 'zero_count' | 'big_delta' | 'over_max' | 'over_par' | 'pack_multiple' | 'exp_past' | 'exp_far' | 'huge' | 'dup';
 export interface Finding {
   code: FindingCode;
   /** 'stop' = very likely a mistake (shown first, wording is firmer); 'warn' = unusual, please double-check. Both need an explicit confirm. */

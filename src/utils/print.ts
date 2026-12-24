@@ -1383,6 +1383,38 @@ export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: stri
   return true;
 }
 
+export interface ChaseRow { code?: string | undefined; name: string; unit: string; asked: number; received: number; owed: number; left: number; date: string }
+/** "ใบตามของ": what the central warehouse still owes from the printed requisitions, in the requisition's own order, with room for its answer. */
+export function printDeliveryChase(rows: ChaseRow[], meta: { printedBy: string }): boolean {
+  const e = escapeHtml, n = (v: number) => v.toLocaleString('en-US');
+  const when = new Date().toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
+  const body = rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c">${e(r.code || '—')}</td><td class="n">${e(r.name)}</td><td class="c">${e(r.date)}</td><td class="r">${n(r.asked)}</td><td class="r">${n(r.received)}</td><td class="r b">${n(r.owed)}</td><td class="c">${e(r.unit)}</td><td class="r">${n(r.left)}</td><td></td></tr>`).join('');
+  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบติดตามของค้างส่ง</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Sarabun', 'TH Sarabun New', sans-serif; font-size: 11pt; color: #111; margin: 0; }
+  h1 { font-size: 17pt; margin: 0; } .sub { font-size: 11pt; margin: 2px 0 8px; }
+  table { width: 100%; border-collapse: collapse; } thead { display: table-header-group; } tr { break-inside: avoid; }
+  th, td { border: 1px solid #555; padding: 4px 5px; vertical-align: middle; } th { background: #eee; font-size: 10pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .c { text-align: center; white-space: nowrap; } .r { text-align: right; white-space: nowrap; } .b { font-weight: 700; } .n { font-weight: 600; } td:last-child { width: 32mm; }
+  .sign { display: flex; justify-content: space-between; margin-top: 12mm; font-size: 11pt; }
+</style></head><body>
+<h1>ใบติดตามของค้างส่งจากคลังใหญ่</h1>
+<div class="sub">กลุ่มงานเภสัชกรรม โรงพยาบาลกรงปินัง · ค้าง ${rows.length} รายการ · พิมพ์ ${e(when)} โดย ${e(meta.printedBy)}</div>
+<table><thead><tr><th>ที่</th><th>รหัสคลัง</th><th>ชื่อยา</th><th>วันที่ขอ</th><th>ขอ</th><th>ได้แล้ว</th><th>ค้าง</th><th>หน่วย</th><th>คงเหลือ</th><th>คลังตอบ / กำหนดส่ง</th></tr></thead><tbody>${body}</tbody></table>
+<div class="sign"><span>ผู้ติดตาม ........................................</span><span>เจ้าหน้าที่คลัง ........................................</span></div>
+<script>window.onload = function () { var go = function () { window.print(); }; if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go); } else go(); };</script>
+</body></html>`;
+  const win = window.open('', '_blank');
+  if (!win) return false;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  return true;
+}
+
 export interface CountSheetRow { bin: string; name: string; unit: string; packSize?: number | undefined; note?: string | undefined }
 /** ใบเดินนับ: the drugs to count, in shelf order, with empty boxes to write in. The app's own number is left out on purpose — someone who sees "30" tends
  * to find 30 — and the sheet says so. */

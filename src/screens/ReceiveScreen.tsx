@@ -1,3 +1,4 @@
+import { RequisitionTracker } from './RequisitionTracker';
 import { PickerNotes, isNearOnly } from '../components/SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
@@ -8,7 +9,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, isDeliveryOverdue, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate, thDateWithWeekday } from '../utils/format';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -122,11 +123,6 @@ export default function ReceiveScreen() {
         .sort((a, b) => (Number(isEmergency(b)) - Number(isEmergency(a))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
     : [];
   const needsReceive = needsReceiveAll.slice(0, 20);
-  // Asked for, still owed, and past the normal delivery window — oldest request first (the ones to chase first).
-  const overdueDeliveries = useMemo(
-    () => state.meds.filter((m) => m.active && isDeliveryOverdue(state.whRequested[m.id], Date.now(), leadDays)).sort((a, b) => (state.whRequested[a.id]?.printedAt ?? 0) - (state.whRequested[b.id]?.printedAt ?? 0)),
-    [state.meds, state.whRequested, leadDays],
-  );
   // "ล่าสุด" quick-pick chips — same idea as TransferScreen's (see its own doc comment): the
   // handful of drugs actually received most delivery days shouldn't need typing their name
   // every time. Still can't skip the lot/exp/qty entry itself (nothing on a shelf label can
@@ -228,6 +224,8 @@ export default function ReceiveScreen() {
         {iconText('🖨 พิมพ์รวมทุกหมวดในใบเดียว (แบบเดิมก่อนแยก)')}
       </button>
       </details>
+
+      <RequisitionTracker leadDays={leadDays} />
 
       {(canApprove ? pending.length > 0 : myPending.length > 0) && (
         <div style={{ marginBottom: 16 }}>
@@ -389,21 +387,6 @@ export default function ReceiveScreen() {
             ⏱ ของจากคลังมาส่งจริง: เฉลี่ย <b>{state.whLeadStats.avg}</b> วัน · ช้าสุด <b>{state.whLeadStats.max}</b> วัน (จาก {state.whLeadStats.n} รอบล่าสุด) — ถือว่ารอปกติถึง {leadDays + 2} วันหลังพิมพ์ใบขอ
           </div>
         )}
-        {overdueDeliveries.length > 0 && (
-          <details data-testid="overdue-deliveries" open style={{ marginBottom: 9, border: '1px solid var(--red)', background: 'var(--red-bg)', borderRadius: 10, padding: '8px 10px' }}>
-            <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--red)' }}>{iconText('📭 ค้างส่งจากคลังเกินกำหนด (')}{overdueDeliveries.length}) — ควรตามคลัง</summary>
-            <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {overdueDeliveries.slice(0, 15).map((m) => (
-                <div key={m.id} style={{ fontSize: 12.5 }}>
-                  <div style={{ fontWeight: 600 }}>{m.name}{m.whCode ? <span className="muted" style={{ fontWeight: 400 }}> · รหัสคลัง {m.whCode}</span> : null}</div>
-                  <WhRequestStatus req={state.whRequested[m.id]} unit={m.unit} leadDays={leadDays} />
-                </div>
-              ))}
-              {overdueDeliveries.length > 15 && <div className="muted" style={{ fontSize: 11 }}>และอีก {overdueDeliveries.length - 15} รายการ</div>}
-            </div>
-          </details>
-        )}
-
         {needsReceiveAll.length > 0 && (
           <div style={{ marginBottom: 9 }}>
             <div className="muted" style={{ fontSize: 11.5, fontWeight: 600, margin: '2px 2px 6px' }}>ควรเบิกจากคลังใหญ่ ({needsReceiveAll.length})</div>
