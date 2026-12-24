@@ -1,4 +1,5 @@
 // "แผนวันนี้" on Home: the day in order, each drug counted once, and "เติมได้เลย" holds only what can really be refilled now.
+import type { ReactNode } from 'react';
 import { describe, it, expect } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import HomeScreen from './HomeScreen';
@@ -21,8 +22,8 @@ const MEDS = [
 ];
 const LOTS = ['1', '2', '3', '5', '6'].map((m) => ({ id: 'l' + m, medId: m, qty: 300, lotNo: 'X', exp: Date.now() + 900 * DAY }));
 function Screens() { const { state } = useApp(); return state.screen === 'transfer' ? <TransferScreen /> : <HomeScreen />; }
-async function open() {
-  renderWithApp(<Screens />);
+async function open(extra: ReactNode = null) {
+  renderWithApp(<><Screens />{extra}</>);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', MEDS);
@@ -54,5 +55,27 @@ describe('แผนวันนี้', () => {
     expect(note).toHaveTextContent('substock หมด 1 ตัว');
     expect(screen.getAllByText(/READY/).length).toBeGreaterThan(0);
     expect(screen.queryAllByText(/WRONG|NOSTOCK|FULL/)).toHaveLength(0);
+  });
+  it('fills exactly the drugs on that list, keeps a quantity typed by hand, and stays on it', async () => {
+    let cart: Record<string, number> = {}; let filter = '';
+    function Probe() { const { state, setCartQty } = useApp(); cart = state.cart; filter = state.filter; return <button type="button" onClick={() => setCartQty('6' as never, '7')}>typed</button>; }
+    await open(<Probe />);
+    await waitFor(() => expect(screen.getByTestId('plan-refill')).toHaveTextContent('2 ตัว'));
+    fireEvent.click(screen.getByTestId('plan-refill'));
+    fireEvent.click(await screen.findByText('typed'));
+    const fill = await screen.findByTestId('ready-fill');
+    expect(fill).toHaveTextContent('ใส่จำนวนให้อีก 1 ตัว');
+    fireEvent.click(fill);
+    await waitFor(() => expect(Object.keys(cart).sort()).toEqual(['1', '6']));
+    expect(cart['1']).toBe(80); expect(cart['6']).toBe(7);
+    expect(filter).toBe('ready');
+    expect(screen.getByText(/ใส่จำนวนครบแล้ว/)).toBeInTheDocument();
+  });
+  it('the list on Home offers only drugs that can be refilled now, emptiest shelf first', async () => {
+    await open();
+    await waitFor(() => expect(screen.getByTestId('plan-refill')).toHaveTextContent('2 ตัว'));
+    const list = screen.getByText('ต้องเติมหน้างาน').closest('.home-lists > div') as HTMLElement;
+    const names = [...list.querySelectorAll('.row-interactive')].map((r) => /READY|WRONG|ZEROOK|ZERO|NOSTOCK/.exec(r.textContent!)?.[0]);
+    expect(names).toEqual(['ZEROOK', 'READY']);
   });
 });

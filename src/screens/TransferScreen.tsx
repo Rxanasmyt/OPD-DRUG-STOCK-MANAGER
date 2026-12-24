@@ -1,4 +1,4 @@
-import { countTodoIds, refillSplit, shelfShortages } from '../store/selectors';
+import { countTodoIds, refillSplit, shelfShortages, suggestTransferQty } from '../store/selectors';
 import { drugSearch } from '../utils/drugSearch';
 import { FilterNote, NearSpelling, hiddenDrugReason } from '../components/SearchNotes';
 import { Glyph, iconText } from '../components/Glyph';
@@ -112,7 +112,7 @@ function longestWord(name: string): number {
 }
 
 export default function TransferScreen() {
-  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor, goCountList } = useApp();
+  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor, goCountList } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // already had an indirect path (tap "ดูภาพรวม" to expand MedMiniCard, which has its own "ดู
   // บัตรสต็อกเต็ม →" link at the bottom), but that's an extra tap before the extra tap. Making
@@ -204,6 +204,7 @@ export default function TransferScreen() {
   // What can be refilled right now: below Min, substock has some, and the shelf number has not been proved wrong (see refillSplit).
   const split = useMemo(() => refillSplit(shown, new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs))), (id) => sub(id)), [shown, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const readyIds = useMemo(() => new Set<string>(split.ready.map((m) => m.id)), [split]);
+  const readyToFill = split.ready.filter((m) => !state.cart[m.id] && suggestTransferQty(state, m) > 0).map((m) => m.id);
   const inFilter = (m: Med) => state.filter === 'ready' ? readyIds.has(m.id) : state.filter === 'low' ? m.floor < floorMinOf(m) : state.filter === 'urgent' ? isUrgentLow(m) : state.filter === 'pregap' ? needsPreGapTopUp(m)
     : state.filter === 'had' ? m.had : state.filter === 'fridge' ? !!m.fridge : true;
   // The screen opens on "ต่ำกว่า Min", so searching a well-stocked drug used to answer "ไม่พบ" as if it were not in the app. Nothing in the filter → show it from all drugs.
@@ -362,7 +363,7 @@ export default function TransferScreen() {
         </div>
       </div>
       <div ref={listRef} style={{ padding: '10px 14px 96px' }}>
-        {shortfalls.length > 0 && (
+        {shortfalls.length > 0 && state.filter !== 'ready' && (
           <div data-testid="shortfall-note" style={{ marginBottom: 10, border: '1px solid var(--amber)', background: 'var(--amber-bg)', borderRadius: 11, padding: '8px 11px' }}>
             <button type="button" aria-expanded={showShort} onClick={() => setShowShort((v) => !v)} style={{ border: 0, background: 'transparent', width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--amber-ink)', minHeight: 32, padding: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ flex: 1 }}>{iconText('⚠ substock ไม่พอสำหรับ ')}{nf(shortfalls.length)} รายการที่ต่ำกว่า Min — เติมได้ไม่ครบ{shortfalls.some((x) => x.avail <= 0) ? ' (บางตัวไม่มีเลย)' : ''}</span>
@@ -382,6 +383,9 @@ export default function TransferScreen() {
         {state.filter === 'ready' && !q && (
           <div className="ready-note" role="status" data-testid="ready-note">
             <b>เฉพาะตัวที่เติมได้จริงตอนนี้</b> — ต่ำกว่า Min, substock มีของ และยอดชั้นเชื่อถือได้
+            {readyToFill.length > 0
+              ? <button type="button" className="btn-primary ready-fill" data-testid="ready-fill" onClick={() => fillThese(readyToFill)}><Glyph e="🚚" size={18} /> ใส่จำนวนให้{readyToFill.length === split.ready.length ? 'ทั้ง' : 'อีก'} {nf(readyToFill.length)} ตัว</button>
+              : split.ready.length > 0 && <span className="ready-done"><Glyph e="ok" size={17} /> ใส่จำนวนครบแล้ว กด “ตรวจสอบ” ด้านล่าง</span>}
             {(split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <> · substock หมด <button type="button" onClick={() => go('receive')}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
           </div>
         )}
