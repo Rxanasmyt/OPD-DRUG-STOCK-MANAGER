@@ -31,7 +31,12 @@ describe('count these first', () => {
     fireEvent.click(row);
     await waitFor(() => expect(names()).toEqual(['Shortfive', 'Shorttwo']));
     expect(screen.getByTestId('first-chip')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('count-first-note')).toBeInTheDocument();
+    expect(screen.getByTestId('count-first-note').textContent).toContain('เหลือ 2 ตัว');
+    expect(screen.getByTestId('count-goal')).toHaveAccessibleName('วันนี้นับแล้ว 0 จากเป้า 10 ตัว');
+    fireCollection('meds', MEDS.map((m) => (m.id === '3' ? { ...m, lastCountTs: Date.now() } : m)));
+    await waitFor(() => expect(screen.getByTestId('count-goal')).toHaveAccessibleName('วันนี้นับแล้ว 1 จากเป้า 10 ตัว'));
+    fireCollection('meds', MEDS);
+    await waitFor(() => expect(names()).toHaveLength(2));
     expect(screen.getAllByTestId('count-short')[0]!.textContent).toContain('จ่ายเกินยอดบนชั้น 5 วัน รวม 80 เม็ด');
   });
 

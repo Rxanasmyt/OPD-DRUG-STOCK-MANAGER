@@ -398,6 +398,7 @@ export default function SubstockCardScreen() {
                     year; this keeps every year in one record and lets you flip between them,
                     "ทั้งหมด" pooling every year ever recorded for this drug into one view. */}
                 <select
+                  aria-label="เลือกปีที่แสดง"
                   value={year}
                   onChange={(e) => setYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
                   // Bug fix (mobile fit): a <select> under 16px triggers the same iOS Safari

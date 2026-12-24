@@ -106,8 +106,8 @@ export default function LoginScreen() {
       {OnlineBadge}
       {ThemeToggleBtn}
       <div className="login-wide">
-        <aside className="login-side login-side--guide"><LoginGuide /></aside>
-        <div className="login-main">
+        <aside aria-label="วิธีใช้งานประจำวัน" className="login-side login-side--guide"><LoginGuide /></aside>
+        <div className="login-main" role="main">
       {/* Trust strip — real, already-shipped features, not decoration. Shown above the form
           on every screen size (a single column on phones, where this app is actually used;
           the extra width on a tablet just gives the card more breathing room, not a second
@@ -232,7 +232,7 @@ export default function LoginScreen() {
 
       </div>
         </div>
-        <aside className="login-side login-side--features">
+        <aside aria-label="ภาพรวมการไหลของยา" className="login-side login-side--features">
         <LoginFlow onOpen={(id) => setManual({ open: true, id })} />
         <div style={{ background: 'rgba(255,255,255,.045)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 18, padding: '4px 16px', marginTop: 18 }}>
           {FEATURES.map(([icon, title, sub], i) => (
