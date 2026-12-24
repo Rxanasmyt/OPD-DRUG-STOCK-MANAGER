@@ -33,6 +33,16 @@ describe('drug form', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'ยกเลิก' }));
     expect(getLastTransactionWrites()).toHaveLength(0);
   });
+  it('a unit must be a word: "1" is refused', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /เพิ่มยาใหม่/ }));
+    const dlg = await screen.findByRole('dialog');
+    fireEvent.change(within(dlg).getByLabelText(/ชื่อยา \+ ขนาด/), { target: { value: 'ZZZ 1 g' } });
+    fireEvent.change(within(dlg).getByLabelText('หน่วย'), { target: { value: '1' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() => expect(within(dlg).getByRole('button', { name: 'บันทึก' })).not.toBeDisabled());
+    expect(getLastTransactionWrites()).toHaveLength(0);
+  });
   it('editing: other strengths are not flagged, renaming onto another drug is', async () => {
     await open();
     fireEvent.click(screen.getAllByRole('button', { name: /แก้ไขข้อมูล/ })[0]!);

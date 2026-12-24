@@ -395,15 +395,27 @@ export function subToPairCount(meds: readonly Med[], txs: readonly Tx[], cancell
   return out.sort((a, b) => b.taken * b.med.price - a.taken * a.med.price || a.med.name.localeCompare(b.med.name, 'th'));
 }
 
-/** Substock nobody can judge for expiry: lots of active drugs with stock but no real date. Every "near expiry" figure must be read next to this one. */
-export function unknownExpiry(meds: readonly Med[], lots: readonly Lot[]): { lots: number; total: number; value: number } {
-  const price = new Map(meds.filter((m) => m.active).map((m) => [m.id as string, m.price]));
-  const out = { lots: 0, total: 0, value: 0 };
+/** Stock that will sit for this many working days (~4 months) can expire before it is used. */
+export const SLOW_STOCK_DAYS = 90;
+/** Is the expiry worth writing down? The owner's rule (Nov 2026): lot and expiry stay optional because the ward is short of hands — fill them for drugs that
+ * move slowly. Slow = what is on hand lasts SLOW_STOCK_DAYS, or nothing was dispensed in 30 days. */
+export function expiryMatters(m: Med, onHand: number): boolean {
+  const rate = dailyUsageRate(m);
+  return !(rate > 0) || onHand / rate >= SLOW_STOCK_DAYS;
+}
+/** Substock whose expiry nobody knows (no date, or a count's placeholder), and how much of it is slow stock — the part worth chasing. */
+export function unknownExpiry(meds: readonly Med[], lots: readonly Lot[]): { lots: number; total: number; value: number; slow: number } {
+  const byId = new Map(meds.filter((m) => m.active).map((m) => [m.id as string, m]));
+  const onHand = new Map<string, number>();
+  for (const l of lots) if (l.qty > 0) onHand.set(l.medId, (onHand.get(l.medId) ?? 0) + l.qty);
+  const out = { lots: 0, total: 0, value: 0, slow: 0 };
   for (const l of lots) {
-    const p = price.get(l.medId);
-    if (p === undefined || !(l.qty > 0)) continue;
+    const m = byId.get(l.medId);
+    if (!m || !(l.qty > 0)) continue;
     out.total++;
-    if (!hasRealExp(l.exp)) { out.lots++; out.value += l.qty * p; }
+    if (hasRealExp(l.exp)) continue;
+    out.lots++; out.value += l.qty * m.price;
+    if (expiryMatters(m, m.floor + (onHand.get(l.medId) ?? 0))) out.slow++;
   }
   return out;
 }

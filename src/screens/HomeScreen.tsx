@@ -272,7 +272,7 @@ export default function HomeScreen() {
 
       <div className="grid-2 tablet-4 stagger home-tiles" style={{ marginBottom: 16 }}>
         <StatTile icon="🔻" label="ต่ำกว่าจุดต้องเติม (Min)" value={low.length} tone={low.length ? 'var(--red)' : 'var(--green)'} note="ควรเติมวันนี้" onClick={low.length ? () => go('transfer') : undefined} />
-        <StatTile icon="⏳" label={`ใกล้หมดอายุ < ${W} วัน`} value={expLots.length} tone={expLots.length || unknownExp.lots ? 'var(--amber)' : 'var(--green)'} note={unknownExp.lots ? `ไม่รู้วันอีก ${nf(unknownExp.lots)} lot` : `รวมที่หมดแล้ว ${expiredCount}`} onClick={expLots.length || unknownExp.lots ? () => expRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined} />
+        <StatTile icon="⏳" label={`ใกล้หมดอายุ < ${W} วัน`} value={expLots.length} tone={expLots.length || unknownExp.slow ? 'var(--amber)' : 'var(--green)'} note={unknownExp.slow ? `ยาใช้ช้าไม่รู้วัน ${nf(unknownExp.slow)} lot` : `รวมที่หมดแล้ว ${expiredCount}`} onClick={expLots.length || unknownExp.slow ? () => expRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined} />
         <StatTile icon="📋" label="ธุรกรรมวันนี้" value={txToday} note="audit trail ครบ" />
         <StatTile icon="📦" label="ต่ำกว่า par substock" value={lowSub.length} tone={lowSub.length ? 'var(--red)' : 'var(--green)'} note="ควรเบิกจากคลังใหญ่" onClick={lowSub.length ? () => go('receive') : undefined} />
       </div>
@@ -413,10 +413,10 @@ export default function HomeScreen() {
         })}
         {expLots.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>{unknownExp.lots ? 'ไม่มี lot ใกล้หมดอายุ ในจำนวน ' + nf(unknownExp.total - unknownExp.lots) + ' lot ที่รู้วัน' : 'ไม่มี lot ที่ใกล้หมดอายุ'}</div>}
       </div>
-      {unknownExp.lots > 0 && (
+      {unknownExp.slow > 0 && (
         <div className="pairb" data-testid="home-unknown-exp">
           <Glyph e="📅" size={22} />
-          <div><b>อีก {nf(unknownExp.lots)} lot ไม่รู้วันหมดอายุ</b><small>แอปเตือนให้ไม่ได้จนกว่าจะใส่วันจากกล่องยา ทำทีละชั้นตอนนับ substock ก็ได้</small></div>
+          <div><b>ยาใช้ช้า {nf(unknownExp.slow)} lot ไม่รู้วันหมดอายุ</b><small>อยู่ได้เกิน ~4 เดือนหรือไม่มีการจ่าย จึงเสี่ยงหมดอายุก่อนใช้หมด ใส่ตอนนับ substock ไปพร้อมกันได้</small></div>
           <button type="button" onClick={() => { pickAdjType('expired'); go('adjust'); }}>ใส่วันหมดอายุ</button>
         </div>
       )}

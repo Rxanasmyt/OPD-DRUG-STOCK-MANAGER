@@ -1,11 +1,14 @@
 // "ใส่วันหมดอายุ": the units move into a lot with the real date (lot dates are locked by the rules) and the balance never changes.
 import { describe, it, expect } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { ExpiryFill, endOfMonth } from '../components/ExpiryFill';
+import { ExpiryFill } from '../components/ExpiryFill';
+import { ExpiryPicker } from '../components/ExpiryPicker';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, getLastTransactionWrites, seedDoc } from '../test-utils/firebaseTestDouble';
-import { unknownExpiry } from './selectors';
+import { expiryMatters, unknownExpiry } from './selectors';
+import { useState } from 'react';
+import { render } from '@testing-library/react';
 import type { Lot, Med } from '../types';
 import { readDraft, writeDraft } from '../utils/draft';
 
@@ -31,18 +34,18 @@ const pick = (month: string, year: number) => {
 describe('ใส่วันหมดอายุ', () => {
   it('moves the whole lot to the end of the chosen month, without a lot number from the count', async () => {
     await open([adj]);
-    expect(screen.getByTestId('expiry-fill')).toHaveTextContent('substock 1 lot ยังไม่รู้วันหมดอายุ');
+    expect(screen.getByTestId('expiry-fill')).toHaveTextContent('ยาใช้ช้า 1 lot ยังไม่รู้วันหมดอายุ');
     pick('8', YEAR + 1);
     fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
     await waitFor(() => expect(getLastTransactionWrites().length).toBe(2));
     const w = getLastTransactionWrites();
     expect(w.find((x) => x.path === 'lots/l1')!.data).toEqual({ qty: 0 });
     const made = w.find((x) => x.kind === 'set')!.data;
-    expect(made).toMatchObject({ medId: 'm1', qty: 300, exp: Date.parse(YEAR + 1 + '-08-31T00:00:00+07:00') });
+    expect(made).toMatchObject({ medId: 'm1', qty: 300, exp: new Date(YEAR + 1 + '-08-31').getTime() }); // the same reading as รับเข้า
     expect('lotNo' in made).toBe(false);
   });
   it('only part of the lot, into a lot that already has that date', async () => {
-    const exp = endOfMonth(YEAR + 1, 8);
+    const exp = new Date(YEAR + 1 + '-08-31').getTime();
     await open([adj, { id: 'l2', medId: 'm1', code: 'y', qty: 50, exp, loc: 'x' }]);
     pick('8', YEAR + 1);
     fireEvent.click(screen.getByRole('button', { name: /มีหลายวันหมดอายุ/ }));
@@ -66,11 +69,36 @@ describe('ใส่วันหมดอายุ', () => {
   });
   it('counts what nobody can judge: no date or the placeholder of a count, active drugs with stock only', () => {
     const lots = [adj, { ...adj, id: 'b', exp: undefined, qty: 10 }, { ...adj, id: 'c', exp: Date.now() + 86400000 }, { ...adj, id: 'd', qty: 0 }, { ...adj, id: 'e', medId: 'gone' }] as unknown as Lot[];
-    expect(unknownExpiry([MED as unknown as Med], lots)).toEqual({ lots: 2, total: 3, value: 620 });
+    expect(unknownExpiry([MED as unknown as Med], lots)).toEqual({ lots: 2, total: 3, value: 620, slow: 2 });
   });
-  it('leap years and month ends', () => {
-    expect(new Date(endOfMonth(2028, 2)).toISOString()).toBe('2028-02-28T17:00:00.000Z');
-    expect(new Date(endOfMonth(2027, 12)).toISOString()).toBe('2027-12-30T17:00:00.000Z');
+  it('only slow stock is worth chasing (the owner made dates optional): lasts ~4 months, or nothing dispensed', () => {
+    const m = (used30: number) => ({ ...MED, used30 }) as unknown as Med;
+    expect(expiryMatters(m(0), 10)).toBe(true);
+    expect(expiryMatters(m(600), 310)).toBe(false); // ~30 a day
+    expect(expiryMatters(m(600), 3000)).toBe(true);
+  });
+});
+
+describe('ExpiryPicker', () => {
+  function Host({ start = '' }) { const [v, setV] = useState(start); return <><ExpiryPicker value={v} onChange={setV} /><output>{v || '-'}</output><button onClick={() => setV('')}>clear</button><button onClick={() => setV('2031-02-28')}>scan</button></>; }
+  const sel = (n: string) => screen.getByLabelText(n) as HTMLSelectElement;
+  const out = () => document.querySelector('output')!.textContent;
+  const set = (n: string, v: string) => fireEvent.change(sel(n), { target: { value: v } });
+  it('month and year give the last day of that month; a day can be added; 31 never leaks into a short month', () => {
+    render(<Host />);
+    set('เดือนหมดอายุ', '2'); expect(out()).toBe('-');
+    set('ปีหมดอายุ', '2028'); expect(out()).toBe('2028-02-29');
+    set('เดือนหมดอายุ', '1'); set('วันที่หมดอายุ', '30'); expect(out()).toBe('2028-01-30');
+    set('เดือนหมดอายุ', '2'); expect(out()).toBe('2028-02-29');
+    set('ปีหมดอายุ', ''); expect(out()).toBe('-'); expect(sel('เดือนหมดอายุ').value).toBe('2');
+  });
+  it('follows a date set from outside (label scan) and a cleared form', () => {
+    render(<Host start="2027-08-15" />);
+    expect([sel('เดือนหมดอายุ').value, sel('ปีหมดอายุ').value, sel('วันที่หมดอายุ').value]).toEqual(['8', '2027', '15']);
+    fireEvent.click(screen.getByText('scan'));
+    expect([sel('เดือนหมดอายุ').value, sel('ปีหมดอายุ').value, sel('วันที่หมดอายุ').value]).toEqual(['2', '2031', '']);
+    fireEvent.click(screen.getByText('clear'));
+    expect([sel('เดือนหมดอายุ').value, sel('ปีหมดอายุ').value]).toEqual(['', '']);
   });
 });
 

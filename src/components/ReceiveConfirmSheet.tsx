@@ -1,3 +1,5 @@
+import { ExpiryPicker } from './ExpiryPicker';
+import { expiryMatters } from '../store/selectors';
 import { MedNameBar } from './MedNameBar';
 import type { CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
@@ -23,11 +25,12 @@ import { LabelPhotoScan } from './LabelPhotoScan';
  * gives it the same "impossible to miss, nothing else on screen" treatment.
  */
 export default function ReceiveConfirmSheet() {
-  const { state, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick } = useApp();
+  const { state, sub, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick } = useApp();
   const recvMed = state.recvMed ? state.meds.find((m) => m.id === state.recvMed) : null;
   // The latest printed requisition for this drug vs what is typed now: catches a short or over delivery while entering it.
   const req = recvMed ? state.whRequested[recvMed.id] : undefined;
   const typed = parseInt(state.recvQty, 10) || 0;
+  const slow = !!recvMed && expiryMatters(recvMed, recvMed.floor + sub(recvMed.id) + typed);
   const out = whOutstanding(req);
   const reqHint = !req || typed <= 0 ? null
     : out === 0 ? { tone: 'var(--amber-ink)', text: 'ใบขอเบิกล่าสุดรับครบแล้ว — ' + nf(typed) + ' นี้เป็นของเพิ่มนอกใบขอ' }
@@ -65,15 +68,16 @@ export default function ReceiveConfirmSheet() {
             </div>
           )}
           <LabelPhotoScan onLot={setRecvLot} onExp={setRecvExp} currentLot={state.recvLot} currentExp={state.recvExp} />
-          <div className="grid-2" style={{ marginBottom: 9 }}>
-            <label>
+          <div style={{ marginBottom: 9 }}>
+            <label style={{ display: 'block', marginBottom: 9 }}>
               <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Lot no. (ถ้ามี)</span>
               <input value={state.recvLot} onChange={(e) => setRecvLot(e.target.value)} placeholder="เช่น A2609" style={inputStyle} />
             </label>
-            <label>
-              <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>วันหมดอายุ (ถ้ามี)</span>
-              <input value={state.recvExp} onChange={(e) => setRecvExp(e.target.value)} type="date" style={inputStyle} />
-            </label>
+            <div role="group" aria-label="วันหมดอายุ">
+              {/* Optional for every drug (owner's request above); for slow stock the screen only says it is worth the few taps. */}
+              <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>วันหมดอายุ (ถ้ามี){slow && <b style={{ color: 'var(--amber-ink)' }}> — ยานี้ใช้ช้า แนะนำให้ใส่</b>}</span>
+              <ExpiryPicker value={state.recvExp} onChange={setRecvExp} />
+            </div>
           </div>
           <label style={{ display: 'block', marginBottom: 4 }}>
             <span className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 4 }}>

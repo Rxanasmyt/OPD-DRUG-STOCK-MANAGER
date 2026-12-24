@@ -36,7 +36,7 @@ import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/m
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
-import { nf, thDate, lotLabel, expLabel, hasRealExp, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
+import { nf, thDate, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
 import { encodeQr, parseQr } from '../utils/qr';
@@ -5387,7 +5387,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Data-entry safety: a blank unit used to be saved silently as the placeholder "หน่วย" — which then
     // makes unrelated meds compare as the same unit (ward-move equality guard) and prints a meaningless
     // label. Require a real unit.
-    if (!input.unit.trim()) { toast('ต้องระบุหน่วยของยา (เช่น เม็ด, ขวด, หลอด) ก่อนบันทึก'); return false; }
+    if (!isRealUnit(input.unit)) { toast('ต้องระบุหน่วยของยาเป็นคำ (เช่น เม็ด, ขวด, หลอด) ก่อนบันทึก'); return false; }
     if (!canEditMeds) return false;
     const name = input.name.trim();
     if (!name) { toast('กรอกชื่อยาก่อน'); return false; }
@@ -5521,7 +5521,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Data-entry safety: a blank unit used to be saved silently as the placeholder "หน่วย" — which then
     // makes unrelated meds compare as the same unit (ward-move equality guard) and prints a meaningless
     // label. Require a real unit.
-    if (!input.unit.trim()) { toast('ต้องระบุหน่วยของยา (เช่น เม็ด, ขวด, หลอด) ก่อนบันทึก'); return false; }
+    if (!isRealUnit(input.unit)) { toast('ต้องระบุหน่วยของยาเป็นคำ (เช่น เม็ด, ขวด, หลอด) ก่อนบันทึก'); return false; }
     if (!canEditMeds) return false;
     const name = input.name.trim();
     if (!name) { toast('กรอกชื่อยาก่อน'); return false; }

@@ -4,7 +4,7 @@ import { nf } from '../../utils/format';
 export function AgingTab({
   buckets, maxVal, riskValue, expiryWarnDays, unknown, onFill,
 }: {
-  unknown: { lots: number; total: number; value: number };
+  unknown: { lots: number; total: number; value: number; slow: number };
   onFill: () => void;
   buckets: { label: string; fg: string; lots: number; value: number }[];
   maxVal: number;
@@ -16,7 +16,7 @@ export function AgingTab({
       {unknown.lots > 0 && (
         <div className="pairb" data-testid="aging-unknown">
           <Glyph e="📅" size={22} />
-          <div><b>{nf(unknown.lots)} จาก {nf(unknown.total)} lot ไม่ทราบวันหมดอายุ</b><small>มูลค่า {nf(unknown.value)} บาท — ตัวเลขด้านล่างบอกความเสี่ยงได้เฉพาะ lot ที่รู้วัน</small></div>
+          <div><b>{nf(unknown.lots)} จาก {nf(unknown.total)} lot ไม่ทราบวันหมดอายุ</b><small>มูลค่า {nf(unknown.value)} บาท · เป็นยาใช้ช้าที่ควรใส่วัน {nf(unknown.slow)} lot — ตัวเลขด้านล่างบอกความเสี่ยงได้เฉพาะ lot ที่รู้วัน</small></div>
           <button type="button" onClick={onFill}>ใส่วันหมดอายุ</button>
         </div>
       )}

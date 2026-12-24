@@ -1,3 +1,4 @@
+import { isRealUnit } from '../utils/format';
 import { hosxpNameKey } from '../store/selectors';
 import { NearSpelling } from '../components/SearchNotes';
 import { drugSearch } from '../utils/drugSearch';
@@ -46,10 +47,10 @@ type Filter = 'active' | 'inactive' | 'all' | 'parOne' | 'onHold' | 'incomplete'
  *   DISPLAY purposes on TransferScreen. A live guess is not the same thing as a pharmacist having
  *   actually confirmed it: a wrong guess for one specific drug would otherwise never surface
  *   anywhere for someone to notice and correct, since TransferScreen looks identical either way. */
-type MissingField = 'bin' | 'binSub' | 'category' | 'route' | 'reqCategory' | 'parFloor' | 'parSub' | 'price';
-const MISSING_LABEL: Record<MissingField, string> = { bin: 'ชั้นหน้างาน', binSub: 'ชั้น substock', category: 'หมวดกลุ่มยา', route: 'ประเภทการให้ยา (ยากิน/ยาฉีด)', reqCategory: 'หมวดใบเบิก', parFloor: 'Max หน้างาน', parSub: 'par substock', price: 'ราคา' };
+type MissingField = 'bin' | 'binSub' | 'category' | 'route' | 'reqCategory' | 'parFloor' | 'parSub' | 'price' | 'unit';
+const MISSING_LABEL: Record<MissingField, string> = { bin: 'ชั้นหน้างาน', binSub: 'ชั้น substock', category: 'หมวดกลุ่มยา', route: 'ประเภทการให้ยา (ยากิน/ยาฉีด)', reqCategory: 'หมวดใบเบิก', parFloor: 'Max หน้างาน', parSub: 'par substock', price: 'ราคา', unit: 'หน่วย (ต้องเป็นคำ เช่น เม็ด ขวด)' };
 /** Numbers that need thought (and the par guards of the full form), so they are named here but typed there. */
-const IN_FORM: MissingField[] = ['parFloor', 'parSub', 'price'];
+const IN_FORM: MissingField[] = ['parFloor', 'parSub', 'price', 'unit'];
 
 function missingFields(m: Med): MissingField[] {
   const out: MissingField[] = [];
@@ -63,6 +64,7 @@ function missingFields(m: Med): MissingField[] {
   if (!(m.parFloor > 0)) out.push('parFloor');
   if (usesSubstock(m) && !(m.parSub > 0)) out.push('parSub');
   if (!(m.price > 0)) out.push('price');
+  if (!isRealUnit(m.unit)) out.push('unit');
   return out;
 }
 
@@ -233,7 +235,7 @@ function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[
   return (
     <div style={{ marginTop: 6, padding: 9, background: 'var(--amber-bg)', borderRadius: 9, display: 'flex', flexDirection: 'column', gap: 7 }}>
       <div style={{ fontSize: 11, color: 'var(--amber-ink)', fontWeight: 700 }}>
-        {iconText('📋 ขาด: ')}{missing.map((f) => MISSING_LABEL[f]).join(' · ')}{missing.some((f) => IN_FORM.includes(f)) ? ' — Max / par / ราคา กรอกที่ปุ่ม “แก้ไขข้อมูล”' : ' — กรอกตรงนี้ได้เลย ไม่ต้องเปิดฟอร์มเต็ม'}
+        {iconText('📋 ขาด: ')}{missing.map((f) => MISSING_LABEL[f]).join(' · ')}{missing.some((f) => IN_FORM.includes(f)) ? ' — Max / par / ราคา / หน่วย กรอกที่ปุ่ม “แก้ไขข้อมูล”' : ' — กรอกตรงนี้ได้เลย ไม่ต้องเปิดฟอร์มเต็ม'}
       </div>
       {frozenMissing.includes('bin') && (
         <label style={{ display: 'block' }}>
@@ -976,7 +978,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
   const formRef = useRef<HTMLDivElement>(null);
   // same fields as missingFields() — so the "ข้อมูลยังไม่ครบ" list and the form point at the same gaps
   const sections: FormSection[] = [
-    { id: 'info', icon: '💊', label: 'ข้อมูลยา', todo: [...(v.name.trim() ? [] : ['ชื่อยา']), ...(v.unit.trim() ? [] : ['หน่วย']), ...(v.reqCategory ? [] : ['หมวดใบเบิก']), ...(v.category && v.category !== UNCATEGORIZED ? [] : ['หมวดกลุ่มยา']), ...(v.route ? [] : ['ประเภทการให้ยา'])] },
+    { id: 'info', icon: '💊', label: 'ข้อมูลยา', todo: [...(v.name.trim() ? [] : ['ชื่อยา']), ...(isRealUnit(v.unit) ? [] : ['หน่วย']), ...(v.reqCategory ? [] : ['หมวดใบเบิก']), ...(v.category && v.category !== UNCATEGORIZED ? [] : ['หมวดกลุ่มยา']), ...(v.route ? [] : ['ประเภทการให้ยา'])] },
     { id: 'place', icon: '🏥', label: 'ราคา · ชั้นวาง', todo: [...(parseFloat(v.price) > 0 ? [] : ['ราคา']), ...(v.bin.trim() ? [] : ['ชั้นวาง']), ...(v.noSubstock || v.binSub.trim() ? [] : ['ชั้น substock'])] },
     { id: 'par', icon: '📐', label: 'Min / Max / par', todo: [...(parFloorNum > 0 ? [] : ['Max หน้างาน']), ...(v.noSubstock || parSubNum > 0 ? [] : ['par substock'])] },
     { id: 'more', icon: '📦', label: 'กล่อง · คุณสมบัติ', todo: [] },
