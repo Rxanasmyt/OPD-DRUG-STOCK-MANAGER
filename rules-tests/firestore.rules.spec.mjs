@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField, increment, query, limit } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField, increment, query, limit, runTransaction } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -92,6 +92,15 @@ test('lots: qty updates ok, but lotNo/exp are immutable and qty cannot go negati
   await assertFails(updateDoc(doc(as('tech1'), 'lots/l1'), { lotNo: 'B' }));
   await assertFails(updateDoc(doc(as('tech1'), 'lots/l1'), { exp: 6 }));
   await assertFails(deleteDoc(doc(as('tech1'), 'lots/l1')));
+});
+
+test('lots: "ใส่วันหมดอายุ" — units move into a lot with the real date in one transaction (the old lot keeps its own date)', async () => {
+  const db = as('tech1');
+  await assertSucceeds(runTransaction(db, async (trx) => {
+    const from = await trx.get(doc(db, 'lots/l1'));
+    trx.update(doc(db, 'lots/l1'), { qty: from.data().qty - 6 });
+    trx.set(doc(db, 'lots/dated'), { code: 'MED-1', medId: 'm1', exp: 1900000000000, qty: 6, loc: 'sub' }); // no lot number: allowed
+  }));
 });
 
 test('txs: append-only. Create must be by the signed-in name; no update; only admin deletes', async () => {

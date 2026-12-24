@@ -1,3 +1,4 @@
+import { ExpiryFill } from '../components/ExpiryFill';
 import { PickerNotes, isNearOnly } from '../components/SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
@@ -205,9 +206,11 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
               </div>
             );
           })}
-          {scrapRows.length === 0 && <EmptyState icon="✅" title="ไม่มี lot ใกล้หมดอายุ" sub="ทุก lot ใน substock ตอนนี้ยังเหลืออายุมากกว่า 30 วัน" />}
+          {scrapRows.length === 0 && <EmptyState icon="✅" title="ไม่มี lot ใกล้หมดอายุในกลุ่มที่รู้วัน" sub="lot ที่ใส่วันหมดอายุไว้ยังเหลืออายุมากกว่า 30 วัน — lot ที่ไม่รู้วันอยู่ในรายการด้านล่าง" />}
         </div>
       )}
+
+      {viewType === 'expired' && <ExpiryFill />}
 
       {viewType === 'expired' && floorScrapRows.length > 0 && (
         <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 13 }}>

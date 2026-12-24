@@ -1,3 +1,5 @@
+import { unknownExpiry } from '../store/selectors';
+import { hasRealExp } from '../utils/format';
 import { iconText } from '../components/Glyph';
 import { useApp } from '../store/AppContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +29,7 @@ export default function ReportScreen() {
   const {
     state, setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary, goSubstockCardFor, fetchExecTxsThisMonth,
     fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, fetchStockAsOf, exportStockAsOfCsv, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, userName, toast,
+    pickAdjType, go,
   } = useApp();
   // ยาเสีย + ยาหมดอายุ in baht for the returns dashboard's "นำกลับมาใช้ได้ เทียบกับ สูญเสีย" card (current list price; reversals net out by sign)
   const medsRef = useRef(state.meds); medsRef.current = state.meds;
@@ -80,11 +83,12 @@ export default function ReportScreen() {
   // A lot received without an expiry (real-world request: "...ไม่ต้องบังคับให้ใส่ Lot และวัน
   // หมดอายุ...") can't be placed into any aging bucket by days-until-expiry — excluded from this
   // report rather than guessed at, same reasoning as categoryStats' own atRisk calc.
-  const buckets = useMemo(() => AGING_BUCKETS.map(([label, lo, hi, fg]) => {
-    const ls = wardLots.filter((l) => l.qty > 0 && l.exp != null && daysUntil(l.exp) > lo && daysUntil(l.exp) <= hi);
+  const unknownExp = useMemo(() => unknownExpiry(meds, state.lots), [meds, state.lots]);
+  const buckets = useMemo(() => [...AGING_BUCKETS.map(([label, lo, hi, fg]) => {
+    const ls = wardLots.filter((l) => l.qty > 0 && l.exp != null && hasRealExp(l.exp) && daysUntil(l.exp) > lo && daysUntil(l.exp) <= hi);
     const value = ls.reduce((s, l) => s + l.qty * (medById.get(l.medId)?.price || 0), 0);
     return { label, fg, lots: ls.length, value };
-  }), [wardLots, medById]);
+  }), ...(unknownExp.lots > 0 ? [{ label: 'ไม่ทราบวันหมดอายุ', fg: 'var(--amber-ink)', lots: unknownExp.lots, value: unknownExp.value }] : [])], [wardLots, medById, unknownExp]);
   const maxVal = Math.max(1, ...buckets.map((b) => b.value));
   // Bug fix (data correctness): this used to always sum the first 3 fixed AGING_BUCKETS
   // (expired + ≤30 + 31–90 days), regardless of what state.expiryWarnDays actually is — the
@@ -536,6 +540,7 @@ export default function ReportScreen() {
             execCritical={execCritical}
             execWarn={execWarn}
             riskValue={riskValue}
+            unknownExp={unknownExp}
             expiryWarnDays={state.expiryWarnDays}
             execTxsThisMonth={execTxsThisMonth}
             medCount={meds.length}
@@ -546,7 +551,7 @@ export default function ReportScreen() {
         )}
 
         {state.reportTab === 'aging' && (
-          <AgingTab buckets={buckets} maxVal={maxVal} riskValue={riskValue} expiryWarnDays={state.expiryWarnDays} />
+          <AgingTab buckets={buckets} maxVal={maxVal} riskValue={riskValue} expiryWarnDays={state.expiryWarnDays} unknown={unknownExp} onFill={() => { pickAdjType('expired'); go('adjust'); }} />
         )}
 
         {state.reportTab === 'category' && (

@@ -1,3 +1,4 @@
+import { unknownExpiry } from '../store/selectors';
 import ReturnsReportBanner from '../components/ReturnsReportBanner';
 import { Glyph, iconText } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
@@ -50,7 +51,7 @@ function toneGradient(tone?: string): string {
 const surface: React.CSSProperties = { background: 'var(--bg-card)', borderRadius: 18, boxShadow: 'var(--shadow-xs)' };
 
 export default function HomeScreen() {
-  const { state, goCountList, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested, setFilter } = useApp();
+  const { state, goReceiveTracker, goCountList, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested, setFilter } = useApp();
   // Bug fix (flow clarity): every med row in the three lists below (ต้องเติมหน้างาน/ควรเบิกจาก
   // คลังยาใหญ่/ใกล้หมดอายุ) already carries the "row-interactive" class — the same hover-
   // highlight + press-scale styling ReportScreen's own goSubstockCardFor() rows use to signal
@@ -125,6 +126,7 @@ export default function HomeScreen() {
   // bound with hi=0) — but this tile used `< 0`, so the SAME lot read as "already expired" on
   // the Report screen and merely "near expiry, not yet due" here, and the quick-scrap shortcut
   // below funneled it into the wrong flow (ordinary transfer instead of expired write-off).
+  const unknownExp = useMemo(() => unknownExpiry(meds, state.lots), [meds, state.lots]);
   const expiredCount = useMemo(() => wardLots.filter((l) => l.qty > 0 && l.exp != null && daysUntil(l.exp) <= 0).length, [wardLots]);
   // Bug fix: daysUntil() computes days remaining until a *future* timestamp (right for
   // expiry dates) — for a tx.ts, which is always in the past, it was always negative, so
@@ -256,7 +258,7 @@ export default function HomeScreen() {
           {overdueDeliveries.length > 0 && (
             <ChecklistRow
               icon="📭" label="ค้างส่งจากคลังเกินกำหนด (ควรตามคลัง)" value={overdueDeliveries.length + ' รายการ'}
-              tone="var(--amber)" onClick={() => go('receive')}
+              tone="var(--amber)" onClick={() => goReceiveTracker('overdue')}
             />
           )}
           {belowSubMin.length > 0 && (
@@ -270,7 +272,7 @@ export default function HomeScreen() {
 
       <div className="grid-2 tablet-4 stagger home-tiles" style={{ marginBottom: 16 }}>
         <StatTile icon="🔻" label="ต่ำกว่าจุดต้องเติม (Min)" value={low.length} tone={low.length ? 'var(--red)' : 'var(--green)'} note="ควรเติมวันนี้" onClick={low.length ? () => go('transfer') : undefined} />
-        <StatTile icon="⏳" label={`ใกล้หมดอายุ < ${W} วัน`} value={expLots.length} tone={expLots.length ? 'var(--amber)' : 'var(--green)'} note={`รวมที่หมดแล้ว ${expiredCount}`} onClick={expLots.length ? () => expRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined} />
+        <StatTile icon="⏳" label={`ใกล้หมดอายุ < ${W} วัน`} value={expLots.length} tone={expLots.length || unknownExp.lots ? 'var(--amber)' : 'var(--green)'} note={unknownExp.lots ? `ไม่รู้วันอีก ${nf(unknownExp.lots)} lot` : `รวมที่หมดแล้ว ${expiredCount}`} onClick={expLots.length || unknownExp.lots ? () => expRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined} />
         <StatTile icon="📋" label="ธุรกรรมวันนี้" value={txToday} note="audit trail ครบ" />
         <StatTile icon="📦" label="ต่ำกว่า par substock" value={lowSub.length} tone={lowSub.length ? 'var(--red)' : 'var(--green)'} note="ควรเบิกจากคลังใหญ่" onClick={lowSub.length ? () => go('receive') : undefined} />
       </div>
@@ -409,8 +411,15 @@ export default function HomeScreen() {
             </div>
           );
         })}
-        {expLots.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>ไม่มี lot ที่ใกล้หมดอายุ</div>}
+        {expLots.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>{unknownExp.lots ? 'ไม่มี lot ใกล้หมดอายุ ในจำนวน ' + nf(unknownExp.total - unknownExp.lots) + ' lot ที่รู้วัน' : 'ไม่มี lot ที่ใกล้หมดอายุ'}</div>}
       </div>
+      {unknownExp.lots > 0 && (
+        <div className="pairb" data-testid="home-unknown-exp">
+          <Glyph e="📅" size={22} />
+          <div><b>อีก {nf(unknownExp.lots)} lot ไม่รู้วันหมดอายุ</b><small>แอปเตือนให้ไม่ได้จนกว่าจะใส่วันจากกล่องยา ทำทีละชั้นตอนนับ substock ก็ได้</small></div>
+          <button type="button" onClick={() => { pickAdjType('expired'); go('adjust'); }}>ใส่วันหมดอายุ</button>
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: 'var(--amber-bg)', border: '1px solid var(--amber-border)', borderRadius: 16, padding: '12px 14px', marginTop: 18 }}>
         <span aria-hidden="true" style={{ flex: 'none', color: 'var(--amber-ink)', display: 'flex' }}><Glyph e="💡" size={20} /></span>

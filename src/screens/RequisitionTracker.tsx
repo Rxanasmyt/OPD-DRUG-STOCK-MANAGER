@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { readDraft, writeDraft } from '../utils/draft';
 import { useApp } from '../store/AppContext';
 import { Glyph } from '../components/Glyph';
 import { NearSpelling } from '../components/SearchNotes';
@@ -18,13 +19,16 @@ const DAY = 86400000;
  * line, in the order of the paper sheet the goods come with. Live finding (24 Dec 2026): 176 drugs asked on four sheets, 141 with nothing received, and the
  * only place that showed any of it was a list of the first 15 overdue names. */
 export function RequisitionTracker({ leadDays }: { leadDays: number }) {
-  const { state, sub, addRecvMany, toast, userName } = useApp();
-  const [open, setOpen] = useState(false);
+  const { state, sub, addRecvMany, toast, userName, goReceiveTracker } = useApp();
+  const [open, setOpen] = useState(state.recvTrackerStart !== null || !!readDraft('rq', state.myUid));
   const [cat, setCat] = useState<string>('all');
-  const [only, setOnly] = useState<'owed' | 'overdue'>('owed');
+  const [only, setOnly] = useState<'owed' | 'overdue'>(state.recvTrackerStart ? 'overdue' : 'owed');
   const [q, setQ] = useState('');
   const [max, setMax] = useState(40);
-  const [got, setGot] = useState<Record<string, { qty: string; lot: string; exp: string; more?: boolean }>>({});
+  const [got, setGot] = useState<Record<string, { qty: string; lot: string; exp: string; more?: boolean }>>(() => readDraft('rq', state.myUid) ?? {});
+  useEffect(() => { writeDraft('rq', state.myUid, Object.values(got).some((v) => v.qty) ? got : null); }, [got, state.myUid]);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => { if (state.recvTrackerStart) { goReceiveTracker(null); window.setTimeout(() => box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 350); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const all = useMemo(() => state.meds.flatMap((m) => {
     const line = state.whRequested[m.id];
@@ -54,7 +58,7 @@ export function RequisitionTracker({ leadDays }: { leadDays: number }) {
   const pct = Math.round((doneN / all.length) * 100);
 
   return (
-    <section className="card rq" data-testid="requisition-tracker" data-late={overdue.length ? '1' : undefined}>
+    <section ref={box} className="card rq" data-testid="requisition-tracker" data-late={overdue.length ? '1' : undefined}>
       <button type="button" className="rq-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="rq-ring" style={{ ['--p' as string]: doneN / all.length }} role="img" aria-label={'ได้ครบ ' + pct + '%'}>
           <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" /><circle cx="32" cy="32" r="27" pathLength={1} /></svg><b>{pct}%</b>
