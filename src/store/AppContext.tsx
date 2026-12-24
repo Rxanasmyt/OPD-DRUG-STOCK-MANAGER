@@ -24,6 +24,7 @@ import { assessCount, assessTransfer, assessReceive, describeFindings, summarize
 import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds } from '../utils/moveUndo';
 import { refillIntervalShares } from '../utils/refillIntervals';
 import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
+import { handlePop, setScreenDepth } from '../utils/backStack';
 import { REVERSAL_PREFIX, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
 import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef } from './repositories/pendingReceivesRepo';
 import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
@@ -92,6 +93,9 @@ function returnCartStorageKey(uid: string): string { return 'opd-returncart-' + 
 // file — stayed purely in-memory, same gap the comment above this block already describes for
 // cart/recvItems ("a crashed tab, an accidental swipe-back/refresh, or the tablet's own hourly
 // SW-update check landing badly"). Same key-per-uid pattern, same 8-hour staleness window.
+// นับสต็อก: numbers typed along a shelf but not saved yet (both places) — the one long job that still vanished when a phone reloaded the tab.
+function countStorageKey(uid: string): string { return 'opd-count-' + uid; }
+type CountPersisted = { floor: AppState['countInputs']; sub: AppState['subCountInputs'] };
 function adjStorageKey(uid: string): string { return 'opd-adj-' + uid; }
 function hosxpStorageKey(uid: string): string { return 'opd-hosxp-' + uid; }
 // The last reconcile's result card + undo data must survive the auto-update reload that can follow right after a commit.
@@ -1203,14 +1207,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const usageImport = readPersisted<UsageImportPersisted>(usageImportStorageKey(state.myUid));
     const savedResult = readPersisted<import('../types').ReconcileResult>(reconcileResultStorageKey(state.myUid));
     if (savedResult) patch({ reconcileResult: savedResult });
+    const counts = readPersisted<CountPersisted>(countStorageKey(state.myUid));
+    const typed = (o: Record<string, string> | undefined) => Object.values(o ?? {}).some((v) => v !== '');
+    const hasCounts = !!counts && (typed(counts.floor) || typed(counts.sub));
     const hasCart = cart && Object.keys(cart).length > 0;
     const hasRecv = recvItems && recvItems.length > 0;
     const hasReturnCart = returnCart && returnCart.length > 0;
     const hasAdj = !!adj?.adjMed;
     const hasHosxp = !!(hosxp && ((hosxp.hosxpRows && hosxp.hosxpRows.length > 0) || hosxp.hosxpText.trim()));
     const hasUsageImport = !!(usageImport && ((usageImport.usageRows && usageImport.usageRows.length > 0) || usageImport.usageFileName));
-    if (!hasCart && !hasRecv && !hasReturnCart && !hasAdj && !hasHosxp && !hasUsageImport) return;
+    if (!hasCart && !hasRecv && !hasReturnCart && !hasAdj && !hasHosxp && !hasUsageImport && !hasCounts) return;
     patch({
+      ...(hasCounts ? { countInputs: counts!.floor ?? {}, subCountInputs: counts!.sub ?? {} } : {}),
       ...(hasCart ? { cart: cart! } : {}), ...(hasRecv ? { recvItems: recvItems! } : {}), ...(hasReturnCart ? { returnCart: returnCart!, returnCartRestored: true } : {}),
       ...(hasAdj ? adj! : {}),
       // Bug fix (self-healing field transition): a blob persisted before hosxpAppliedRowIndexes
@@ -1224,7 +1232,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const parts = [
       hasCart && 'ตะกร้าเติมหน้างาน', hasRecv && 'รายการรับเข้า', hasReturnCart && 'ตะกร้าคืนยา',
       hasAdj && 'แบบฟอร์มปรับยอด/คืนยา',
-      hasHosxp && 'ข้อมูลนำเข้า HOSxP', hasUsageImport && 'ข้อมูลนำเข้าสถิติการใช้ยา',
+      hasCounts && 'ตัวเลขที่นับไว้', hasHosxp && 'ข้อมูลนำเข้า HOSxP', hasUsageImport && 'ข้อมูลนำเข้าสถิติการใช้ยา',
     ].filter((x): x is string => !!x);
     const joined = parts.length <= 1 ? (parts[0] || '') : parts.slice(0, -1).join(', ') + 'และ' + parts[parts.length - 1];
     toast('กู้' + joined + 'ที่ยังไม่บันทึกจากก่อนหน้านี้คืนแล้ว');
@@ -1237,6 +1245,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!state.myUid) return;
     writePersisted(cartStorageKey(state.myUid), state.cart);
   }, [state.myUid, state.cart]);
+  useEffect(() => {
+    if (!state.myUid) return;
+    writePersisted<CountPersisted>(countStorageKey(state.myUid), { floor: state.countInputs, sub: state.subCountInputs });
+  }, [state.myUid, state.countInputs, state.subCountInputs]);
   useEffect(() => {
     if (!state.myUid) return;
     writePersisted(recvStorageKey(state.myUid), state.recvItems);
@@ -1834,28 +1846,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // The one in-app back button (App.tsx's ← chevron) now calls history.back() instead of back()
   // directly, so it funnels through this same popstate handler too — one source of truth, no
   // risk of the two stacks drifting out of sync with each other.
-  const navDepthRef = useRef(state.navStack.length);
-  // Set right before back() runs FROM a real popstate (physical/browser back, or the in-app ←
-  // button via history.back()), so the length-effect below can tell "the stack shrank because a
-  // real history entry was just consumed" apart from "the stack shrank some other way" (e.g.
-  // sign-out resetting navStack straight to [] — a plain state reset, not a back-navigation).
-  // Only the latter needs correcting: without this, signing out three screens deep would leave
-  // 3 orphaned entries in the browser's real history, silently eating the next 3 back-button
-  // presses on a shared/kiosk device before the button does anything again.
-  const navShrinkFromPopstateRef = useRef(false);
+  // Open sheets and dialogs take part too, and shrinking for another reason (sign-out) removes the entries: see utils/backStack.ts.
+  useEffect(() => { setScreenDepth(state.navStack.length); }, [state.navStack.length]);
   useEffect(() => {
-    const cur = state.navStack.length;
-    const prev = navDepthRef.current;
-    if (cur > prev) {
-      for (let i = prev; i < cur; i++) history.pushState({ opdNav: true }, '');
-    } else if (cur < prev && !navShrinkFromPopstateRef.current) {
-      history.go(-(prev - cur));
-    }
-    navShrinkFromPopstateRef.current = false;
-    navDepthRef.current = cur;
-  }, [state.navStack.length]);
-  useEffect(() => {
-    const onPopState = () => { if (navDepthRef.current > 0) { navShrinkFromPopstateRef.current = true; back(); } };
+    const onPopState = () => handlePop(back);
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [back]);

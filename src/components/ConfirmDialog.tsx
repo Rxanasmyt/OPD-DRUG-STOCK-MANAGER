@@ -1,3 +1,4 @@
+import { useBackClose } from '../utils/backStack';
 import { Glyph } from './Glyph';
 import { readDialogText } from '../utils/dialogText';
 import { useEffect, useRef, useState } from 'react';
@@ -67,6 +68,7 @@ export default function ConfirmDialog() {
   // Bug fix (audit finding — accessibility, focus trap): same gap BottomSheet.tsx already
   // closed — Tab/Shift+Tab used to walk straight out of this dialog into the (supposedly inert)
   // screen behind it, since nothing here constrained focus to the dialog's own two buttons.
+  useBackClose(!!confirmDialog, () => respondConfirm(false));
   useEffect(() => {
     if (!confirmDialog) return;
     const onKey = (e: KeyboardEvent) => {

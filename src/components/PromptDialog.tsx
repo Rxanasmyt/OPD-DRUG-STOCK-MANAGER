@@ -1,3 +1,4 @@
+import { useBackClose } from '../utils/backStack';
 import { useEffect, useRef, useState } from 'react';
 import { useChrome } from '../store/AppContext';
 
@@ -51,6 +52,7 @@ export default function PromptDialog() {
   // Bug fix (audit finding — accessibility, focus trap): same gap BottomSheet.tsx already
   // closed — Tab/Shift+Tab used to walk straight out of this dialog into the (supposedly inert)
   // screen behind it, since nothing here constrained focus to the dialog's own input/buttons.
+  useBackClose(!!promptDialog, () => respondPrompt(null));
   useEffect(() => {
     if (!promptDialog) return;
     const onKey = (e: KeyboardEvent) => {

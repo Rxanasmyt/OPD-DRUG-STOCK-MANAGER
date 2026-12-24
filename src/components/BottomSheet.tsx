@@ -1,3 +1,4 @@
+import { useBackClose } from '../utils/backStack';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSheetDrag } from '../utils/useSheetDrag';
@@ -51,6 +52,7 @@ export function BottomSheet({ open, onClose, title, header, children }: {
   // it) — for keyboard/switch-device navigation that means starting the next tab sequence over
   // from the very top of the page instead of picking up right where they left off.
   const triggerRef = useRef<Element | null>(null);
+  useBackClose(open, onClose);
 
   useEffect(() => {
     window.clearTimeout(exitTimer.current);

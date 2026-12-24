@@ -1,3 +1,4 @@
+import { useBackClose } from '../utils/backStack';
 import { Glyph } from './Glyph';
 import { useEffect, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
@@ -25,6 +26,8 @@ const MODE_THEME: Record<'receive' | 'transfer' | 'other', { accent: string; acc
 export default function QrModal() {
   const { state, closeQr, qrDecoded, qrManual, setQrCode, setQrManualReason } = useApp();
 
+  useBackClose(state.qrOpen, closeQr);
+  useBackClose(state.qrOpen && state.qrManualOpen, qrManual);
   // Same reasoning as ConfirmDialog/PromptDialog/BottomSheet — the ✕ button and backdrop tap
   // already close this; Escape from a physical keyboard or accessibility switch device had no
   // way to do the same for this full-screen scanner.
