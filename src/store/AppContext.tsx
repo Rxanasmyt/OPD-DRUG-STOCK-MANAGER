@@ -750,7 +750,7 @@ export interface AppCtx {
    * types.ts and applyOnePar/applyAllSuggested for what populates this collection and how. */
   fetchParAdjustments: (sinceMs: number) => Promise<ParAdjustmentRecord[]>;
   setCountInput: (medId: MedId, v: string) => void;
-  commitCount: (medId: MedId) => void;
+  commitCount: (medId: MedId, quiet?: boolean) => void;
   /** Commits every count typed on the นับสต็อก screen in one action — same per-med
    * transaction + discrepancy-log line as commitCount(), just without making someone
    * tap "บันทึก" once per row down a 40-item cycle count. */
@@ -6682,7 +6682,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       + '\n\nตั้งใจนับ ' + place(loc) + ' จริงใช่ไหม? (ถ้าไม่ใช่ ให้ยกเลิก แล้วสลับแท็บด้านบน)');
   }, [state.txs, userName, confirmAsync]);
 
-  const commitCount = useCallback(guardOnce('count', async (medId: MedId) => {
+  const commitCount = useCallback(guardOnce('count', async (medId: MedId, quiet = false) => {
     const raw = state.countInputs[medId];
     const q = parseInt(raw, 10);
     if (isNaN(q)) return;
@@ -6732,7 +6732,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       patch((st) => { const ci = { ...st.countInputs }; delete ci[medId]; return { countInputs: ci }; });
       if (delta < 0) void trimFloorLotsTo(medId, q);
       hapticSuccess();
-      toast(m.name + ' — ' + note);
+      if (!quiet) toast(m.name + ' — ' + note); // นับทีละตัว shows the result itself: a toast would lie over the next drug's buttons
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }), [state.countInputs, state.meds, userName, toast, toastErr, patch, guardOnce, confirmAsync, trimFloorLotsTo, confirmCountPlace, noteCountPlace]);
 
