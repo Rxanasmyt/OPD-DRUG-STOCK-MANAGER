@@ -35,7 +35,7 @@ describe('ReceiveScreen — "ควรเบิกจากคลังใหญ
     fireCollection('pendingReceives', []);
 
     await screen.findByText(/เบิกเป็นกล่อง — 17x30/);
-    const plainRow = (await screen.findByText(PLAIN_MED.name)).closest('div[role="button"]') as HTMLElement;
+    const plainRow = (await screen.findByText(PLAIN_MED.name)).closest('.row-interactive') as HTMLElement;
     expect(plainRow.textContent).not.toMatch(/เบิกเป็นกล่อง/);
     // Real-world request ("ui UX animation" audit): this is a role="button" DIV, which never
     // picks up the global `button:active` press feedback a real <button> gets automatically —

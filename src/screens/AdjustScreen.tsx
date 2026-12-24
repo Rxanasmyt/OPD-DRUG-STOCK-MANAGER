@@ -14,6 +14,7 @@ import { SearchInput } from '../components/SearchInput';
 import { NumberStepper } from '../components/NumberStepper';
 import type { AdjType, MedId } from '../types';
 import { RETURN_REASONS, RETURN_REASON_GROUPS } from '../utils/returnReasons';
+import { RowName } from '../components/RowName';
 import TodayReturns from './TodayReturns';
 import RecentWriteoffs from './RecentWriteoffs';
 import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
@@ -374,9 +375,9 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 // results already have — a plain <div role="button"> (not a real <button>) since
                 // picking this med to adjust is still this row's own primary action, and a real
                 // <button> can't contain the nested CardPeekButton <button>.
-                <div key={m.id} role="button" tabIndex={0} className="row-interactive" onClick={() => pickAdjMed(m.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickAdjMed(m.id); } }} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
+                <div key={m.id} className="row-interactive" onClick={() => pickAdjMed(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <span style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={m.code} /> {m.name} <WardBadge med={m} /></span>
+                    <span style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={m.code} /> <RowName onOpen={() => pickAdjMed(m.id)}>{m.name}</RowName> <WardBadge med={m} /></span>
                     <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>หน้างาน <Qty value={m.floor} tone={toneFor(m)} size={11.5} /> · substock <Qty value={subQty(state, m.id)} tone={subTone(subQty(state, m.id), m.parSub)} unit={m.unit} size={11.5} /></span>
                   </div>
                   <CardPeekButton medId={m.id} name={m.name} onOpen={goSubstockCardFor} />

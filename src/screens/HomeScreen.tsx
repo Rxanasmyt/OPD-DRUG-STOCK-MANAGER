@@ -1,5 +1,6 @@
 import { Glyph, iconText } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
+import { RowName } from '../components/RowName';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -59,10 +60,7 @@ export default function HomeScreen() {
   // goSubstockCardFor() everywhere below; `stopRowNav` on each nested action button keeps a tap
   // on THAT button from also firing the row's own click (button clicks bubble to the row div).
   const rowToCard = (medId: MedId) => ({
-    role: 'button' as const,
-    tabIndex: 0,
     onClick: () => goSubstockCardFor(medId),
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goSubstockCardFor(medId); } },
     title: 'ดูบัตรสต็อกยานี้',
   });
   const stopRowNav = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
@@ -288,7 +286,7 @@ export default function HomeScreen() {
                   min-width:auto, so they won't shrink below their own content's natural width)
                   and land UNDER the action button painted next to it. flexWrap lets it drop to a
                   second line instead. */}
-              <MedNameBar name={m.name} code={m.code}>
+              <MedNameBar name={m.name} code={m.code} onOpen={() => goSubstockCardFor(m.id)} openTitle="ดูบัตรสต็อกยานี้">
                 {m.had && <HadTag />}
                 {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>{iconText('🧊')}</span>}
               </MedNameBar>
@@ -346,7 +344,7 @@ export default function HomeScreen() {
           <div key={m.id} className="row-interactive" {...rowToCard(m.id)} style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <MedNameBar name={m.name} code={m.code}>
+              <MedNameBar name={m.name} code={m.code} onOpen={() => goSubstockCardFor(m.id)} openTitle="ดูบัตรสต็อกยานี้">
                 {m.had && <HadTag />}
                 {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>{iconText('🧊')}</span>}
               </MedNameBar>
@@ -394,7 +392,7 @@ export default function HomeScreen() {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                   <MedDot code={m.code} />
-                  <span>{m.name}</span>
+                  <RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(m.id)}>{m.name}</RowName>
                 </div>
                 <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(l.lotNo)} · exp {expLabel(l.exp)} · เหลือ {nf(l.qty)} {m.unit}</div>
               </div>

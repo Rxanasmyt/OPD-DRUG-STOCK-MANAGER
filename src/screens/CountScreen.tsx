@@ -48,13 +48,8 @@ export default function CountScreen() {
   // (only the nested inputs/commit button have one), so the whole row is wired directly, same
   // rowToCard/stopRowNav pattern as HomeScreen/ReceiveScreen's own no-primary-action rows.
   const rowToCard = (medId: MedId) => ({
-    role: 'button' as const,
-    tabIndex: 0,
     className: 'row-interactive',
     onClick: () => goSubstockCardFor(medId),
-    // Only the row itself — Enter/Space typed inside the row's count fields bubbles up here too, and used to throw the
-    // counter onto the stock card mid-count (Enter on a phone keypad is the "next" key). Those keys belong to the field.
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goSubstockCardFor(medId); } },
     title: 'ดูบัตรสต็อกยานี้',
   });
   const [loc, setLoc] = useState<Loc>('floor');
@@ -395,7 +390,7 @@ export default function CountScreen() {
                       column's own width (flex items default to min-width:auto, so they won't
                       shrink below their content's natural width) and land UNDER the
                       กล่อง/เศษ/− +/+ fields painted next to it. flexWrap drops it to a new line. */}
-                  <MedNameBar name={m.name} code={m.code} style={{ alignItems: 'center' }}>
+                  <MedNameBar name={m.name} code={m.code} onOpen={() => goSubstockCardFor(m.id)} openTitle="ดูบัตรสต็อกยานี้" style={{ alignItems: 'center' }}>
                     {/* Shown regardless of sort — useful context any time, essential while
                         walking shelf order (sort === 'bin') to confirm you're at the right spot. */}
                     {binOf(m) && <span className="count-bin">{binOf(m)}</span>}

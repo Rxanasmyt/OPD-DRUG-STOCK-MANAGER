@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { startTransition, useEffect, useRef, useState, type CSSProperties } from 'react';
 
 /** Every "ค้นหาชื่อยา" field in the app (Meds, Transfer, Receive, Adjust, Count, WardMove,
  * SubstockCard) was a plain <input> with no way to clear it except selecting the text and
@@ -28,12 +28,25 @@ export function SearchInput({
   /** Accessible name when the short placeholder is not the whole story. */
   ariaLabel?: string | undefined;
 }) {
+  // The letters are shown from here at once; the list behind them (60 cards, 446 drugs) follows as a transition React may interrupt for the next
+  // letter. Filtering in the same step froze a slow tablet for ~0.6 s on the first letter.
+  const [text, setText] = useState(value);
+  const sent = useRef<string[]>([]);
+  const enterAt = useRef(false);
+  useEffect(() => {
+    const i = sent.current.lastIndexOf(value);
+    if (i >= 0) sent.current.splice(0, i + 1); // our own typing arriving
+    else { sent.current = []; setText(value); } // changed from outside: picked, cleared, filled in by a scan
+  }, [value]);
+  // Enter picks "the only match", so it must wait until the matches are those of the whole text — a barcode gun sends the code and Enter together.
+  useEffect(() => { if (enterAt.current && value === text) { enterAt.current = false; onEnter?.(); } });
+  const type = (v: string) => { enterAt.current = false; setText(v); sent.current.push(v); startTransition(() => onChange(v)); };
   return (
     <div style={{ position: 'relative', ...style }}>
       <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onEnter ? (e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } } : undefined}
+        value={text}
+        onChange={(e) => type(e.target.value)}
+        onKeyDown={onEnter ? (e) => { if (e.key === 'Enter') { e.preventDefault(); if (value === text) onEnter(); else enterAt.current = true; } } : undefined}
         placeholder={placeholder}
         aria-label={ariaLabel ?? placeholder}
         autoFocus={autoFocus}
@@ -46,11 +59,11 @@ export function SearchInput({
           // input with a computed font-size under 16px — since this one component IS the
           // "ค้นหาชื่อยา" field on seven different screens (see doc comment above), that zoom
           // hit the single most-tapped control in the whole app on every iPhone/iPad, every time.
-          padding: value ? '11px 38px 11px 13px' : '11px 13px', fontSize: 16, minHeight: 44,
+          padding: text ? '11px 38px 11px 13px' : '11px 13px', fontSize: 16, minHeight: 44,
           ...inputStyle,
         }}
       />
-      {value && (
+      {text && (
         // Bug fix (usability, real-device mobile UX audit): 28px was noticeably under this
         // app's own ~44px tap-target convention (see ReceiveScreen's CardPeekButton) — a real
         // mis-tap risk given this is, per the doc comment above, the single most-tapped control
@@ -59,7 +72,7 @@ export function SearchInput({
         // so the control doesn't look visually oversized next to the rest of the field.
         <button
           type="button"
-          onClick={() => onChange('')}
+          onClick={() => type('')}
           aria-label="ล้างคำค้นหา"
           className="press-spring"
           style={{
