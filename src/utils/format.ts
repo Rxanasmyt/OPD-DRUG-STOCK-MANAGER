@@ -221,3 +221,6 @@ export function thRangeLabelIso(fromIso: string, toIso: string): string {
   if (fy === ty) return `${fd} ${TH_MONTH_SHORT[fm - 1]} – ${td} ${TH_MONTH_SHORT[tm - 1]} ${ty + 543}`;
   return `${fd} ${TH_MONTH_SHORT[fm - 1]} ${fy + 543} – ${td} ${TH_MONTH_SHORT[tm - 1]} ${ty + 543}`;
 }
+
+/** A unit people can read: a live drug had the unit "1", so the app said "ต้องเติม 5 1". */
+export const isRealUnit = (u: string | undefined): boolean => /[A-Za-z\u0E00-\u0E7F]/.test(u ?? '');

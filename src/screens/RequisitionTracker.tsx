@@ -5,7 +5,8 @@ import { Glyph } from '../components/Glyph';
 import { NearSpelling } from '../components/SearchNotes';
 import { MedNameBar } from '../components/MedNameBar';
 import { REQ_CATEGORIES } from '../data/reqCategories';
-import { isDeliveryOverdue, reqCategoryOf, requisitionCodeOf, sheetOrderOf, usesSubstock, whOutstanding } from '../store/selectors';
+import { ExpiryPicker } from '../components/ExpiryPicker';
+import { expiryMatters, isDeliveryOverdue, reqCategoryOf, requisitionCodeOf, sheetOrderOf, usesSubstock, whOutstanding } from '../store/selectors';
 import type { WhRequestLine } from '../store/selectors';
 import type { Med } from '../types';
 import { digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
@@ -127,9 +128,9 @@ function Row({ r, left, cart, v, set }: {
         {n > 0 && (v?.more ? (
           <div className="rq-lot">
             <input value={v.lot} onChange={(e) => set(m.id, { lot: e.target.value })} placeholder="Lot" aria-label={'Lot ' + label} />
-            <input type="date" value={v.exp} onChange={(e) => set(m.id, { exp: e.target.value })} aria-label={'วันหมดอายุ ' + label} />
+            <ExpiryPicker value={v.exp} onChange={(exp) => set(m.id, { exp })} name={label} withDay={false} />
           </div>
-        ) : <button type="button" className="rq-addlot" onClick={() => set(m.id, { more: true })}>+ Lot / วันหมดอายุ</button>)}
+        ) : <button type="button" className="rq-addlot" onClick={() => set(m.id, { more: true })}>+ Lot / วันหมดอายุ{expiryMatters(m, left + n) ? ' (ยาใช้ช้า แนะนำให้ใส่)' : ''}</button>)}
       </div>
       <div className="rq-in">
         <input inputMode="numeric" value={v?.qty ?? ''} onChange={(e) => set(m.id, { qty: digitsOnly(e.target.value) })} placeholder="ได้รับ" aria-label={'จำนวนที่ได้รับ ' + label} />

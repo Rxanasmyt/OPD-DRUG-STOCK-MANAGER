@@ -188,7 +188,7 @@ await shot('08b-receive-search');
 await page.getByText('AMLODIPINE 10 mg เม็ด').first().click();
 await page.waitForTimeout(900); await shot('08c-receive-form');
 await page.fill('input[placeholder="เช่น A2609"]', 'A2609');
-await page.fill('input[type=date] >> nth=-1', '2027-12-31');
+await page.getByLabel('เดือนหมดอายุ', { exact: true }).selectOption('12'); await page.getByLabel('ปีหมดอายุ', { exact: true }).selectOption('2027');
 const qtyInputs = page.locator('[role=dialog] input, .bottom-sheet input, input[inputmode]');
 // the quantity box by its own label — "the last <input> on the page" stopped being it once other screens kept inputs mounted
 await page.locator('label:has-text("จำนวนที่รับ") input').first().fill('600');
@@ -237,6 +237,7 @@ for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมด�
 }
 // --- ใส่วันหมดอายุ (ยาเสีย / ยาหมดอายุ → ยาหมดอายุ)
 await more('ยาเสีย / ยาหมดอายุ'); await page.locator('.adj-type[data-type=expired]').click(); await page.waitForTimeout(500);
+if (await page.locator('.xf-in select').count() === 0) await page.locator('.xf-tools .chip:has-text("ไม่รู้วันทั้งหมด")').click();
 await page.locator('.xf-in select').nth(0).selectOption('8'); await page.locator('.xf-in select').nth(1).selectOption(String(new Date().getFullYear() + 1)); await page.waitForTimeout(300);
 await page.evaluate(() => document.querySelector('[data-testid=expiry-fill]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(500); await shot('11h-expiry-fill');
 await more('จัดการรายการยา');

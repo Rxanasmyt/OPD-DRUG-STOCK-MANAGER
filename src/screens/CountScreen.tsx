@@ -1,3 +1,6 @@
+import { LotExpiryRow } from '../components/ExpiryFill';
+import { expiryMatters } from '../store/selectors';
+import { hasRealExp } from '../utils/format';
 import { subToPairCount } from '../store/selectors';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
@@ -167,6 +170,14 @@ export default function CountScreen() {
   const firstRank = useMemo(() => new Map(countFirstIds(shortages).map((id, i) => [id, i])), [shortages]);
   const pairs = useMemo(() => subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => subQty(state, id)), [state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const pairOf = useMemo(() => new Map(pairs.map((x) => [x.med.id as string, x])), [pairs]);
+  // Standing at the substock shelf is the moment to read the date off a slow drug's box (see expiryMatters).
+  const [expOpen, setExpOpen] = useState<string | null>(null);
+  const noDate = useMemo(() => {
+    const out = new Map<string, typeof state.lots>();
+    const byId = new Map(state.meds.map((m) => [m.id as string, m]));
+    for (const l of state.lots) { const m = byId.get(l.medId); if (m && l.qty > 0 && !hasRealExp(l.exp) && expiryMatters(m, m.floor + subQty(state, m.id))) out.set(m.id, [...(out.get(m.id) ?? []), l]); }
+    return out;
+  }, [state.meds, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const zeroCount = useMemo(() => active.filter((m) => needsZeroFloorCheck(m)).length, [active]);
   const staleness = (m: Med) => { const ts = lastTsOf(m); return ts ? Date.now() - ts : Number.MAX_SAFE_INTEGER; };
 
@@ -422,6 +433,9 @@ export default function CountScreen() {
                     ระบบคำนวณ {nf(sysQty)} {m.unit}{boxCapable && <> (กล่องละ {nf(m.packSize as number)} {m.unit})</>} · <span style={stale ? { color: 'var(--amber-ink)', fontWeight: 700 } : undefined}>{daysSince === null ? 'ยังไม่เคยนับ' : 'นับล่าสุด ' + (daysSince <= 0 ? 'วันนี้' : daysSince + ' วันก่อน')}</span>
                   </div>
                   {loc === 'sub' && pairOf.has(m.id) && <div className="pair-hint">ชั้นนับได้เกินระบบ {nf(pairOf.get(m.id)!.over)} — substock น่าจะเหลือราว {nf(sysQty - pairOf.get(m.id)!.taken)} {m.unit}</div>}
+                  {loc === 'sub' && noDate.has(m.id) && (
+                    <button type="button" className="count-exp" aria-expanded={expOpen === m.id} onClick={(e) => { e.stopPropagation(); setExpOpen((x) => (x === m.id ? null : m.id)); }}><Glyph e="📅" size={15} /> ไม่รู้วันหมดอายุ — {expOpen === m.id ? 'ปิด' : 'ใส่'}</button>
+                  )}
                   {/* Real-world request: same daysOfStockLeft() addition as TransferScreen/
                       ReceiveScreen — a count that comes in low is more or less urgent to escalate
                       depending on how much real runway the drug actually has left, not just
@@ -531,6 +545,7 @@ export default function CountScreen() {
                 return fs.length > 0 ? <div className="eg-warn" data-testid="entry-warn" data-severity={fs[0]!.severity} role="alert"><Glyph e="⚠️" size={20} /><span>{fs[0]!.message}</span></div> : null;
               })()}
               {/* Once something is typed: the same animated card the stock sheets use, counting to the number just counted with the difference from the system as a +/− chip. */}
+              {loc === 'sub' && expOpen === m.id && <div className="count-explots" onClick={(e) => e.stopPropagation()}>{(noDate.get(m.id) ?? []).map((l) => <LotExpiryRow key={l.id} l={l} m={m} bare />)}</div>}
               {has && <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}><StockSnapshot compact med={m} mode="count" qty={parsed} countLoc={loc} /></div>}
             </div>
           );
