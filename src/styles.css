@@ -2150,3 +2150,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .count-first-print { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .count-first-print > button { min-height: 42px; padding: 6px 13px; border: 1px solid var(--red); border-radius: 12px; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: var(--red); background: var(--bg-card); }
 @media (min-width: 1024px) { .strip-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; } .strip-list > * { min-width: 0; } }
+
+/* the drug name as the one real button of a tappable row (components/RowName.tsx) */
+.row-open { border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; letter-spacing: inherit; text-align: left; min-width: 0; cursor: pointer; overflow-wrap: anywhere; border-radius: 6px; }
+.row-open:active { transform: none !important; filter: none !important; }

@@ -82,6 +82,8 @@ function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | und
         onChange={(e) => onChange(digitsOnly(e.target.value))}
         inputMode="numeric"
         aria-label={'จำนวน ' + med.name}
+        enterKeyHint="done"
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); /* closes the phone keypad, stays on the list */ }}
         // Bug fix (mobile fit): under 16px, iOS Safari zooms the whole page in on focus — this is
         // the highest-traffic numeric field on the busiest screen in the app (walking the shelf,
         // bumping cart quantities item by item).
@@ -116,10 +118,7 @@ export default function TransferScreen() {
   // tap instead of two. stopRowNav keeps the −/qty input/+ buttons and "ดูภาพรวม" toggle working
   // exactly as before (a tap on any of THEM must not also navigate away).
   const rowToCard = (medId: MedId) => ({
-    role: 'button' as const,
-    tabIndex: 0,
     onClick: () => goSubstockCardFor(medId),
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goSubstockCardFor(medId); } },
     title: 'ดูบัตรสต็อกยานี้',
   });
   const stopRowNav = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
@@ -413,7 +412,7 @@ export default function TransferScreen() {
                             instead of wrapping, visually landing UNDER the qty stepper painted
                             next to it. flexWrap lets it drop onto a second line instead. */}
                         {/* Name bar first (name big, strength+form as a tinted pill, HAD / fridge marks), the where-is-it chips on a line of their own under it. */}
-                        <MedNameBar name={m.name} code={m.code}>
+                        <MedNameBar name={m.name} code={m.code} onOpen={() => goSubstockCardFor(m.id)} openTitle="ดูบัตรสต็อกยานี้">
                           {m.had && <HadTag />}
                           {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>{iconText('🧊')}</span>}
                         </MedNameBar>

@@ -21,9 +21,9 @@ describe('Receive — substock Min', () => {
     fireCollection('pendingReceives', []);
     const badges = await screen.findAllByTestId('below-submin');
     expect(badges).toHaveLength(1);
-    const lowRow = badges[0]!.closest('[role="button"]') as HTMLElement;
+    const lowRow = badges[0]!.closest('.row-interactive') as HTMLElement;
     expect(within(lowRow).getAllByText(/Amoxicillin/).length).toBeGreaterThan(0); // a MedNameBar renders the name as pieces plus one full-name text
-    const rows = screen.getAllByRole('button').filter((b) => b.classList.contains('row-interactive'));
+    const rows = [...document.querySelectorAll('.row-interactive')];
     expect(rows[0]).toBe(lowRow);
   });
 

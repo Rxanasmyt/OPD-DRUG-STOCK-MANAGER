@@ -41,7 +41,11 @@ export interface RequisitionRoundInfo {
 
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000);
 
-export function requisitionRoundFor(todayIso: string): RequisitionRoundInfo {
+// Asked once per drug, several times a render, always for the same two days: รับเข้า spent ~0.75 s of a slow tablet's time re-deriving three months of calendar.
+const known = new Map<string, Readonly<RequisitionRoundInfo>>(); // a handful of days per session (today and the next round's day)
+export function requisitionRoundFor(todayIso: string): Readonly<RequisitionRoundInfo> {
+  const hit = known.get(todayIso);
+  if (hit) return hit;
   const [y, m] = todayIso.split('-').map(Number) as [number, number];
   const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
   const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
@@ -49,5 +53,8 @@ export function requisitionRoundFor(todayIso: string): RequisitionRoundInfo {
   let ci = 0;
   all.forEach((d, i) => { if (d.iso <= todayIso) ci = i; });
   const current = all[ci]!, next = all[ci + 1]!;
-  return { current, isDueToday: current.iso === todayIso, daysSinceDue: dayDiff(current.iso, todayIso), next, daysToNext: dayDiff(todayIso, next.iso) };
+  const info = { current, isDueToday: current.iso === todayIso, daysSinceDue: dayDiff(current.iso, todayIso), next, daysToNext: dayDiff(todayIso, next.iso) };
+  if (known.size > 60) known.clear();
+  known.set(todayIso, info);
+  return info;
 }

@@ -56,7 +56,7 @@ describe('AdjustScreen — search-result row CardPeekButton regression', () => {
   // class, tapping the row before reviewing a stock adjustment gave zero visual confirmation.
   it('gives tap feedback via the row-interactive class', async () => {
     await setup();
-    const row = (await screen.findByText(MED.name)).closest('div[role="button"]') as HTMLElement;
+    const row = (await screen.findByText(MED.name)).closest('.row-interactive') as HTMLElement;
     expect(row).toHaveClass('row-interactive');
   });
 });

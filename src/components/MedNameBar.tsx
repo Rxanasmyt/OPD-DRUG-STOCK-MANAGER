@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { medColor } from '../utils/color';
+import { RowName } from './RowName';
 
 /**
  * The drug name as a "bar": the generic/brand name big and bold, and the strength + form (everything from the first digit on)
@@ -30,14 +31,21 @@ export function splitMedName(name: string): { primary: string; dose: string } {
   return { primary: name, dose: '' };
 }
 
-export function MedNameBar({ name, code, variant = 'row', children, style }: {
+export function MedNameBar({ name, code, variant = 'row', children, style, onOpen, openTitle }: {
   name: string; code: string; variant?: 'row' | 'sheet'; children?: ReactNode; style?: CSSProperties;
+  /** the name becomes the row's button (see RowName) */
+  onOpen?: () => void; openTitle?: string;
 }) {
   const { primary, dose } = splitMedName(name);
-  return (
-    <div className="mn-bar" data-variant={variant} style={{ ['--mc' as string]: medColor(code), ...style }}>
+  const text = (
+    <>
       {dose && <span className="mn-sr">{name}</span>}
       <span className="mn-name" aria-hidden={dose ? true : undefined}>{primary}</span>
+    </>
+  );
+  return (
+    <div className="mn-bar" data-variant={variant} style={{ ['--mc' as string]: medColor(code), ...style }}>
+      {onOpen ? <RowName onOpen={onOpen} title={openTitle}>{text}</RowName> : text}
       {dose && <span className="mn-dose" aria-hidden="true">{dose}</span>}
       {children}
     </div>

@@ -47,7 +47,7 @@ describe('CountScreen — row-tap-to-substock-card regression', () => {
   // this row during a cycle count gave zero visual confirmation the tap registered.
   it('gives tap feedback via the row-interactive class (a role="button" div gets no feedback otherwise)', async () => {
     await setup();
-    const row = (await screen.findByText(MED.name)).closest('div[role="button"]') as HTMLElement;
+    const row = (await screen.findByText(MED.name)).closest('.row-interactive') as HTMLElement;
     expect(row).toHaveClass('row-interactive');
   });
 
@@ -63,7 +63,7 @@ describe('CountScreen — row-tap-to-substock-card regression', () => {
     const user = await setup();
     const input = await screen.findByLabelText('จำนวนที่นับได้ ' + MED.name);
     await user.type(input, '45');
-    const row = input.closest('div[role="button"]') as HTMLElement;
+    const row = input.closest('.row-interactive') as HTMLElement;
     await user.click(within(row).getByRole('button', { name: 'บันทึก' }));
     expect(screen.getByTestId('probe')).not.toHaveTextContent('substockcard');
   });

@@ -1,6 +1,7 @@
 import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
+import { RowName } from '../components/RowName';
 import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
@@ -75,10 +76,7 @@ export default function ReceiveScreen() {
   //   receiving — pickRecvMed) — can't repurpose the whole row for navigation without breaking
   //   that, so this adds a small, separate, stopPropagation'd icon button instead.
   const rowToCard = (medId: MedId) => ({
-    role: 'button' as const,
-    tabIndex: 0,
     onClick: () => goSubstockCardFor(medId),
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goSubstockCardFor(medId); } },
     title: 'ดูบัตรสต็อกยานี้',
   });
   const stopRowNav = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
@@ -240,7 +238,7 @@ export default function ReceiveScreen() {
               return (
               <div key={r.id} className="row-interactive" {...rowToCard(asMedId(r.medId))} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7 }}>{r.name} {rMed && <WardBadge med={rMed} />}</span>
+                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(r.medId))}>{r.name}</RowName> {rMed && <WardBadge med={rMed} />}</span>
                   <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--green)', flex: 'none' }}>{nf(r.qty)} {r.unit}</span>
                 </div>
                 <div className="muted" style={{ fontSize: 11.5, marginTop: 3, lineHeight: 1.45 }}>
@@ -327,12 +325,12 @@ export default function ReceiveScreen() {
               // A plain <div role="button"> (not a real <button>) — picking this med to receive
               // is still this row's own primary action (onClick below), but a real <button>
               // can't contain the nested CardPeekButton <button> (invalid, un-clickable HTML).
-              <div key={m.id} role="button" tabIndex={0} className="row-interactive" onClick={() => pickRecvMed(m.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickRecvMed(m.id); } }} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
+              <div key={m.id} className="row-interactive" onClick={() => pickRecvMed(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   {/* Bug fix (real-device report, mobile overlap): no flexWrap — a long drug
                       name could overflow sideways past this column's width and land UNDER the
                       📋 button painted next to it. flexWrap drops it to a new line instead. */}
-                  <MedNameBar name={m.name} code={m.code} style={{ alignItems: 'center' }}>
+                  <MedNameBar name={m.name} code={m.code} onOpen={() => pickRecvMed(m.id)} style={{ alignItems: 'center' }}>
                     <WardBadge med={m} />
                     {/* Real-world request: รหัสยาที่คลังยาใหญ่ใช้จริง (ดู Med.whCode's own doc
                         comment, types.ts) — ต้องเห็นตรงนี้ตอนกำลังจะรับยาจากคลัง เพื่อตรวจกับใบ
@@ -411,9 +409,9 @@ export default function ReceiveScreen() {
             )}
             <div className="recv-list recv-list--needs">
               {needsReceive.map((m) => (
-                <div key={m.id} role="button" tabIndex={0} className="row-interactive" onClick={() => pickRecvMed(m.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickRecvMed(m.id); } }} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
+                <div key={m.id} className="row-interactive" onClick={() => pickRecvMed(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <MedNameBar name={m.name} code={m.code} style={{ alignItems: 'center' }}>
+                    <MedNameBar name={m.name} code={m.code} onOpen={() => pickRecvMed(m.id)} style={{ alignItems: 'center' }}>
                       <WardBadge med={m} />
                       {m.whCode && <span className="muted" style={{ fontSize: 11 }}>· รหัสคลัง {m.whCode}</span>}
                       {recvItemCountByMed[m.id] > 0 && <span className="muted" style={{ fontSize: 11 }}>· เพิ่มแล้ว {recvItemCountByMed[m.id]} lot</span>}
@@ -468,7 +466,7 @@ export default function ReceiveScreen() {
               return (
                 <div key={i} className="row-interactive" {...rowToCard(asMedId(it.medId))} style={{ padding: '10px 13px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}>{it.name} {itMed && <WardBadge med={itMed} />}</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(it.medId))}>{it.name}</RowName> {itMed && <WardBadge med={itMed} />}</div>
                     <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)} · {nf(it.qty)} {it.unit}</div>
                     {/* What the stock becomes once this med's lots in the list are received — shown once per med, on its first line, counting every lot of it. */}
                     {itMed && state.recvItems.findIndex((x) => x.medId === it.medId) === i && (
