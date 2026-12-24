@@ -163,10 +163,11 @@ if (process.env.PROBE) {
 await nav('เติมหน้างาน');
 await scrollMain(0);
 const plus = page.locator('main button:text-is("+")');
-for (let i = 0; i < 3; i++) await plus.first().click();
+await plus.first().click();
+await page.locator('main input[inputmode="numeric"]').first().fill('300');
 await page.waitForTimeout(400);
 await page.waitForTimeout(3600);
-await scrollMain(560); await shot('03b-transfer-added');
+await scrollMain(140); await shot('03b-transfer-added');
 await page.locator('button:has-text("ตรวจสอบ")').last().click();
 await page.waitForTimeout(1000); await shot('03c-transfer-confirm');
 await page.locator('button:has-text("ยืนยันการเติมหน้างาน")').click();

@@ -57,7 +57,7 @@ describe('ReconcileScreen — guided flow', () => {
     await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
     const result = await screen.findByTestId('reconcile-result');
     expect(result).toHaveTextContent('ตัดยอดเสร็จแล้ว');
-    expect(result).toHaveTextContent('ไฟล์จ่าย 150 แต่ตัดได้ 100');
+    expect(result).toHaveTextContent('จ่าย 150 · ตัดได้ 100 · ขาด 50 เม็ด');
     const floorAfterCommit = getLastTransactionWrites().find((w) => 'floor' in (w.data as object));
     expect((floorAfterCommit!.data as { floor: number }).floor).toBe(0);
 
@@ -74,6 +74,15 @@ describe('ReconcileScreen — guided flow', () => {
     const rev = writes.find((w) => (w.data as { reason?: string }).reason === 'ย้อนการตัดยอด HOSxP')!.data as { qty: number; reportedQty: number };
     expect(rev.qty).toBe(100);
     expect(rev.reportedQty).toBe(-150);
+  });
+
+  it('counting a short drug from here and coming back: no shortage any more, and nothing is taken off the fresh count', async () => {
+    await setup('AMLODIPINE 10 mg เม็ด,150', 100);
+    await screen.findByText(/ยอดหน้างานมีแค่ 100 เม็ด แต่ไฟล์จ่าย 150/);
+    fireCollection('meds', [{ ...MED, floor: 80, lastCountTs: Date.now() }]);
+    expect(await screen.findByTestId('counted-note')).toHaveTextContent('1 รายการนับหน้างานหลังช่วงนี้แล้ว — ไม่ตัดซ้ำ');
+    expect(screen.queryByText(/ยอดหน้างานมีแค่/)).toBeNull();
+    expect(screen.getByTestId('reconcile-status')).toHaveTextContent(/0\s*หน่วยที่จะตัด/);
   });
 
   it('blocks the commit until a far-above-normal quantity is acknowledged', async () => {

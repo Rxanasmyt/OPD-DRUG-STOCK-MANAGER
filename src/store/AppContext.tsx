@@ -35,7 +35,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -3511,7 +3511,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const cur = (snap.data() as { floor?: number } | undefined)?.floor ?? med.floor;
           const next = Math.max(0, cur - tx.qty);
           applied = next - cur;
-          trx.update(ref, { floor: next });
+          // The cancelled count no longer vouches for this shelf: clear its time stamp (unless a later count replaced it), otherwise the HOSxP import would
+          // still treat the drug as "counted" and skip its deduction.
+          const lastCount = (snap.data() as { lastCountTs?: number } | undefined)?.lastCountTs ?? 0;
+          trx.update(ref, { floor: next, ...(lastCount > 0 && lastCount <= tx.ts + 5000 ? { lastCountTs: 0 } : {}) });
           trx.set(newTxRef(), {
             type: 'count', name: tx.name, medId: tx.medId as string, qty: applied, unit: tx.unit, reason: REVERSAL_PREFIX + tx.reason,
             note: '#' + tx.id + ' · ย้อนยอดหน้างานกลับ ' + nf(Math.abs(applied)) + ' ' + tx.unit, loc: 'floor', by: userName(), ts: now,
@@ -7227,11 +7230,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         + (sy.hasHoliday ? ' มีวันหยุดคั่น: ถ้าไฟล์นี้เป็นของช่วงวันหยุดยาวที่รวมวันเหล่านั้น ให้กลับไปขยาย "ถึงวันที่" ก่อน' : ''));
     }
     const fileInfo = state.hosxpFileInfo;
+    const countedRows = new Set(rows.flatMap((r) => (r.qty > 0 && (r.match.kind === 'exact' || r.match.kind === 'fuzzy') ? [r.match.medId as string] : [])).filter((id) => countedAfterRange(meds.find((m) => m.id === id)?.lastCountTs, state.hosxpCoveredTo))).size;
     if (fileInfo && !isResuming) {
       const lines: string[] = [
         'ตัดยอดหน้างานจากไฟล์ "' + fileInfo.name + '" (' + nf(fileInfo.rowCount) + ' รายการ)',
         rangeReadback,
         ...rangeWarnings,
+        ...(countedRows > 0 ? ['✓ นับหน้างานหลังช่วงนี้แล้ว ' + nf(countedRows) + ' ตัว — ไม่ตัดซ้ำ (เก็บจำนวนจ่ายไว้ในสถิติ)'] : []),
         'ใช่ไหม?',
       ];
       const mismatch = !!fileInfo.dateRange && (fileInfo.dateRange.from !== state.hosxpCoveredFrom || fileInfo.dateRange.to !== state.hosxpCoveredTo);
@@ -7348,14 +7353,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // own fix comment describes. This is the daily real-dispense deduction path — the one
           // number this whole app exists to keep trustworthy — so it gets the same atomic
           // treatment every other stock-mutating flow already has.
-          let before = 0, after = 0, txId = '';
+          let before = 0, after = 0, txId = '', counted = false;
           try {
             await runTx(async (trx) => {
               const ref = medRef(m.id);
               const snap = await trx.get(ref);
-              before = (snap.data() as { floor?: number } | undefined)?.floor ?? m.floor;
-              after = Math.max(0, before - r.qty);
-              trx.update(ref, { floor: after });
+              const live = snap.data() as { floor?: number; lastCountTs?: number } | undefined;
+              before = live?.floor ?? m.floor;
+              // Counted on a later day than the file covers (typically the "นับ" button on this very screen, or a morning count before attaching yesterday's
+              // file): what was dispensed had already left the shelf when it was counted — deducting again would wipe out the correct number.
+              counted = countedAfterRange(live?.lastCountTs ?? m.lastCountTs, state.hosxpCoveredTo);
+              after = counted ? before : Math.max(0, before - r.qty);
+              if (!counted) trx.update(ref, { floor: after });
               // Bug fix (data integrity): `qty` below is deliberately the REAL floor delta
               // (before-after), never r.qty directly — scripts/check-stock-drift.mjs replays
               // every tx's own `qty` to verify it against the live floor, so `qty` has to keep
@@ -7371,8 +7380,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               const txRef = newTxRef();
               txId = txRef.id;
               trx.set(txRef, {
-                type: 'reconcile_hosxp', name: m.name, medId: m.id, qty: -deducted, unit: m.unit,
-                reason: 'นำเข้าจากไฟล์ HOSxP',
+                type: 'reconcile_hosxp', name: m.name, medId: m.id, qty: deducted ? -deducted : 0, unit: m.unit,
+                reason: counted ? COUNTED_AFTER_REASON : 'นำเข้าจากไฟล์ HOSxP',
                 note: 'จ่ายจริง ' + nf(r.qty) + ' ' + m.unit + ' ตามไฟล์ HOSxP' + (deltaMode && r !== r0 ? ' (ส่วนต่างจากที่เคยตัดไว้ ' + nf(r0.qty - r.qty) + ')' : '') + (r.match.kind === 'fuzzy' ? ' (จับคู่ชื่อแบบไม่ตรงเป๊ะ — ยืนยันโดยผู้ใช้แล้ว)' : ''),
                 loc: 'floor', by: userName(), ts: Date.now(),
                 // The real dispensing period this qty represents (e.g. Fri-Sun on a Monday
@@ -7388,8 +7397,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             throw e;
           }
           applied++;
-          resultEntries.push({ medId: m.id, name: m.name, txId, deducted: before - after, reported: r.qty, unit: m.unit });
-          if (before - after < r.qty) resultClamped.push({ name: m.name, reported: r.qty, deducted: before - after, unit: m.unit });
+          resultEntries.push({ medId: m.id, name: m.name, txId, deducted: before - after, reported: r.qty, unit: m.unit, ...(counted ? { counted: true as const } : {}) });
+          if (!counted && before - after < r.qty) resultClamped.push({ name: m.name, reported: r.qty, deducted: before - after, unit: m.unit });
           // Recorded (and persisted — see hosxpAppliedRowIndexes' own doc comment) immediately,
           // right after the real deduction above actually committed — if a LATER row in this
           // same run throws, this row's own success must already be safe from a double-deduction
@@ -8189,11 +8198,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const res = state.reconcileResult;
     if (!res || res.undone || !res.entries.length) return;
     if (!(await confirmAsync(
-      'ย้อนการตัดยอด HOSxP ครั้งล่าสุด (' + res.entries.length + ' รายการ ช่วง ' + res.from + (res.to !== res.from ? ' ถึง ' + res.to : '') + ') — ยอดหน้างานของแต่ละยาจะถูกบวกคืนเท่าที่เคยตัด และบันทึกรายการย้อนไว้ในประวัติ (ล็อตหน้างานไม่ถูกย้อน) ต้องการย้อนหรือไม่?'
+      'ย้อนการตัดยอด HOSxP ครั้งล่าสุด (' + res.entries.length + ' รายการ ช่วง ' + res.from + (res.to !== res.from ? ' ถึง ' + res.to : '') + ') — ยอดหน้างานของแต่ละยาจะถูกบวกคืนเท่าที่เคยตัด (ยาที่นับใหม่หลังตัดแล้วคงยอดที่นับไว้) และบันทึกรายการย้อนไว้ในประวัติ (ล็อตหน้างานไม่ถูกย้อน) ต้องการย้อนหรือไม่?'
     ))) return;
     const left: typeof res.entries = [];
     let ok = 0;
     let alreadyReversed = 0;
+    let keptCounts = 0;
     // Server truth first: txs are append-only and `res.undone` lives in this device's memory only, so a reversal that already landed (the first attempt
     // timed out but was applied, or the same result is undone from a second device) must not credit the floor / write a reversal row again. Net the signed
     // total per drug for EXACTLY this range (same helper commitReconcile uses to deduct only the remainder).
@@ -8213,27 +8223,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Not enough still-applied qty left for this drug+range → it has already been reversed (net ≤ 0 is dropped by priorReconcileByMed).
       if ((netByMed.get(e.medId) ?? 0) < e.reported) { alreadyReversed++; continue; }
       netByMed.set(e.medId, (netByMed.get(e.medId) ?? 0) - e.reported);
+      let keptThis = false;
       try {
         await runTx(async (trx) => {
           const ref = medRef(e.medId);
           const snap = await trx.get(ref);
           if (!snap.exists()) throw new Error('not-found');
-          const cur = (snap.data() as { floor?: number }).floor ?? 0;
-          trx.update(ref, { floor: cur + e.deducted });
+          const live = snap.data() as { floor?: number; lastCountTs?: number };
+          // Counted since the deduction → the shelf number is a real count, not "before minus deducted": giving the units back on top would overstate it.
+          const recounted = (live.lastCountTs ?? 0) > res.at;
+          const back = recounted ? 0 : e.deducted;
+          if (back > 0) trx.update(ref, { floor: (live.floor ?? 0) + back });
+          keptThis = recounted && e.deducted > 0;
           // Reversal convention: positive qty (stock comes back) + NEGATIVE reportedQty — every usage
           // consumer nets the original dispense against this, so demand statistics stay correct.
           trx.set(newTxRef(), {
-            type: 'reconcile_hosxp', name: e.name, medId: e.medId, qty: e.deducted, unit: e.unit,
-            reason: 'ย้อนการตัดยอด HOSxP', note: 'ย้อนรายการที่ตัดไว้ ' + nf(e.reported) + ' ' + e.unit + ' (ช่วง ' + res.from + (res.to !== res.from ? ' ถึง ' + res.to : '') + ')',
+            type: 'reconcile_hosxp', name: e.name, medId: e.medId, qty: back, unit: e.unit,
+            reason: 'ย้อนการตัดยอด HOSxP', note: 'ย้อนรายการที่ตัดไว้ ' + nf(e.reported) + ' ' + e.unit + ' (ช่วง ' + res.from + (res.to !== res.from ? ' ถึง ' + res.to : '') + ')' + (recounted ? ' · นับใหม่หลังตัดแล้ว จึงคงยอดที่นับไว้' : ''),
             loc: 'floor', by: userName(), ts: Date.now(), coveredFrom: res.from, coveredTo: res.to, reportedQty: -e.reported,
           } satisfies Omit<import('../types').Tx, 'id'>);
         });
-        ok++;
+        ok++; if (keptThis) keptCounts++;
       } catch (err) { console.error('undo reconcile row failed', err); left.push(e); }
     }
     patch({ reconcileProgress: null, reconcileResult: { ...res, entries: left, undone: left.length === 0 } });
     if (ok > 0) hapticSuccess();
-    const skippedNote = alreadyReversed > 0 ? ' · ข้าม ' + alreadyReversed + ' รายการที่ถูกย้อนไปแล้ว (ไม่บวกยอดคืนซ้ำ)' : '';
+    const skippedNote = (alreadyReversed > 0 ? ' · ข้าม ' + alreadyReversed + ' รายการที่ถูกย้อนไปแล้ว (ไม่บวกยอดคืนซ้ำ)' : '') + (keptCounts > 0 ? ' · ' + keptCounts + ' ตัวนับใหม่หลังตัดแล้ว คงยอดที่นับไว้' : '');
     toast(left.length === 0 ? 'ย้อนการตัดยอดครบ ' + ok + ' รายการแล้ว' + skippedNote : 'ย้อนแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + left.length + ' รายการ — กดย้อนอีกครั้งเพื่อทำส่วนที่เหลือ');
     if (ok > 0) {
       void recomputeUsageStats({ silent: true })

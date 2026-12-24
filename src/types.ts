@@ -868,7 +868,7 @@ export interface ReconcileResult {
   /** Drugs where the floor held LESS than the file reported — only the part that existed was deducted. */
   clamped: { name: string; reported: number; deducted: number; unit: string }[];
   /** One entry per real deduction — the data the "ย้อนการตัดยอด" button replays in reverse. */
-  entries: { medId: string; name: string; txId: string; deducted: number; reported: number; unit: string }[];
+  entries: { medId: string; name: string; txId: string; deducted: number; reported: number; unit: string; /** shelf counted after the covered days → left alone on purpose */ counted?: true }[];
   undone: boolean;
 }
 

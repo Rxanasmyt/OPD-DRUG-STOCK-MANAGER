@@ -456,7 +456,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   <div role="group" aria-label="เหตุผลการคืนยา">
                   {RETURN_REASON_GROUPS.map((g) => ({ ...g, reasons: g.reasons.filter((r) => !quickReasons.includes(r)) })).filter((g) => g.reasons.length > 0).map((g) => (
                     <div key={g.key} className="rt-rg">
-                      <div className="rt-rg-h"><span aria-hidden="true">{g.icon}</span> {g.label}</div>
+                      <div className="rt-rg-h"><Glyph e={g.icon} size={15} /> {g.label}</div>
                       <div className="rt-rg-chips">
                         {g.reasons.map((r) => {
                           const active = !customReasonOpen && state.adjReason === r;
@@ -537,7 +537,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             return (
               <div className="rt-bar" data-testid="return-bar">
                 <div className="rt-bar-sum">
-                  <span>{state.returnCart.length > 0 ? '🧺 ตะกร้า ' + state.returnCart.length + ' รายการ' : '↩️ รับคืนครั้งนี้'}</span>
+                  <span>{iconText(state.returnCart.length > 0 ? '🧺 ตะกร้า ' + state.returnCart.length + ' รายการ' : '↩️ รับคืนครั้งนี้', 15)}</span>
                   <b>{nf(cartTotalValue + (single ? 0 : pendingValue) + (single && state.returnCart.length === 0 ? pendingValue : 0))} บาท</b>
                 </div>
                 <div className="rt-bar-btns">

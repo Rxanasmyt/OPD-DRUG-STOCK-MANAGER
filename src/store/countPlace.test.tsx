@@ -81,6 +81,7 @@ describe('fixing a count saved in the wrong place', () => {
     const wrong = countTx({ id: 'wrong2' });
     seedCollection('txs', [wrong] as unknown as Record<string, unknown>[]);
     await setup(<Harness tx={wrong} />, [wrong]);
+    seedDoc('meds/m1', { floor: MED.floor, lastCountTs: wrong.ts });
     await user.click(screen.getByRole('button', { name: 'move' }));
     expect(await screen.findByText(/ลงผิดที่ — ย้ายการนับนี้ไป 📦 substock/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'ยืนยัน' }));
@@ -89,6 +90,7 @@ describe('fixing a count saved in the wrong place', () => {
     expect(screen.getByTestId('focus')).toHaveTextContent('m1|sub');
     const w = getLastTransactionWrites();
     expect(w.some((x) => x.kind === 'update' && x.path === 'meds/m1')).toBe(true); // floor put back
+    expect(w.find((x) => x.kind === 'update' && x.path === 'meds/m1')!.data.lastCountTs).toBe(0); // the cancelled count no longer stops a HOSxP deduction
     expect(w.some((x) => x.kind === 'set' && String(x.data.reason).startsWith('↩'))).toBe(true); // reversal row, history kept
   });
   it('a later count that was itself cancelled does not block undoing the earlier one', async () => {

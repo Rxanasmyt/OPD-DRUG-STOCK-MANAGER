@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf, thDate } from '../utils/format';
@@ -102,7 +103,7 @@ export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true, showLab
               title={meta ? meta.label : r.type}
               style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 9px', borderBottom: i < tail.length - 1 ? '1px solid var(--border-soft)' : 0, fontSize: 11.5 }}
             >
-              <span style={{ flex: 'none', fontSize: 12 }}>{meta ? meta.icon : '•'}</span>
+              <span className="muted" style={{ flex: 'none', display: 'inline-flex' }}>{meta ? <Glyph e={meta.icon} size={15} /> : '•'}</span>
               <span className="muted" style={{ flex: 'none', width: showLabels ? 'auto' : 52, whiteSpace: showLabels ? 'nowrap' : undefined }}>{thDate(r.ts)}</span>
               {showLabels && <span className="muted clip1" style={{ flex: 1, minWidth: 0 }}>{meta ? meta.label : r.type}</span>}
               <span style={{ flex: showLabels ? 'none' : 1, whiteSpace: showLabels ? 'nowrap' : undefined, fontWeight: 700, color: r.qty > 0 ? 'var(--green)' : 'var(--red)' }}>{r.qty > 0 ? '+' : ''}{nf(r.qty)} {unit}</span>
