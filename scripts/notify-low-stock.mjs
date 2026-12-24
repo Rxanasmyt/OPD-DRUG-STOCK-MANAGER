@@ -22,6 +22,7 @@
 
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { logPrivate } from './public-log.mjs';
 import { mophNotify, waitUntilBangkokTime, stampRun, alreadySentToday } from './moph-notify.mjs';
 
 const APP_URL = 'https://rxanasmyt.github.io/OPD-DRUG-STOCK-MANAGER/';
@@ -122,6 +123,32 @@ function needsZeroFloorCheck(m, now) {
   if (typeof last === 'number' && isFinite(last) && bkkDay(last) === bkkDay(now)) return false;
   return true;
 }
+
+// Same as selectors.ts countTodoIds(): shelves whose number in the app should not be trusted, each once and in the app's own order — proved too low by HOSxP
+// on two or more days since the last count (worst first), then shelves at 0 nobody confirmed within a week. The app also adds today's file; at 08:30 there is none.
+function countTodoIds(meds, now) {
+  const daysShort = (m) => ((m.shortDays14 || 0) > 0 && (m.shortLastTs || 0) > (m.lastCountTs || 0) ? m.shortDays14 : 0);
+  const first = meds.filter((m) => m.active && daysShort(m) >= 2).sort((a, b) => b.shortDays14 - a.shortDays14 || (b.shortQty14 || 0) - (a.shortQty14 || 0));
+  const seen = new Set(first.map((m) => m.id));
+  const zero = meds.filter((m) => !seen.has(m.id) && needsZeroFloorCheck(m, now) && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 7 * 86400000))
+    .sort((a, b) => (b.used30 || 0) - (a.used30 || 0) || String(a.name).localeCompare(String(b.name), 'th'));
+  return [...first, ...zero].map((m) => m.id);
+}
+// Same as selectors.ts refillSplit(): below Min split by what can be done about it right now.
+function refillSplit(meds, doubtful, subOf) {
+  const out = { ready: [], countFirst: [], noStock: [] };
+  for (const m of meds) {
+    if (!m.active || !usesSubstock(m) || isOnStockHold(m) || !((m.floor || 0) < floorMinOf(m))) continue;
+    (subOf(m.id) <= 0 ? out.noStock : doubtful.has(m.id) ? out.countFirst : out.ready).push(m);
+  }
+  return out;
+}
+/** Why this shelf should be counted, in the words the app uses. */
+function countWhy(m) {
+  const short = (m.shortDays14 || 0) >= 2 && (m.shortLastTs || 0) > (m.lastCountTs || 0);
+  return short ? `HOSxP จ่ายเกินยอดในแอป ${m.shortDays14} วัน` : 'ยอด 0 ยังไม่มีใครนับยืนยัน';
+}
+const COUNT_GOAL = 10; // selectors.ts COUNT_GOAL
 
 /** Pure: everything the notification says, computed from already-read data. Exported for tests. */
 // Emergency requisition: the warehouse is requisitioned about every 2 weeks and stock arrives ~1 week after the request, so a drug
@@ -237,8 +264,11 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
   const surplusOf = (m) => (usesSubstock(m) && (m.parFloor || 0) > 0 ? Math.max(0, (m.floor || 0) - m.parFloor) : 0);
   const supplyOf = (m) => subQty(m.id) + surplusOf(m);
   const hadOf = new Map(active.map((m) => [m.id, !!m.had]));
+  const todoIds = countTodoIds(active, now);
+  const split = refillSplit(active, new Set(todoIds), subQty);
+  const readyIds = new Set(split.ready.map((m) => m.id));
   const belowMinAll = active.filter((m) => !isOnStockHold(m) && (m.floor || 0) < floorMinOf(m))
-    .map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: floorMinOf(m) }));
+    .map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: floorMinOf(m), ready: readyIds.has(m.id), how: readyIds.has(m.id) ? 'เติมได้เลย' : usesSubstock(m) ? 'substock หมด รอเบิก' : 'ไม่มี substock เบิกจากคลังใหญ่' }));
   const belowSubParAll = active.filter((m) => !isOnStockHold(m) && (usesSubstock(m) ? supplyOf(m) < (m.parSub || 0) : (m.floor || 0) < (m.parFloor || 0)))
     .map((m) => usesSubstock(m)
       ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: supplyOf(m), ref: m.parSub || 0, urgent: supplyOf(m) < subMinOf(m) && !isAwaitingDelivery(requestedAt[m.id], now, leadDays) }
@@ -259,11 +289,11 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
       // enough to reach the regular delivery AFTER the one this emergency bridges to (same as the app's assessEmergency emergencyQty), never less than topping substock up to par
       needQty: Math.max(0, Math.ceil(x.daily * followDays - x.onHand), (usesSubstock(x.m) ? (x.m.parSub || 0) - supplyOf(x.m) : 0)),
     }));
-  const zeroFloorAll = active.filter((m) => needsZeroFloorCheck(m, now)).map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m) }));
+  const zeroFloorAll = todoIds.map((id) => byId.get(id)).map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, why: countWhy(m) }));
 
   // ONE card per drug: a drug that qualifies for several alerts is shown only in the most urgent one (emergency > ยอด 0 > Min > par),
   // with small "also" tags for what else is wrong with it — otherwise the same drug reads as 2–3 separate problems.
-  const ALSO = { emergency: 'เบิกฉุกเฉิน', zeroFloor: 'ยอด 0', belowMin: 'ต่ำกว่า Min', belowSubPar: 'ต่ำกว่า par' };
+  const ALSO = { emergency: 'เบิกฉุกเฉิน', zeroFloor: 'ควรนับก่อน', belowMin: 'ต่ำกว่า Min', belowSubPar: 'ต่ำกว่า par' };
   const order = ['emergency', 'zeroFloor', 'belowMin', 'belowSubPar'];
   const all = { emergency: emergencyAll, zeroFloor: zeroFloorAll, belowMin: belowMinAll, belowSubPar: belowSubParAll };
   const idsIn = Object.fromEntries(order.map((k) => [k, new Set(all[k].map((r) => r.id))]));
@@ -272,15 +302,15 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
   for (const k of order) {
     placed[k] = all[k].filter((r) => !seen.has(r.id)).map((r) => ({
       ...r, had: hadOf.get(r.id) || false,
-      also: order.slice(order.indexOf(k) + 1).filter((o) => idsIn[o].has(r.id)).map((o) => ALSO[o]),
+      also: order.slice(order.indexOf(k) + 1).filter((o) => idsIn[o].has(r.id)).map((o) => (o === 'belowMin' && readyIds.has(r.id) ? 'เติมได้เลย' : ALSO[o])),
     }));
     placed[k].forEach((r) => seen.add(r.id));
   }
   // High-alert (HAD) drugs first within each card; emergency keeps its urgency level first, then fewest days left.
   const hadFirst = (a, b) => (b.had ? 1 : 0) - (a.had ? 1 : 0);
   const emergency = placed.emergency.sort((a, b) => a.level.n - b.level.n || hadFirst(a, b) || a.cover - b.cover);
-  const zeroFloor = placed.zeroFloor.sort(hadFirst);
-  const belowMinShown = placed.belowMin.sort((a, b) => hadFirst(a, b) || (a.cur / (a.ref || 1)) - (b.cur / (b.ref || 1)));
+  const zeroFloor = placed.zeroFloor; // the app's own order, so the first ten here are the first ten on its counting screen
+  const belowMinShown = placed.belowMin.sort((a, b) => Number(b.ready) - Number(a.ready) || hadFirst(a, b) || (a.cur / (a.ref || 1)) - (b.cur / (b.ref || 1)));
   // below-Min (🚨 prepare an emergency requisition) first, then the most depleted
   const belowSubPar = placed.belowSubPar.sort((a, b) => (Number(!!b.urgent) - Number(!!a.urgent)) || hadFirst(a, b) || (a.cur / (a.ref || 1)) - (b.cur / (b.ref || 1)));
   // The emergency list is only as good as used30/usedPrev30, which a daily job refreshes. If that job stopped, say so on the message.
@@ -292,13 +322,26 @@ export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(),
   for (const key of ['emergency', 'zeroFloor', 'belowMin', 'belowSubPar', 'expiring']) {
     for (const r of lists[key]) (byCategory[catOfMed(r.id)] ||= []).push({ key, row: r });
   }
-  return { scope, byCategory, usageStaleDays, emergency, horizonDays, belowMin: belowMinShown, belowSubPar, zeroFloor, expiring, expiryWarnDays, empty: !emergency.length && !belowMinShown.length && !belowSubPar.length && !zeroFloor.length && !expiring.length };
+  const todoSet = new Set(todoIds);
+  const plan = { ready: split.ready.length, count: todoIds.length, noStock: split.noStock.length, emergency: emergencyAll.length, emergencyUnsure: emergencyAll.filter((r) => todoSet.has(r.id)).length };
+  return { scope, plan, byCategory, usageStaleDays, emergency, horizonDays, belowMin: belowMinShown, belowSubPar, zeroFloor, expiring, expiryWarnDays, empty: !emergency.length && !belowMinShown.length && !belowSubPar.length && !zeroFloor.length && !expiring.length };
+}
+
+/** The day's work in the order the app's "แผนวันนี้" lists it, with the same numbers. */
+export function planSteps(report) {
+  const p = report.plan || { ready: 0, count: 0, noStock: 0, emergency: 0 };
+  return [
+    { icon: '🧾', text: 'ตัดยอด HOSxP ของวันก่อน', n: '' },
+    ...(p.ready ? [{ icon: '🚚', text: 'เติมหน้างานที่เติมได้เลย', n: `${nf(p.ready)} ตัว` }] : []),
+    ...(p.count ? [{ icon: '🔢', text: p.count > COUNT_GOAL ? `นับชั้น (เหลือทั้งหมด ${nf(p.count)})` : 'นับชั้นที่ยอดไม่น่าเชื่อ', n: `${nf(Math.min(COUNT_GOAL, p.count))} ตัว` }] : []),
+    ...(p.emergency ? [{ icon: '🚨', text: p.emergencyUnsure ? `เบิกฉุกเฉิน (นับชั้นยืนยันก่อน ${nf(p.emergencyUnsure)})` : 'เบิกฉุกเฉินจากคลังใหญ่', n: `${nf(p.emergency)} ตัว` }] : []),
+  ];
 }
 
 const SECTIONS = [
   { key: 'emergency', icon: '🚨', color: '#B71C1C', title: 'เบิกฉุกเฉิน — จะหมดก่อนถึงรอบเบิกปกติ', fmt: (r) => `${r.level.dot} ${r.level.label} · เหลือใช้ ~${r.cover} วัน · คงเหลือ ${nf(r.onHand)} ${r.unit} · ควรขอ ~${nf(r.needQty)}`, valueText: (r) => `${r.level.label} · ~${r.cover} วัน` },
-  { key: 'belowMin', icon: '🔴', color: '#C62828', title: 'ต่ำกว่าจุดต้องเติม (Min) — ควรเติมวันนี้', fmt: (r) => `${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${nf(r.cur)}/${nf(r.ref)}` },
-  { key: 'zeroFloor', icon: '0️⃣', color: '#6A1B9A', title: 'ยอดหน้างานเป็น 0 — ควรนับจริง', fmt: () => 'ยังไม่ได้นับวันนี้', valueText: () => '0' },
+  { key: 'belowMin', icon: '🔴', color: '#C62828', title: 'ต่ำกว่า Min — เติมหน้างาน', fmt: (r) => `${r.ready ? '✅ ' : ''}${r.how} · ${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${nf(r.cur)}/${nf(r.ref)}` },
+  { key: 'zeroFloor', icon: '🔢', color: '#6A1B9A', title: 'ควรนับก่อน — ยอดบนชั้นไม่น่าเชื่อ', fmt: (r) => r.why, valueText: (r) => nf(r.cur) },
   { key: 'belowSubPar', icon: '🟡', color: '#B26A00', title: 'ต่ำกว่า par — ควรเบิกจากคลังใหญ่ (⚠ = ต่ำกว่า Min แต่ยังพอถึงของรอบปกติ — เบิกตามรอบ)', fmt: (r) => `${r.urgent ? '⚠ ' : ''}${nf(r.cur)}/${nf(r.ref)} ${r.unit}`, valueText: (r) => `${r.urgent ? '⚠ ' : ''}${nf(r.cur)}/${nf(r.ref)}` },
   { key: 'expiring', icon: '⏳', color: '#E65100', title: 'ใกล้หมดอายุ', fmt: (r) => `${r.lotNo ? 'lot ' + r.lotNo + ' · ' : ''}${nf(r.qty)} ${r.unit} · ${r.days < 0 ? 'หมดอายุแล้ว ' + Math.abs(r.days) + ' วัน' : 'อีก ' + r.days + ' วัน'}` },
 ];
@@ -311,6 +354,7 @@ export function dateLabelBkk(now = Date.now()) {
 /** Plain-text version (LINE OA broadcast + dry-run printout). */
 export function buildText(report, dateLabel) {
   let text = `📋 แจ้งเตือนสต็อกยา รพ.กรงปินัง\n${dateLabel}` + (report.scope ? `\nเฉพาะหมวด: ${report.scope}` : '');
+  text += '\n\n✅ แผนวันนี้\n' + planSteps(report).map((s, i) => `${i + 1}. ${s.text}${s.n ? ': ' + s.n : ''}`).join('\n');
   for (const sec of SECTIONS) {
     const rows = report[sec.key];
     if (!rows.length) continue;
@@ -331,14 +375,16 @@ export function buildText(report, dateLabel) {
 // a colour-coded summary of the day, then one card per kind of alert, each in its own colour so severity reads at a glance.
 const THEME = {
   emergency: { c1: '#FF1744', c2: '#8E0000', soft: '#FFEBEE', ink: '#B71C1C', label: 'เบิกฉุกเฉิน', sub: 'จะหมดก่อนถึงรอบเบิกปกติ' },
-  belowMin: { c1: '#FF5F6D', c2: '#C62828', soft: '#FFEBEE', ink: '#B71C1C', label: 'ต่ำกว่า Min', sub: 'ควรเติมหน้างานวันนี้' },
-  zeroFloor: { c1: '#B388FF', c2: '#6A1B9A', soft: '#F3E5F5', ink: '#6A1B9A', label: 'ยอด 0', sub: 'ควรนับจริงหน้างาน' },
+  belowMin: { c1: '#FF5F6D', c2: '#C62828', soft: '#FFEBEE', ink: '#B71C1C', label: 'ต่ำกว่า Min', sub: 'เติมหน้างาน · ตัวที่เติมได้เลยอยู่บน' },
+  zeroFloor: { c1: '#B388FF', c2: '#6A1B9A', soft: '#F3E5F5', ink: '#6A1B9A', label: 'ควรนับก่อน', sub: 'ยอดบนชั้นไม่น่าเชื่อ · นับวันละ 10 ตัว' },
   belowSubPar: { c1: '#FFC107', c2: '#E08A00', soft: '#FFF8E1', ink: '#9A5B00', label: 'ต่ำกว่า par', sub: 'ควรเบิกจากคลังใหญ่' },
   expiring: { c1: '#FF9A5A', c2: '#E64A19', soft: '#FBE9E7', ink: '#BF360C', label: 'ใกล้หมดอายุ', sub: 'ตรวจและส่งคืน/ใช้ก่อน' },
 };
 const grad = (c1, c2) => ({ type: 'linearGradient', angle: '135deg', startColor: c1, endColor: c2 });
 const ROWS_PER_CARD = 7;
-const FLEX_MAX_BYTES = 28000;
+// LINE's limits: a card's JSON ≤ 10 KB, the whole carousel ≤ 50 KB (UTF-8 bytes; the monthly report already goes out at up to 38 KB through the same channel).
+const FLEX_MAX_BYTES = 40000;
+const BUBBLE_MAX_BYTES = 9500;
 
 // Proportional strip of the emergency list by urgency level (🔴 วิกฤต / 🟠 เร่งด่วนมาก / 🟡 เร่งด่วน) + a counts line.
 function levelStrip(report) {
@@ -351,7 +397,7 @@ function levelStrip(report) {
   ];
 }
 
-function summaryBubble(report, dateLabel) {
+function summaryBubble(report, dateLabel, withCats) {
   const tile = (key) => {
     const t = THEME[key]; const n = report[key].length;
     return {
@@ -371,14 +417,22 @@ function summaryBubble(report, dateLabel) {
       { type: 'text', text: `${dateLabel} · อัปเดต ${new Date(Date.now() + BKK).toISOString().slice(11, 16)} น.`, color: '#E1F7F6', size: 'xs', wrap: true, margin: 'xs' },
     ] },
     body: { type: 'box', layout: 'vertical', paddingAll: '14px', spacing: 'md', contents: [
-      { type: 'text', text: `พบ ${total} รายการที่ควรดำเนินการ`, size: 'sm', weight: 'bold', color: '#12211A' },
+      { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '12px', cornerRadius: '14px', backgroundColor: '#E6F6F5', contents: [
+        { type: 'text', text: 'แผนวันนี้', size: 'sm', weight: 'bold', color: '#004C4B' },
+        ...planSteps(report).map((s) => ({ type: 'box', layout: 'horizontal', spacing: 'sm', contents: [
+          { type: 'text', text: s.icon, size: 'sm', flex: 0 },
+          { type: 'text', text: s.text, size: 'sm', color: '#12211A', flex: 1, wrap: true },
+          ...(s.n ? [{ type: 'text', text: s.n, size: 'sm', weight: 'bold', color: '#007371', flex: 0, align: 'end' }] : []),
+        ] })),
+      ] },
+      { type: 'text', text: `รายละเอียด ${total} รายการ (ยาแต่ละตัวอยู่ในการ์ดเดียว)`, size: 'xs', weight: 'bold', color: '#455A64', wrap: true },
       ...(catsWithItems(report).length >= 2 ? [{ type: 'text', text: 'แยกตามหมวด: ' + catsWithItems(report).map((c) => `${CAT_THEME[c].icon} ${NOTIFY_CATEGORY_LABELS[c].replace(/^ยา/, '')} ${report.byCategory[c].length}`).join(' · '), size: 'xs', color: '#455A64', weight: 'bold', wrap: true }] : []),
       ...(report.scope ? [{ type: 'text', text: `เฉพาะหมวด: ${report.scope}`, size: 'xs', color: '#007371', weight: 'bold', wrap: true }] : []),
       ...(report.emergency.length ? [{ type: 'box', layout: 'horizontal', contents: [tile('emergency')] }, ...levelStrip(report)] : []),
       { type: 'box', layout: 'horizontal', spacing: 'md', contents: [tile('belowMin'), tile('zeroFloor')] },
       { type: 'box', layout: 'horizontal', spacing: 'md', contents: [tile('belowSubPar'), tile('expiring')] },
       ...(report.usageStaleDays != null && report.usageStaleDays > 3 ? [{ type: 'text', text: `⚠️ ข้อมูลอัตราการใช้ยาไม่ได้อัปเดตมา ${report.usageStaleDays} วัน — “เบิกฉุกเฉิน” อาจคลาดเคลื่อน`, size: 'xxs', color: '#C62828', weight: 'bold', wrap: true }] : []),
-      { type: 'text', text: 'ปัดการ์ดไปทางซ้าย: ดูตามประเภทการแจ้งเตือน แล้วต่อด้วยการ์ดแยกตามหมวดยา', size: 'xxs', color: '#8A918B', wrap: true },
+      { type: 'text', text: 'ปัดการ์ดไปทางซ้ายเพื่อดูรายการ' + (withCats ? ' แล้วต่อด้วยการ์ดแยกตามหมวดยา' : ''), size: 'xxs', color: '#8A918B', wrap: true },
     ] },
     footer: { type: 'box', layout: 'vertical', contents: [
       { type: 'button', style: 'primary', color: '#007371', height: 'sm', action: { type: 'uri', label: 'เปิดแอปสต็อกยา', uri: APP_URL } },
@@ -402,7 +456,7 @@ function rowFlex(sec, key, r, horizonDays) {
   const nameText = { type: 'text', text: r.name, size: 'sm', weight: 'bold', wrap: true, color: '#12211A' };
   // Small tags under the name: ⚠ HAD (high-alert drug) and what ELSE is wrong with this drug (it is shown only once, in its most urgent card).
   // (short labels + their own row: three long pills in one row do not fit a card and get clipped)
-  const SHORT = { 'เบิกฉุกเฉิน': 'ฉุกเฉิน', 'ยอด 0': 'ยอด 0', 'ต่ำกว่า Min': 'Min', 'ต่ำกว่า par': 'par' };
+  const SHORT = { 'เบิกฉุกเฉิน': 'ฉุกเฉิน', 'ควรนับก่อน': 'นับก่อน', 'ต่ำกว่า Min': 'Min', 'ต่ำกว่า par': 'par' };
   const alsoRow = (r.also && r.also.length) ? [{ type: 'box', layout: 'horizontal', spacing: 'xs', contents: [{ type: 'text', text: 'ยังเข้าเกณฑ์:', size: 'xxs', color: '#78909C', flex: 0, gravity: 'center' }, ...r.also.map((a) => pill(SHORT[a] || a, '#ECEFF1', '#455A64')), { type: 'filler' }] }] : [];
   const tagList = [...(r.bin ? [pill('📍 ' + r.bin, '#37474F')] : []), ...(r.had ? [pill('⚠ HAD', '#8E0000')] : [])];
   const tags = [...(tagList.length ? [{ type: 'box', layout: 'horizontal', spacing: 'xs', contents: [...tagList, { type: 'filler' }] }] : []), ...alsoRow];
@@ -431,9 +485,9 @@ function rowFlex(sec, key, r, horizonDays) {
   } else if (key === 'zeroFloor') {
     content = { type: 'box', layout: 'vertical', flex: 1, spacing: 'xs', contents: [
       nameText,
-      { type: 'box', layout: 'horizontal', spacing: 'xs', contents: [pill('0 ' + r.unit, accent), ...(r.bin ? [pill('📍 ' + r.bin, '#37474F')] : []), ...(r.had ? [pill('⚠ HAD', '#8E0000')] : []), { type: 'filler' }] },
+      { type: 'box', layout: 'horizontal', spacing: 'xs', contents: [pill('ในแอป ' + nf(r.cur) + ' ' + r.unit, accent), ...(r.bin ? [pill('📍 ' + r.bin, '#37474F')] : []), ...(r.had ? [pill('⚠ HAD', '#8E0000')] : []), { type: 'filler' }] },
       ...alsoRow,
-      { type: 'text', text: 'ยังไม่ได้นับวันนี้ — นับจริงแล้วบันทึกในแอป', size: 'xxs', color: '#6D736D', wrap: true },
+      { type: 'text', text: r.why, size: 'xxs', color: '#6D736D', wrap: true },
     ] };
   } else {
     const pct = r.ref > 0 ? Math.round((r.cur / r.ref) * 100) : 0;
@@ -443,6 +497,7 @@ function rowFlex(sec, key, r, horizonDays) {
         { type: 'text', text: `${nf(r.cur)}/${nf(r.ref)}`, size: 'sm', weight: 'bold', color: t.ink, align: 'end', flex: 3 },
       ] },
       ...tags,
+      ...(key !== 'belowMin' ? [] : [{ type: 'text', text: (r.ready ? '✅ ' : '') + r.how, size: 'xxs', color: r.ready ? '#00695C' : '#6D736D', weight: r.ready ? 'bold' : 'regular' }]),
       bar(pct, t.c2),
     ] };
   }
@@ -452,10 +507,25 @@ function rowFlex(sec, key, r, horizonDays) {
   ] };
 }
 
-function sectionBubble(sec, report, rowsPerCard = ROWS_PER_CARD) {
+/** One short line pair per drug, about a third of the size of a full row: used on a busy day, when full rows would leave two drugs on each card. */
+function compactRow(key, r) {
+  const t = THEME[key];
+  const sub = key === 'emergency' ? `${(r.also || []).includes('ควรนับก่อน') ? '🔢 นับก่อน · ' : ''}ขอ ~${nf(r.needQty)} · เหลือ ${nf(r.onHand)} ${r.unit}` : key === 'belowMin' ? (r.ready ? '✅ ' : '') + (r.how || '') : key === 'zeroFloor' ? r.why : key === 'expiring' ? `${nf(r.qty)} ${r.unit}` : r.urgent ? '⚠ ต่ำกว่า Min' : '';
+  const value = key === 'emergency' ? (r.cover === 0 ? 'วันนี้' : r.cover + ' วัน') : key === 'expiring' ? (r.days < 0 ? 'หมดแล้ว' : r.days + ' วัน') : key === 'zeroFloor' ? nf(r.cur) : `${nf(r.cur)}/${nf(r.ref)}`;
+  const line = [r.bin, sub].filter(Boolean).join(' · ');
+  return { type: 'box', layout: 'horizontal', margin: 'md', spacing: 'sm', contents: [
+    { type: 'box', layout: 'vertical', flex: 1, contents: [
+      { type: 'text', text: (r.had ? '⚠HAD ' : '') + r.name, size: 'sm', weight: 'bold', wrap: true, color: '#12211A' }, // wraps: a cut-off name loses its strength
+      ...(line ? [{ type: 'text', text: line, size: 'xxs', color: r.ready ? '#00695C' : '#607D8B' }] : []),
+    ] },
+    { type: 'text', text: value, size: 'sm', weight: 'bold', color: key === 'emergency' ? r.level.ink : t.ink, flex: 0, align: 'end', gravity: 'center' },
+  ] };
+}
+
+function sectionBubble(sec, report, rowsPerCard = ROWS_PER_CARD, compact = false) {
   const key = sec.key; const t = THEME[key]; const rows = report[key];
   const shown = rows.slice(0, rowsPerCard);
-  const body = shown.map((r) => rowFlex(sec, key, r, report.horizonDays));
+  const body = shown.map((r) => (compact ? compactRow(key, r) : rowFlex(sec, key, r, report.horizonDays)));
   if (rows.length > shown.length) body.push({ type: 'text', text: `…และอีก ${rows.length - shown.length} รายการ — ดูทั้งหมดในแอป`, size: 'xs', color: '#8A918B', margin: 'md', wrap: true });
   return {
     type: 'bubble', size: 'mega',
@@ -478,7 +548,7 @@ const CAT_THEME = {
   none: { icon: '❔', c1: '#90A4AE', c2: '#455A64' },
 };
 const CAT_ORDER = ['tab', 'liquid', 'injection', 'external', 'none'];
-const SEC_ICON = { emergency: '🚨', zeroFloor: '0️⃣', belowMin: '🔴', belowSubPar: '🟡', expiring: '⏳' };
+const SEC_ICON = { emergency: '🚨', zeroFloor: '🔢', belowMin: '🔴', belowSubPar: '🟡', expiring: '⏳' };
 const catsWithItems = (report) => CAT_ORDER.filter((c) => (report.byCategory?.[c] || []).length);
 
 /** One compact card per drug category: every flagged drug of that category (all alert types together, most urgent first). */
@@ -487,7 +557,7 @@ function categoryBubble(catId, report, rowsPerCard) {
   const shown = entries.slice(0, rowsPerCard);
   const body = shown.map(({ key, row }) => {
     const sec = SECTIONS.find((x) => x.key === key);
-    const status = key === 'emergency' ? `${row.level.label} · เหลือ ~${row.cover} วัน` : key === 'zeroFloor' ? 'ยอด 0' : key === 'expiring' ? sec.fmt(row).replace(/^lot \S+ · /, '') : `${sec.title.split(' — ')[0]} ${nf(row.cur)}/${nf(row.ref)}`;
+    const status = key === 'emergency' ? `${row.level.label} · เหลือ ~${row.cover} วัน` : key === 'zeroFloor' ? 'ควรนับก่อน · ' + row.why : key === 'expiring' ? sec.fmt(row).replace(/^lot \S+ · /, '') : `${sec.title.split(' — ')[0]} ${nf(row.cur)}/${nf(row.ref)}`;
     return { type: 'box', layout: 'horizontal', spacing: 'sm', margin: 'sm', contents: [
       { type: 'text', text: SEC_ICON[key], size: 'sm', flex: 0 },
       { type: 'box', layout: 'vertical', flex: 1, contents: [
@@ -517,22 +587,23 @@ function categoryBubble(catId, report, rowsPerCard) {
 export function buildFlex(report, dateLabel) {
   const counts = SECTIONS.map((s) => report[s.key].length ? `${s.icon}${report[s.key].length}` : '').filter(Boolean).join(' ');
   const cats = catsWithItems(report);
-  const make = (rowsPerCard, withCats = cats.length >= 2) => {
-    const bubbles = [summaryBubble(report, dateLabel)];
-    for (const sec of SECTIONS) if (report[sec.key].length) bubbles.push(sectionBubble(sec, report, rowsPerCard));
-    if (withCats) for (const c of cats) bubbles.push(categoryBubble(c, report, Math.min(rowsPerCard, 8)));
+  const make = ([rows, compact, withCats]) => {
+    const bubbles = [summaryBubble(report, dateLabel, withCats)];
+    for (const sec of SECTIONS) if (report[sec.key].length) bubbles.push(sectionBubble(sec, report, rows, compact));
+    if (withCats) for (const c of cats) bubbles.push(categoryBubble(c, report, Math.min(rows, 8)));
     return {
       type: 'flex',
       altText: `แจ้งเตือนสต็อกยา ${dateLabel} ${counts}`.slice(0, 400),
       contents: { type: 'carousel', contents: bubbles },
     };
   };
-  // LINE caps a Flex message's JSON (30KB is the conservative figure for a single bubble; carousels get more). With 5 cards of rich rows
-  // a busy day could exceed it and the whole message would be rejected — so shrink rows per card until it fits.
-  let flex = make(ROWS_PER_CARD);
-  for (let rows = ROWS_PER_CARD - 1; rows >= 2 && JSON.stringify(flex).length > FLEX_MAX_BYTES; rows--) flex = make(rows);
-  // Still too big: the per-category cards are the optional, repeated view — drop them rather than lose the alert cards.
-  if (JSON.stringify(flex).length > FLEX_MAX_BYTES && cats.length >= 2) flex = make(2, false);
+  // Over LINE's limit the whole message is rejected, so take the first layout that fits: full rows with the per-category cards, then short rows (every drug
+  // still named), and only then fewer rows. Before 3.396 the only step was fewer full rows, which left two drugs a card on a real day (24 Dec 2026).
+  const fits = (f) => Buffer.byteLength(JSON.stringify(f)) <= FLEX_MAX_BYTES && f.contents.contents.every((b) => Buffer.byteLength(JSON.stringify(b)) <= BUBBLE_MAX_BYTES);
+  const many = cats.length >= 2;
+  const layouts = [[ROWS_PER_CARD, false, many], ...[14, 12].map((n) => [n, true, many]), ...[15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => [n, true, false])];
+  let flex;
+  for (const l of layouts) { flex = make(l); if (fits(flex)) break; }
   return flex;
 }
 
@@ -599,7 +670,7 @@ export async function main() {
     }
     const dateLabel = dateLabelBkk();
     const text = buildText(report, dateLabel);
-    console.log('--- message ---\n' + text + '\n---------------');
+    logPrivate('--- message ---\n' + text + '\n---------------', `Message ready: ${text.length} characters (not printed — public log).`);
     if (dryRun) { console.log('(--dry-run — not sending)'); return; }
 
     // Send to every configured channel; one failing must not stop the other, but the run still fails so it is noticed.

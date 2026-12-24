@@ -6,7 +6,7 @@
 //    already had — a noSubstock med found via search showed the misleading "substock 0 · par N"
 //    instead of "ไม่มี substock · หน้างาน...". See ReceiveScreen.tsx's own bug-fix comments.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -31,7 +31,11 @@ describe('ReceiveScreen — "ควรเบิกจากคลังใหญ
 
     // Without the fix, this would read "(20)" — the length of the already-capped array.
     await screen.findByText('ควรเบิกจากคลังใหญ่ (25)');
-    await screen.findByText('แสดง 20 จาก 25 รายการ — ค้นหาชื่อยาด้านบนเพื่อดูรายการอื่น');
+    await screen.findByText(/แสดง 6 จาก 25 รายการ/);
+    expect(document.querySelectorAll('.recv-list--needs > *')).toHaveLength(6);
+    fireEvent.click(screen.getByTestId('needs-more'));
+    expect(document.querySelectorAll('.recv-list--needs > *')).toHaveLength(25); // every drug can be reached, not only the first 20
+    expect(screen.queryByTestId('needs-more')).not.toBeInTheDocument();
   });
 
   it('shows no disclosure line when the qualifying count is at or under the cap', async () => {

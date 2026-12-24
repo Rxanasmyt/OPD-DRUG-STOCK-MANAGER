@@ -194,7 +194,7 @@ const qtyInputs = page.locator('[role=dialog] input, .bottom-sheet input, input[
 await page.locator('label:has-text("จำนวนที่รับ") input').first().fill('600');
 await page.waitForTimeout(400); await shot('08d-receive-filled');
 await page.locator('button:has-text("เพิ่มลงใบรับ")').click();
-await page.waitForTimeout(900); await scrollMain(560); await shot('08e-receive-list');
+await page.waitForTimeout(900); await page.locator('button:has-text("รับเข้า substock")').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(500); await shot('08e-receive-list');
 await page.locator('button:has-text("รับเข้า substock")').last().click();
 await page.waitForTimeout(1200); await shot('08f-receive-done');
 await probe('receive-done');

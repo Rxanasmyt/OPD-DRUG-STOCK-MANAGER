@@ -202,3 +202,27 @@ describe('recompute-usage-stats.mjs recentDailyMean / usableCalendar match src/u
   });
   it('the script declares the same window', () => { expect(src).toMatch(/const RECENT_RATE_BDAYS = 10;/); });
 });
+
+describe('LINE message plan matches the app (countTodoIds / refillSplit)', () => {
+  it('agrees, order included, on random drugs', async () => {
+    // @ts-expect-error plain .mjs script without type declarations
+    const { buildReport } = await import('../scripts/notify-low-stock.mjs');
+    const { countTodoIds, refillSplit, shelfShortages } = await import('./store/selectors');
+    let seed = 7; const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+    const now = Date.parse('2026-12-24T01:30:00Z'), D = 86400000;
+    const meds = Array.from({ length: 600 }, (_, i) => ({
+      id: 'm' + i, name: 'D' + i, unit: 'เม็ด', active: rnd(12) > 0, parFloor: rnd(5) * 50, parSub: rnd(4) * 100, floor: rnd(3) ? rnd(120) : 0, used30: rnd(3) ? rnd(900) : 0, price: 1,
+      ...(rnd(8) ? {} : { noSubstock: true }), ...(rnd(15) ? {} : { outOfStockSince: now - D }), ...(rnd(2) ? { lastCountTs: now - rnd(20) * D - rnd(D) } : {}),
+      ...(rnd(3) ? {} : { shortDays14: 1 + rnd(6), shortQty14: rnd(80), shortLastTs: now - rnd(14) * D }),
+    })) as unknown as Med[];
+    const lots = meds.filter((_, i) => i % 3).map((m) => ({ medId: m.id, qty: rnd(4) * 10, exp: now + 900 * D }));
+    const sub = (id: string) => lots.filter((l) => l.medId === id).reduce((a, l) => a + l.qty, 0);
+    const todo = countTodoIds(meds, shelfShortages(meds, []), now);
+    const split = refillSplit(meds, new Set(todo), sub);
+    const r = buildReport({ meds, lots, now });
+    expect(todo.length).toBeGreaterThan(50); expect(split.ready.length).toBeGreaterThan(20);
+    expect(r.plan).toMatchObject({ ready: split.ready.length, count: todo.length, noStock: split.noStock.length });
+    const claimed = new Set(r.emergency.map((x: { id: string }) => x.id));
+    expect(r.zeroFloor.map((x: { id: string }) => x.id)).toEqual(todo.filter((id) => !claimed.has(id)));
+  });
+});

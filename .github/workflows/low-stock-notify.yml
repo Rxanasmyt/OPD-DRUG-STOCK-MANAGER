@@ -40,7 +40,7 @@ on:
         required: false
         default: ''
       dry_run:
-        description: 'ทดสอบ: อ่านข้อมูลจริงและพิมพ์ข้อความใน log แต่ไม่ส่งเข้า LINE'
+        description: 'ทดสอบ: อ่านข้อมูลจริงและสรุปจำนวนใน log แต่ไม่ส่งเข้า LINE (log เป็นสาธารณะ จึงไม่พิมพ์ชื่อยา)'
         type: boolean
         default: false
 

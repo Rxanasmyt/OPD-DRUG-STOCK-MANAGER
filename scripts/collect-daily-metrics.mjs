@@ -36,6 +36,7 @@
 
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { logPrivate } from './public-log.mjs';
 
 const DAY = 86400000;
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Bangkok is a fixed UTC+7, no DST
@@ -396,7 +397,7 @@ async function main() {
   };
 
   await db.collection('dailyMetrics').doc(targetDate).set(metrics);
-  console.log(`Wrote dailyMetrics/${targetDate}:`, JSON.stringify(metrics, null, 2));
+  logPrivate(`Wrote dailyMetrics/${targetDate}: ` + JSON.stringify(metrics, null, 2), `Wrote dailyMetrics/${targetDate}: ${metrics.txCount} transactions, ${metrics.activeUserCount} users, ${metrics.activeMedCount} drugs.`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

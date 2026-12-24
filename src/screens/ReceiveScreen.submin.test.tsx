@@ -1,7 +1,8 @@
 // Substock below its Min → "🚨 เตรียมเบิกฉุกเฉิน" badge, listed before drugs that are merely under par.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
+import { useApp } from '../store/AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, seedDoc } from '../test-utils/firebaseTestDouble';
 
@@ -53,5 +54,22 @@ describe('Receive — substock Min', () => {
     fireCollection('meds', [{ ...LOW, used30: 30 }]); fireCollection('lots', [lot('a', 'm1', 100)]); fireCollection('pendingReceives', []);
     expect(await screen.findByTestId('below-min-ok')).toHaveTextContent('พอใช้ถึงรอบเบิก');
     expect(screen.queryByTestId('below-submin')).not.toBeInTheDocument();
+  });
+});
+
+describe('Receive — an emergency worked out from a doubtful shelf number', () => {
+  it('asks for a count first, only on the drug whose shelf is doubtful, and opens that drug on the counting screen', async () => {
+    const seen: { screen?: string } = {};
+    function Probe() { const { state } = useApp(); seen.screen = state.screen; return state.screen === 'count' ? <div>count</div> : <ReceiveScreen />; }
+    renderWithApp(<Probe />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...LOW, used30: 900, shortDays14: 4, shortQty14: 50, shortLastTs: Date.now() - 86400000 }, { ...MID, used30: 900 }]);
+    fireCollection('lots', []); fireCollection('pendingReceives', []);
+    await waitFor(() => expect(screen.getAllByTestId('below-submin')).toHaveLength(2));
+    const chip = screen.getByTestId('count-before-order');
+    expect(within(chip.closest('.row-interactive') as HTMLElement).getAllByText(/Amoxicillin/).length).toBeGreaterThan(0);
+    fireEvent.click(chip);
+    await waitFor(() => expect(seen.screen).toBe('count'));
   });
 });
