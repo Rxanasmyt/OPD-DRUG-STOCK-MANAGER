@@ -2199,3 +2199,21 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 /* on Home the monthly-report card is part of the page */
 .home-screen .rr-banner { margin: 0 0 14px; border: 1px solid var(--green); border-radius: 15px; }
 .sf-row button.sf-sub { width: auto; padding: 0 12px; background: var(--amber-bg); color: var(--amber-ink); border: 1px solid var(--amber-border); box-shadow: none; }
+
+/* drug form: sections with a jump bar that shows where something is still missing, and a save bar that stays in reach */
+.mf { overflow: visible; }
+.mf-nav { position: sticky; top: 0; z-index: 3; display: flex; gap: 6px; margin: -13px -13px 12px; padding: 9px 13px; overflow-x: auto; scrollbar-width: none; background: var(--bg-card); border-bottom: 1px solid var(--border-soft); border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.mf-nav::-webkit-scrollbar { display: none; }
+.mf-nav button { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--ink); font-size: 12.5px; font-weight: 700; }
+.mf-nav button[data-todo] { border-color: var(--amber-border); background: var(--amber-bg); color: var(--amber-ink); }
+.mf-nav i { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--amber-ink); color: var(--bg-card); font-size: 11px; font-style: normal; }
+.mf-sec { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 20px 0 11px; padding-top: 15px; border-top: 1px solid var(--border-soft); color: var(--green); scroll-margin-top: 58px; }
+.mf-nav + .mf-sec { margin-top: 0; padding-top: 0; border-top: 0; }
+.mf-sec b { font-size: 14px; } .mf-sec small { flex: 1 1 100%; font-size: 11.5px; line-height: 1.5; color: var(--amber-ink); }
+.mf-same { margin: -3px 0 10px; padding: 9px 11px; border: 1px solid var(--amber-border); border-radius: 12px; background: var(--amber-bg); color: var(--amber-ink); font-size: 12px; line-height: 1.55; animation: fade .2s var(--ease-out) both; }
+.mf-same > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; margin-top: 4px; color: var(--ink); } .mf-same small { color: var(--muted); font-size: 11px; }
+.mf-foot { position: sticky; bottom: 0; z-index: 3; display: flex; gap: 8px; margin: 14px -13px -13px; padding: 10px 13px 12px; background: var(--bg-card); border-top: 1px solid var(--border-soft); box-shadow: 0 8px 0 var(--bg-card), 0 -10px 22px -18px rgba(0, 40, 40, .5); }
+.sheet:has(.mf) { padding-bottom: 0; }
+/* a tall tablet screen shows more of the ordering list than two and a half drugs */
+@media (min-width: 600px) and (min-height: 800px) { .recv-list--needs { max-height: 58vh; } }
+@media (max-width: 340px) { .settings-screen .chip { white-space: normal; } }

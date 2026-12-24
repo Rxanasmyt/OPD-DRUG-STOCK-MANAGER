@@ -229,6 +229,10 @@ await nav('เพิ่มเติม'); await shot('10-more');
 for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมดอายุ'], ['12-count', 'นับสต็อกหน้างาน และ substock'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
   await more(label); await shot(id);
 }
+// --- ฟอร์มเพิ่มยา: ชื่อคล้ายกัน + ส่วนที่ยังไม่ได้กรอก (we are on จัดการรายการยา, the last screen of the loop above)
+await page.locator('main button:has-text("เพิ่มยาใหม่")').first().click(); await page.waitForTimeout(600);
+await page.locator('[role=dialog] input').first().fill('Amlodipine 10'); await page.waitForTimeout(600); await shot('19b-med-form');
+await page.locator('[role=dialog] .mf-foot button:has-text("ยกเลิก")').click(); await page.waitForTimeout(500);
 // --- บัตรคุมยาแบบบัตรกระดาษ: ยาตัวอย่างที่มีประวัติรับ-จ่าย (ใส่ประวัติสมมติชั่วคราว แล้วคืนค่าเดิม)
 {
   const DAYm = 86400000, nowm = Date.now(); const cardRows = []; let ck = 0;
