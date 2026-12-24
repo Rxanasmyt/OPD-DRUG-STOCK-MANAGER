@@ -1,3 +1,4 @@
+import { Glyph } from '../components/Glyph';
 import { iconText } from '../components/Glyph';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -426,41 +427,20 @@ export default function SettingsScreen() {
           </div>
         )}
         {canEdit && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button onClick={applyAllSuggested} disabled={!!state.busy['applyAllSuggested']} className="btn-primary" style={{ padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40, opacity: state.busy['applyAllSuggested'] ? 0.7 : 1 }}>
-              {state.busy['applyAllSuggested'] ? 'กำลังบันทึก…' : `ใช้ค่าแนะนำทั้งหมด (${suggestDiffCount} รายการเปลี่ยน)`}
-            </button>
-            <button onClick={recomputeUsageStats} disabled={!!state.busy['recomputeUsageStats']} style={{ border: '1px solid var(--green)', background: 'var(--bg-card)', color: 'var(--green)', padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40, opacity: state.busy['recomputeUsageStats'] ? 0.7 : 1 }}>
-              {state.busy['recomputeUsageStats'] ? 'กำลังคำนวณ…' : 'คำนวณสถิติการใช้ใหม่จากประวัติ HOSxP ↺'}
-            </button>
-            <button
-              onClick={analyzeWeekdayUsage}
-              disabled={!!state.busy['analyzeWeekdayUsage']}
-              title="วิเคราะห์รูปแบบการใช้ยารายวันจันทร์-ศุกร์ (91 วันล่าสุด) และวันจ่ายยาสูงสุดในวันเดียว (180 วันล่าสุด) จากประวัติ HOSxP — ยาที่มีวันใช้มากผิดปกติชัดเจน (เช่น ตรงกับวันคลินิกเฉพาะทาง หรือมีเคสสั่งยาคราวละมากๆ) จะได้ par หน้างาน/substock ที่สูงพอรองรับวันนั้นโดยเฉพาะ — ระบบวิเคราะห์ให้อัตโนมัติทุกวันแล้ว ไม่ต้องกดเองก็ได้ ปุ่มนี้มีไว้สำหรับสั่งวิเคราะห์ทันทีหลังนำเข้าข้อมูล HOSxP ย้อนหลังจำนวนมาก"
-              style={{ border: '1px solid var(--ipd)', background: 'var(--bg-card)', color: 'var(--ipd)', padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40, opacity: state.busy['analyzeWeekdayUsage'] ? 0.7 : 1 }}
-            >
-              {state.busy['analyzeWeekdayUsage'] ? 'กำลังวิเคราะห์…' : 'วิเคราะห์รูปแบบการใช้ยารายวัน/วันจ่ายสูงสุด ↺'}
-            </button>
-            {minSuggestedDiffCount > 0 && (
-              <button
-                onClick={setAllMinSuggested}
-                disabled={!!state.busy['setAllMinSuggested']}
-                title="เขียนทับค่า Min ของยาทุกตัวที่มีสถิติการใช้ (รวมที่เคยตั้งเองไว้) ด้วยค่าที่คำนวณจากอัตราการใช้จริงของยาตัวนั้นๆ"
-                style={{ border: '1px solid var(--green)', background: 'var(--green-tint)', color: 'var(--green)', padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40, opacity: state.busy['setAllMinSuggested'] ? 0.7 : 1 }}
-              >
-                {state.busy['setAllMinSuggested'] ? 'กำลังบันทึก…' : `ตั้ง Min ตามอัตราการใช้จริงทั้งหมด (${minSuggestedDiffCount} รายการเปลี่ยน)`}
+          <div className="act-list" data-testid="par-actions">
+            {([
+              { key: 'applyAllSuggested', run: applyAllSuggested, icon: '✅', title: 'ใช้ค่าแนะนำทั้งหมด', sub: 'เขียนทับ Max และ par ตามการใช้จริง', n: suggestDiffCount, busy: 'กำลังบันทึก…', main: true, show: true },
+              { key: 'setAllMinSuggested', run: setAllMinSuggested, icon: '📉', title: 'ตั้ง Min ตามอัตราการใช้จริงทั้งหมด', sub: 'ยาที่มีสถิติการใช้ รวมตัวที่เคยตั้งเองไว้', n: minSuggestedDiffCount, busy: 'กำลังบันทึก…', show: minSuggestedDiffCount > 0 },
+              { key: 'setAllMinHalfOfMax', run: setAllMinHalfOfMax, icon: '📐', title: 'ตั้ง Min ที่เหลือ = 50% ของ Max', sub: 'เขียนทับ Min ของยาทุกตัว — สำหรับยาที่ยังไม่มีสถิติพอ', n: minHalfDiffCount, busy: 'กำลังบันทึก…', show: minHalfDiffCount > 0, warn: true },
+              { key: 'recomputeUsageStats', run: recomputeUsageStats, icon: '🔄', title: 'คำนวณสถิติการใช้ใหม่จากประวัติ HOSxP', sub: 'ปกติทำเองทุกคืน กดเมื่อต้องการตัวเลขล่าสุดทันที', busy: 'กำลังคำนวณ…', show: true },
+              { key: 'analyzeWeekdayUsage', run: analyzeWeekdayUsage, icon: '📈', title: 'วิเคราะห์รูปแบบการใช้ยารายวัน/วันจ่ายสูงสุด', sub: 'จันทร์–ศุกร์ 91 วันล่าสุด และวันจ่ายสูงสุด 180 วัน', busy: 'กำลังวิเคราะห์…', show: true },
+            ] as { key: string; run: () => unknown; icon: string; title: string; sub: string; n?: number; busy: string; show: boolean; main?: boolean; warn?: boolean }[]).filter((a) => a.show).map((a) => (
+              <button key={a.key} type="button" className="act" data-main={a.main ? '1' : undefined} data-warn={a.warn ? '1' : undefined} disabled={!!state.busy[a.key]} onClick={() => void a.run()}>
+                <span className="act-ico" aria-hidden="true"><Glyph e={a.icon} size={20} /></span>
+                <span className="act-txt"><b>{state.busy[a.key] ? a.busy : a.title}</b><small>{a.sub}</small></span>
+                {a.n != null && <span className="act-n">{nf(a.n)} รายการ</span>}
               </button>
-            )}
-            {minHalfDiffCount > 0 && (
-              <button
-                onClick={setAllMinHalfOfMax}
-                disabled={!!state.busy['setAllMinHalfOfMax']}
-                title="เขียนทับค่า Min ของยาทุกตัว (รวมที่เคยตั้งเองไว้) ให้เป็น 50% ของ Max — สำหรับยาที่ยังไม่มีสถิติการใช้พอให้คำนวณตามจริง"
-                style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40, opacity: state.busy['setAllMinHalfOfMax'] ? 0.7 : 1 }}
-              >
-                {state.busy['setAllMinHalfOfMax'] ? 'กำลังบันทึก…' : `ตั้ง Min ที่เหลือ = 50% ของ Max (${minHalfDiffCount} รายการเปลี่ยน)`}
-              </button>
-            )}
+            ))}
           </div>
         )}
         {/* Real-world request: "used30 ไม่มีการคำนวณใหม่อัตโนมัติ...ไม่มีสัญญาณเตือนว่าข้อมูลเก่า

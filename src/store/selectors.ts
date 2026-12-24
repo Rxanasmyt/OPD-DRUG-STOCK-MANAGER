@@ -375,6 +375,26 @@ export function countLikelyIncludes(txs: readonly Tx[], cancelled: ReadonlySet<s
   return last;
 }
 
+export interface PairCount { med: Med; /** units the shelf count was above the app */ over: number; /** units probably taken from substock without being recorded, never more than substock shows */ taken: number }
+/** Shelf counted HIGHER than the app → the extra usually came out of substock without a refill being recorded, so the app's substock is now too high. Live data,
+ * three months: 534 such counts, only 168 had the substock counted within three days. Lists drugs whose latest shelf count (in the recent feed) was over and
+ * whose substock has not been counted since; small differences (under a fifth of the shelf Max) are ignored. */
+export function subToPairCount(meds: readonly Med[], txs: readonly Tx[], cancelled: ReadonlySet<string>, subOf: (id: MedId) => number): PairCount[] {
+  const last = new Map<string, Tx>();
+  for (const t of txs) if (t.type === 'count' && t.medId && t.loc !== 'substock' && !cancelled.has(t.id) && !t.reason?.startsWith('↩') && t.ts > (last.get(t.medId)?.ts ?? 0)) last.set(t.medId, t);
+  const out: PairCount[] = [];
+  for (const m of meds) {
+    const c = last.get(m.id);
+    if (!c || c.qty <= 0 || !m.active || !usesSubstock(m) || (m.lastSubCountTs ?? 0) > c.ts - 3600000) continue; // counted together, substock first
+    const inSub = subOf(m.id);
+    if (inSub <= 0) continue;
+    const short = (m.shortLastTs ?? 0) < c.ts ? m.shortQty14 ?? 0 : 0; // dispensed beyond the app's shelf before this count: also came from somewhere
+    if (c.qty + short < Math.max(1, m.parFloor * 0.2)) continue;
+    out.push({ med: m, over: c.qty, taken: Math.min(inSub, c.qty + short) });
+  }
+  return out.sort((a, b) => b.taken * b.med.price - a.taken * a.med.price || a.med.name.localeCompare(b.med.name, 'th'));
+}
+
 export interface ShelfShortage { days: number; qty: number }
 /** Counting before this many days would flag a one-off (a late refill entry); from two days on the shelf number itself is wrong. */
 export const COUNT_FIRST_MIN_DAYS = 2;

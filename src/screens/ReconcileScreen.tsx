@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import { printCountSheet } from '../utils/print';
-import { countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
+import { cancelledMoveIds } from '../utils/moveUndo';
+import { isReversalReason } from '../utils/returnReasons';
+import { subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
@@ -155,6 +157,7 @@ export default function ReconcileScreen() {
     return { count: all.length, coverable };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconcileRows, state.lots]);
+  const pairIds = useMemo(() => new Set<string>(state.reconcileResult ? subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => sub(id)).map((x) => x.med.id) : []), [state.reconcileResult, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showAllMiss, setShowAllMiss] = useState(false);
   const appliedCount = reconcileRows.filter((r) => r.applied).length;
   // A resume (some rows done, some not) skips the same confirms commitReconcile() itself skips
@@ -455,7 +458,7 @@ export default function ReconcileScreen() {
         <ReconcileResultCard result={state.reconcileResult} busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult}
           shortfall={(
             <ShortfallList
-              result={state.reconcileResult} countedAt={(id) => state.meds.find((m) => m.id === id)?.lastCountTs ?? 0} onCount={(id) => goCountFor(asMedId(id))}
+              result={state.reconcileResult} countedAt={(id) => state.meds.find((m) => m.id === id)?.lastCountTs ?? 0} onCount={(id) => goCountFor(asMedId(id))} pairs={pairIds} onCountSub={(id) => goCountFor(asMedId(id), 'sub')}
               onPrint={(ids) => {
                 const rows = ids.flatMap((id) => { const m = state.meds.find((x) => x.id === id); return m ? [{ bin: binDisplayAll(m), name: m.name, unit: m.unit, packSize: m.packSize, note: 'ตัดยอดแล้วชั้นไม่พอ' }] : []; });
                 if (!printCountSheet(rows, { place: 'หน้างาน (ชั้นจ่ายยา)', printedBy: userName() })) toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');

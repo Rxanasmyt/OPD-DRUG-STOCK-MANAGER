@@ -2178,3 +2178,24 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .rcv-line { position: relative; padding: 11px 13px; border-bottom: 1px solid var(--border-soft); cursor: pointer; }
 .rcv-line > div > div:first-child, .rcv-line > div > div:nth-child(2) { padding-right: 78px; }
 .rcv-del { position: absolute; top: 9px; right: 13px; margin: 0; }
+
+/* after a shelf count came out above the app: go on with that drug's substock */
+.pairb { display: flex; align-items: center; gap: 11px; margin: 10px 0; padding: 11px 13px; border: 1px solid var(--amber-border); border-radius: 15px; background: var(--amber-bg); color: var(--amber-ink); animation: fade .3s var(--ease-out) both; }
+.pairb > div { flex: 1; min-width: 0; } .pairb b { display: block; font-size: 13.5px; } .pairb small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.5; }
+.pairb button { flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--amber-ink); color: var(--bg-card); font-size: 12.5px; font-weight: 700; }
+.pairb--done { border-color: var(--green); background: var(--green-tint); color: var(--green); }
+.pair-hint { margin-top: 3px; font-size: 11.5px; font-weight: 700; line-height: 1.5; color: var(--amber-ink); }
+@media (max-width: 420px) { .pairb { flex-wrap: wrap; } .pairb button { flex: 1 0 100%; } }
+/* a column of commands: what it does, how many drugs it changes */
+.act-list { display: grid; gap: 8px; }
+.act { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 58px; padding: 9px 13px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-card); color: var(--ink); text-align: left; transition: transform .16s var(--ease-out), border-color .16s, box-shadow .16s; }
+.act:active { transform: scale(.985); } .act:disabled { opacity: .65; }
+@media (hover: hover) { .act:not(:disabled):hover { border-color: var(--green); box-shadow: 0 6px 18px -12px rgba(0, 76, 75, .55); } }
+.act-ico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--green-tint); color: var(--green); }
+.act-txt { flex: 1; min-width: 0; } .act-txt b { display: block; font-size: 13px; line-height: 1.4; } .act-txt small { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.act-n { flex: none; padding: 3px 9px; border-radius: 999px; background: var(--bg-subtle); color: var(--ink); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.act[data-main] { border-color: transparent; background: linear-gradient(135deg, #12b0aa, var(--green) 55%, var(--green-dark)); color: var(--ink-soft); } [data-theme='dark'] .act[data-main] { background: var(--green); } .act[data-main] small { color: inherit; opacity: .88; } .act[data-main] .act-ico { background: rgba(255, 255, 255, .2); color: inherit; } .act[data-main] .act-n { background: rgba(255, 255, 255, .22); color: inherit; }
+.act[data-warn] .act-ico { background: var(--amber-bg); color: var(--amber-ink); }
+/* on Home the monthly-report card is part of the page */
+.home-screen .rr-banner { margin: 0 0 14px; border: 1px solid var(--green); border-radius: 15px; }
+.sf-row button.sf-sub { width: auto; padding: 0 12px; background: var(--amber-bg); color: var(--amber-ink); border: 1px solid var(--amber-border); box-shadow: none; }

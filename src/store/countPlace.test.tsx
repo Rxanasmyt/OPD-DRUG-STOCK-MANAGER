@@ -1,6 +1,6 @@
 // Real incident: during a substock count session, 8 counts in a row were saved on the หน้างาน tab. Prevention (switch confirm,
 // over_shelf in entryGuard.test.ts) and correction ("ลงผิดที่ → ย้ายไป…", and never undoing a count a later count replaced).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useEffect } from 'react';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -62,6 +62,21 @@ describe('switching place asks first', () => {
     await user.click(screen.getByRole('button', { name: 'commit-floor' }));
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
     expect(screen.queryByText(/สลับที่นับ/)).toBeNull();
+  });
+});
+
+describe('saving without a connection', () => {
+  it('says at once that nothing can be saved, instead of spinning for 15 seconds', async () => {
+    const user = userEvent.setup();
+    await setup(<Harness value="430" />, []);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await user.click(screen.getByRole('button', { name: 'commit-floor' }));
+    expect(await screen.findByText(/ออฟไลน์อยู่ — ยังบันทึกไม่ได้/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    expect(getLastTransactionWrites().length).toBe(0);
+    online.mockRestore();
+    await user.click(screen.getByRole('button', { name: 'commit-floor' })); // back online: the same tap saves
+    await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
   });
 });
 

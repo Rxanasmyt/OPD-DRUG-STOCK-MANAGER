@@ -73,7 +73,7 @@ describe('SettingsScreen — unstable-usage warning on bulk par suggestions', ()
     fireCollection('meds', [STABLE_BUT_CHANGING, UNSTABLE_BUT_NOT_CHANGING]);
     fireCollection('lots', []);
 
-    await screen.findByRole('button', { name: /ใช้ค่าแนะนำทั้งหมด \(1 รายการเปลี่ยน\)/ });
+    await screen.findByRole('button', { name: /ใช้ค่าแนะนำทั้งหมด.*1 รายการ/ });
     expect(screen.queryByText(/รายการที่จะเปลี่ยน มีอัตราการใช้ผันผวนมาก/)).not.toBeInTheDocument();
   });
 });
