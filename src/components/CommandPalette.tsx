@@ -1,6 +1,7 @@
 // "ค้นหาทั้งแอป" for wide screens: Ctrl/⌘+K (or the search button at the top of the side menu) opens one box that finds a drug or a page, driven
 // entirely from the keyboard — type, ↑↓, Enter. A drug opens the same overview sheet as the box on หน้าหลัก; a page opens as from the menu, so
 // role limits and the "ข้อมูลยังไม่ได้บันทึก" question apply as usual.
+import { useBackClose } from '../utils/backStack';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useApp } from '../store/AppContext';
 import { subQty, usesSubstock, floorMinOf } from '../store/selectors';
@@ -21,6 +22,7 @@ function Palette({ onClose, pages }: { onClose: () => void; pages: PalettePage[]
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<Element | null>(null);
+  useBackClose(true, onClose);
   useEffect(() => {
     cameFrom.current = document.activeElement;
     input.current?.focus();

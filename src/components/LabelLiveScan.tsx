@@ -1,3 +1,4 @@
+import { useBackClose } from '../utils/backStack';
 import { useEffect, useRef, useState } from 'react';
 import { grabFrame, scanLiveFrame } from '../utils/ocrEngine';
 import { liveScanVerdict, mergeParses, type LabelParse } from '../utils/labelOcr';
@@ -14,6 +15,7 @@ const MAX_MS = 45000;
 export function LabelLiveScan({ onLot, onExp, currentLot, currentExp, onClose }: {
   onLot: (v: string) => void; onExp: (iso: string) => void; currentLot: string; currentExp: string; onClose: () => void;
 }) {
+  useBackClose(true, onClose);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [stage, setStage] = useState('กำลังเปิดกล้อง…');
   const [err, setErr] = useState<string | null>(null);

@@ -1233,7 +1233,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           ตั้งไว้แล้วจำนวนที่ระบบแนะนำตอนเบิกเข้า substock หรือเติมหน้างานจะปัดขึ้นให้ลงตัวเป็นกล่องเสมอ (เบิกเป็นจำนวนเต็มกล่อง ไม่มีเศษ)
         </div>
       </label>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
         <button onClick={() => set('had', !v.had)} className="chip" style={{ ...chip(v.had), flex: 1, textAlign: 'center' }}>{v.had ? '✓ ยา high alert' : 'ยา high alert?'}</button>
         <button
           onClick={() => set('fridge', !v.fridge)}
