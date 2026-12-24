@@ -8,7 +8,7 @@ export const P90_HISTORY_CAP = 1.25;
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
 import type { AppState, User, FileCompleteness, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
-import { DAY, daysUntil, isoDate, nf, bangkokWeekday } from '../utils/format';
+import { hasRealExp, DAY, daysUntil, isoDate, nf, bangkokWeekday } from '../utils/format';
 import { UNCATEGORIZED, DRUG_CATEGORIES, categoryLabel } from '../data/categories';
 import { suggestRoute } from '../data/routeSuggest';
 import type { RouteType } from '../data/routes';
@@ -393,6 +393,19 @@ export function subToPairCount(meds: readonly Med[], txs: readonly Tx[], cancell
     out.push({ med: m, over: c.qty, taken: Math.min(inSub, c.qty + short) });
   }
   return out.sort((a, b) => b.taken * b.med.price - a.taken * a.med.price || a.med.name.localeCompare(b.med.name, 'th'));
+}
+
+/** Substock nobody can judge for expiry: lots of active drugs with stock but no real date. Every "near expiry" figure must be read next to this one. */
+export function unknownExpiry(meds: readonly Med[], lots: readonly Lot[]): { lots: number; total: number; value: number } {
+  const price = new Map(meds.filter((m) => m.active).map((m) => [m.id as string, m.price]));
+  const out = { lots: 0, total: 0, value: 0 };
+  for (const l of lots) {
+    const p = price.get(l.medId);
+    if (p === undefined || !(l.qty > 0)) continue;
+    out.total++;
+    if (!hasRealExp(l.exp)) { out.lots++; out.value += l.qty * p; }
+  }
+  return out;
 }
 
 export interface ShelfShortage { days: number; qty: number }

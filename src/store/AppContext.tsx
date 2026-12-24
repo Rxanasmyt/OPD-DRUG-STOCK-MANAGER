@@ -35,8 +35,8 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
-import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
+import { unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { nf, thDate, lotLabel, expLabel, hasRealExp, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
 import { encodeQr, parseQr } from '../utils/qr';
@@ -384,7 +384,7 @@ function freshState(): AppState {
 
     medsFocusId: null,
     substockFocusId: null,
-    countFocusId: null, countFocusLoc: 'floor', countStartScope: null,
+    countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null,
 
     adminTab: 'users', auditFilter: 'all',
     historyFrom: '', historyTo: '', historyResults: null, historyLoading: false, historyTruncated: false,
@@ -563,6 +563,8 @@ export interface AppCtx {
   commitSingleReturn: () => void;
   /** Reloads which drugs are on the latest printed requisitions (≤ once / 10 min unless forced) — see AppState.whRequested. */
   refreshWhRequested: (force?: boolean) => Promise<void>;
+  setLotExpiry: (lotId: LotId, v: { exp: number; qty: number; lotNo?: string | undefined }) => Promise<boolean | undefined>;
+  goReceiveTracker: (which: 'overdue' | null) => void;
   addRecvMany: (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined }[]) => Promise<boolean>;
   addToReturnCart: () => Promise<void>;
   removeReturnCartItem: (i: number) => void;
@@ -2039,7 +2041,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
       countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
       usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
-      labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, doneKind: null, doneRows: [],
+      labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, doneKind: null, doneRows: [],
     });
   }, [patch]);
   const setDevice = useCallback((d: 'phone' | 'tablet') => patch({ device: d }), [patch]);
@@ -4059,6 +4061,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }), [state.lots, state.meds, userName, toast, toastErr, guardOnce, confirmAsync]);
 
+  /** Writes the expiry read off the pack onto a substock lot that has none (or corrects one). A lot's own lotNo/exp are locked by the security rules, so the
+   * units move into a lot carrying the real date — merged when that lot already exists — and the balance never changes. `qty` < the lot: only that part. */
+  const setLotExpiry = useCallback(guardOnce('setLotExpiry', async (lotId: LotId, v: { exp: number; qty: number; lotNo?: string | undefined }): Promise<boolean> => {
+    const l = state.lots.find((x) => x.id === lotId);
+    const m = l && state.meds.find((x) => x.id === l.medId);
+    if (!l || !m || !(v.qty > 0) || !Number.isFinite(v.exp)) return false;
+    if (daysUntil(v.exp) <= 0 && !(await confirmAsync('⚠ ' + m.name + ' หมดอายุแล้ว (' + thDate(v.exp) + ') — บันทึกวันนี้จริงหรือไม่?\nหลังบันทึก ยาจะขึ้นในรายการ “ยาหมดอายุ” ให้ตัดออก และจะไม่ถูกหยิบไปเติมหน้างาน'))) return false;
+    const lotNo = v.lotNo ?? (l.lotNo && !/^ปรับยอด/.test(l.lotNo) ? l.lotNo : undefined);
+    if (l.exp === v.exp && (l.lotNo ?? '') === (lotNo ?? '')) { toast('วันหมดอายุนี้ตรงกับที่บันทึกไว้แล้ว'); return true; }
+    const target = state.lots.find((x) => x.id !== l.id && x.medId === l.medId && x.qty > 0 && x.exp === v.exp && (x.lotNo ?? '') === (lotNo ?? ''));
+    try {
+      let moved = 0;
+      await runTx(async (trx) => {
+        const from = await trx.get(lotRef(l.id));
+        const have = (from.data() as { qty?: number } | undefined)?.qty ?? 0;
+        const into = target ? await trx.get(lotRef(target.id)) : null;
+        const intoQty = (into?.data() as { qty?: number } | undefined)?.qty ?? 0;
+        moved = Math.min(v.qty, have);
+        if (!(moved > 0)) return;
+        trx.update(lotRef(l.id), { qty: have - moved });
+        if (target && intoQty > 0) trx.update(lotRef(target.id), { qty: intoQty + moved });
+        else { const nr = newLotRef(); trx.set(nr, { code: genLotCode(m.code, m.id, nr.id), medId: m.id, ...(lotNo ? { lotNo } : {}), exp: v.exp, qty: moved, loc: l.loc || 'ชั้น bulk' }); }
+      });
+      if (!(moved > 0)) { toast('lot นี้ไม่มียอดเหลือแล้ว (มีคนเติม/ตัดออกไปก่อนหน้านี้)'); return false; }
+      hapticSuccess();
+      toast('บันทึกวันหมดอายุแล้ว · ' + m.name + ' ' + nf(moved) + ' ' + m.unit + ' ถึง ' + thDate(v.exp));
+      void logAudit({ type: 'med_edited', note: 'ใส่วันหมดอายุ ' + m.name + ' ' + nf(moved) + ' ' + m.unit + ': ' + expLabel(l.exp) + ' → ' + thDate(v.exp) + (lotNo ? ' · lot ' + lotNo : '') });
+      return true;
+    } catch (e) { toastErr(e, 'บันทึกวันหมดอายุไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
+  }), [state.lots, state.meds, toast, toastErr, guardOnce, confirmAsync, runTx, logAudit]);
+
   // Mirrors scrapLot() above exactly, but for a floorLots doc (see FloorLot in types.ts) —
   // lets staff remove expired floor-level stock at the batch level. Deliberately does NOT touch
   // Med.floor: that flat aggregate is adjusted separately via the existing commitAdjust (ยาเสีย/
@@ -4122,11 +4155,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // หมดอายุ...") can't be placed into any aging bucket — excluded, matching ReportScreen's
       // own on-screen buckets (same computation, kept in sync so the export never disagrees).
       const rows = bDef.map(([label, lo, hi]) => {
-        const ls = st.lots.filter((l) => medIds.has(l.medId) && l.qty > 0 && l.exp != null && daysUntil(l.exp) > lo && daysUntil(l.exp) <= hi);
+        const ls = st.lots.filter((l) => medIds.has(l.medId) && l.qty > 0 && l.exp != null && hasRealExp(l.exp) && daysUntil(l.exp) > lo && daysUntil(l.exp) <= hi);
         const val = ls.reduce((s, l) => s + l.qty * (meds.find((m) => m.id === l.medId)?.price || 0), 0);
         return [label, ls.length, Math.round(val)];
       });
-      outcome = await downloadCsv([['bucket', 'lots', 'value_thb'], ...rows], names.aging);
+      outcome = await downloadCsv([['bucket', 'lots', 'value_thb'], ...rows, (() => { const u = unknownExpiry(meds, st.lots); return ['ไม่ทราบวันหมดอายุ', u.lots, Math.round(u.value)]; })()], names.aging);
     } else if (st.reportTab === 'category') {
       // Same categoryStats() the on-screen table renders from — one source of truth, so an
       // exported spreadsheet can never quietly disagree with what the pharmacist just read.
@@ -4208,10 +4241,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       txsThisMonth = state.txs.filter((x) => x.ts >= monthAgo).length;
     }
 
+    const unk = unknownExpiry(meds, state.lots);
     const stats: ExecSummaryStat[] = [
       { label: 'มูลค่าคงคลังยาคงเหลือรวมทั้งหมด (หน้างานและสำรองคลังย่อย)', value: nf(Math.round(totalValue)) + ' บาท' },
       { label: 'สถานภาพคลังยาโดยรวม', value: healthyPct + '% ปกติ', note: `ระดับวิกฤต ${nf(critical)} รายการ · ระดับเริ่มต่ำ ${nf(warn)} รายการ`, tone: healthyPct >= 80 ? 'green' : healthyPct >= 50 ? 'amber' : 'red' },
-      { label: `มูลค่ายาที่มีความเสี่ยงหมดอายุภายใน ${state.expiryWarnDays} วัน`, value: nf(Math.round(riskValue)) + ' บาท', tone: riskValue > 0 ? 'amber' : 'green' },
+      { label: `มูลค่ายาที่มีความเสี่ยงหมดอายุภายใน ${state.expiryWarnDays} วัน`, value: nf(Math.round(riskValue)) + ' บาท', ...(unk.lots > 0 ? { note: 'เฉพาะ lot ที่ทราบวันหมดอายุ ' + nf(unk.total - unk.lots) + ' จาก ' + nf(unk.total) + ' lot · ไม่ทราบวัน มูลค่า ' + nf(Math.round(unk.value)) + ' บาท' } : {}), tone: riskValue > 0 || unk.lots > 0 ? 'amber' : 'green' },
       { label: 'จำนวนธุรกรรมในรอบ 30 วันที่ผ่านมา', value: nf(txsThisMonth) + ' รายการ', note: 'จำนวนรายการยาที่เปิดใช้งาน ' + nf(meds.length) + ' รายการ' },
     ];
 
@@ -4261,10 +4295,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const activeMedIds = new Set(activeMeds.map((m) => m.id));
       const bDef: [string, number, number][] = [['หมดอายุแล้ว', -99999, 0], ['เหลือ ≤ 30 วัน', 0, 30], ['31–90 วัน', 30, 90], ['91–180 วัน', 90, 180], ['มากกว่า 180 วัน', 180, 99999]];
       addSheet('stock_aging', [['bucket', 'lots', 'value_thb'], ...bDef.map(([label, lo, hi]) => {
-        const ls = st.lots.filter((l) => activeMedIds.has(l.medId) && l.qty > 0 && l.exp != null && daysUntil(l.exp) > lo && daysUntil(l.exp) <= hi);
+        const ls = st.lots.filter((l) => activeMedIds.has(l.medId) && l.qty > 0 && l.exp != null && hasRealExp(l.exp) && daysUntil(l.exp) > lo && daysUntil(l.exp) <= hi);
         const val = ls.reduce((s, l) => s + l.qty * (activeMeds.find((m) => m.id === l.medId)?.price || 0), 0);
         return [label, ls.length, Math.round(val)];
-      })]);
+      }), (() => { const u = unknownExpiry(activeMeds, st.lots); return ['ไม่ทราบวันหมดอายุ', u.lots, Math.round(u.value)]; })()]);
 
       // 1b) Stock by therapeutic category (มูลค่าคงคลังแยกตามหมวดกลุ่มยา) — same
       // categoryStats() the on-screen report and the per-tab CSV both use.
@@ -6251,6 +6285,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const goCountList = useCallback((scope: 'first' | 'zero' | null) => {
     if (!scope) { patch({ countStartScope: null }); return; }
     setState((st) => ({ ...st, screen: 'count', navStack: pushNav(st.navStack, st.screen), countStartScope: scope }));
+  }, [patch]);
+  /** Opens รับเข้า with the requisition tracker unfolded on what is overdue; null clears the request once honoured. */
+  const goReceiveTracker = useCallback((which: 'overdue' | null) => {
+    if (!which) { patch({ recvTrackerStart: null }); return; }
+    setState((st) => ({ ...st, screen: 'receive', navStack: pushNav(st.navStack, st.screen), recvTrackerStart: which }));
   }, [patch]);
   const setSubstockFocusId = useCallback((id: MedId | null) => patch({ substockFocusId: id }), [patch]);
 
@@ -8460,7 +8499,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    addRecvMany,
+    addRecvMany, setLotExpiry, goReceiveTracker,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

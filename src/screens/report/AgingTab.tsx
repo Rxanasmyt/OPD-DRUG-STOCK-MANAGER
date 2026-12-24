@@ -1,8 +1,11 @@
+import { Glyph } from '../../components/Glyph';
 import { nf } from '../../utils/format';
 
 export function AgingTab({
-  buckets, maxVal, riskValue, expiryWarnDays,
+  buckets, maxVal, riskValue, expiryWarnDays, unknown, onFill,
 }: {
+  unknown: { lots: number; total: number; value: number };
+  onFill: () => void;
   buckets: { label: string; fg: string; lots: number; value: number }[];
   maxVal: number;
   riskValue: number;
@@ -10,6 +13,13 @@ export function AgingTab({
 }) {
   return (
     <>
+      {unknown.lots > 0 && (
+        <div className="pairb" data-testid="aging-unknown">
+          <Glyph e="📅" size={22} />
+          <div><b>{nf(unknown.lots)} จาก {nf(unknown.total)} lot ไม่ทราบวันหมดอายุ</b><small>มูลค่า {nf(unknown.value)} บาท — ตัวเลขด้านล่างบอกความเสี่ยงได้เฉพาะ lot ที่รู้วัน</small></div>
+          <button type="button" onClick={onFill}>ใส่วันหมดอายุ</button>
+        </div>
+      )}
       <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 14 }}>
         {buckets.map((b) => (
           <div key={b.label} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)' }}>

@@ -24,8 +24,8 @@ export const meds = [
 ];
 const lot = (i, medId, no, days, qty) => ({ id: 'l' + i, code: 'LOT-' + String(i).padStart(4, '0'), medId, lotNo: no, exp: now + days * DAY, qty, receivedTs: now - 40 * DAY });
 export const lots = [
-  lot(1, 'm1', 'A2609', 400, 900), lot(2, 'm1', 'A2511', 120, 400), lot(3, 'm2', 'P2701', 700, 3500), lot(4, 'm3', 'M2610', 300, 1800),
-  lot(5, 'm5', 'O2608', 260, 1200), lot(6, 'm7', 'C2605', 150, 140), lot(7, 'm8', 'E2606', 210, 30), lot(8, 'm9', 'I2604', 90, 20),
+  lot(1, 'm1', 'A2609', 400, 900), lot(2, 'm1', 'A2511', 120, 400), lot(3, 'm2', 'ปรับยอด (นับสต็อก)', 36500, 3500), lot(4, 'm3', 'M2610', 300, 1800),
+  lot(5, 'm5', 'O2608', 260, 1200), { id: 'l6', code: 'LOT-0006', medId: 'm7', lotNo: 'C2605', qty: 140 }, lot(7, 'm8', 'E2606', 210, 30), lot(8, 'm9', 'I2604', 90, 20),
 ];
 export const floorLots = [
   { id: 'f1', medId: 'm1', lotNo: 'A2511', exp: now + 120 * DAY, qty: 90 },

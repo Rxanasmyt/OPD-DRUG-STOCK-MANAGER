@@ -235,6 +235,11 @@ await nav('เพิ่มเติม'); await shot('10-more');
 for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมดอายุ'], ['12-count', 'นับสต็อกหน้างาน และ substock'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
   await more(label); await shot(id);
 }
+// --- ใส่วันหมดอายุ (ยาเสีย / ยาหมดอายุ → ยาหมดอายุ)
+await more('ยาเสีย / ยาหมดอายุ'); await page.locator('.adj-type[data-type=expired]').click(); await page.waitForTimeout(500);
+await page.locator('.xf-in select').nth(0).selectOption('8'); await page.locator('.xf-in select').nth(1).selectOption(String(new Date().getFullYear() + 1)); await page.waitForTimeout(300);
+await page.evaluate(() => document.querySelector('[data-testid=expiry-fill]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(500); await shot('11h-expiry-fill');
+await more('จัดการรายการยา');
 // --- ฟอร์มเพิ่มยา: ชื่อคล้ายกัน + ส่วนที่ยังไม่ได้กรอก (we are on จัดการรายการยา, the last screen of the loop above)
 await page.locator('main button:has-text("เพิ่มยาใหม่")').first().click(); await page.waitForTimeout(600);
 await page.locator('[role=dialog] input').first().fill('Amlodipine 10'); await page.waitForTimeout(600); await shot('19b-med-form');

@@ -1119,6 +1119,7 @@ export interface AppState {
   countFocusId: MedId | null;
   /** which list หน้านับสต็อก opens on when reached from a summary row on หน้าหลัก; cleared on arrival */
   countStartScope: 'first' | 'zero' | null;
+  recvTrackerStart: 'overdue' | null;
   /** which tab goCountFor() opens: the shelf (floor) or the substock room */
   countFocusLoc: 'floor' | 'sub';
 

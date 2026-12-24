@@ -26,6 +26,8 @@ export function thDate(ms: number): string {
 export function isPlaceholderExp(exp: number | undefined | null): boolean {
   return exp != null && exp - Date.now() > 50 * 365 * 86400000;
 }
+/** Somebody read this date off a pack: not blank, not the count's placeholder. */
+export const hasRealExp = (exp: number | undefined | null): boolean => exp != null && !isPlaceholderExp(exp);
 export function expLabel(exp: number | undefined): string {
   return exp != null && !isPlaceholderExp(exp) ? thDate(exp) : 'ไม่ทราบวันหมดอายุ';
 }
