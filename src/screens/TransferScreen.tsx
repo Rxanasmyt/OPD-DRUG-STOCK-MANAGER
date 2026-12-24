@@ -1,3 +1,4 @@
+import { countTodoIds, refillSplit, shelfShortages } from '../store/selectors';
 import { drugSearch } from '../utils/drugSearch';
 import { FilterNote, NearSpelling, hiddenDrugReason } from '../components/SearchNotes';
 import { Glyph, iconText } from '../components/Glyph';
@@ -111,7 +112,7 @@ function longestWord(name: string): number {
 }
 
 export default function TransferScreen() {
-  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor } = useApp();
+  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor, goCountList } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // already had an indirect path (tap "ดูภาพรวม" to expand MedMiniCard, which has its own "ดู
   // บัตรสต็อกเต็ม →" link at the bottom), but that's an extra tap before the extra tap. Making
@@ -200,14 +201,17 @@ export default function TransferScreen() {
   const urgent = useMemo(() => meds.filter(isUrgentLow), [meds]);
   const q = state.search.trim().toLowerCase();
   const search = useMemo(() => drugSearch(shown, q), [shown, q]);
-  const inFilter = (m: Med) => state.filter === 'low' ? m.floor < floorMinOf(m) : state.filter === 'urgent' ? isUrgentLow(m) : state.filter === 'pregap' ? needsPreGapTopUp(m)
+  // What can be refilled right now: below Min, substock has some, and the shelf number has not been proved wrong (see refillSplit).
+  const split = useMemo(() => refillSplit(shown, new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs))), (id) => sub(id)), [shown, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
+  const readyIds = useMemo(() => new Set<string>(split.ready.map((m) => m.id)), [split]);
+  const inFilter = (m: Med) => state.filter === 'ready' ? readyIds.has(m.id) : state.filter === 'low' ? m.floor < floorMinOf(m) : state.filter === 'urgent' ? isUrgentLow(m) : state.filter === 'pregap' ? needsPreGapTopUp(m)
     : state.filter === 'had' ? m.had : state.filter === 'fridge' ? !!m.fridge : true;
   // The screen opens on "ต่ำกว่า Min", so searching a well-stocked drug used to answer "ไม่พบ" as if it were not in the app. Nothing in the filter → show it from all drugs.
   const searchHits = useMemo(() => (search.active ? shown.filter(search.has) : []), [shown, search]);
   const hitsInFilter = searchHits.filter((m) => inFilter(m) && (catTab === 'all' || categoryOf(m) === catTab)).length;
   const widened = searchHits.length > 0 && hitsInFilter === 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const filteredByStatus = useMemo(() => shown.filter((m) => search.has(m) && (widened || inFilter(m))), [shown, search, state.filter, widened]);
+  const filteredByStatus = useMemo(() => shown.filter((m) => search.has(m) && (widened || inFilter(m))), [shown, search, state.filter, widened, readyIds]);
   // Counts per category under the low/all/had + search filter above but BEFORE the category
   // tab itself narrows anything — same reasoning as MedsScreen's catCounts: seeing "ยาแก้ปวด…
   // (18)" next to "ยาฉุกเฉิน… (2)" is what makes a high-volume vs. low-volume group visible at
@@ -322,6 +326,7 @@ export default function TransferScreen() {
           {/* "เร่งด่วนวันนี้" — ต่ำกว่าครึ่งหนึ่งของ Min เท่านั้น (isUrgentLow) — วันที่กำลังคนน้อย
               กดดูแค่กลุ่มนี้ก่อนได้ ไม่ต้องเติมทุกอย่างที่ต่ำกว่า Min ในครั้งเดียว */}
           <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => reorder(() => setFilter('urgent'))}>{iconText('🔴 เร่งด่วนวันนี้ (')}{urgentShown.length})</button>
+          <button className="chip" data-testid="ready-chip" style={chip(state.filter === 'ready')} onClick={() => reorder(() => setFilter('ready'))}>เติมได้เลย ({split.ready.length})</button>
           <button className="chip" style={chip(state.filter === 'low')} onClick={() => reorder(() => setFilter('low'))}>ต่ำกว่า Min ({lowShown.length})</button>
           {/* เติมก่อนหยุด — น้อยกว่า 85% ของ Max (ศุกร์/ก่อนวันหยุด): กันชั้นว่างช่วงที่ไม่มีการเติม */}
           <button
@@ -372,6 +377,12 @@ export default function TransferScreen() {
               {shortfalls.length > 8 && <div className="muted" style={{ fontSize: 11.5 }}>และอีก {nf(shortfalls.length - 8)} รายการ</div>}
               <button type="button" onClick={() => go('receive')} style={{ alignSelf: 'flex-start', border: '1px solid var(--amber)', background: 'var(--bg-card)', color: 'var(--amber-ink)', fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: 9, minHeight: 40 }}>ไปรับเข้า substock / เบิกจากคลังใหญ่ →</button>
             </div>}
+          </div>
+        )}
+        {state.filter === 'ready' && !q && (
+          <div className="ready-note" role="status" data-testid="ready-note">
+            <b>เฉพาะตัวที่เติมได้จริงตอนนี้</b> — ต่ำกว่า Min, substock มีของ และยอดชั้นเชื่อถือได้
+            {(split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <> · substock หมด <button type="button" onClick={() => go('receive')}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
           </div>
         )}
         <NearSpelling show={search.fuzzy && searchHits.length > 0} q={q} />

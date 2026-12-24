@@ -1,7 +1,7 @@
 import { LotExpiryRow } from '../components/ExpiryFill';
 import { expiryMatters } from '../store/selectors';
 import { hasRealExp } from '../utils/format';
-import { subToPairCount } from '../store/selectors';
+import { COUNT_GOAL, countTodoIds, subToPairCount } from '../store/selectors';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
 import { drugSearch } from '../utils/drugSearch';
@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf, digitsOnly, parseIntSafe, isoDate } from '../utils/format';
 import { SearchInput } from '../components/SearchInput';
-import { categoryOf, subQty, usesSubstock, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck, shelfShortages, countFirstIds } from '../store/selectors';
+import { categoryOf, subQty, usesSubstock, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck, shelfShortages } from '../store/selectors';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { FilterRow } from '../components/FilterRow';
 import { flipList } from '../utils/flipList';
@@ -32,7 +32,6 @@ const DAY = 86400000;
  * longest — and the ones never counted at all — have to float to the top on their own instead
  * of being hunted for by name. 'name' is the old alphabetical behavior, kept for when someone
  * is working down a physical shelf list. */
-const COUNT_GOAL = 10; // per day, about 15 minutes at the shelf
 type Sort = 'stale' | 'name' | 'bin';
 const SORT_LABEL = { stale: 'เรียงตามที่ค้างนานสุด', bin: 'เรียงตามชั้นวาง', name: 'เรียงตามชื่อยา' } as const;
 /** Extra narrowing on top of search/category — 'typed' is for reviewing what's about to be
@@ -167,7 +166,7 @@ export default function CountScreen() {
 
   // "ควรนับก่อน": the shelf number has already been proved too low (HOSxP dispensed more than it) — see shelfShortages().
   const shortages = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
-  const firstRank = useMemo(() => new Map(countFirstIds(shortages).map((id, i) => [id, i])), [shortages]);
+  const firstRank = useMemo(() => new Map(countTodoIds(state.meds, shortages).map((id, i) => [id, i])), [shortages, state.meds]);
   const pairs = useMemo(() => subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => subQty(state, id)), [state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const pairOf = useMemo(() => new Map(pairs.map((x) => [x.med.id as string, x])), [pairs]);
   // Standing at the substock shelf is the moment to read the date off a slow drug's box (see expiryMatters).
@@ -341,7 +340,7 @@ export default function CountScreen() {
               {accuracy != null && <span>ยอดบนชั้นตรงกับการจ่าย <b>{accuracy}%</b> ของยาที่ใช้ (14 วัน)</span>}
             </div>
           </div>
-          <details><summary>ทำไมต้องนับยากลุ่มนี้</summary>HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด ยอดในแอปจึงต่ำกว่าของจริง มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · ตัวที่เกิดบ่อยสุดอยู่บนสุด นับแล้วหายจากรายการทันที</details>
+          <details><summary>ทำไมต้องนับยากลุ่มนี้</summary>รวมสองกลุ่มไว้ที่เดียว: (1) ยอดบนชั้นไม่ตรงกับการจ่าย (2) ยอดเป็น 0 ที่ไม่มีใครยืนยันใน 7 วัน — กลุ่มแรก HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด ยอดในแอปจึงต่ำกว่าของจริง มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · ตัวที่เกิดบ่อยสุดอยู่บนสุด นับแล้วหายจากรายการทันที</details>
           <div className="count-first-print">
             {([[10, 'พิมพ์ใบเดินนับ 10 ตัวแรก'], [150, 'พิมพ์ทั้งรายการ']] as const).filter(([n]) => n === 10 || meds.length > 10).map(([n, label]) => (
               <button key={n} type="button" onClick={() => printList(n)}><Glyph e="printer" size={17} /> {label}</button>
@@ -533,7 +532,7 @@ export default function CountScreen() {
                   </button>
                 </div>
               </div>
-              {loc === 'floor' && firstRank.has(m.id) && !has && (() => {
+              {loc === 'floor' && firstRank.has(m.id) && shortages.has(m.id) && !has && (() => {
                 const sh = shortages.get(m.id)!;
                 return <div className="count-short" data-testid="count-short"><Glyph e="🔻" size={15} /> จ่ายเกินยอดบนชั้น <b>{nf(sh.days)} วัน</b> รวม {nf(sh.qty)} {m.unit}</div>;
               })()}

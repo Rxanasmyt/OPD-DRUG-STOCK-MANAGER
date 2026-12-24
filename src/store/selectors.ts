@@ -451,6 +451,25 @@ export function shelfShortages(meds: readonly Med[], txs: readonly Tx[]): Map<st
   return out;
 }
 export const countFirstIds = (short: Map<string, ShelfShortage>): string[] => [...short].filter(([, v]) => v.days >= COUNT_FIRST_MIN_DAYS).sort(([, a], [, b]) => b.days - a.days || b.qty - a.qty).map(([id]) => id);
+/** Shelf counts to do in a day, about 15 minutes. */
+export const COUNT_GOAL = 10;
+/** Every drug whose shelf number should not be trusted, each once: proved too low (countFirstIds, worst first), then shelves standing at 0 that nobody has
+ * confirmed in the last week. The two lists used to be shown side by side although 56 of their drugs were the same. */
+export function countTodoIds(meds: readonly Med[], short: Map<string, ShelfShortage>, now: number = Date.now()): string[] {
+  const first = countFirstIds(short);
+  const seen = new Set(first);
+  return [...first, ...meds.filter((m) => !seen.has(m.id) && needsZeroFloorCheck(m, now) && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 7 * DAY))
+    .sort((a, b) => b.used30 - a.used30 || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string)];
+}
+/** Below Min split by what can be done about it right now. */
+export function refillSplit(meds: readonly Med[], doubtful: ReadonlySet<string>, subOf: (id: MedId) => number): { ready: Med[]; countFirst: Med[]; noStock: Med[] } {
+  const out = { ready: [] as Med[], countFirst: [] as Med[], noStock: [] as Med[] };
+  for (const m of meds) {
+    if (!m.active || !usesSubstock(m) || isOnStockHold(m) || !(m.floor < floorMinOf(m))) continue;
+    (subOf(m.id) <= 0 ? out.noStock : doubtful.has(m.id) ? out.countFirst : out.ready).push(m);
+  }
+  return out;
+}
 
 /** ISO date (YYYY-MM-DD) of the LAST REAL DISPENSING DAY the most recent 'reconcile_hosxp' tx
  * actually covers — Tx.coveredTo when set (a multi-day catch-up file, e.g. a Monday file
