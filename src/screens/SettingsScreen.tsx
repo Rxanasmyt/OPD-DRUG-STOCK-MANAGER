@@ -604,7 +604,7 @@ export default function SettingsScreen() {
             {anomalyErrors.length > 0 && <>{anomalyErrors.length} รายการขัดแย้งในตัวเอง (เช่น Min ≥ Max, ยังไม่ได้ตั้ง par ทั้งที่มีการจ่ายจริง) ควรแก้ไข{anomalyReviews.length > 0 ? ' · ' : ''}</>}
             {anomalyReviews.length > 0 && <>{anomalyReviews.length} รายการค่าต่างจากที่แนะนำจากสถิติการใช้จริงมาก ควรตรวจสอบ</>}
           </div>
-          <div style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7 }}>
+          <div tabIndex={0} role="group" aria-label="รายการยา (เลื่อนดูได้)" style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7 }}>
             {anomalies.slice(0, 30).map((a, i) => (
               <div key={a.med.id + a.code + i} style={{ background: 'var(--bg-card)', borderRadius: 9, padding: '8px 10px', border: '1px solid var(--border)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>

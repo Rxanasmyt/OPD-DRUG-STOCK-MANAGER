@@ -375,7 +375,7 @@ export default function LabelsScreen() {
         <div className="muted" style={{ fontSize: 11, marginBottom: 9 }}>แสดงตัวอย่าง {rows.length} จาก {labelCount} รายการ — ปุ่มพิมพ์ด้านล่างพิมพ์ครบทุกรายการ</div>
       )}
       {isStrip ? (
-        <div className="stagger" style={{ marginBottom: 14 }}>
+        <div className="stagger strip-list" style={{ marginBottom: 14 }}>
           {/* Bug fix (readability): mirrors print.ts's strip layout exactly (see its markup
               comment) — the med code moved from beside the title down under the QR (small,
               it's a scan-in-by-hand fallback, not a primary read), and the OPD/IPD badge moved

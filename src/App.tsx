@@ -271,7 +271,7 @@ export default function App() {
           </div>
         </div>
         <div key={state.screen + '|' + title} style={{ gridArea: 'title', position: 'relative', minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', animation: 'fade .22s var(--ease-out)' }}>
-          <div className="app-header-title" style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.2 }}>{title}</div>
+          <h1 className="app-header-title" style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.2, marginInline: 0, letterSpacing: 0, fontFamily: 'inherit' }}>{title}</h1>
           <div className="clip1" style={{ fontSize: 12.5, opacity: 0.82 }}>{headerSub}</div>
         </div>
         {/* Real request: "ค้นหายาแบบสแกนบาร์โค้ด/QR ได้ทุกหน้าจอ" — scan-to-find-a-drug used to

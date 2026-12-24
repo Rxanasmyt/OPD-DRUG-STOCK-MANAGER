@@ -6,7 +6,7 @@ import { printCountSheet } from '../utils/print';
 import { assessCount } from '../utils/entryGuard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { nf, digitsOnly, parseIntSafe } from '../utils/format';
+import { nf, digitsOnly, parseIntSafe, isoDate } from '../utils/format';
 import { SearchInput } from '../components/SearchInput';
 import { categoryOf, subQty, usesSubstock, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck, shelfShortages, countFirstIds } from '../store/selectors';
 import { CategoryPicker } from '../components/CategoryPicker';
@@ -24,6 +24,7 @@ const DAY = 86400000;
  * longest — and the ones never counted at all — have to float to the top on their own instead
  * of being hunted for by name. 'name' is the old alphabetical behavior, kept for when someone
  * is working down a physical shelf list. */
+const COUNT_GOAL = 10; // per day, about 15 minutes at the shelf
 type Sort = 'stale' | 'name' | 'bin';
 const SORT_LABEL = { stale: 'เรียงตามที่ค้างนานสุด', bin: 'เรียงตามชั้นวาง', name: 'เรียงตามชื่อยา' } as const;
 /** Extra narrowing on top of search/category — 'typed' is for reviewing what's about to be
@@ -193,6 +194,9 @@ export default function CountScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, q, catTab, scope, sort, typedSet, loc, firstRank]);
 
+  // Today's floor counts against a small daily goal: the list started at 80 drugs and nobody had counted one in the two days after it appeared.
+  const countedToday = useMemo(() => { const day = isoDate(Date.now()); return state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === day).length; }, [state.meds]);
+  const accuracy = useMemo(() => { const used = state.meds.filter((m) => m.active && m.used30 > 0); return used.length ? Math.round((1 - used.filter((m) => shortages.has(m.id)).length / used.length) * 100) : null; }, [state.meds, shortages]);
   const printList = (n: number) => {
     const rows = meds.slice(0, n).map((m) => { const sh = shortages.get(m.id); return { bin: binOf(m), name: m.name, unit: m.unit, packSize: m.packSize, note: sh ? 'จ่ายเกินยอดบนชั้น ' + sh.days + ' วัน' : undefined }; });
     if (!printCountSheet(rows, { place: 'หน้างาน (ชั้นจ่ายยา)', printedBy: userName() })) toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');
@@ -307,7 +311,18 @@ export default function CountScreen() {
       </div>
       {loc === 'floor' && scope === 'first' && (
         <div className="count-first-note" role="note" data-testid="count-first-note">
-          <b>ยอดบนชั้นในแอปต่ำกว่าของจริง</b> — HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด (ดูย้อนหลัง 14 วัน) มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · เรียงตัวที่เกิดบ่อยสุดไว้บน นับวันละ 10 ตัวแรกก็พอ นับแล้วหายจากรายการทันที
+          <div className="cf-top">
+            <div className="cf-ring" data-done={countedToday >= COUNT_GOAL ? '1' : '0'} style={{ ['--p' as string]: Math.min(1, countedToday / COUNT_GOAL) }} data-testid="count-goal" role="img" aria-label={'วันนี้นับแล้ว ' + countedToday + ' จากเป้า ' + COUNT_GOAL + ' ตัว'}>
+              <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" /><circle cx="32" cy="32" r="27" pathLength={1} /></svg>
+              <span><b key={countedToday}>{nf(countedToday)}</b><small>/ {COUNT_GOAL}</small></span>
+            </div>
+            <div className="cf-txt">
+              <b>{countedToday >= COUNT_GOAL ? 'ครบเป้าวันนี้แล้ว' : 'วันนี้นับอีก ' + nf(Math.min(COUNT_GOAL - countedToday, firstRank.size)) + ' ตัว'}</b>
+              <span>เหลือ {nf(firstRank.size)} ตัว{firstRank.size > COUNT_GOAL ? ' · นับวันละ ' + COUNT_GOAL + ' ตัว ครบใน ~' + nf(Math.ceil(firstRank.size / COUNT_GOAL)) + ' วัน' : ''}</span>
+              {accuracy != null && <span>ยอดบนชั้นตรงกับการจ่าย <b>{accuracy}%</b> ของยาที่ใช้ (14 วัน)</span>}
+            </div>
+          </div>
+          <details><summary>ทำไมต้องนับยากลุ่มนี้</summary>HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด ยอดในแอปจึงต่ำกว่าของจริง มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · ตัวที่เกิดบ่อยสุดอยู่บนสุด นับแล้วหายจากรายการทันที</details>
           <div className="count-first-print">
             {([[10, 'พิมพ์ใบเดินนับ 10 ตัวแรก'], [150, 'พิมพ์ทั้งรายการ']] as const).filter(([n]) => n === 10 || meds.length > 10).map(([n, label]) => (
               <button key={n} type="button" onClick={() => printList(n)}><Glyph e="printer" size={17} /> {label}</button>
