@@ -1,3 +1,5 @@
+import { PickerNotes, isNearOnly } from '../components/SearchNotes';
+import { findDrugs } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
@@ -88,7 +90,7 @@ export default function ReceiveScreen() {
   // (see its own "Bug fix" comment), this screen just hadn't caught up yet.
   const options = useMemo(() => (
     !state.recvMed && state.recvSearch.trim()
-      ? state.meds.filter((m) => { const s = state.recvSearch.trim().toLowerCase(); return m.active && (m.name.toLowerCase().indexOf(s) >= 0 || m.code.toLowerCase().indexOf(s) >= 0 || (m.whCode || '').toLowerCase().indexOf(s) >= 0); }).slice(0, 12)
+      ? findDrugs(state.meds.filter((m) => m.active), state.recvSearch, 12)
       : []
   ), [state.recvMed, state.recvSearch, state.meds]);
   // Bug fix: this screen used to show NOTHING until someone typed a search — a person opening
@@ -297,7 +299,7 @@ export default function ReceiveScreen() {
             onChange={setRecvSearch}
             placeholder="ค้นหา / สแกนชื่อยา"
             style={{ flex: 1, minWidth: 0 }}
-            onEnter={options.length === 1 ? () => pickRecvMed(options[0].id) : undefined}
+            onEnter={options.length === 1 && !isNearOnly(state.meds, state.recvMed ? '' : state.recvSearch) ? () => pickRecvMed(options[0].id) : undefined}
           />
           <button onClick={() => openScanSearch('receive')} title="สแกน QR รับเข้า substock" aria-label="สแกน QR รับเข้า substock" style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, width: 46, minHeight: 44, flex: 'none', display: 'grid', placeItems: 'center' }}><Glyph e="scan" size={22} /></button>
         </div>
@@ -319,6 +321,7 @@ export default function ReceiveScreen() {
           </div>
         )}
 
+        <PickerNotes meds={state.meds} q={state.recvMed ? '' : state.recvSearch} found={options.length} />
         {options.length > 0 && (
           <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 172, overflowY: 'auto', marginBottom: 9 }}>
             {options.map((m) => (
@@ -464,7 +467,7 @@ export default function ReceiveScreen() {
             {state.recvItems.map((it, i) => {
               const itMed = state.meds.find((m) => m.id === it.medId);
               return (
-                <div key={i} className="row-interactive" {...rowToCard(asMedId(it.medId))} style={{ padding: '10px 13px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                <div key={i} className="row-interactive rcv-line" {...rowToCard(asMedId(it.medId))}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(it.medId))}>{it.name}</RowName> {itMed && <WardBadge med={itMed} />}</div>
                     <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)} · {nf(it.qty)} {it.unit}</div>
@@ -477,7 +480,7 @@ export default function ReceiveScreen() {
                       audit finding): no minHeight/minWidth, under the app's own 40-44px
                       convention (AdjustScreen.tsx's own removeReturnCartItem "ลบ" button already
                       gets this right). */}
-                  <button onClick={stopRowNav(() => removeRecvItem(i))} style={{ border: 0, background: 'transparent', color: 'var(--red)', fontSize: 12.5, flex: 'none', minHeight: 44, minWidth: 44 }}>ลบ</button>
+                  <button onClick={stopRowNav(() => removeRecvItem(i))} className="tc-del rcv-del" aria-label={'ลบ ' + it.name + ' ออกจากใบรับ'}><Glyph e="bin" size={16} /> ลบ</button>
                 </div>
               );
             })}

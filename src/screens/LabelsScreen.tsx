@@ -1,3 +1,5 @@
+import { NearSpelling, isNearOnly } from '../components/SearchNotes';
+import { findDrugs } from '../utils/drugSearch';
 import { iconText } from '../components/Glyph';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
@@ -192,7 +194,7 @@ export default function LabelsScreen() {
         .sort((a, b) => Math.min(...binCodesOf(a).map(binSortKey)) - Math.min(...binCodesOf(b).map(binSortKey)))
         .slice(0, 200)
     : pickerQ
-    ? activeMeds.filter((m) => m.name.toLowerCase().indexOf(pickerQ) >= 0 || binOf(m).toLowerCase().indexOf(pickerQ) >= 0 || m.code.toLowerCase().indexOf(pickerQ) >= 0).slice(0, 20)
+    ? findDrugs(activeMeds.map((m) => ({ m, name: m.name, code: m.code, bin: binOf(m) })), pickerQuery, 20).map((x) => x.m) // only the shelf code of the chosen side (OPD/IPD) counts
     : [];
 
   // The substock shelf-strip labels (labelType 'loc' + locScope 'sub') are per-med shelf-strip
@@ -318,6 +320,7 @@ export default function LabelsScreen() {
               : 'ไม่เลือกเลย = พิมพ์ทั้งหมด (ค่าเริ่มต้น) — ค้นหาด้วยชื่อยา, รหัสชั้นวางเดียว (เช่น "J4") หรือทั้งชุด (เช่น "A1-A7") แล้วติ๊กหรือกด "เลือกทั้งหมดที่ค้นเจอ"'}
           </div>
           <SearchInput value={pickerQuery} onChange={setPickerQuery} placeholder="ชื่อยา, รหัสชั้น (J4) หรือช่วงชั้น (A1-A7)" style={{ marginBottom: pickerMatches.length || selectedSet.size ? 9 : 0 }} />
+          {!pickerRange && pickerMatches.length > 0 && <NearSpelling show={isNearOnly(state.meds, pickerQuery)} q={pickerQuery} />}
           {pickerMatches.length > 0 && (
             <>
               <button

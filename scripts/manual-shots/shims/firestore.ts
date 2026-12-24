@@ -39,7 +39,7 @@ d.listenerPaths = () => listeners.map((l) => l.path);
 export const collection = (_db: unknown, path: string) => ref(path);
 export const doc = (a: unknown, ...segs: string[]) => {
   if (segs.length) return ref(segs.join('/'));
-  return ref(((a as Ref | undefined)?.path ?? '') + '/auto-' + (++auto));
+  return ref(((a as Ref | undefined)?.path ?? '') + '/auto' + (++auto));
 };
 export const query = (base: Ref, ...clauses: unknown[]) => ({ ...base, filters: [...(base.filters ?? []), ...(clauses.filter((c) => c && (c as { f?: string }).f) as { f: string; op: string; v: unknown }[])] });
 export const where = (f: string, op: string, v: unknown) => ({ f, op, v });
@@ -64,9 +64,6 @@ export const getDocs = async (t: Ref) => {
   return { docs, size: docs.length, empty: docs.length === 0, forEach: (fn: (x: unknown) => void) => docs.forEach(fn) };
 };
 export const getCountFromServer = async (t: Ref) => ({ data: () => ({ count: (collStore.get(t.path) ?? []).length }) });
-export const addDoc = async () => ({ id: 'new-doc' });
-export const updateDoc = async () => undefined;
-export const setDoc = async () => undefined;
 // Batch / transaction writes land in the in-memory store and answer the listeners once, on commit — so a screenshot taken after saving shows the new balance.
 const INC = Symbol('inc'), DEL = Symbol('del');
 type Write = { path: string; data: Record<string, unknown> | null; merge: boolean };
@@ -78,7 +75,12 @@ function applyWrites(writes: Write[]) {
     if (data) {
       next = merge ? { ...(docStore.get(path) ?? {}) } : {};
       for (const [k, v] of Object.entries(data)) {
-        if (v === DEL) delete next[k];
+        if (merge && k.includes('.')) { // field path: lines.<medId>.receivedQty
+          const parts = k.split('.'), last = parts.pop()!;
+          let o = next;
+          for (const q of parts) { o[q] = { ...((o[q] as Record<string, unknown> | undefined) ?? {}) }; o = o[q] as Record<string, unknown>; }
+          o[last] = v && typeof v === 'object' && INC in v ? Number(o[last] ?? 0) + (v as { [INC]: number })[INC] : v;
+        } else if (v === DEL) delete next[k];
         else if (v && typeof v === 'object' && INC in v) next[k] = Number(next[k] ?? 0) + (v as { [INC]: number })[INC];
         else next[k] = v;
       }
@@ -101,6 +103,10 @@ const writer = (out: Write[]) => ({
   update: (t: Ref, data: Record<string, unknown>) => { out.push({ path: t.path, data, merge: true }); },
   delete: (t: Ref) => { out.push({ path: t.path, data: null, merge: false }); },
 });
+export const addDoc = async (c: Ref, data: Record<string, unknown>) => { const t = ref(c.path + '/auto' + (++auto)); applyWrites([{ path: t.path, data, merge: false }]); return t; };
+export const updateDoc = async (t: Ref, data: Record<string, unknown>) => applyWrites([{ path: t.path, data, merge: true }]);
+export const setDoc = async (t: Ref, data: Record<string, unknown>, o?: { merge?: boolean }) => applyWrites([{ path: t.path, data, merge: !!o?.merge }]);
+d.dump = (path: string) => (collStore.get(path) ?? []).map((r) => ({ id: r.id, ...r.data }));
 export const writeBatch = () => { const out: Write[] = []; return { ...writer(out), commit: async () => applyWrites(out) }; };
 export const runTransaction = async (_db: unknown, fn: (t: unknown) => unknown) => {
   const out: Write[] = [];

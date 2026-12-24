@@ -1,3 +1,5 @@
+import { NearSpelling, hiddenDrugReason, isNearOnly } from './SearchNotes';
+import { findDrugs } from '../utils/drugSearch';
 import { Glyph } from './Glyph';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -11,12 +13,7 @@ export function DrugFinder() {
   const { state, sub, openLookup, openScanSearch } = useApp();
   const [q, setQ] = useState('');
   const hits = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return [];
-    return state.meds
-      .filter((m) => m.active && [m.name, m.code, m.bin, m.binIpd, m.binSub, m.whCode].some((f) => (f || '').toLowerCase().includes(s)))
-      .sort((a, b) => Number(b.name.toLowerCase().startsWith(s)) - Number(a.name.toLowerCase().startsWith(s)) || a.name.localeCompare(b.name))
-      .slice(0, 8);
+    return findDrugs(state.meds.filter((m) => m.active), q, 8);
   }, [q, state.meds]);
 
   return (
@@ -27,7 +24,8 @@ export function DrugFinder() {
       </div>
       {q.trim() && (
         <div style={{ marginTop: 8, border: '1px solid var(--border-soft)', borderRadius: 12, overflow: 'hidden', background: 'var(--bg-card)' }}>
-          {hits.length === 0 && <div className="muted" style={{ fontSize: 12.5, padding: '12px 14px' }}>ไม่พบยาที่ตรงกับ “{q.trim()}”</div>}
+          {hits.length > 0 && <NearSpelling show={isNearOnly(state.meds, q)} q={q} />}
+          {hits.length === 0 && <div className="muted" style={{ fontSize: 12.5, padding: '12px 14px' }}>{hiddenDrugReason(state.meds, q) || 'ไม่พบยาที่ตรงกับ “' + q.trim() + '”'}</div>}
           {hits.map((m, i) => {
             const subNow = usesSubstock(m) ? sub(m.id) : null;
             const low = m.parFloor > 0 && m.floor < floorMinOf(m);

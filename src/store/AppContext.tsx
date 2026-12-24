@@ -35,7 +35,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, lotLabel, expLabel, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -905,6 +905,8 @@ function authErrorMessage(e: unknown): string {
   const code = (e as { code?: string })?.code || '';
   return AUTH_ERROR_MESSAGES[code] || 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง';
 }
+
+const hhmmBkk = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(freshState);
@@ -2681,6 +2683,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const overMax = ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: m.parFloor }) } : null; })
       .filter((x): x is { name: string; f: Finding[] } => !!x && x.f.length > 0);
     if (overMax.length && !(await confirmAsync(summarizeFlagged('เติมหน้างาน', ids.length, overMax)))) return;
+    // Counted the shelf a moment ago and found about this many more? Then the refill was probably on the shelf already (see countLikelyIncludes).
+    const undoneCounts = cancelledMoveIds(state.txs, isReversalReason);
+    const alreadyIn = ids.flatMap((id) => {
+      const m = state.meds.find((x) => x.id === id);
+      const c = m ? countLikelyIncludes(state.txs, undoneCounts, id, 'floor', 'transfer_to_floor', cart[id] ?? 0) : null;
+      return m && c ? ['• ' + m.name + ': นับหน้างานเมื่อ ' + hhmmBkk(c.ts) + ' น. ได้เพิ่ม ' + nf(c.qty) + ' ' + m.unit + ' · กำลังเติม ' + nf(cart[id] ?? 0) + ' → ชั้นจะเป็น ' + nf(m.floor + (cart[id] ?? 0))] : [];
+    });
+    if (alreadyIn.length && !(await confirmAsync('⚠ ยาที่จะเติมอยู่บนชั้นแล้วตอนนับหรือเปล่า?\n' + alreadyIn.join('\n') + '\nถ้าอยู่แล้ว กด “ยกเลิก” แล้วไปยกเลิกการนับที่ท้ายหน้านับสต็อก จากนั้นค่อยเติม — ยอดชั้นและ substock จะถูกทั้งคู่\nถ้าเพิ่งหยิบมาเติมหลังนับ กด “ยืนยัน”'))) return;
     const meds = state.meds;
     let resultRows: AppState['doneRows'] = [];
     try {
@@ -3063,6 +3073,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return ['• ' + it.name + ': รับแล้ว ' + nf(before.reduce((a, t) => a + t.qty, 0)) + ' ' + it.unit + ' (ล่าสุด ' + new Date(last.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น. โดย ' + last.by + ') · กำลังรับเพิ่ม ' + nf(items.filter((x) => x.medId === medId).reduce((a, x) => a + x.qty, 0))];
     });
     if (again.length && !(await confirmAsync('⚠ วันนี้รับยานี้เข้าไปแล้ว — ของมาเพิ่มจริงหรือบันทึกซ้ำ?\n' + again.join('\n') + '\nถ้าครั้งก่อนลงผิด กด “ยกเลิก” แล้วยกเลิกรายการเดิมที่ “รับเข้าล่าสุดของฉัน” ก่อน'))) return;
+    const recvIn = [...new Set(items.map((it) => it.medId))].flatMap((medId) => {
+      const m = state.meds.find((x) => x.id === medId);
+      if (!m) return [];
+      const toSub = usesSubstock(m);
+      const q = items.filter((x) => x.medId === medId).reduce((a, x) => a + x.qty, 0);
+      const c = countLikelyIncludes(state.txs, cancelledMoves, medId, toSub ? 'substock' : 'floor', 'receive_from_central', q);
+      return c ? ['• ' + m.name + ': นับ' + (toSub ? ' substock ' : 'หน้างาน') + 'เมื่อ ' + hhmmBkk(c.ts) + ' น. ได้เพิ่ม ' + nf(c.qty) + ' ' + m.unit + ' · กำลังรับ ' + nf(q)] : [];
+    });
+    if (recvIn.length && !(await confirmAsync('⚠ ของที่จะรับเข้าถูกนับรวมไปแล้วหรือเปล่า?\n' + recvIn.join('\n') + '\nถ้านับรวมไปแล้ว กด “ยกเลิก” แล้วแก้การนับก่อน (นับใหม่ให้ไม่รวมของล็อตนี้) มิฉะนั้นยอดจะซ้ำ\nถ้าของเพิ่งมาหลังนับ กด “ยืนยัน”'))) return;
     let committed = 0;
     // Bug fix (audit finding — retry double-receive): the rows that have already landed in
     // Firestore. On a partial failure state.recvItems used to stay intact, so pressing "บันทึก"

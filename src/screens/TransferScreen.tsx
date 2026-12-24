@@ -1,10 +1,12 @@
+import { drugSearch } from '../utils/drugSearch';
+import { FilterNote, NearSpelling, hiddenDrugReason } from '../components/SearchNotes';
 import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
 import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import type { MedId } from '../types';
+import type { Med, MedId } from '../types';
 import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday } from '../utils/format';
 import { medColor } from '../utils/color';
@@ -197,15 +199,15 @@ export default function TransferScreen() {
   // can't-wait items without either doing everything below Min or guessing which ones matter.
   const urgent = useMemo(() => meds.filter(isUrgentLow), [meds]);
   const q = state.search.trim().toLowerCase();
-  const filteredByStatus = useMemo(() => shown.filter((m) => {
-    if (q && m.name.toLowerCase().indexOf(q) < 0 && m.code.toLowerCase().indexOf(q) < 0) return false;
-    if (state.filter === 'low') return m.floor < floorMinOf(m);
-    if (state.filter === 'urgent') return isUrgentLow(m);
-    if (state.filter === 'pregap') return needsPreGapTopUp(m);
-    if (state.filter === 'had') return m.had;
-    if (state.filter === 'fridge') return m.fridge;
-    return true;
-  }), [shown, q, state.filter]);
+  const search = useMemo(() => drugSearch(shown, q), [shown, q]);
+  const inFilter = (m: Med) => state.filter === 'low' ? m.floor < floorMinOf(m) : state.filter === 'urgent' ? isUrgentLow(m) : state.filter === 'pregap' ? needsPreGapTopUp(m)
+    : state.filter === 'had' ? m.had : state.filter === 'fridge' ? !!m.fridge : true;
+  // The screen opens on "ต่ำกว่า Min", so searching a well-stocked drug used to answer "ไม่พบ" as if it were not in the app. Nothing in the filter → show it from all drugs.
+  const searchHits = useMemo(() => (search.active ? shown.filter(search.has) : []), [shown, search]);
+  const hitsInFilter = searchHits.filter((m) => inFilter(m) && (catTab === 'all' || categoryOf(m) === catTab)).length;
+  const widened = searchHits.length > 0 && hitsInFilter === 0;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const filteredByStatus = useMemo(() => shown.filter((m) => search.has(m) && (widened || inFilter(m))), [shown, search, state.filter, widened]);
   // Counts per category under the low/all/had + search filter above but BEFORE the category
   // tab itself narrows anything — same reasoning as MedsScreen's catCounts: seeing "ยาแก้ปวด…
   // (18)" next to "ยาฉุกเฉิน… (2)" is what makes a high-volume vs. low-volume group visible at
@@ -215,9 +217,9 @@ export default function TransferScreen() {
     filteredByStatus.forEach((m) => { const c = categoryOf(m); counts[c] = (counts[c] || 0) + 1; });
     return counts;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, state.filter, q]);
+  }, [filteredByStatus]);
   const filtered = useMemo(() => filteredByStatus
-    .filter((m) => catTab === 'all' || categoryOf(m) === catTab)
+    .filter((m) => widened || catTab === 'all' || categoryOf(m) === catTab)
     // Bug fix: a brand-new med with parFloor still 0 (Max not set yet) made this divide by
     // zero — 0/0 is NaN, and a sort comparator that ever returns NaN breaks the sort's
     // ordering guarantee for the WHOLE list, not just that one row (V8 doesn't handle NaN
@@ -242,7 +244,7 @@ export default function TransferScreen() {
         return ap.localeCompare(bp, 'en') || a.name.localeCompare(b.name, 'th');
       }
       return a.floor / Math.max(1, a.parFloor) - b.floor / Math.max(1, b.parFloor);
-    }), [filteredByStatus, catTab, sort]);
+    }), [filteredByStatus, catTab, sort, widened]);
 
   // Real-world request: "แยกยากินกับยาฉีด...เพื่อง่ายต่อการเบิกยาจริงหน้างาน เพื่อไม่ให้ความสับสน" —
   // walking between the oral shelf and the locked injectable cabinet back and forth while
@@ -372,6 +374,8 @@ export default function TransferScreen() {
             </div>}
           </div>
         )}
+        <NearSpelling show={search.fuzzy && searchHits.length > 0} q={q} />
+        <FilterNote widened={widened} outside={searchHits.length - hitsInFilter} onShowAll={() => { setFilter('all'); setCatTab('all'); }} />
         {routeGroups.map((group) => {
           const groupRows = visibleRows.filter((m) => effectiveRouteOf(m) === group.key);
           if (!groupRows.length) return null;
@@ -569,7 +573,7 @@ export default function TransferScreen() {
             </div>
           );
         })}
-        {visibleRows.length === 0 && <EmptyState icon="💊" title="ไม่พบรายการยาที่ค้นหา" sub="ลองพิมพ์ชื่อยาแบบสั้นลง หรือเปลี่ยนตัวกรองด้านบน" />}
+        {visibleRows.length === 0 && <EmptyState icon="💊" title={q ? 'ไม่พบรายการยาที่ค้นหา' : 'ไม่มียาในตัวกรองนี้'} sub={hiddenDrugReason(state.meds, q) || (q ? 'ลองพิมพ์ชื่อยาแบบสั้นลง' : 'เปลี่ยนตัวกรองด้านบนเพื่อดูยาอื่น')} />}
         <RecentMoves kind="transfer" />
       </div>
 
