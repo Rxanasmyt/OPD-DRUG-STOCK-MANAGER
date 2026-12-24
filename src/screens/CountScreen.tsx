@@ -1,3 +1,4 @@
+import { CountWalk } from '../components/CountWalk';
 import { LotExpiryRow } from '../components/ExpiryFill';
 import { expiryMatters } from '../store/selectors';
 import { hasRealExp } from '../utils/format';
@@ -212,6 +213,13 @@ export default function CountScreen() {
   // Today's floor counts against a small daily goal: the list started at 80 drugs and nobody had counted one in the two days after it appeared.
   const countedToday = useMemo(() => { const day = isoDate(Date.now()); return state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === day).length; }, [state.meds]);
   const accuracy = useMemo(() => { const used = state.meds.filter((m) => m.active && m.used30 > 0); return used.length ? Math.round((1 - used.filter((m) => shortages.has(m.id)).length / used.length) * 100) : null; }, [state.meds, shortages]);
+  // One batch for นับทีละตัว: the worst ones still to do today (a full batch once the goal is met), put in the order the shelves are walked.
+  const [walk, setWalk] = useState<string[] | null>(null);
+  const nextBatch = () => {
+    const n = countedToday < COUNT_GOAL ? COUNT_GOAL - countedToday : COUNT_GOAL;
+    const byId = new Map(state.meds.map((m) => [m.id as string, m]));
+    return [...firstRank.keys()].slice(0, n).map((id) => byId.get(id)!).sort((a, b) => { const x = binDisplayAll(a), y = binDisplayAll(b); return !x !== !y ? (x ? -1 : 1) : x.localeCompare(y, 'th', { numeric: true }) || a.name.localeCompare(b.name, 'th'); }).map((m) => m.id as string);
+  };
   const printList = (n: number) => {
     const rows = meds.slice(0, n).map((m) => { const sh = shortages.get(m.id); return { bin: binOf(m), name: m.name, unit: m.unit, packSize: m.packSize, note: sh ? 'จ่ายเกินยอดบนชั้น ' + sh.days + ' วัน' : undefined }; });
     if (!printCountSheet(rows, { place: 'หน้างาน (ชั้นจ่ายยา)', printedBy: userName() })) toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');
@@ -340,6 +348,7 @@ export default function CountScreen() {
               {accuracy != null && <span>ยอดบนชั้นตรงกับการจ่าย <b>{accuracy}%</b> ของยาที่ใช้ (14 วัน)</span>}
             </div>
           </div>
+          {firstRank.size > 0 && <button type="button" className="btn-primary cw-start" data-testid="walk-start" onClick={() => setWalk(nextBatch())}><Glyph e="🔢" size={18} /> {countedToday >= COUNT_GOAL ? 'นับเพิ่มอีก' : 'เริ่มนับทีละตัว'} {nf(Math.min(firstRank.size, countedToday < COUNT_GOAL ? COUNT_GOAL - countedToday : COUNT_GOAL))} ตัว ตามลำดับชั้น</button>}
           <details><summary>ทำไมต้องนับยากลุ่มนี้</summary>รวมสองกลุ่มไว้ที่เดียว: (1) ยอดบนชั้นไม่ตรงกับการจ่าย (2) ยอดเป็น 0 ที่ไม่มีใครยืนยันใน 7 วัน — กลุ่มแรก HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด ยอดในแอปจึงต่ำกว่าของจริง มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · ตัวที่เกิดบ่อยสุดอยู่บนสุด นับแล้วหายจากรายการทันที</details>
           <div className="count-first-print">
             {([[10, 'พิมพ์ใบเดินนับ 10 ตัวแรก'], [150, 'พิมพ์ทั้งรายการ']] as const).filter(([n]) => n === 10 || meds.length > 10).map(([n, label]) => (
@@ -566,6 +575,7 @@ export default function CountScreen() {
         </button>
       )}
       <RecentCounts />
+      <CountWalk ids={walk} shortages={shortages} onClose={() => setWalk(null)} onMore={firstRank.size > 0 ? () => setWalk(nextBatch()) : null} />
     </div>
   );
 }
