@@ -2,7 +2,7 @@ import { CountWalk } from '../components/CountWalk';
 import { LotExpiryRow } from '../components/ExpiryFill';
 import { expiryMatters } from '../store/selectors';
 import { hasRealExp } from '../utils/format';
-import { COUNT_GOAL, countTodoIds, subToPairCount } from '../store/selectors';
+import { COUNT_GOAL, countTodoIds, shelfAccuracy, subToPairCount } from '../store/selectors';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
 import { drugSearch } from '../utils/drugSearch';
@@ -212,7 +212,7 @@ export default function CountScreen() {
 
   // Today's floor counts against a small daily goal: the list started at 80 drugs and nobody had counted one in the two days after it appeared.
   const countedToday = useMemo(() => { const day = isoDate(Date.now()); return state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === day).length; }, [state.meds]);
-  const accuracy = useMemo(() => { const used = state.meds.filter((m) => m.active && m.used30 > 0); return used.length ? Math.round((1 - used.filter((m) => shortages.has(m.id)).length / used.length) * 100) : null; }, [state.meds, shortages]);
+  const accuracy = useMemo(() => shelfAccuracy(state.meds, shortages).pct, [state.meds, shortages]);
   // One batch for นับทีละตัว: the worst ones still to do today (a full batch once the goal is met), put in the order the shelves are walked.
   const [walk, setWalk] = useState<string[] | null>(null);
   const nextBatch = () => {

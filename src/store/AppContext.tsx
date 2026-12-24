@@ -6472,7 +6472,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // clamped to ≥0: a negative result is itself a real, worth-surfacing signal that some
   // stock-affecting event in that window was never logged as a tx — matching this app's "never
   // silently correct, always show" convention elsewhere (parAnomalies, usageAnomalies, ...).
-  const fetchStockAsOf = useCallback(async (dateMs: number): Promise<{ medId: MedId; medName: string; unit: string; category: string; floor: number; sub: number; value: number }[]> => {
+  const fetchStockAsOf = useCallback(async (dateMs: number): Promise<{ medId: MedId; medName: string; unit: string; category: string; floor: number; sub: number; value: number; inactive?: boolean }[]> => {
     const snap = await withTimeout(fetchTxsAfter(dateMs));
     const medById = new Map(state.meds.map((m) => [m.id, m]));
     const medsByName = new Map<string, Med[]>();
@@ -6505,9 +6505,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     return state.meds.map((m) => {
       const floor = m.floor - (floorDelta.get(m.id) || 0);
-      const sub = usesSubstock(m) ? subQty(state, m.id) - (subDelta.get(m.id) || 0) : 0;
-      return { medId: m.id, medName: m.name, unit: m.unit, category: categoryOf(m), floor, sub, value: (floor + sub) * m.price };
-    });
+      // Counted for a "no substock" drug too: nine of them still held lots (24 Dec 2026), and leaving those out made this total smaller than every other report.
+      const sub = subQty(state, m.id) - (subDelta.get(m.id) || 0);
+      return { medId: m.id, medName: m.name, unit: m.unit, category: categoryOf(m), floor, sub, value: (floor + sub) * m.price, ...(m.active ? {} : { inactive: true }) };
+    }).filter((r) => !r.inactive || r.floor !== 0 || r.sub !== 0); // switched-off drugs matter here only while they hold (or held) stock
   }, [state]);
 
   const exportStockAsOfCsv = useCallback(async (rows: { medName: string; unit: string; category: string; floor: number; sub: number; value: number }[], dateIso: string) => {
@@ -6548,7 +6549,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       'มูลค่าของเสียที่ตัดจริง', 'มูลค่าหมดอายุที่ตัดจริง', 'ธุรกรรมรวม',
       'เวลารอเบิกยาเฉลี่ย (ชม.)', 'เบิกที่อนุมัติวันนี้', 'เบิกค้างอนุมัติ (ปัจจุบัน)',
       'par ผิดพลาด', 'par ควรทบทวน', 'นับสต็อกพบส่วนต่าง', 'จับคู่ HOSxP ไม่ได้', 'ตัดยอด HOSxP วันนี้หรือไม่',
-      'ผู้ใช้งานที่ทำรายการ', 'ยาขาดสต็อกจริง', 'ยาที่มีการใช้จริง',
+      'ผู้ใช้งานที่ทำรายการ', 'ยาขาดสต็อกจริง', 'ยาที่มีการใช้จริง', 'ยอดชั้นไม่ตรงกับการจ่าย',
     ];
     const body = rows.map((r) => [
       r.date, r.activeMedCount, r.totalFloorQty, r.totalSubQty, r.totalStockValue,
@@ -6557,7 +6558,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       Math.round(r.damagedLossValue || 0), Math.round(r.expiredLossValue || 0), r.txCount,
       r.receiveLeadTimeAvgHours != null ? Math.round(r.receiveLeadTimeAvgHours * 10) / 10 : '', r.receiveApprovedCount, r.receivePendingBacklog,
       r.parErrorCount, r.parReviewCount, r.countDiscrepancyCount, r.hosxpUnmatchedCount, r.reconciledToday ? 'ใช่' : 'ไม่ใช่',
-      r.activeUserCount, r.stockoutCount, r.usedMedCount,
+      r.activeUserCount, r.stockoutCount, r.usedMedCount, r.shelfWrongCount ?? '',
     ]);
     await downloadCsv([header, ...body], 'kpi_' + (rows[0]?.date || '') + '_ถึง_' + (rows[rows.length - 1]?.date || '') + '.csv');
   }, []);

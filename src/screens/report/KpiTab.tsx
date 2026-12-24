@@ -5,6 +5,11 @@ import { EmptyState } from '../../components/EmptyState';
 import { SkeletonList } from '../../components/Skeleton';
 import { printKpiReportSheet } from '../../utils/print';
 import { chip, ExecStat } from './shared';
+import { TrendArea } from './dashCharts';
+
+/** % of the drugs in use whose shelf number agreed with HOSxP that day; null for days saved before the figure existed. */
+export const shelfPct = (r: DailyMetrics): number | null => (r.shelfWrongCount == null || !r.usedMedCount ? null : Math.round((1 - r.shelfWrongCount / r.usedMedCount) * 100));
+const dayLabel = (iso: string) => new Date(iso + 'T00:00:00+07:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
 
 export function KpiTab({
   kpiFrom, setKpiFrom, kpiTo, setKpiTo, kpiRows, kpiLoading, kpiLoaded, loadKpi,
@@ -30,6 +35,8 @@ export function KpiTab({
   userName: () => string;
   toast: (t: string) => void;
 }) {
+  const accuracy = kpiRows.flatMap((r) => { const v = shelfPct(r); return v == null ? [] : [{ label: dayLabel(r.date), value: v }]; });
+  const accNow = accuracy[accuracy.length - 1]?.value, accThen = accuracy[0]?.value;
   return (
     <>
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, padding: '0 2px', marginBottom: 11 }}>
@@ -93,7 +100,7 @@ export function KpiTab({
           </div>
 
           <div className="grid-2 tablet-4 stagger" style={{ marginBottom: 16 }}>
-            <ExecStat label="มูลค่าคงคลังล่าสุด" value={kpiLast ? nf(Math.round(kpiLast.totalStockValue)) + ' บาท' : '—'} note={kpiLast ? 'ณ ' + kpiLast.date : undefined} />
+            <ExecStat label="มูลค่าคงคลังล่าสุด" value={kpiLast ? nf(Math.round(kpiLast.totalStockValue)) + ' บาท' : '—'} note={kpiLast ? 'ณ ' + dayLabel(kpiLast.date) : undefined} />
             {/* Bug fix (KPI clarity): these two sum a raw qty across the ENTIRE active
                 formulary — tablets + ml + vials + boxes for hundreds of different drugs
                 all added into one number, unlike the neighboring tiles (บาท/%/รายการ/ชม.)
@@ -134,22 +141,31 @@ export function KpiTab({
             />
           </div>
 
+          {accNow != null && (
+            <section className="card kpi-acc" data-testid="kpi-accuracy">
+              <div><b>{accNow}%</b><span>ยอดบนชั้นตรงกับที่ HOSxP จ่าย{accuracy.length > 1 && accThen != null && accNow !== accThen ? ' · ' + (accNow > accThen ? 'ดีขึ้น ' : 'ลดลง ') + Math.abs(accNow - accThen) + ' จุดจาก ' + accuracy[0]!.label : ''}</span></div>
+              {accuracy.length > 1 ? <TrendArea points={accuracy} label={'ยอดบนชั้นตรงกับการจ่าย (%) รายวัน'} height={120} /> : <p>เริ่มเก็บแล้ว กราฟจะขึ้นเมื่อมีข้อมูลตั้งแต่ 2 วัน</p>}
+              <p>นับจากยาที่มีการจ่ายใน 30 วัน — นับชั้นจากรายการ “ควรนับก่อน” และบันทึกการเติมทุกครั้ง ตัวเลขนี้จะขยับขึ้น</p>
+            </section>
+          )}
           <div className="section-eyebrow" style={{ margin: '0 2px 8px' }}>แนวโน้มรายวัน</div>
           <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 8 }}>
             <div style={{ display: 'flex', padding: '9px 13px', background: 'var(--bg-subtle)', fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
               <span style={{ width: 76, flex: 'none' }}>วันที่</span>
               <span style={{ flex: 1, textAlign: 'right' }}>มูลค่าคงคลัง</span>
               <span style={{ width: 64, textAlign: 'right', flex: 'none' }}>จ่ายจริง</span>
-              <span style={{ width: 60, textAlign: 'right', flex: 'none' }}>par ผิด</span>
-              <span style={{ width: 56, textAlign: 'right', flex: 'none' }}>ผู้ใช้</span>
+              <span style={{ width: 56, textAlign: 'right', flex: 'none' }}>ชั้นตรง</span>
+              <span style={{ width: 48, textAlign: 'right', flex: 'none' }}>par ผิด</span>
+              <span style={{ width: 40, textAlign: 'right', flex: 'none' }}>ผู้ใช้</span>
             </div>
             {kpiRows.slice().reverse().map((r) => (
               <div key={r.date} style={{ display: 'flex', padding: '9px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 12.5, alignItems: 'center' }}>
-                <span style={{ width: 76, flex: 'none', color: 'var(--ink)' }}>{r.date.slice(5)}</span>
+                <span style={{ width: 76, flex: 'none', color: 'var(--ink)' }}>{dayLabel(r.date)}</span>
                 <span style={{ flex: 1, textAlign: 'right' }}>{nf(Math.round(r.totalStockValue))}</span>
                 <span style={{ width: 64, textAlign: 'right', flex: 'none' }}>{nf(r.dispensedQty)}</span>
-                <span style={{ width: 60, textAlign: 'right', flex: 'none', fontWeight: r.parErrorCount > 0 ? 700 : 400, color: r.parErrorCount > 0 ? 'var(--red)' : 'var(--muted)' }}>{nf(r.parErrorCount)}</span>
-                <span style={{ width: 56, textAlign: 'right', flex: 'none' }}>{nf(r.activeUserCount)}</span>
+                <span style={{ width: 56, textAlign: 'right', flex: 'none' }}>{shelfPct(r) == null ? '–' : shelfPct(r) + '%'}</span>
+                <span style={{ width: 48, textAlign: 'right', flex: 'none', fontWeight: r.parErrorCount > 0 ? 700 : 400, color: r.parErrorCount > 0 ? 'var(--red)' : 'var(--muted)' }}>{nf(r.parErrorCount)}</span>
+                <span style={{ width: 40, textAlign: 'right', flex: 'none' }}>{nf(r.activeUserCount)}</span>
               </div>
             ))}
           </div>

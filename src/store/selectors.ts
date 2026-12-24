@@ -450,6 +450,12 @@ export function shelfShortages(meds: readonly Med[], txs: readonly Tx[]): Map<st
   }
   return out;
 }
+/** How many of the drugs in use have a shelf number that agrees with what HOSxP dispensed (no shortage since the last count). */
+export function shelfAccuracy(meds: readonly Med[], short: ReadonlyMap<string, ShelfShortage>): { used: number; wrong: number; pct: number | null } {
+  const used = meds.filter((m) => m.active && m.used30 > 0);
+  const wrong = used.filter((m) => short.has(m.id)).length;
+  return { used: used.length, wrong, pct: used.length ? Math.round((1 - wrong / used.length) * 100) : null };
+}
 export const countFirstIds = (short: Map<string, ShelfShortage>): string[] => [...short].filter(([, v]) => v.days >= COUNT_FIRST_MIN_DAYS).sort(([, a], [, b]) => b.days - a.days || b.qty - a.qty).map(([id]) => id);
 /** Shelf counts to do in a day, about 15 minutes. */
 export const COUNT_GOAL = 10;
