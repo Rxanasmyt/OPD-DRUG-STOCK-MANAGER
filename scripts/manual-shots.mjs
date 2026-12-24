@@ -8,7 +8,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { meds, lots, floorLots, users, txs, returnsToday, returnsHistory, dispensedHistory } from './manual-shots/fixtures.mjs';
+import { meds, lots, floorLots, users, txs, returnsToday, returnsHistory, dispensedHistory, requestRounds } from './manual-shots/fixtures.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // QA runs: SHOT_DARK=1 (OS dark preference → dark theme), SHOT_CHECK=1 (horizontal overflow), SHOT_A11Y=1 (text < 11px), SHOT_OUT=<dir> (not public/manual)
@@ -90,7 +90,8 @@ await demo((d) => {
   D.fireCollection('meds', d.meds); D.fireCollection('lots', d.lots); D.fireCollection('floorLots', d.floorLots);
   D.fireCollection('txs', d.txs); D.fireCollection('users', d.users); D.seedCollection('returns', d.returnsToday.concat(d.returnsHistory));
   for (const [path, data] of Object.entries(d.dispensed)) D.seedDoc(path, data);
-}, { meds, lots, floorLots, txs, users, returnsToday, returnsHistory: returnsHistory(), dispensed: dispensedHistory() });
+  for (const [cat, data] of Object.entries(d.rounds)) D.seedDoc('whRequestRounds/' + cat, data);
+}, { meds, lots, floorLots, txs, users, returnsToday, returnsHistory: returnsHistory(), dispensed: dispensedHistory(), rounds: requestRounds });
 await page.waitForTimeout(1200);
 await shot('02-home');
 
@@ -176,6 +177,11 @@ if (await page.locator('text=ตรวจก่อนบันทึก').count(
 await page.waitForTimeout(1200); await shot('03d-transfer-done');
 // --- รับเข้า
 await nav('รับเข้า'); await scrollMain(0); await shot('08-receive');
+// --- ติดตามใบเบิก: open, type what arrived for two drugs
+await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(500);
+await page.getByLabel('ได้ครบ SIMVASTATIN 20 mg เม็ด').click(); await page.getByLabel('จำนวนที่ได้รับ METFORMIN 500 mg เม็ด').fill('1000'); await page.waitForTimeout(400);
+await page.evaluate(() => document.querySelector('[data-testid=requisition-tracker]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(700); await shot('08g-receive-tracker');
+await page.locator('.rq-bar button:has-text("ล้าง")').click(); await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(400);
 await page.fill('input[placeholder*="ค้นหา / สแกนชื่อยา"]', 'AMLODIPINE'); await page.waitForTimeout(700);
 await page.evaluate(() => document.querySelector('input[placeholder*="สแกนชื่อยา"]').scrollIntoView({ block: 'start' }));
 await shot('08b-receive-search');

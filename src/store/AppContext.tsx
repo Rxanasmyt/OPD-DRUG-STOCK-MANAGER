@@ -563,6 +563,7 @@ export interface AppCtx {
   commitSingleReturn: () => void;
   /** Reloads which drugs are on the latest printed requisitions (≤ once / 10 min unless forced) — see AppState.whRequested. */
   refreshWhRequested: (force?: boolean) => Promise<void>;
+  addRecvMany: (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined }[]) => Promise<boolean>;
   addToReturnCart: () => Promise<void>;
   removeReturnCartItem: (i: number) => void;
   /** Loads cart line `i` back into the return form to edit it (qty / reason / note / drug); saved with addToReturnCart (replaces the line in place). */
@@ -3003,6 +3004,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? { recvMed: null, qrOpen: true, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: 'receive' }
         : { recvMed: null }),
     }));
+  }, [state, patch, toast, confirmAsync]);
+
+  /** Several lines at once, from the requisition tracker: the same checks as one-by-one adding, asked as a single question. */
+  const addRecvMany = useCallback(async (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined }[]): Promise<boolean> => {
+    const items: RecvItem[] = [];
+    const flagged: { name: string; f: Finding[] }[] = [];
+    for (const l of lines) {
+      const m = state.meds.find((x) => x.id === l.medId && x.active);
+      if (!m || !(l.qty > 0)) continue;
+      const exp = l.exp != null && Number.isFinite(l.exp) ? l.exp : undefined;
+      items.push({ medId: m.id, name: m.name, unit: m.unit, lotNo: l.lotNo, exp, qty: l.qty });
+      const f: Finding[] = [];
+      const par = usesSubstock(m) ? m.parSub : m.parFloor;
+      if (exp != null && daysUntil(exp) < 0) f.push({ code: 'exp_past', severity: 'stop', message: 'วันหมดอายุ ' + thDate(exp) + ' ผ่านไปแล้ว' });
+      if (exp != null && daysUntil(exp) > 3650) f.push({ code: 'exp_far', severity: 'stop', message: 'วันหมดอายุ ' + thDate(exp) + ' อีกเกิน 10 ปี' });
+      if (l.qty > Math.max(par, 20) * 8) f.push({ code: 'huge', severity: 'stop', message: nf(l.qty) + ' ' + m.unit + ' มากผิดปกติเมื่อเทียบกับ par ' + nf(par) });
+      if (state.recvItems.some((it) => it.medId === m.id && (it.lotNo ?? '') === (l.lotNo ?? '') && (it.exp ?? null) === (exp ?? null))) f.push({ code: 'dup', severity: 'warn', message: 'อยู่ในใบรับนี้แล้ว จะรวมเป็นสองบรรทัด' });
+      f.push(...assessReceive({ name: m.name, unit: m.unit, qty: l.qty, sub: subQty(state, m.id), parSub: usesSubstock(m) ? m.parSub : 0, packSize: m.packSize }));
+      if (f.length) flagged.push({ name: m.name, f });
+    }
+    if (!items.length) { toast('ยังไม่ได้ใส่จำนวนที่ได้รับ'); return false; }
+    if (flagged.length && !(await confirmAsync(summarizeFlagged('รับตามใบเบิก', items.length, flagged)))) return false;
+    patch((st) => ({ recvItems: [...st.recvItems, ...items] }));
+    toast('เพิ่มลงใบรับแล้ว ' + nf(items.length) + ' ตัว — ตรวจแล้วกด “รับเข้า substock” ด้านล่าง');
+    return true;
   }, [state, patch, toast, confirmAsync]);
 
   const cancelReceivePick = useCallback(() => {
@@ -8434,6 +8460,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
+    addRecvMany,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
