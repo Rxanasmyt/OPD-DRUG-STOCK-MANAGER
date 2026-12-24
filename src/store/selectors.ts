@@ -363,6 +363,18 @@ export function countedAfterRange(lastCountTs: number | null | undefined, covere
   return lastCountTs >= new Date(coveredToIso + 'T00:00:00+07:00').getTime() + DAY;
 }
 
+/** A count that ADDED stock shortly before a refill/receipt of about the same size is recorded: the goods were very likely already in place when they were
+ * counted, so recording the move as well puts them in twice. Live data (three months): 11 of 1,352 refills and 4 of 242 receipts — rare enough to ask.
+ * Returns the count, or null. Quiet once a move of that kind followed the count (the question was already answered), and for a cancelled count. */
+export function countLikelyIncludes(txs: readonly Tx[], cancelled: ReadonlySet<string>, medId: string, loc: 'floor' | 'substock', moveType: 'transfer_to_floor' | 'receive_from_central', qty: number, now: number = Date.now()): Tx | null {
+  let last: Tx | null = null;
+  for (const t of txs) if (t.type === 'count' && t.medId === medId && (t.loc === 'substock' ? 'substock' : 'floor') === loc && t.ts <= now && !cancelled.has(t.id) && !t.reason?.startsWith('↩') && (!last || t.ts > last.ts)) last = t;
+  if (!last || qty <= 0 || last.qty < qty * 0.9) return null;
+  if (moveType === 'transfer_to_floor' ? now - last.ts > 2 * 3600000 : isoDate(last.ts) !== isoDate(now)) return null;
+  if (txs.some((t) => t.type === moveType && t.medId === medId && t.ts > last!.ts && !cancelled.has(t.id))) return null;
+  return last;
+}
+
 export interface ShelfShortage { days: number; qty: number }
 /** Counting before this many days would flag a one-off (a late refill entry); from two days on the shelf number itself is wrong. */
 export const COUNT_FIRST_MIN_DAYS = 2;

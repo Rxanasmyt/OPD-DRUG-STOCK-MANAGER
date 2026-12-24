@@ -37,9 +37,11 @@ describe('DrugFinder → DrugLookupSheet', () => {
     expect(hit.textContent).toContain('substock 120');
     fireEvent.change(input, { target: { value: 'J5' } }); // shelf code
     expect((await screen.findByTestId('finder-hit')).textContent).toContain('Amlodipine');
-    fireEvent.change(input, { target: { value: 'ate' } }); // matches the inactive Atenolol only → nothing offered
+    fireEvent.change(input, { target: { value: 'ate' } }); // matches the inactive Atenolol only → nothing offered, and it says why
     await waitFor(() => expect(screen.queryByTestId('finder-hit')).toBeNull());
-    expect(screen.getByText(/ไม่พบยาที่ตรงกับ/)).toBeTruthy();
+    expect(screen.getByText(/ปิดใช้งานอยู่ในแอป/)).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'zzzz' } });
+    expect(await screen.findByText(/ไม่พบยาที่ตรงกับ/)).toBeTruthy();
   });
   it('opens the overview: snapshot of shelf + substock, lots soonest-expiry first with the warning, and shortcuts', async () => {
     await setup('admin');

@@ -1,3 +1,5 @@
+import { NearSpelling } from '../components/SearchNotes';
+import { drugSearch } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
@@ -523,11 +525,12 @@ export default function MedsScreen() {
   // ...), since this screen re-renders whenever useApp()'s value changes at all. On a real
   // ~580-med formulary that's real, repeated work with no payoff. Memoized with the same
   // dependency shape wardCounts/catCounts below already used (and correctly relied on).
+  const search = useMemo(() => drugSearch(state.meds, q), [state.meds, q]);
   const medsBeforeWard = useMemo(
     () => state.meds
       .filter((m) => (filter === 'all' ? true : filter === 'active' ? m.active : filter === 'inactive' ? !m.active : filter === 'onHold' ? m.active && isOnStockHold(m) : filter === 'incomplete' ? m.active && missingFields(m).length > 0 : m.active && m.parFloor === 1 && floorMinOf(m) === 1))
-      .filter((m) => { const s = q.trim().toLowerCase(); return !s || m.name.toLowerCase().indexOf(s) >= 0 || m.code.toLowerCase().indexOf(s) >= 0 || (m.whCode || '').toLowerCase().indexOf(s) >= 0; }),
-    [state.meds, filter, q],
+      .filter(search.has),
+    [state.meds, filter, search],
   );
 
   // Bug fix (clarity): matchesWard() (used everywhere else — TransferScreen/ReceiveScreen/etc.)
@@ -794,6 +797,7 @@ export default function MedsScreen() {
         </button>
       )}
 
+      <NearSpelling show={search.fuzzy && meds.length > 0} q={q} />
       <div ref={listRef} className="card stagger meds-list" style={{ overflow: 'hidden' }}>
         {/* Category headers only render in the "ทุกหมวด" view — picking one category tab
             above is already the narrowed view, so repeating that same name as a lone header

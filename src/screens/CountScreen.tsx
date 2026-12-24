@@ -1,3 +1,5 @@
+import { drugSearch } from '../utils/drugSearch';
+import { FilterNote, NearSpelling, hiddenDrugReason } from '../components/SearchNotes';
 import { Glyph, iconText } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
 import { StockSnapshot } from '../components/StockSnapshot';
@@ -163,12 +165,15 @@ export default function CountScreen() {
   const zeroCount = useMemo(() => active.filter((m) => needsZeroFloorCheck(m)).length, [active]);
   const staleness = (m: Med) => { const ts = lastTsOf(m); return ts ? Date.now() - ts : Number.MAX_SAFE_INTEGER; };
 
+  const search = useMemo(() => drugSearch(active, q), [active, q]);
+  const inFilter = (m: Med) => (catTab === 'all' || categoryOf(m) === catTab)
+    && (scope === 'all' || (scope === 'never' ? !lastTsOf(m) : scope === 'zero' ? needsZeroFloorCheck(m) : scope === 'first' ? firstRank.has(m.id) : typedSet.has(m.id)));
+  const searchHits = search.active ? active.filter(search.has) : [];
+  const hitsInFilter = searchHits.filter(inFilter).length;
+  const widened = searchHits.length > 0 && hitsInFilter === 0; // same rule as เติมหน้างาน: never answer "not found" because of a filter chip
   const meds = useMemo(() => {
-    const needle = q.trim().toLowerCase();
     return active
-      .filter((m) => !needle || m.name.toLowerCase().indexOf(needle) >= 0 || m.code.toLowerCase().indexOf(needle) >= 0)
-      .filter((m) => catTab === 'all' || categoryOf(m) === catTab)
-      .filter((m) => scope === 'all' || (scope === 'never' ? !lastTsOf(m) : scope === 'zero' ? needsZeroFloorCheck(m) : scope === 'first' ? firstRank.has(m.id) : typedSet.has(m.id)))
+      .filter((m) => search.has(m) && (widened || inFilter(m)))
       .sort((a, b) => {
         if (sort === 'name') return a.name.localeCompare(b.name, 'th');
         if (sort === 'bin') {
@@ -187,7 +192,7 @@ export default function CountScreen() {
       })
       .slice(0, 150);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, q, catTab, scope, sort, typedSet, loc, firstRank]);
+  }, [active, search, widened, catTab, scope, sort, typedSet, loc, firstRank]);
 
   // Today's floor counts against a small daily goal: the list started at 80 drugs and nobody had counted one in the two days after it appeared.
   const countedToday = useMemo(() => { const day = isoDate(Date.now()); return state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === day).length; }, [state.meds]);
@@ -325,6 +330,8 @@ export default function CountScreen() {
           </div>
         </div>
       )}
+      <NearSpelling show={search.fuzzy && searchHits.length > 0} q={q} />
+      <FilterNote widened={widened} outside={searchHits.length - hitsInFilter} onShowAll={() => { setScope('all'); setCatTab('all'); }} />
       <div ref={listRef} key={'list-' + loc} className="card stagger count-list" style={{ overflow: 'hidden', marginTop: 10 }}>
         {meds.map((m) => {
           const typed = countInputs[m.id] ?? '';
@@ -511,7 +518,7 @@ export default function CountScreen() {
             </div>
           );
         })}
-        {meds.length === 0 && <EmptyState icon="🔢" title="ไม่พบยาตามเงื่อนไขนี้" sub="ลองเปลี่ยนคำค้นหา หมวดกลุ่มยา หรือตัวกรองด้านบน" />}
+        {meds.length === 0 && <EmptyState icon="🔢" title="ไม่พบยาตามเงื่อนไขนี้" sub={hiddenDrugReason(state.meds, q) || 'ลองเปลี่ยนคำค้นหา หมวดกลุ่มยา หรือตัวกรองด้านบน'} />}
       </div>
       {meds.length >= 150 && <div className="muted" style={{ fontSize: 11.5, textAlign: 'center', marginTop: 10 }}>แสดง 150 รายการแรกตามลำดับที่เลือก — ค้นหาหรือกรองเพิ่มเพื่อดูรายการอื่น</div>}
       {/* Batch save floats at the bottom in the place's colour while rows are typed — reachable from anywhere in a long list. */}

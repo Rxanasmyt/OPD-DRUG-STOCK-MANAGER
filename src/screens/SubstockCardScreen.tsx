@@ -1,3 +1,5 @@
+import { PickerNotes, isNearOnly } from '../components/SearchNotes';
+import { findDrugs } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
 import { useState, useEffect, useMemo, useRef, Fragment, type ReactNode, type CSSProperties } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
@@ -81,7 +83,7 @@ export default function SubstockCardScreen() {
   // AppContext.tsx), so it gets the same card, just built from floor history instead of
   // substock history. No longer excluded from the picker.
   const options = !medId && search.trim()
-    ? state.meds.filter((m) => { const s = search.trim().toLowerCase(); return m.active && (m.name.toLowerCase().indexOf(s) >= 0 || m.code.toLowerCase().indexOf(s) >= 0); }).slice(0, 10)
+    ? findDrugs(state.meds.filter((m) => m.active), search, 10)
     : [];
 
   // Bug fix (stale-response race): openCard's fetch is async — opening med A (slow network/
@@ -359,7 +361,8 @@ export default function SubstockCardScreen() {
 
       {!medId && (
         <>
-          <SearchInput value={search} onChange={setSearch} placeholder="ค้นหาชื่อยา" onEnter={options.length === 1 ? () => openCard(options[0].id) : undefined} />
+          <SearchInput value={search} onChange={setSearch} placeholder="ค้นหาชื่อยา" onEnter={options.length === 1 && !isNearOnly(state.meds, medId ? '' : search) ? () => openCard(options[0].id) : undefined} />
+          <PickerNotes meds={state.meds} q={medId ? '' : search} found={options.length} />
           {options.length > 0 && (
             <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 280, overflowY: 'auto', marginTop: 9 }}>
               {options.map((m) => (

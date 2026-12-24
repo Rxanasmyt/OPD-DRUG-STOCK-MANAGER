@@ -1,10 +1,11 @@
+import { findDrugs } from '../utils/drugSearch';
 // A HOSxP-file row that matched no drug (or several) is NOT a dead end: this shows which app drugs it
 // could be and exactly which words/strength differ, and lets the pharmacist decide — map it (optionally
 // remembering the spelling for next time), search for the drug themself, or explicitly skip it. Nothing
 // is guessed: a non-"safe" suggestion needs an extra confirmation, and a skipped row is a recorded choice.
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { suggestMedsForFileName, tokenizeMedName, inactiveMatchesFor } from '../store/selectors';
+import { suggestMedsForFileName, inactiveMatchesFor } from '../store/selectors';
 import type { Med } from '../types';
 import { Badge } from '../components/Badge';
 
@@ -18,13 +19,7 @@ export function FileRowFixer({ idx, fileText, qty, skipped, onSkip }: {
   const sugg = useMemo(() => suggestMedsForFileName(state.meds, fileText, 3), [state.meds, fileText]);
   const inactive = useMemo(() => inactiveMatchesFor(state.meds, fileText), [state.meds, fileText]);
   const results = useMemo(() => {
-    const terms = tokenizeMedName(q).words.concat(tokenizeMedName(q).numbers);
-    if (!q.trim() || !terms.length) return [] as Med[];
-    return state.meds.filter((m) => {
-      if (!m.active) return false;
-      const n = m.name.toLowerCase();
-      return terms.every((t) => n.includes(t));
-    }).slice(0, 6);
+    return findDrugs(state.meds.filter((m) => m.active), q, 6);
   }, [q, state.meds]);
 
   const map = async (med: Med, safe: boolean) => {

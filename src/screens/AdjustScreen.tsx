@@ -1,3 +1,5 @@
+import { PickerNotes, isNearOnly } from '../components/SearchNotes';
+import { findDrugs } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
 import { useEffect, useRef, useState } from 'react';
 import { HnReturnHistory } from '../components/HnReturnHistory';
@@ -77,7 +79,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
   const adjMed = state.adjMed ? meds.find((m) => m.id === state.adjMed) : null;
   // OPD/IPD ward tabs removed — one combined picker across the whole formulary.
   const options = !state.adjMed && state.adjSearch.trim()
-    ? meds.filter((m) => { const s = state.adjSearch.trim().toLowerCase(); return m.name.toLowerCase().indexOf(s) >= 0 || m.code.toLowerCase().indexOf(s) >= 0; }).slice(0, 10)
+    ? findDrugs(meds, state.adjSearch, 10)
     : [];
 
   // "อื่นๆ" (คืนยา only) reveals a free-text reason input instead of picking a preset chip — the
@@ -363,11 +365,12 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             onChange={setAdjSearch}
             placeholder="ค้นหาชื่อยา"
             style={{ marginBottom: 9 }}
-            onEnter={options.length === 1 ? () => pickAdjMed(options[0].id) : undefined}
+            onEnter={options.length === 1 && !isNearOnly(state.meds, state.adjMed ? '' : state.adjSearch) ? () => pickAdjMed(options[0].id) : undefined}
           />
           </div>
           {viewType === 'return' && !adjMed && !state.adjSearch.trim() && state.returnCartEdit == null && <FrequentReturnPicks onPick={pickAdjMed} />}
 
+          <PickerNotes meds={state.meds} q={state.adjMed ? '' : state.adjSearch} found={options.length} />
           {options.length > 0 && (
             <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 158, overflowY: 'auto', marginBottom: 9 }}>
               {options.map((m) => (
