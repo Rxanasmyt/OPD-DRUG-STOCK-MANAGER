@@ -6,7 +6,7 @@ import { SkeletonList } from '../../components/Skeleton';
 import { SearchInput } from '../../components/SearchInput';
 import { ExecStat } from './shared';
 
-type StockAsOfRow = { medId: MedId; medName: string; unit: string; category: string; floor: number; sub: number; value: number };
+type StockAsOfRow = { medId: MedId; medName: string; unit: string; category: string; floor: number; sub: number; value: number; inactive?: boolean };
 
 export function StockAsOfTab({
   stockAsOfDate, setStockAsOfDate, stockAsOfLoading, stockAsOfLoaded, loadStockAsOf, stockAsOfRows,
@@ -27,6 +27,7 @@ export function StockAsOfTab({
   goSubstockCardFor: (id: MedId) => void;
   exportStockAsOfCsv: (rows: StockAsOfRow[], dateIso: string) => Promise<void>;
 }) {
+  const inactive = stockAsOfRows.filter((r) => r.inactive);
   return (
     <>
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, padding: '0 2px', marginBottom: 11 }}>
@@ -66,13 +67,15 @@ export function StockAsOfTab({
             />
           </div>
 
+          {inactive.length > 0 && <div className="muted" data-testid="asof-inactive" style={{ fontSize: 12, lineHeight: 1.6, margin: '-4px 2px 11px' }}>รวมยาที่ปิดใช้งานแต่ยังมียอด {nf(inactive.length)} ตัว {nf(Math.round(inactive.reduce((a, r) => a + r.value, 0)))} บาท — รายงานภาพรวมผู้บริหารนับเฉพาะยาที่ใช้งาน</div>}
+
           <SearchInput value={stockAsOfSearch} onChange={setStockAsOfSearch} placeholder="ค้นหาชื่อยา" style={{ marginBottom: 9 }} />
           <div className="card stagger" style={{ overflow: 'hidden' }}>
             <div style={{ display: 'flex', padding: '9px 13px', background: 'var(--bg-subtle)', fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
               <span style={{ flex: 1 }}>ยา / หมวด</span>
-              <span style={{ width: 70, textAlign: 'right', flex: 'none' }}>หน้างาน</span>
-              <span style={{ width: 70, textAlign: 'right', flex: 'none' }}>substock</span>
-              <span style={{ width: 80, textAlign: 'right', flex: 'none' }}>มูลค่า</span>
+              <span style={{ width: 'clamp(50px, 14vw, 70px)', textAlign: 'right', flex: 'none' }}>หน้างาน</span>
+              <span style={{ width: 'clamp(50px, 14vw, 70px)', textAlign: 'right', flex: 'none' }}>substock</span>
+              <span style={{ width: 'clamp(56px, 16vw, 80px)', textAlign: 'right', flex: 'none' }}>มูลค่า</span>
             </div>
             {stockAsOfFiltered.slice(0, 200).map((r) => (
               <button
@@ -83,12 +86,12 @@ export function StockAsOfTab({
                 style={{ display: 'flex', width: '100%', border: 0, background: 'transparent', textAlign: 'left', padding: '9px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 12.5, alignItems: 'center' }}
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ overflowWrap: 'anywhere', lineHeight: 1.35, color: 'var(--ink)' }}>{r.medName}</div>
-                  <div className="muted" style={{ fontSize: 11 }}>{categoryLabel(r.category)}</div>
+                  <div style={{ overflowWrap: 'break-word', lineHeight: 1.35, color: 'var(--ink)' }}>{r.medName}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>{categoryLabel(r.category)}{r.inactive ? ' · ปิดใช้งาน' : ''}</div>
                 </span>
-                <span style={{ width: 70, textAlign: 'right', flex: 'none', color: r.floor < 0 ? 'var(--red)' : 'var(--ink)' }}>{nf(r.floor)}</span>
-                <span style={{ width: 70, textAlign: 'right', flex: 'none', color: r.sub < 0 ? 'var(--red)' : 'var(--ink)' }}>{nf(r.sub)}</span>
-                <span style={{ width: 80, textAlign: 'right', flex: 'none', fontWeight: 600 }}>{nf(Math.round(r.value))}</span>
+                <span style={{ width: 'clamp(50px, 14vw, 70px)', textAlign: 'right', flex: 'none', color: r.floor < 0 ? 'var(--red)' : 'var(--ink)' }}>{nf(r.floor)}</span>
+                <span style={{ width: 'clamp(50px, 14vw, 70px)', textAlign: 'right', flex: 'none', color: r.sub < 0 ? 'var(--red)' : 'var(--ink)' }}>{nf(r.sub)}</span>
+                <span style={{ width: 'clamp(56px, 16vw, 80px)', textAlign: 'right', flex: 'none', fontWeight: 600 }}>{nf(Math.round(r.value))}</span>
               </button>
             ))}
             {stockAsOfFiltered.length === 0 && (

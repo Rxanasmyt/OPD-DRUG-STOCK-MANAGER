@@ -1232,6 +1232,7 @@ export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: stri
       value: last && last.usedMedCount > 0 ? ((last.stockoutCount / last.usedMedCount) * 100).toFixed(1) + '%' : '—',
       tone: last && last.stockoutCount > 0 ? '#b3261e' : '#175554',
     },
+    ...(last && last.shelfWrongCount != null && last.usedMedCount > 0 ? [{ label: 'ยอดบนชั้นตรงกับการจ่ายล่าสุด', value: Math.round((1 - last.shelfWrongCount / last.usedMedCount) * 100) + '%', note: 'ไม่ตรง ' + last.shelfWrongCount + ' จาก ' + last.usedMedCount + ' ตัวที่ใช้' }] : []),
     {
       label: 'เวลารอเบิกยาเฉลี่ย',
       value: (() => {

@@ -165,7 +165,7 @@ export default function AdminScreen() {
   const isHistory = state.historyResults !== null;
   const liveEntries = [
     ...state.authLog,
-    ...state.txs.map((x) => ({ type: x.type, by: x.by, ts: x.ts, loc: x.loc, note: (x.name ? x.name + ' — ' : '') + (x.note || '') + (x.qty != null ? ' (' + (x.qty > 0 ? '+' : '') + x.qty + ' ' + (x.unit || '') + ')' : '') })),
+    ...state.txs.map((x) => ({ type: x.type, by: x.by, ts: x.ts, loc: x.loc, note: [x.name, x.type === 'return' ? x.reason : '', x.note && x.note !== '—' ? x.note : ''].filter(Boolean).join(' — ') + (x.qty != null ? ' (' + (x.qty > 0 ? '+' : '') + x.qty + ' ' + (x.unit || '') + ')' : '') })),
   ];
   const baseEntries = isHistory ? state.historyResults! : liveEntries;
   const filtered = baseEntries

@@ -58,6 +58,7 @@ export const getDocs = async (t: Ref) => {
   let rows = collStore.get(t.path) ?? [];
   for (const f of t.filters ?? []) {
     if (f.op === '==') rows = rows.filter((r) => r.data[f.f] === f.v);
+    else if (['>', '>=', '<', '<='].includes(f.op)) rows = rows.filter((r) => { const x = r.data[f.f] as number, v = f.v as number; return x == null ? false : f.op === '>' ? x > v : f.op === '>=' ? x >= v : f.op === '<' ? x < v : x <= v; });
     else if (f.op === 'in') rows = rows.filter((r) => (f.v as unknown[]).includes(r.data[f.f]));
   }
   const docs = rows.map((r) => ({ id: r.id, data: () => r.data, ref: ref(t.path + '/' + r.id) }));

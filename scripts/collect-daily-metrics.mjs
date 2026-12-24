@@ -219,7 +219,7 @@ async function main() {
   for (const l of lots) subByMed.set(l.medId, (subByMed.get(l.medId) || 0) + (l.qty || 0));
 
   let totalFloorQty = 0, totalSubQty = 0, totalStockValue = 0, lowStockCount = 0, urgentLowCount = 0;
-  let stockoutCount = 0, usedMedCount = 0;
+  let stockoutCount = 0, usedMedCount = 0, shelfWrongCount = 0;
   const stockoutMedIds = [];
   for (const m of activeMeds) {
     const floor = m.floor || 0;
@@ -238,6 +238,8 @@ async function main() {
     // lowStockCount/urgentLowCount above.
     if (m.used30 > 0) {
       usedMedCount++;
+      // Same as selectors.ts shelfAccuracy(): HOSxP dispensed more than the shelf number had, and nobody has counted since.
+      if ((m.shortDays14 || 0) > 0 && (m.shortLastTs || 0) > (m.lastCountTs || 0)) shelfWrongCount++;
       if (floor === 0) { stockoutCount++; stockoutMedIds.push(m.id); }
     }
   }
@@ -392,7 +394,7 @@ async function main() {
     parErrorCount, parReviewCount, countDiscrepancyCount, hosxpUnmatchedCount, reconciledToday,
     activeUserCount: Object.keys(txByUser).length,
     txByUser,
-    stockoutCount, usedMedCount, stockoutMedIds,
+    stockoutCount, usedMedCount, stockoutMedIds, shelfWrongCount,
     floorRefillCounts,
   };
 

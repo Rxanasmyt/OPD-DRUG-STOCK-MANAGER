@@ -810,6 +810,8 @@ export interface DailyMetrics {
   // wrong the moment the denominator itself changes day to day.
   stockoutCount: number;
   usedMedCount: number;
+  /** Of usedMedCount: shelf number proved too low by HOSxP since the last count (shelfAccuracy). Forward-only, from 3.399. */
+  shelfWrongCount?: number;
   // Real-world request: "เตือนเมื่อขาดสต็อกจริงซ้ำๆ" — stockoutCount above is just a same-day
   // headcount with no memory of WHICH drug or whether it keeps happening to the same one.
   // Added alongside it (collect-daily-metrics.mjs) so a client-side report can count how many

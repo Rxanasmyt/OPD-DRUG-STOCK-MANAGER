@@ -2310,3 +2310,5 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 
 .ready-fill { width: 100%; min-height: 48px; margin: 10px 0 8px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 800; }
 .ready-note > .ready-done { display: flex; align-items: center; gap: 6px; margin: 6px 0; color: var(--green); font-weight: 700; }
+
+.kpi-acc { padding: 14px; margin-bottom: 16px; } .kpi-acc > div:first-child { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; } .kpi-acc b { font-family: var(--font-display); font-size: 30px; line-height: 1.1; } .kpi-acc span { font-size: 13px; color: var(--muted); } .kpi-acc p { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
