@@ -5340,10 +5340,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // legitimate two-step workflow, so this only warns on the combinations mergeWardMeds could
     // never resolve anyway (same ward, or either side already shared/covering both wards) —
     // exactly the "genuinely accidental, no legitimate merge target" case.
-    const nameConflict = state.meds.find((x) => x.active && x.name === name
+    const nameConflict = state.meds.find((x) => x.active && hosxpNameKey(x.name) === hosxpNameKey(name) /* case, spacing and dots aside */
       && (input.shared || isSharedMed(x) || wardOf(x) === input.ward));
     if (nameConflict && !(await confirmAsync(
-      'มียา "' + name + '" ที่เปิดใช้งานอยู่แล้วในฝั่ง' + wardLabel(wardOf(nameConflict))
+      'มียา "' + nameConflict.name + '" ที่เปิดใช้งานอยู่แล้วในฝั่ง' + wardLabel(wardOf(nameConflict))
       + ' (' + nameConflict.code + ') — เพิ่มรายการใหม่จะเป็นคนละ record แยกจากของเดิม (รวมกันไม่ได้ทีหลัง '
       + 'เพราะไม่ใช่คู่ OPD/IPD คนละฝั่ง) ยืนยันว่าต้องการเพิ่มยาตัวใหม่จริงหรือไม่?'
     ))) return false;
@@ -5465,6 +5465,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!canEditMeds) return false;
     const name = input.name.trim();
     if (!name) { toast('กรอกชื่อยาก่อน'); return false; }
+    // Renaming onto another drug's name (same ward, or shared) — same question as when adding.
+    const before = state.meds.find((x) => x.id === medId);
+    const clash = before && hosxpNameKey(before.name) !== hosxpNameKey(name)
+      ? state.meds.find((x) => x.id !== medId && x.active && hosxpNameKey(x.name) === hosxpNameKey(name) && (input.shared || isSharedMed(x) || wardOf(x) === input.ward)) : undefined;
+    if (clash && !(await confirmAsync('ชื่อ "' + name + '" ตรงกับยา "' + clash.name + '" (' + clash.code + ') ที่เปิดใช้งานอยู่แล้ว — ถ้าใช้ชื่อเดียวกัน ไฟล์ HOSxP จะจับคู่ไม่ได้ว่าเป็นตัวไหน ยืนยันว่าต้องการใช้ชื่อนี้จริงหรือไม่?'))) return false;
     // Bug fix (lost-update race, audit finding): updateMedFull always wrote the form's FULL
     // snapshot — every master-data field, not a diff — straight over whatever the live doc
     // currently held, with no check at all for whether it had changed since this admin's form

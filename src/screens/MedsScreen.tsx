@@ -1,3 +1,4 @@
+import { hosxpNameKey } from '../store/selectors';
 import { NearSpelling } from '../components/SearchNotes';
 import { drugSearch } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
@@ -847,6 +848,7 @@ export default function MedsScreen() {
               // with no used30 history), so never passed for the blank "เพิ่มยาใหม่" form below.
               currentDaysLeft={daysOfStockLeft(state, m)}
               explainMed={m}
+              selfId={m.id}
               onCancel={() => setEditingId(null)}
               onSubmit={async (v) => {
                 // Bug fix (flow friction): same fix as addMed's own onSubmit above — this used
@@ -894,7 +896,32 @@ export default function MedsScreen() {
 /** The one place every editable fact about a med lives — name+strength, dosage form, unit,
  * price, high-alert flag, shelf/bin, and both par levels — used both for "เพิ่มยาใหม่" (blank)
  * and a row's "แก้ไขข้อมูล" (pre-filled), so there's exactly one form to keep in sync. */
-function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, onSiblingBinChange, onMerge, mergeBusy, currentDaysLeft, explainMed }: {
+interface FormSection { id: string; icon: string; label: string; todo: string[] }
+function FormSec({ s }: { s: FormSection }) {
+  return <div className="mf-sec" data-sec={s.id}><Glyph e={s.icon} size={17} /><b>{s.label}</b>{s.todo.length > 0 && <small>ยังไม่ได้กรอก: {s.todo.join(' · ')}</small>}</div>;
+}
+
+/** While the name is typed: drugs already in the app that match it. A second record of the same drug splits its stock and makes HOSxP names ambiguous. */
+function SimilarMeds({ name, selfId }: { name: string; selfId?: MedId | undefined }) {
+  const { state } = useApp();
+  const hits = useMemo(() => {
+    if (!/[A-Za-z\u0E00-\u0E7F]{4,}/.test(name)) return [];
+    if (selfId) return state.meds.filter((m) => m.id !== selfId && hosxpNameKey(m.name) === hosxpNameKey(name) && wardOf(m) === wardOf(state.meds.find((x) => x.id === selfId) ?? m)).slice(0, 3); // editing: only a real clash, not the other strengths
+    const s = drugSearch(state.meds, name);
+    return state.meds.filter((m) => m.id !== selfId && s.has(m)).sort((a, b) => s.rank(b) - s.rank(a)).slice(0, 3);
+  }, [name, selfId, state.meds]);
+  if (!hits.length) return null;
+  return (
+    <div className="mf-same" role="status" data-testid="similar-meds">
+      <b>มียาชื่อคล้ายกันในแอปแล้ว — ตรวจก่อนว่าไม่ใช่ตัวเดียวกัน</b>
+      {hits.map((m) => <div key={m.id}><MedDot code={m.code} /> <span>{m.name}</span><small>{m.code}{m.active ? '' : ' · ปิดใช้งานอยู่ (เปิดใช้แทนการเพิ่มใหม่ได้)'}</small></div>)}
+    </div>
+  );
+}
+
+function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, onSiblingBinChange, onMerge, mergeBusy, currentDaysLeft, explainMed, selfId }: {
+  /** the drug being edited (left out of the similar-name check) */
+  selfId?: MedId;
   heading: string | null;
   /** The existing med being edited — enables the "ทำไมได้เลขนี้" panel (see ParExplain.tsx). Not passed for the add form. */
   explainMed?: Med | undefined;
@@ -946,16 +973,33 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
   const parSubNum = parseInt(v.parSub, 10) || 0;
   const subMinTyped = v.subMin.trim() !== '' ? parseInt(v.subMin, 10) || 0 : null;
   const subMinExceedsPar = !v.noSubstock && subMinTyped !== null && parSubNum > 0 && subMinTyped > parSubNum;
+  const formRef = useRef<HTMLDivElement>(null);
+  // same fields as missingFields() — so the "ข้อมูลยังไม่ครบ" list and the form point at the same gaps
+  const sections: FormSection[] = [
+    { id: 'info', icon: '💊', label: 'ข้อมูลยา', todo: [...(v.name.trim() ? [] : ['ชื่อยา']), ...(v.unit.trim() ? [] : ['หน่วย']), ...(v.reqCategory ? [] : ['หมวดใบเบิก']), ...(v.category && v.category !== UNCATEGORIZED ? [] : ['หมวดกลุ่มยา']), ...(v.route ? [] : ['ประเภทการให้ยา'])] },
+    { id: 'place', icon: '🏥', label: 'ราคา · ชั้นวาง', todo: [...(parseFloat(v.price) > 0 ? [] : ['ราคา']), ...(v.bin.trim() ? [] : ['ชั้นวาง']), ...(v.noSubstock || v.binSub.trim() ? [] : ['ชั้น substock'])] },
+    { id: 'par', icon: '📐', label: 'Min / Max / par', todo: [...(parFloorNum > 0 ? [] : ['Max หน้างาน']), ...(v.noSubstock || parSubNum > 0 ? [] : ['par substock'])] },
+    { id: 'more', icon: '📦', label: 'กล่อง · คุณสมบัติ', todo: [] },
+  ];
   const setShared = (on: boolean) => setV((s) => ({ ...s, shared: on, binIpd: on ? s.binIpd : '' }));
   const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 
   return (
-    <div className="card" style={{ padding: 13, marginBottom: 14, animation: 'fade .16s var(--ease-out)' }}>
+    <div className="card mf" ref={formRef} style={{ padding: 13, marginBottom: 14, animation: 'fade .16s var(--ease-out)' }}>
       {heading && <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 10 }}>{heading}</div>}
+      <nav className="mf-nav" aria-label="ส่วนของฟอร์ม">
+        {sections.map((x) => (
+          <button key={x.id} type="button" onClick={() => formRef.current?.querySelector('[data-sec="' + x.id + '"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} data-todo={x.todo.length ? '1' : undefined} title={x.todo.length ? 'ยังไม่ได้กรอก: ' + x.todo.join(', ') : undefined}>
+            <Glyph e={x.icon} size={16} /> {x.label}{x.todo.length > 0 && <i aria-label={'ยังไม่ได้กรอก ' + x.todo.length + ' ช่อง'}>{x.todo.length}</i>}
+          </button>
+        ))}
+      </nav>
+      <FormSec s={sections[0]!} />
       <label style={{ display: 'block', marginBottom: 9 }}>
         <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>ชื่อยา + ขนาด (เช่น Enalapril 5 mg)</span>
         <input value={v.name} onChange={(e) => set('name', e.target.value)} style={inputStyle} />
       </label>
+      <SimilarMeds name={v.name} selfId={selfId} />
       {/* Real-world request: ใบเบิกยาเดิม (ก่อนใช้แอพนี้) เป็นข้อมูลใน Google Sheet ที่มีรหัสยาของ
           คลังยาใหญ่เอง — คนละรหัสกับ m.code ด้านบน (แอพสร้างให้เองอัตโนมัติ คลังไม่ได้ใช้จริง) ดู
           Med.whCode's own doc comment (types.ts). Free text เพราะยาบางตัวยังไม่มีรหัสนี้ — ไม่บังคับ
@@ -1058,6 +1102,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           (ไม่สนตัวพิมพ์เล็ก/ใหญ่และช่องว่าง) ไม่ใช่การเดาแบบคลุมเครือ
         </span>
       </div>
+      <FormSec s={sections[1]!} />
       <div className="grid-2" style={{ marginBottom: 9 }}>
         <label>
           <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>ราคา/หน่วย (บาท)</span>
@@ -1173,6 +1218,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           null when the med itself has no usage history yet (daysOfStockLeft's own contract) —
           DaysLeftBadge already renders nothing for null, so only the `=== undefined` add-form
           case needs its own guard here. */}
+      <FormSec s={sections[2]!} />
       {currentDaysLeft !== undefined && (
         <div className="muted" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 9 }}>
           ของที่มีอยู่ตอนนี้ (หน้างาน+substock รวมกัน) ที่อัตราการใช้ปัจจุบัน:
@@ -1192,7 +1238,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       {!v.noSubstock && (
         <label style={{ display: 'block', marginBottom: 9 }}>
           <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>Min substock (เตรียมเบิกฉุกเฉิน)</span>
-          <input value={v.subMin} onChange={(e) => set('subMin', digitsOnly(e.target.value))} inputMode="numeric" placeholder={'ว่างไว้ = ' + nf(subMinOf({ parSub: parSubNum } as Med)) + ' (40% ของ par substock)'} style={inputStyle} />
+          <input value={v.subMin} onChange={(e) => set('subMin', digitsOnly(e.target.value))} inputMode="numeric" placeholder={parSubNum > 0 ? 'ว่างไว้ = ' + nf(subMinOf({ parSub: parSubNum } as Med)) + ' (40% ของ par substock)' : 'ว่างไว้ = 40% ของ par substock'} style={inputStyle} />
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>substock ต่ำกว่าจุดนี้ → ขึ้นแจ้งเตือน “🚨 เตรียมเบิกฉุกเฉิน” ที่หน้าหลัก/รับเข้า (ต่ำกว่า par เฉยๆ ยังรอเบิกรอบปกติได้)</div>
           {subMinExceedsPar && (
             <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 9, padding: '8px 10px', marginTop: 6 }}>
@@ -1203,7 +1249,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       )}
       <label style={{ display: 'block', marginBottom: 9 }}>
         <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.min, fontWeight: 700 }}>จุดต่ำสุดต้องเติม (Min)</span>
-        <input value={v.floorMin} onChange={(e) => set('floorMin', digitsOnly(e.target.value))} placeholder={'ว่างไว้ = ' + nf(floorMinOf({ parFloor: parseInt(v.parFloor, 10) || 0 } as Med)) + ' (50% ของ Max ปัดเป็นเลขลงตัว)'} inputMode="numeric" style={inputStyle} />
+        <input value={v.floorMin} onChange={(e) => set('floorMin', digitsOnly(e.target.value))} placeholder={parFloorNum > 0 ? 'ว่างไว้ = ' + nf(floorMinOf({ parFloor: parFloorNum } as Med)) + ' (50% ของ Max ปัดเป็นเลขลงตัว)' : 'ว่างไว้ = 50% ของ Max'} inputMode="numeric" style={inputStyle} />
         <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>ต่ำกว่าจุดนี้คือของจริงที่ต้องเติมตอนเช้า — คนละจุดกับ Max เพราะอัตราการใช้ OPD/IPD ไม่เท่ากัน แม้ยารหัสเดียวกันก็ตั้ง Min-Max ต่างกันได้ตามชั้นวางจริง</div>
         {minExceedsMax && (
           <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 9, padding: '8px 10px', marginTop: 6 }}>
@@ -1212,6 +1258,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
         )}
       </label>
       {explainMed && <ParExplain med={explainMed} />}
+      <FormSec s={sections[3]!} />
       <label style={{ display: 'block', marginBottom: 9 }}>
         <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>ตัวคูณกันชน (volatility) — ใช้ตอนคำนวณ "ค่าแนะนำ"</span>
         <input
@@ -1244,7 +1291,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           className="chip"
           style={{ border: v.fridge ? '1px solid var(--fridge)' : '1px solid var(--border)', background: v.fridge ? 'var(--fridge)' : 'var(--bg-card)', color: v.fridge ? 'var(--ink-soft)' : 'var(--ink)', flex: 1, textAlign: 'center' }}
         >
-          {v.fridge ? '✓ 🧊 ยาตู้เย็น' : '🧊 ยาตู้เย็น?'}
+          {iconText(v.fridge ? '❄ ยาตู้เย็น ✓' : '❄ ยาตู้เย็น?')}
         </button>
         <button onClick={() => set('noSubstock', !v.noSubstock)} className="chip" style={{ ...chip(v.noSubstock), flex: 1, textAlign: 'center' }}>{v.noSubstock ? '✓ ไม่มี substock' : 'ไม่มี substock?'}</button>
       </div>
@@ -1259,7 +1306,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           กรอกรหัสตู้จริงที่ช่อง "ตำแหน่งตู้เย็น" ด้านบน (เลือกจาก dropdown ได้ทั้งรหัสคลังและรหัสบริการ) รับยาเข้าแล้วขึ้นตำแหน่งนั้นทันที
         </div>
       )}
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div className="mf-foot">
         <button onClick={onCancel} className="btn-outline" style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, minHeight: 46 }}>ยกเลิก</button>
         <button onClick={() => onSubmit(v)} disabled={!v.name.trim() || minExceedsMax || subMinExceedsPar} className="btn-primary" style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 600, minHeight: 46, opacity: v.name.trim() && !minExceedsMax ? 1 : 0.5 }}>{submitLabel}</button>
       </div>
