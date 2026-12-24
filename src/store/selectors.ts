@@ -354,6 +354,15 @@ export function liveReconcileRows(txs: readonly Tx[]): Tx[] {
   return txs.filter((t) => t.type === 'reconcile_hosxp' && !((t.reportedQty ?? 0) < 0) && !(reversed.has(key(t)) && (net.get(key(t)) ?? 0) <= 0));
 }
 
+/** Reason on the 'reconcile_hosxp' row of a drug whose shelf was counted AFTER the days the file covers: the count already excludes what was dispensed, so
+ * the shelf is left alone (qty 0) and only the dispensed amount (reportedQty) is kept for the usage statistics. Not a shortage. scripts/recompute-usage-stats.mjs keeps its own copy. */
+export const COUNTED_AFTER_REASON = 'นับหลังช่วงของไฟล์ — ไม่ตัดซ้ำ';
+/** Was the shelf counted on a later day than the last day this file covers (Bangkok time)? A count made DURING the range cannot be told apart, so it stays false. */
+export function countedAfterRange(lastCountTs: number | null | undefined, coveredToIso: string): boolean {
+  if (typeof lastCountTs !== 'number' || !coveredToIso) return false;
+  return lastCountTs >= new Date(coveredToIso + 'T00:00:00+07:00').getTime() + DAY;
+}
+
 export interface ShelfShortage { days: number; qty: number }
 /** Counting before this many days would flag a one-off (a late refill entry); from two days on the shelf number itself is wrong. */
 export const COUNT_FIRST_MIN_DAYS = 2;
@@ -368,7 +377,7 @@ export function shelfShortages(meds: readonly Med[], txs: readonly Tx[]): Map<st
   for (const t of liveReconcileRows(txs)) {
     const m = t.medId ? byId.get(t.medId) : undefined;
     const short = (t.reportedQty ?? -t.qty) + t.qty;
-    if (!m || short <= 0 || t.ts <= (m.lastCountTs ?? 0)) continue;
+    if (!m || short <= 0 || t.reason === COUNTED_AFTER_REASON || t.ts <= (m.lastCountTs ?? 0)) continue;
     const st = storedFor(m);
     if (st && isoDate(t.ts) <= isoDate(st.shortLastTs!)) continue; // already in the stored figures
     const days = fresh.get(m.id) ?? new Map<string, number>();

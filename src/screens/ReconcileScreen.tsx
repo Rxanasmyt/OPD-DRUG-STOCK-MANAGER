@@ -2,17 +2,19 @@ import { Glyph, iconText } from '../components/Glyph';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
-import { summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
+import { printCountSheet } from '../utils/print';
+import { countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
 import { nf, thDate, isoDate, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import type { HosxpMatch, Med, MedId, ReconcileGapDay, ReconcileMonthDay } from '../types';
+import { asMedId } from '../types';
 import { Badge } from '../components/Badge';
 import ReconcileCalendar, { ReconcileDayDetail } from './ReconcileCalendar';
 import { MissDiagnosis } from './MissDiagnosis';
 import { FileRowFixer } from './FileRowFixer';
-import { ReconcileStepper, ReconcileStatusCard, ReconcileProgress, ReconcileResultCard } from './ReconcileFlow';
+import { ReconcileStepper, ReconcileStatusCard, ReconcileProgress, ReconcileResultCard, ShortfallList } from './ReconcileFlow';
 
 // Real-world request: "ป้องกันการหลุดยาที่มีในระบบแต่ไม่ได้ถูกตัดจำนวนยา และป้องกันการหลุดวันที่
 // ยังไม่ได้แนบไฟล์" — how far back fetchReconcileGaps (AppContext.tsx) looks every time this
@@ -33,7 +35,7 @@ const MISS_REASON_BADGE: Record<'not_in_file' | 'ambiguous', { label: string; co
 };
 
 export default function ReconcileScreen() {
-  const { state, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, processHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, startLateTransferBulk, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
+  const { state, userName, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, processHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, startLateTransferBulk, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
 
   // Real-world request: "เพื่อนำไปสู่การแก้ไขปัญหายาที่อาจจะยังมีปัญหาครับ"/"สามารถเชื่อมโยงปัญหานั่น
   // ไปแก้ปัญหาจริงได้" — a miss-reasons row used to just explain what's wrong with no way to act
@@ -116,16 +118,18 @@ export default function ReconcileScreen() {
         // med.floor already reflects this row's real deduction live — deliberately NOT seeded
         // into `running`, so the next row for the same med (if any, and if not itself already
         // applied) still starts from that real, already-reduced floor instead of double-counting.
-        return { fileText: r.name, qty: r.qty, already: 0, match: r.match, med, before: med?.floor ?? 0, after: med?.floor ?? 0, applied: true };
+        return { fileText: r.name, qty: r.qty, already: 0, due: 0, counted: false, match: r.match, med, before: med?.floor ?? 0, after: med?.floor ?? 0, applied: true };
       }
       const have = med ? priorLeft.get(med.id) || 0 : 0;
       const already = Math.min(have, r.qty);
       if (med && already > 0) priorLeft.set(med.id, have - already);
-      const qtyEff = r.qty - already;
+      // counted after the days this file covers → the shelf is left alone (see commitReconcile)
+      const counted = !!med && r.qty > already && countedAfterRange(med.lastCountTs, state.hosxpCoveredTo);
+      const due = counted ? 0 : r.qty - already;
       const before = med ? (running.has(med.id) ? running.get(med.id)! : med.floor) : 0;
-      const after = med ? Math.max(0, before - qtyEff) : 0;
+      const after = med ? Math.max(0, before - due) : 0;
       if (med) running.set(med.id, after);
-      return { fileText: r.name, qty: r.qty, already, match: r.match, med, before, after, applied: false };
+      return { fileText: r.name, qty: r.qty, already, due, counted, match: r.match, med, before, after, applied: false };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.hosxpRows, state.meds, state.txs, state.hosxpCoveredFrom, state.hosxpCoveredTo, appliedRowSet, fetchedPrior, priorKey]);
@@ -136,7 +140,7 @@ export default function ReconcileScreen() {
     const byMed = new Map<string, { med: Med; missing: number }>();
     for (const r of reconcileRows) {
       if (r.applied || !r.med) continue;
-      const missing = r.qty - r.already - r.before;
+      const missing = r.due - r.before;
       if (missing <= 0) continue;
       const cur = byMed.get(r.med.id);
       if (cur) cur.missing += missing; else byMed.set(r.med.id, { med: r.med, missing });
@@ -205,14 +209,14 @@ export default function ReconcileScreen() {
 
   // ---- guided-flow summary (one status card, a stepper, only-what-needs-attention lists) ----
   const rowsWithIdx = reconcileRows.map((r, i) => ({ ...r, i }));
-  const shortRows = rowsWithIdx.filter((r) => r.med && !r.applied && r.qty - r.already > r.before);
+  const shortRows = rowsWithIdx.filter((r) => r.med && !r.applied && r.due > r.before);
   const matchedCount = reconcileRows.filter((r) => r.med).length;
   const alreadyCount = reconcileRows.filter((r) => r.med && r.already >= r.qty && r.qty > 0).length;
-  const totalUnits = reconcileRows.reduce((a, r) => a + (r.med && !r.applied ? r.qty - r.already : 0), 0);
+  const totalUnits = reconcileRows.reduce((a, r) => a + (r.med && !r.applied ? r.due : 0), 0);
   const fuzzyPending = state.hosxpConfirmFuzzy ? 0 : fuzzyCount;
   const needDecision = unmatchedBig.length + fuzzyPending;
   // Auto-skipped rows (drug off / not in the app) need no attention: they stay out of "ต้องดู" and appear under "ทั้งหมด".
-  const attentionIdx = useMemo(() => new Set(rowsWithIdx.filter((r) => !r.applied && !autoSkip.has(r.i) && (r.match.kind === 'none' || r.match.kind === 'ambiguous' || r.match.kind === 'fuzzy' || unusualByIdx.has(r.i) || (r.med && r.qty - r.already > r.before))).map((r) => r.i)), [rowsWithIdx, autoSkip, unusualByIdx]);
+  const attentionIdx = useMemo(() => new Set(rowsWithIdx.filter((r) => !r.applied && !autoSkip.has(r.i) && (r.match.kind === 'none' || r.match.kind === 'ambiguous' || r.match.kind === 'fuzzy' || unusualByIdx.has(r.i) || (r.med && r.due > r.before))).map((r) => r.i)), [rowsWithIdx, autoSkip, unusualByIdx]);
   const [rowFilter, setRowFilter] = useState<'attention' | 'all'>('attention');
   const effectiveFilter = attentionIdx.size === 0 ? 'all' : rowFilter;
   const step: 1 | 2 | 3 | 4 = state.busy['reconcile'] ? 4 : reconcileRows.length === 0 ? 1 : needDecision > 0 ? 2 : 3;
@@ -400,9 +404,10 @@ export default function ReconcileScreen() {
       if (r.match.kind === 'ambiguous') notes.push('ตรงกับ: ' + r.match.candidateIds.map((id) => medById(id)?.name || id).join(' | '));
       const u = unusualByIdx.get(i);
       if (u) notes.push(u.kind === 'no_history' ? 'ผิดปกติ: ไม่มีประวัติการใช้' : 'ผิดปกติ: สูงกว่าปกติ ~' + Math.round(u.ratio) + ' เท่า');
-      if (r.med && !r.applied && r.qty - r.already > r.before) notes.push('ยอดหน้างานไม่พอ');
+      if (r.med && !r.applied && r.due > r.before) notes.push('ยอดหน้างานไม่พอ');
+      if (r.counted) notes.push('นับหลังช่วงนี้แล้ว ไม่ตัดซ้ำ');
       if (!Number.isInteger(r.qty)) notes.push('จำนวนมีเศษทศนิยม');
-      rows.push([i + 1, r.fileText, r.qty, statusOf(r, i), r.med?.name ?? '', r.already, r.med && !r.applied ? r.qty - r.already : 0, r.med ? r.before : '', r.med ? r.after : '', notes.join(' ; ')]);
+      rows.push([i + 1, r.fileText, r.qty, statusOf(r, i), r.med?.name ?? '', r.already, r.med && !r.applied ? r.due : 0, r.med ? r.before : '', r.med ? r.after : '', notes.join(' ; ')]);
     });
     rows.push([], ['ยาในแอพที่ปกติจ่ายแต่ไม่พบในไฟล์', 'เหตุผล', 'วินิจฉัย', 'จ่ายกี่วันใน 30 วัน']);
     for (const e of missEntries) {
@@ -447,7 +452,17 @@ export default function ReconcileScreen() {
         else document.getElementById('reconcile-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }} />
       {state.reconcileResult && (
-        <ReconcileResultCard result={state.reconcileResult} busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult} />
+        <ReconcileResultCard result={state.reconcileResult} busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult}
+          shortfall={(
+            <ShortfallList
+              result={state.reconcileResult} countedAt={(id) => state.meds.find((m) => m.id === id)?.lastCountTs ?? 0} onCount={(id) => goCountFor(asMedId(id))}
+              onPrint={(ids) => {
+                const rows = ids.flatMap((id) => { const m = state.meds.find((x) => x.id === id); return m ? [{ bin: binDisplayAll(m), name: m.name, unit: m.unit, packSize: m.packSize, note: 'ตัดยอดแล้วชั้นไม่พอ' }] : []; });
+                if (!printCountSheet(rows, { place: 'หน้างาน (ชั้นจ่ายยา)', printedBy: userName() })) toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');
+              }}
+            />
+          )}
+        />
       )}
 
       <input
@@ -564,6 +579,11 @@ export default function ReconcileScreen() {
 
       {reconcileRows.length > 0 && (
         <>
+          {rowsWithIdx.some((r) => r.counted) && (
+            <div data-testid="counted-note" style={{ marginTop: 10, background: 'var(--green-tint)', color: 'var(--green)', borderRadius: 11, padding: '9px 11px', fontSize: 12.5, lineHeight: 1.6 }}>
+              <b>{iconText('✅ ')}{nf(rowsWithIdx.filter((r) => r.counted).length)} รายการนับหน้างานหลังช่วงนี้แล้ว — ไม่ตัดซ้ำ</b> ยอดที่นับหักของที่จ่ายไปแล้ว แอปเก็บจำนวนจ่ายไว้ในสถิติเท่านั้น
+            </div>
+          )}
           {shortfalls.count > 0 && (
             <div data-testid="shortfall-banner" style={{ background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 12.5, lineHeight: 1.6 }}>
               <b>{iconText('⚠ ')}{nf(shortfalls.count)} รายการ ยอดหน้างานในแอปน้อยกว่าที่ไฟล์จ่าย</b> — ถ้าเพิ่งหยิบจาก substock ไปเติมชั้นแล้วลืมลงข้อมูล ให้บันทึกการเติมก่อนตัดยอด ยอดหน้างานจะพอและบัตรสต็อกจะแสดงการเคลื่อนไหวจริง (ถ้าไม่ตัดก่อน ระบบจะตัดได้เท่าที่มีเท่านั้น)
@@ -602,7 +622,7 @@ export default function ReconcileScreen() {
               <span style={{ flex: 1 }}>รายการยา</span><span style={{ minWidth: 70, textAlign: 'right', flex: 'none', whiteSpace: 'nowrap' }}>จ่ายจริง</span><span style={{ minWidth: 70, textAlign: 'right', flex: 'none', whiteSpace: 'nowrap' }}>ก่อน → หลัง</span>
             </div>
             {rowsWithIdx.filter((r) => effectiveFilter === 'all' || attentionIdx.has(r.i)).map((r) => { const i = r.i; return (
-              <div key={i} className="rc-row" data-tone={r.applied || skippedRows.has(i) || autoSkip.has(i) ? 'ok' : (r.match.kind === 'none' || r.match.kind === 'ambiguous') ? 'bad' : (r.match.kind === 'fuzzy' || unusualByIdx.has(i) || (r.med && r.qty - r.already > r.before)) ? 'warn' : 'ok'} style={{ opacity: r.applied ? 0.6 : 1 }}>
+              <div key={i} className="rc-row" data-tone={r.applied || skippedRows.has(i) || autoSkip.has(i) ? 'ok' : (r.match.kind === 'none' || r.match.kind === 'ambiguous') ? 'bad' : (r.match.kind === 'fuzzy' || unusualByIdx.has(i) || (r.med && r.due > r.before)) ? 'warn' : 'ok'} style={{ opacity: r.applied ? 0.6 : 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 1.3, fontWeight: r.match.kind === 'exact' ? 400 : 600 }}>
                     {r.med ? r.med.name : r.fileText}
@@ -611,7 +631,7 @@ export default function ReconcileScreen() {
                     <Badge flexNone size={11} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">✓ ตัดยอดแล้ว</Badge>
                   ) : (
                     <>
-                      <span style={{ minWidth: 70, textAlign: 'right', flex: 'none', fontSize: 13, fontWeight: 600, color: 'var(--red)', whiteSpace: 'nowrap' }}>{r.med ? '−' + nf(r.qty - r.already) : '—'}</span>
+                      <span style={{ minWidth: 70, textAlign: 'right', flex: 'none', fontSize: 13, fontWeight: 600, color: 'var(--red)', whiteSpace: 'nowrap' }}>{r.med ? (r.counted ? nf(r.qty - r.already) : '−' + nf(r.due)) : '—'}</span>
                       <span className="muted" style={{ minWidth: 70, textAlign: 'right', flex: 'none', fontSize: 12.5, whiteSpace: 'nowrap' }}>{r.med ? nf(r.before) + '→' + nf(r.after) : '—'}</span>
                     </>
                   )}
@@ -619,6 +639,11 @@ export default function ReconcileScreen() {
                 {!r.applied && r.already > 0 && (
                   <div style={{ fontSize: 11, color: 'var(--green)', fontWeight: 600, marginTop: 3 }}>
                     {r.already >= r.qty ? '✓ ช่วงวันที่นี้เคยตัดยอดยานี้ครบแล้ว (' + nf(r.already) + ') — ไม่ตัดซ้ำ' : 'เคยตัดไปแล้ว ' + nf(r.already) + ' จากไฟล์ ' + nf(r.qty) + ' — ตัดเพิ่มเฉพาะส่วนต่าง ' + nf(r.qty - r.already)}
+                  </div>
+                )}
+                {r.counted && (
+                  <div data-testid="counted-row" style={{ fontSize: 11, color: 'var(--green)', fontWeight: 600, marginTop: 3 }}>
+                    ✓ นับหน้างานหลังช่วงนี้แล้ว — ยอด {nf(r.before)} {r.med?.unit} ถูกต้องอยู่แล้ว ไม่ตัดซ้ำ
                   </div>
                 )}
                 {!r.applied && unusualByIdx.has(i) && (() => { const u = unusualByIdx.get(i)!; return (
@@ -643,7 +668,7 @@ export default function ReconcileScreen() {
                   <FileRowFixer idx={i} fileText={r.fileText} qty={r.qty} skipped={skippedRows.has(i)}
                     onSkip={(sk) => setSkippedRows((prev) => { const n = new Set(prev); if (sk) n.add(i); else n.delete(i); return n; })} />
                 )}
-                {!r.applied && r.med && r.qty - r.already > r.before && (
+                {!r.applied && r.med && r.due > r.before && (
                   <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
                     ⚠ ยอดหน้างานมีแค่ {nf(r.before)} {r.med.unit} แต่ไฟล์จ่าย {nf(r.qty - r.already)} — จะตัดได้เท่าที่มี (ตรวจนับ/เติมยา — ถ้าเพิ่งหยิบจาก substock มาเติมแล้วลืมลงข้อมูล ให้บันทึกเติมย้อนหลังก่อนตัดยอด)
                     <button type="button" data-testid="count-shortcut" onClick={() => goCountFor(r.med!.id)} style={{ marginLeft: 8, border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36 }}>{iconText('🔢 นับหน้างาน')}</button>
@@ -651,7 +676,7 @@ export default function ReconcileScreen() {
                       // The usual cause of "HOSxP paid out more than the shelf holds" is a refill taken from substock and never recorded (live data: 404 of
                       // 2,595 deductions in 60 days, 107 drugs). Record it BEFORE committing the deduction and the shelf covers it — the stock card then shows the real
                       // movement instead of a count correction. Pre-fills exactly the missing amount, rounded up to whole boxes, capped at what substock holds.
-                      const missing = r.qty - r.already - r.before;
+                      const missing = r.due - r.before;
                       const inSub = usesSubstock(r.med!) ? sub(r.med!.id) : 0;
                       if (missing <= 0 || inSub <= 0) return null;
                       const pack = r.med!.packSize && r.med!.packSize > 1 ? r.med!.packSize : 1;

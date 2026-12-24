@@ -1,8 +1,9 @@
 // Presentational pieces of the guided HOSxP flow: a 4-step stepper, one status card that says in a single
 // glance whether the file is ready to deduct, a progress bar for the (deliberately one-by-one) commit, and
 // a persistent result card with an undo button. No data logic lives here. Styles: `.rc-*` in styles.css.
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ReconcileResult } from '../types';
+import { Glyph } from '../components/Glyph';
 import { nf, thRangeLabelIso } from '../utils/format';
 
 export const STEPS = ['แนบไฟล์', 'แก้รายการ', 'ตรวจสรุป', 'ตัดยอด'] as const;
@@ -89,10 +90,41 @@ export function ReconcileProgress({ done, total, undo = false }: { done: number;
   );
 }
 
-export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress }: {
+/** The drugs this file dispensed beyond what the app had on the shelf — the moment their shelf number is proved wrong is the moment to count them, so each
+ *  row leads straight to its count box, and the whole lot prints as one walking sheet. It used to be a paragraph of text with nothing to press. */
+export function ShortfallList({ result, countedAt, onCount, onPrint }: {
+  result: ReconcileResult; countedAt: (medId: string) => number; onCount: (medId: string) => void; onPrint: (medIds: string[]) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const rows = result.entries.filter((e) => !e.counted && e.deducted < e.reported).map((e) => ({ ...e, done: countedAt(e.medId) > result.at })).sort((a, b) => Number(a.done) - Number(b.done) || (b.reported - b.deducted) / b.reported - (a.reported - a.deducted) / a.reported);
+  const left = rows.filter((r) => !r.done);
+  return (
+    <div className="sf" data-testid="shortfall-list">
+      <div className="sf-h"><b>{left.length ? 'ยอดบนชั้นไม่พอ ' + nf(left.length) + ' ตัว — ควรนับ' : 'นับครบทุกตัวที่ยอดไม่พอแล้ว'}</b><small>ตัดได้เท่าที่แอปมี ยอดบนชั้นจริงจึงน่าจะมากกว่านี้ (เติมหรือรับแล้วไม่ได้บันทึก)</small></div>
+      {(all ? rows : rows.slice(0, 5)).map((r) => (
+        <div key={r.medId} className="sf-row" data-done={r.done ? '1' : '0'}>
+          <div>
+            <b>{r.name}</b>
+            <span className="sf-bar" aria-hidden="true"><i style={{ width: Math.round((r.deducted / r.reported) * 100) + '%' }} /></span>
+            <small>จ่าย {nf(r.reported)} · ตัดได้ {nf(r.deducted)} · ขาด <b>{nf(r.reported - r.deducted)}</b> {r.unit}</small>
+          </div>
+          {r.done ? <span className="sf-ok"><Glyph e="ok" size={18} /> นับแล้ว</span> : <button type="button" onClick={() => onCount(r.medId)} aria-label={'นับ ' + r.name}>นับ</button>}
+        </div>
+      ))}
+      <div className="sf-foot">
+        {rows.length > 5 && <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? 'ย่อรายการ' : 'ดูทั้งหมด ' + nf(rows.length) + ' ตัว'}</button>}
+        {left.length > 1 && <button type="button" onClick={() => onPrint(left.map((r) => r.medId))}><Glyph e="printer" size={17} /> พิมพ์ใบเดินนับ {nf(left.length)} ตัว</button>}
+      </div>
+    </div>
+  );
+}
+
+export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress, shortfall }: {
   result: ReconcileResult; onUndo: () => void; onDismiss: () => void; busy: boolean;
   /** undo in progress (one transaction per drug — 150 rows take about a minute) */
   progress?: { done: number; total: number } | null | undefined;
+  /** <ShortfallList>, in place of the plain list of clamped drugs */
+  shortfall?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const range = thRangeLabelIso(result.from, result.to);
@@ -113,8 +145,10 @@ export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress 
           {result.zeroQty > 0 && <span className="rc-pill">จำนวน 0 (ไม่ตัด) {nf(result.zeroQty)}</span>}
           {result.skipped.length > 0 && <span className="rc-pill" style={{ background: 'var(--amber-bg)', color: 'var(--amber-ink)' }}>ข้าม {nf(result.skipped.length)}</span>}
           {result.clamped.length > 0 && <span className="rc-pill" style={{ background: 'var(--red-bg)', color: 'var(--red)' }}>ยอดไม่พอ {nf(result.clamped.length)}</span>}
+          {result.entries.some((e) => e.counted) && <span className="rc-pill">นับไว้แล้ว ไม่ตัดซ้ำ {nf(result.entries.filter((e) => e.counted).length)}</span>}
         </div>
-        {result.clamped.length > 0 && (
+        {result.clamped.length > 0 && !result.undone && shortfall}
+        {result.clamped.length > 0 && !shortfall && (
           <div style={{ marginTop: 10, background: 'var(--red-bg)', color: 'var(--red)', borderRadius: 11, padding: '9px 11px', fontSize: 12, lineHeight: 1.6 }}>
             <b>ยอดหน้างานไม่พอ — ตัดได้เท่าที่มี (ตรวจนับ/เติมยา):</b>
             {result.clamped.map((c) => <div key={c.name}>• {c.name}: ไฟล์จ่าย {nf(c.reported)} แต่ตัดได้ {nf(c.deducted)} {c.unit}</div>)}

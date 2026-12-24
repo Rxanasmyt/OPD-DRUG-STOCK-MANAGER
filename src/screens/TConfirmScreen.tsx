@@ -1,4 +1,4 @@
-import { iconText } from '../components/Glyph';
+import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { useApp } from '../store/AppContext';
 import { nf, thTime, lotLabel, expLabel, fiscalYear } from '../utils/format';
@@ -45,7 +45,7 @@ function StockCardPeek({ med, hasSub, defaultOpen }: { med: Med; hasSub: boolean
     <div data-testid="stock-card-peek" style={{ marginTop: 2 }}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="stock-card-toggle"
         style={{ border: 0, background: 'transparent', color: 'var(--green)', fontSize: 12, fontWeight: 700, padding: '6px 0', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>
-        📇 บัตรคุมยา <span className={'hold-caret' + (open ? ' hold-caret--open' : '')} aria-hidden="true">▾</span>
+        <Glyph e="card" size={16} /> บัตรคุมยา <span className={'hold-caret' + (open ? ' hold-caret--open' : '')} aria-hidden="true">▾</span>
       </button>
       <div className={'collapse-body' + (open ? ' collapse-body--open' : '')}>
         {open && (
@@ -178,7 +178,7 @@ export default function TConfirmScreen() {
                   this correctly) — a real mis-tap risk since this is the one destructive control
                   on a screen whose whole purpose is reviewing a multi-item cart right before
                   committing a real stock movement. */}
-              <button onClick={() => removeFromCart(id)} style={{ border: 0, background: 'transparent', color: 'var(--red)', fontSize: 12.5, minHeight: 44, minWidth: 44 }}>ลบ</button>
+              <button onClick={() => removeFromCart(id)} className="tc-del"><Glyph e="bin" size={16} /> ลบ</button>
             </div>
             {/* The last look before the stock really moves: shelf up / substock down by exactly this quantity, full row width. */}
             <div style={{ flex: '1 0 100%' }}><StockSnapshot compact med={m} mode="transfer" qty={qty} /></div>

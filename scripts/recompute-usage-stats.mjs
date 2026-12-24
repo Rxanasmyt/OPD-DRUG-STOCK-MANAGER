@@ -301,7 +301,7 @@ async function main() {
     if (x.type !== 'reconcile_hosxp' || !x.medId || typeof x.qty !== 'number' || typeof x.ts !== 'number') continue;
     if ((x.reportedQty ?? 0) < 0 || (cdReversed.has(cdKey(x)) && (cdNet.get(cdKey(x)) ?? 0) <= 0)) continue;
     const short = (x.reportedQty ?? -x.qty) + x.qty;
-    if (short <= 0 || x.ts > now || now - x.ts > 14 * DAY || x.ts <= (medById[x.medId]?.lastCountTs ?? 0)) continue;
+    if (short <= 0 || x.reason === 'นับหลังช่วงของไฟล์ — ไม่ตัดซ้ำ' /* COUNTED_AFTER_REASON */ || x.ts > now || now - x.ts > 14 * DAY || x.ts <= (medById[x.medId]?.lastCountTs ?? 0)) continue;
     const e = (shortById[x.medId] ??= { days: new Set(), qty: 0, last: 0 });
     e.days.add(isoDate(x.ts)); e.qty += short; e.last = Math.max(e.last, x.ts);
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 
 /** A browser history small enough to read: traversal answers later, exactly like the real one. */
 let depth = 0;
@@ -12,7 +12,8 @@ beforeEach(async () => {
   vi.spyOn(history, 'pushState').mockImplementation(() => { depth++; });
   vi.spyOn(history, 'go').mockImplementation((n) => { setTimeout(() => { depth += n!; mod.handlePop(goBack); }, 10); });
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+// unmount while this test's own fake history is still in place: a late clean-up used to answer into the next test
+afterEach(async () => { cleanup(); await vi.advanceTimersByTimeAsync(2000); vi.useRealTimers(); vi.restoreAllMocks(); });
 const overlay = (onClose: () => void) => renderHook(({ open }) => mod.useBackClose(open, onClose), { initialProps: { open: true } });
 
 describe('Back button', () => {

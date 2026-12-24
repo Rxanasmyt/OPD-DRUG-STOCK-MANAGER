@@ -67,10 +67,49 @@ export const getCountFromServer = async (t: Ref) => ({ data: () => ({ count: (co
 export const addDoc = async () => ({ id: 'new-doc' });
 export const updateDoc = async () => undefined;
 export const setDoc = async () => undefined;
-export const writeBatch = () => ({ update() {}, delete() {}, set() {}, commit: async () => undefined });
-export const runTransaction = async (_db: unknown, fn: (t: unknown) => unknown) => fn({ get: async (t: Ref) => docSnap(t.path), update() {}, set() {} });
-export const increment = (n: number) => n;
-export const deleteField = () => undefined;
+// Batch / transaction writes land in the in-memory store and answer the listeners once, on commit — so a screenshot taken after saving shows the new balance.
+const INC = Symbol('inc'), DEL = Symbol('del');
+type Write = { path: string; data: Record<string, unknown> | null; merge: boolean };
+function applyWrites(writes: Write[]) {
+  const touched = new Set<string>();
+  for (const { path, data, merge } of writes) {
+    const cut = path.lastIndexOf('/'), coll = path.slice(0, cut), id = path.slice(cut + 1);
+    let next: Record<string, unknown> | null = null;
+    if (data) {
+      next = merge ? { ...(docStore.get(path) ?? {}) } : {};
+      for (const [k, v] of Object.entries(data)) {
+        if (v === DEL) delete next[k];
+        else if (v && typeof v === 'object' && INC in v) next[k] = Number(next[k] ?? 0) + (v as { [INC]: number })[INC];
+        else next[k] = v;
+      }
+    }
+    docStore.set(path, next);
+    const rows = collStore.get(coll);
+    if (rows) {
+      const at = rows.findIndex((r) => r.id === id);
+      const copy = rows.slice();
+      if (!next) { if (at >= 0) copy.splice(at, 1); } else if (at >= 0) copy[at] = { id, data: next }; else copy.push({ id, data: next });
+      collStore.set(coll, copy);
+      touched.add(coll);
+    }
+    for (const l of listeners.slice()) if (l.path === path) l.cb(docSnap(path));
+  }
+  for (const l of listeners.slice()) if (touched.has(l.path)) l.cb(collSnap(l.path));
+}
+const writer = (out: Write[]) => ({
+  set: (t: Ref, data: Record<string, unknown>, o?: { merge?: boolean }) => { out.push({ path: t.path, data, merge: !!o?.merge }); },
+  update: (t: Ref, data: Record<string, unknown>) => { out.push({ path: t.path, data, merge: true }); },
+  delete: (t: Ref) => { out.push({ path: t.path, data: null, merge: false }); },
+});
+export const writeBatch = () => { const out: Write[] = []; return { ...writer(out), commit: async () => applyWrites(out) }; };
+export const runTransaction = async (_db: unknown, fn: (t: unknown) => unknown) => {
+  const out: Write[] = [];
+  const r = await fn({ get: async (t: Ref) => docSnap(t.path), ...writer(out) });
+  applyWrites(out);
+  return r;
+};
+export const increment = (n: number) => ({ [INC]: n });
+export const deleteField = () => DEL;
 export const serverTimestamp = () => new Date();
 export const waitForPendingWrites = async () => undefined;
 export const initializeFirestore = () => ({});

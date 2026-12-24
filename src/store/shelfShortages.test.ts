@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shelfShortages, countFirstIds } from './selectors';
+import { shelfShortages, countFirstIds, countedAfterRange, COUNTED_AFTER_REASON } from './selectors';
 import type { Med, Tx } from '../types';
 
 const DAY = 86400000;
@@ -42,5 +42,19 @@ describe('shelfShortages — "ควรนับก่อน"', () => {
 
   it('lists from two days up, most days first, then most units', () => {
     expect(countFirstIds(new Map([['one', { days: 1, qty: 900 }], ['few', { days: 2, qty: 5 }], ['many', { days: 2, qty: 50 }], ['often', { days: 6, qty: 6 }]]))).toEqual(['often', 'many', 'few']);
+  });
+});
+
+describe('countedAfterRange', () => {
+  it('is true only from midnight (Bangkok) after the last covered day', () => {
+    const at = (iso: string) => new Date(iso + '+07:00').getTime();
+    expect(countedAfterRange(at('2026-12-24T00:00:00'), '2026-12-23')).toBe(true);
+    expect(countedAfterRange(at('2026-12-23T23:59:59'), '2026-12-23')).toBe(false); // counted during the range: cannot tell
+    expect(countedAfterRange(undefined, '2026-12-23')).toBe(false);
+    expect(countedAfterRange(0, '2026-12-23')).toBe(false); // a cancelled count
+  });
+  it('a row left alone because of a count is not a shortage', () => {
+    expect(shelfShortages([med('a')], [{ ...rec('a', 1, 50, 0), reason: COUNTED_AFTER_REASON }]).size).toBe(0);
+    expect(shelfShortages([med('a')], [rec('a', 1, 50, 0)]).size).toBe(1);
   });
 });

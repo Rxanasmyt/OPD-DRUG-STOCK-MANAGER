@@ -2,6 +2,7 @@ import { useApp } from '../store/AppContext';
 import { usesSubstock } from '../store/selectors';
 import { nf, fiscalYear } from '../utils/format';
 import { StepIndicator, TRANSFER_STEPS, RECEIVE_STEPS } from '../components/StepIndicator';
+import { StockSnapshot } from '../components/StockSnapshot';
 import { MedMiniCard } from '../components/MedMiniCard';
 
 export default function DoneScreen() {
@@ -77,10 +78,12 @@ export default function DoneScreen() {
               {showRow && (
                 <div style={{ marginTop: 7, paddingTop: 7, borderTop: '1px dashed var(--border-soft)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    {state.doneRows.length > 4 ? (
                     <span className="muted" style={{ fontSize: 11.5 }}>
                       {hasSub ? 'substock ตอนนี้ (real-time) ' : 'หน้างานตอนนี้ (real-time) '}
                       <b style={{ color: 'var(--ink)', fontSize: 13 }}>{nf(hasSub ? sub(d.medId!) : m!.floor)}</b>
                     </span>
+                    ) : <span className="muted" style={{ fontSize: 11.5 }}>ยอดตอนนี้ (real-time)</span>}
                     {!isSingleItem && (
                       // Bug fix (audit finding — tap-target sweep): padding: 0 with no minHeight
                       // left this link well under the ≥44px convention used elsewhere in the app.
@@ -93,6 +96,7 @@ export default function DoneScreen() {
                       </button>
                     )}
                   </div>
+                  {state.doneRows.length <= 4 && <div style={{ margin: '4px 0 6px' }}><StockSnapshot compact med={m!} mode="view" qty={0} /></div>}
                   {isSingleItem && <MedMiniCard medId={d.medId!} unit={m!.unit} hasSub={hasSub} />}
                 </div>
               )}
