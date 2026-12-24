@@ -1,7 +1,6 @@
 import { MENU, TAB } from './navLabels';
 import ReconcileReminder from './components/ReconcileReminder';
 import BackupReminder from './components/BackupReminder';
-import ReturnsReportBanner from './components/ReturnsReportBanner';
 import NotifyHealthBanner from './components/NotifyHealthBanner';
 import LoginArt from './components/LoginArt';
 import { Glyph } from './components/Glyph';
@@ -303,7 +302,7 @@ export default function App() {
             title={
               state.online && state.syncing ? 'กำลังส่งข้อมูลที่ค้างไว้ตอนออฟไลน์ขึ้น Firestore'
               : state.online ? 'เชื่อมต่ออินเทอร์เน็ตอยู่'
-              : 'ออฟไลน์ — การเปลี่ยนแปลงจะ sync เมื่อกลับมาออนไลน์'
+              : 'ออฟไลน์ — ดูข้อมูลได้ แต่ยังบันทึกไม่ได้'
             }
             style={{ position: 'relative', border: 0, background: !state.online ? 'var(--amber-bg)' : state.syncing ? 'var(--green-tint)' : 'rgba(255,255,255,.14)', color: !state.online ? 'var(--amber-ink)' : state.syncing ? 'var(--green)' : 'var(--hd-ink)', padding: '6px 9px', borderRadius: 8, fontSize: 11.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}
           >
@@ -322,14 +321,13 @@ export default function App() {
 
       <BackupReminder />
       <ReconcileReminder />
-      <ReturnsReportBanner />
       <NotifyHealthBanner />
       <ContextBar screen={state.screen} wardFilter={state.wardFilter} adjType={state.adjType} doneKind={state.doneKind} />
 
       {!state.online && (
         <div style={{ flex: 'none', background: 'var(--amber-bg)', borderBottom: '1px solid var(--amber-border)', color: 'var(--amber-ink)', padding: '8px 16px', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8, animation: 'fade .22s var(--ease-out)' }}>
           <span style={{ animation: 'pulse 1.6s infinite' }}>◍</span>
-          <span>ออฟไลน์ — การเปลี่ยนแปลงจะบันทึกอัตโนมัติเมื่อกลับมาออนไลน์</span>
+          <span><b>ออฟไลน์ — ยังบันทึกยอดไม่ได้</b> ดูข้อมูลล่าสุดได้ ที่กรอกค้างไว้ไม่หาย กลับมาออนไลน์แล้วค่อยกดบันทึก</span>
         </div>
       )}
 

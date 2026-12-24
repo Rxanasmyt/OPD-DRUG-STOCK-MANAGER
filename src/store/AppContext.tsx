@@ -906,6 +906,7 @@ function authErrorMessage(e: unknown): string {
   return AUTH_ERROR_MESSAGES[code] || 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง';
 }
 
+const OFFLINE_OWN_MESSAGE = new Set(['signIn', 'signUp', 'exportAll']);
 const hhmmBkk = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -1376,6 +1377,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const isScalarId = typeof first === 'string' || typeof first === 'number';
       const k = isScalarId ? key + ':' + first : key;
       if (busyKeys.current.has(k)) return;
+      // No connection: every one of these writes needs the server's answer, so it would only spin for 15 seconds and fail. Say so at once. Asked, not refused —
+      // a few computers report "offline" wrongly. (Sign-in and sign-up have their own message.)
+      if (!navigator.onLine && !OFFLINE_OWN_MESSAGE.has(key) && !(await confirmAsync('📴 ออฟไลน์อยู่ — ยังบันทึกไม่ได้\nที่กรอกไว้ยังอยู่บนหน้าจอ รอให้ป้ายมุมบนขึ้น “ออนไลน์” แล้วค่อยกดบันทึก\nกด “ยืนยัน” เฉพาะเมื่อแน่ใจว่าเครื่องนี้มีอินเทอร์เน็ต'))) return;
       const lastTimeout = recentTimeouts.current.get(k);
       if (lastTimeout !== undefined && Date.now() - lastTimeout < TIMEOUT_RETRY_WINDOW_MS) {
         const ok = await confirmAsync('รายการก่อนหน้าอาจยังไม่เสร็จสมบูรณ์ (การเชื่อมต่อช้า/หลุด) ระบบตรวจสอบไม่ได้ว่าบันทึกไปแล้วหรือยัง ถ้าเพิ่งเห็นข้อความ "บันทึกแล้ว" ไม่ต้องทำซ้ำ — ต้องการทำรายการนี้อีกครั้งหรือไม่?');

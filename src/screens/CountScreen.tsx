@@ -1,3 +1,6 @@
+import { subToPairCount } from '../store/selectors';
+import { cancelledMoveIds } from '../utils/moveUndo';
+import { isReversalReason } from '../utils/returnReasons';
 import { drugSearch } from '../utils/drugSearch';
 import { FilterNote, NearSpelling, hiddenDrugReason } from '../components/SearchNotes';
 import { Glyph, iconText } from '../components/Glyph';
@@ -31,7 +34,7 @@ type Sort = 'stale' | 'name' | 'bin';
 const SORT_LABEL = { stale: 'เรียงตามที่ค้างนานสุด', bin: 'เรียงตามชั้นวาง', name: 'เรียงตามชื่อยา' } as const;
 /** Extra narrowing on top of search/category — 'typed' is for reviewing what's about to be
  * committed (the batch-save preview), 'never' for "which drugs have never been counted at all". */
-type Scope = 'all' | 'never' | 'typed' | 'zero' | 'first';
+type Scope = 'all' | 'never' | 'typed' | 'zero' | 'first' | 'pair';
 /** Which quantity is being counted — the shelf (floor) or the back-room substock. They're
  * tracked completely differently under the hood (floor is one plain number on the med, substock
  * is the sum of real lots — see subQty() in selectors.ts), so nearly everything on this screen
@@ -162,12 +165,14 @@ export default function CountScreen() {
   // "ควรนับก่อน": the shelf number has already been proved too low (HOSxP dispensed more than it) — see shelfShortages().
   const shortages = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
   const firstRank = useMemo(() => new Map(countFirstIds(shortages).map((id, i) => [id, i])), [shortages]);
+  const pairs = useMemo(() => subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => subQty(state, id)), [state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pairOf = useMemo(() => new Map(pairs.map((x) => [x.med.id as string, x])), [pairs]);
   const zeroCount = useMemo(() => active.filter((m) => needsZeroFloorCheck(m)).length, [active]);
   const staleness = (m: Med) => { const ts = lastTsOf(m); return ts ? Date.now() - ts : Number.MAX_SAFE_INTEGER; };
 
   const search = useMemo(() => drugSearch(active, q), [active, q]);
   const inFilter = (m: Med) => (catTab === 'all' || categoryOf(m) === catTab)
-    && (scope === 'all' || (scope === 'never' ? !lastTsOf(m) : scope === 'zero' ? needsZeroFloorCheck(m) : scope === 'first' ? firstRank.has(m.id) : typedSet.has(m.id)));
+    && (scope === 'all' || (scope === 'never' ? !lastTsOf(m) : scope === 'zero' ? needsZeroFloorCheck(m) : scope === 'first' ? firstRank.has(m.id) : scope === 'pair' ? pairOf.has(m.id) : typedSet.has(m.id)));
   const searchHits = search.active ? active.filter(search.has) : [];
   const hitsInFilter = searchHits.filter(inFilter).length;
   const widened = searchHits.length > 0 && hitsInFilter === 0; // same rule as เติมหน้างาน: never answer "not found" because of a filter chip
@@ -192,7 +197,7 @@ export default function CountScreen() {
       })
       .slice(0, 150);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, search, widened, catTab, scope, sort, typedSet, loc, firstRank]);
+  }, [active, search, widened, catTab, scope, sort, typedSet, loc, firstRank, pairOf]);
 
   // Today's floor counts against a small daily goal: the list started at 80 drugs and nobody had counted one in the two days after it appeared.
   const countedToday = useMemo(() => { const day = isoDate(Date.now()); return state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === day).length; }, [state.meds]);
@@ -240,7 +245,7 @@ export default function CountScreen() {
         {(['floor', 'sub'] as const).map((l) => {
           const st = placeStats[l];
           return (
-            <button key={l} type="button" className="loc-switch__btn" aria-pressed={loc === l} aria-label={l === 'floor' ? 'นับหน้างาน (floor)' : 'นับ substock'} onClick={() => { setLoc(l); if (l === 'sub' && (scope === 'zero' || scope === 'first')) setScope('all'); /* shelf-only lists: their chips are not on this side, so the filter must not stay on unseen */ }} data-testid={'loc-' + l}>
+            <button key={l} type="button" className="loc-switch__btn" aria-pressed={loc === l} aria-label={l === 'floor' ? 'นับหน้างาน (floor)' : 'นับ substock'} onClick={() => { setLoc(l); if (l === 'sub' ? scope === 'zero' || scope === 'first' : scope === 'pair') setScope('all'); /* shelf-only lists: their chips are not on this side, so the filter must not stay on unseen */ }} data-testid={'loc-' + l}>
               <span className="loc-switch__icon" aria-hidden="true"><Glyph e={l === 'floor' ? '🏥' : '📦'} size={20} /></span>
               <span className="loc-switch__text">
                 <b>{l === 'floor' ? 'หน้างาน' : 'Substock'}</b>
@@ -303,6 +308,9 @@ export default function CountScreen() {
         {loc === 'floor' && firstRank.size > 0 && (
           <button className="chip" data-testid="first-chip" aria-pressed={scope === 'first'} style={{ ...chip(scope === 'first'), flex: 'none', ...(scope !== 'first' ? { borderColor: 'var(--red)', color: 'var(--red)' } : {}) }} onClick={() => reorder(() => setScope('first'))}>{iconText('🔻 ควรนับก่อน (')}{nf(firstRank.size)})</button>
         )}
+        {loc === 'sub' && (pairs.length > 0 || scope === 'pair') && (
+          <button className="chip" data-testid="pair-chip" aria-pressed={scope === 'pair'} style={{ ...chip(scope === 'pair'), flex: 'none' }} onClick={() => reorder(() => setScope('pair'))}>{iconText('🔁 นับคู่ (')}{nf(pairs.length)})</button>
+        )}
         <button className="chip" aria-pressed={scope === 'never'} style={{ ...chip(scope === 'never'), flex: 'none' }} onClick={() => reorder(() => setScope('never'))}>ยังไม่เคยนับ ({nf(active.length - countedEver)})</button>
         {loc === 'floor' && (
           <button className="chip" data-testid="zero-chip" aria-pressed={scope === 'zero'} style={{ ...chip(scope === 'zero'), flex: 'none', ...(zeroCount > 0 && scope !== 'zero' ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)' } : {}) }} onClick={() => reorder(() => setScope('zero'))}>{iconText('⚠ ยอด 0 ควรนับจริง (')}{nf(zeroCount)})</button>
@@ -330,6 +338,14 @@ export default function CountScreen() {
           </div>
         </div>
       )}
+      {loc === 'floor' && pairs.length > 0 && (
+        <div className="pairb" data-testid="pair-banner">
+          <Glyph e="📦" size={22} />
+          <div><b>นับ substock ต่ออีก {nf(pairs.length)} ตัว</b><small>{pairs.slice(0, 2).map((x) => x.med.name + ' (~' + nf(x.taken) + ' ' + x.med.unit + ')').join(' · ')}{pairs.length > 2 ? ' …' : ''} — ชั้นมีมากกว่าระบบ น่าจะหยิบมาโดยไม่ได้ลง</small></div>
+          <button type="button" onClick={() => { setLoc('sub'); setQ(''); setCatTab('all'); setScope('pair'); document.querySelector('main')?.scrollTo({ top: 0 }); }}>นับ substock ต่อ</button>
+        </div>
+      )}
+      {loc === 'sub' && scope === 'pair' && pairs.length === 0 && <div className="pairb pairb--done" role="status"><Glyph e="ok" size={22} /><div><b>นับคู่ครบแล้ว</b><small>ยอดชั้นและ substock ของยาที่นับล่าสุดตรงกับของจริงทั้งสองที่</small></div></div>}
       <NearSpelling show={search.fuzzy && searchHits.length > 0} q={q} />
       <FilterNote widened={widened} outside={searchHits.length - hitsInFilter} onShowAll={() => { setScope('all'); setCatTab('all'); }} />
       <div ref={listRef} key={'list-' + loc} className="card stagger count-list" style={{ overflow: 'hidden', marginTop: 10 }}>
@@ -403,8 +419,9 @@ export default function CountScreen() {
                     {binOf(m) && <span className="count-bin">{binOf(m)}</span>}
                   </MedNameBar>
                   <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
-                    ระบบคำนวณ {nf(sysQty)} {m.unit}{boxCapable && <> (กล่องละ {nf(m.packSize as number)} {m.unit})</>} · <span style={stale ? { color: 'var(--amber-ink)', fontWeight: 700 } : undefined}>นับล่าสุด {daysSince === null ? 'ยังไม่เคยนับ' : daysSince <= 0 ? 'วันนี้' : daysSince + ' วันก่อน'}</span>
+                    ระบบคำนวณ {nf(sysQty)} {m.unit}{boxCapable && <> (กล่องละ {nf(m.packSize as number)} {m.unit})</>} · <span style={stale ? { color: 'var(--amber-ink)', fontWeight: 700 } : undefined}>{daysSince === null ? 'ยังไม่เคยนับ' : 'นับล่าสุด ' + (daysSince <= 0 ? 'วันนี้' : daysSince + ' วันก่อน')}</span>
                   </div>
+                  {loc === 'sub' && pairOf.has(m.id) && <div className="pair-hint">ชั้นนับได้เกินระบบ {nf(pairOf.get(m.id)!.over)} — substock น่าจะเหลือราว {nf(sysQty - pairOf.get(m.id)!.taken)} {m.unit}</div>}
                   {/* Real-world request: same daysOfStockLeft() addition as TransferScreen/
                       ReceiveScreen — a count that comes in low is more or less urgent to escalate
                       depending on how much real runway the drug actually has left, not just

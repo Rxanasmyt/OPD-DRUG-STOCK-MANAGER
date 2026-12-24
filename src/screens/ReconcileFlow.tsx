@@ -92,8 +92,10 @@ export function ReconcileProgress({ done, total, undo = false }: { done: number;
 
 /** The drugs this file dispensed beyond what the app had on the shelf — the moment their shelf number is proved wrong is the moment to count them, so each
  *  row leads straight to its count box, and the whole lot prints as one walking sheet. It used to be a paragraph of text with nothing to press. */
-export function ShortfallList({ result, countedAt, onCount, onPrint }: {
+export function ShortfallList({ result, countedAt, onCount, onPrint, pairs, onCountSub }: {
   result: ReconcileResult; countedAt: (medId: string) => number; onCount: (medId: string) => void; onPrint: (medIds: string[]) => void;
+  /** counted drugs whose substock should be counted next (see subToPairCount) */
+  pairs?: ReadonlySet<string>; onCountSub?: (medId: string) => void;
 }) {
   const [all, setAll] = useState(false);
   const rows = result.entries.filter((e) => !e.counted && e.deducted < e.reported).map((e) => ({ ...e, done: countedAt(e.medId) > result.at })).sort((a, b) => Number(a.done) - Number(b.done) || (b.reported - b.deducted) / b.reported - (a.reported - a.deducted) / a.reported);
@@ -108,7 +110,7 @@ export function ShortfallList({ result, countedAt, onCount, onPrint }: {
             <span className="sf-bar" aria-hidden="true"><i style={{ width: Math.round((r.deducted / r.reported) * 100) + '%' }} /></span>
             <small>จ่าย {nf(r.reported)} · ตัดได้ {nf(r.deducted)} · ขาด <b>{nf(r.reported - r.deducted)}</b> {r.unit}</small>
           </div>
-          {r.done ? <span className="sf-ok"><Glyph e="ok" size={18} /> นับแล้ว</span> : <button type="button" onClick={() => onCount(r.medId)} aria-label={'นับ ' + r.name}>นับ</button>}
+          {r.done && pairs?.has(r.medId) && onCountSub ? <button type="button" className="sf-sub" onClick={() => onCountSub(r.medId)} aria-label={'นับ substock ' + r.name}>นับ substock</button> : r.done ? <span className="sf-ok"><Glyph e="ok" size={18} /> นับแล้ว</span> : <button type="button" onClick={() => onCount(r.medId)} aria-label={'นับ ' + r.name}>นับ</button>}
         </div>
       ))}
       <div className="sf-foot">

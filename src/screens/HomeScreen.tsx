@@ -1,3 +1,4 @@
+import ReturnsReportBanner from '../components/ReturnsReportBanner';
 import { Glyph, iconText } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
 import { RowName } from '../components/RowName';
@@ -167,6 +168,8 @@ export default function HomeScreen() {
 
   return (
     <div className="home-screen" style={{ padding: '16px 14px 24px', animation: 'fade .18s' }}>
+      {/* part of the page, not stuck under the header: it used to hold a tenth of a phone screen until someone opened the report */}
+      <ReturnsReportBanner />
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '2px 2px 16px' }}>
         <div style={{ width: 44, height: 44, borderRadius: 14, background: 'radial-gradient(circle at 35% 30%, #ffffff, #f4f2ec)', border: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 7, flex: 'none' }}>
           <HospitalCrest size={28} />
