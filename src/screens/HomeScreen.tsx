@@ -174,13 +174,14 @@ export default function HomeScreen() {
   const refilledToday = new Set(state.txs.filter((t) => t.type === 'transfer_to_floor' && t.medId && isoDate(t.ts) === todayIso).map((t) => t.medId)).size;
   const countedToday = state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === todayIso).length;
   const chase = overdueDeliveries.length, urgentOrder = belowSubMin.length;
+  const todoSet = new Set(countTodo), urgentUnsure = belowSubMin.filter((m) => todoSet.has(m.id)).length;
   const plan: PlanStep[] = [
     { id: 'hosxp', icon: '🧾', title: 'ตัดยอด HOSxP ของเมื่อวาน', left: null, done: reconciledToday, note: reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ทำก่อน ตัวเลขข้อถัดไปจะแม่นขึ้น', cta: 'แนบไฟล์', onGo: () => go('reconcile') },
     { id: 'refill', icon: '🚚', title: 'เติมหน้างาน', left: refill.ready.length, done: refill.ready.length === 0, note: (refill.ready.length ? 'เฉพาะตัวที่เติมได้เลย' : 'ไม่มีตัวที่ต้องเติมตอนนี้') + (refilledToday ? ' · วันนี้เติมแล้ว ' + nf(refilledToday) + ' ตัว' : ''), cta: 'เติม', onGo: () => { setFilter(refill.ready.length ? 'ready' : 'low'); go('transfer'); } },
     ...(countFirst > 0 || countedToday > 0 ? [{ id: 'count', icon: '🔢', title: 'นับชั้นวันละ ' + COUNT_GOAL + ' ตัว', left: Math.min(countFirst, Math.max(0, COUNT_GOAL - countedToday)), done: countFirst === 0 || countedToday >= COUNT_GOAL, progress: countedToday / COUNT_GOAL, note: 'วันนี้นับแล้ว ' + nf(countedToday) + (countFirst ? ' · ยอดที่ไม่น่าเชื่อเหลือ ' + nf(countFirst) + ' ตัว' : ' · ไม่มียอดที่น่าสงสัยแล้ว'), cta: 'นับ', onGo: () => goCountList('first') } satisfies PlanStep] : []),
     ...(preGapCount > 0 ? [{ id: 'pregap', icon: '🗓', title: 'เติมก่อนหยุดสุดสัปดาห์', left: preGapCount, done: false, note: 'ชั้นต่ำกว่า 85% ของ Max', cta: 'เติม', onGo: () => { setFilter('pregap'); go('transfer'); } } satisfies PlanStep] : []),
     ...(myProfile?.role !== 'tech' && pendingApprovals > 0 ? [{ id: 'approve', icon: '📥', title: 'อนุมัติคำขอรับเข้า', left: pendingApprovals, unit: 'รายการ', done: false, note: 'ยอดจะเข้าเมื่ออนุมัติ', cta: 'อนุมัติ', onGo: () => go('receive') } satisfies PlanStep] : []),
-    { id: 'warehouse', icon: '📭', title: 'ตามของจากคลังใหญ่', left: chase || urgentOrder, done: chase === 0 && urgentOrder === 0, note: chase || urgentOrder ? [chase ? 'ค้างส่งเกินกำหนด ' + nf(chase) : '', urgentOrder ? 'จะหมดก่อนของรอบปกติมา ' + nf(urgentOrder) : ''].filter(Boolean).join(' · ') : 'ไม่มีของค้างเกินกำหนด', cta: 'ดู', onGo: () => (chase ? goReceiveTracker('overdue') : go('receive')) },
+    { id: 'warehouse', icon: '📭', title: 'ตามของจากคลังใหญ่', left: chase || urgentOrder, done: chase === 0 && urgentOrder === 0, note: chase || urgentOrder ? [chase ? 'ค้างส่งเกินกำหนด ' + nf(chase) : '', urgentOrder ? 'จะหมดก่อนของรอบปกติมา ' + nf(urgentOrder) + (urgentUnsure ? ' (นับชั้นยืนยันก่อน ' + nf(urgentUnsure) + ')' : '') : ''].filter(Boolean).join(' · ') : 'ไม่มีของค้างเกินกำหนด', cta: 'ดู', onGo: () => (chase ? goReceiveTracker('overdue') : go('receive')) },
   ];
 
   return (

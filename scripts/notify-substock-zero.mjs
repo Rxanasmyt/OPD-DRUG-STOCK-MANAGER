@@ -8,6 +8,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { APP_URL, sendIfConfigured } from './moph-notify.mjs';
 import { filterMedsByCategories } from './notify-low-stock.mjs';
+import { logPrivate } from './public-log.mjs';
 
 const BKK = 7 * 3600000;
 const ROWS_PER_CARD = 7;
@@ -99,7 +100,8 @@ export async function main() {
   console.log(`Mode ${mode} · ${items.length} drug(s) with substock 0${scope ? ' (categories: ' + scope + ')' : ''}`);
   if (!items.length) { console.log('Nothing to report — no message sent.'); return; }
   const flex = buildSubstockZeroFlex(items, mode, { scope });
-  if (dryRun) { console.log(items.map((r) => '• ' + r.name).join('\n') + `\n(--dry-run — ${JSON.stringify(flex).length} bytes, not sending)`); return; }
+  if (dryRun) { logPrivate(items.map((r) => '• ' + r.name).join('\n'), 'Names not printed — public log.');
+    console.log(`(--dry-run — ${JSON.stringify(flex).length} bytes, not sending)`); return; }
   await sendIfConfigured([flex], process.env, { required: true });
 }
 

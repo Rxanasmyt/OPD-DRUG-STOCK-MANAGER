@@ -35,6 +35,7 @@
 
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { logPrivate } from './public-log.mjs';
 
 // Hand-kept in sync with AppContext.tsx's own FLOOR_LEDGER_TYPES/SUBSTOCK_LEDGER_TYPES and the
 // disambiguating guards right next to them (same convention collect-daily-metrics.mjs/
@@ -174,7 +175,7 @@ async function main() {
 
   console.log(`\n⚠ DRIFT DETECTED in ${driftRows.length} of ${meds.length} med(s) — live stock does not match what the tx log accounts for:\n`);
   for (const r of driftRows) {
-    console.log(`  ${r.name} (${r.medId}): floor ${r.expectedFloor} expected -> ${r.actualFloor} actual (${r.floorDiff > 0 ? '+' : ''}${r.floorDiff}), substock ${r.expectedSub} expected -> ${r.actualSub} actual (${r.subDiff > 0 ? '+' : ''}${r.subDiff})`);
+    logPrivate(`  ${r.name} (${r.medId}): floor ${r.expectedFloor} expected -> ${r.actualFloor} actual (${r.floorDiff > 0 ? '+' : ''}${r.floorDiff}), substock ${r.expectedSub} expected -> ${r.actualSub} actual (${r.subDiff > 0 ? '+' : ''}${r.subDiff})`, `  ${r.medId} (name and figures: audit log in the app)`);
   }
 
   const note = `ตรวจพบความเพี้ยนของยอดคงคลัง ${driftRows.length} รายการ (ยอดจริงไม่ตรงกับที่บันทึกไว้ใน tx log):\n`

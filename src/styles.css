@@ -1915,7 +1915,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
   .app-shell--rail .nav-slide-fwd, .app-shell--rail .nav-slide-back { animation: pageIn .28s var(--ease-out); }
   .app-shell--rail main > div { padding-bottom: 20px; }
 
-  .recv-list--needs { max-height: 62vh; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+  .recv-list--needs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
   .recv-list--needs > * { min-width: 0; box-shadow: 1px 0 0 var(--border-soft); }
 
   .sheet-wrap { align-items: center; padding: 24px; }
@@ -2215,7 +2215,8 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .mf-foot { position: sticky; bottom: 0; z-index: 3; display: flex; gap: 8px; margin: 14px -13px -13px; padding: 10px 13px 12px; background: var(--bg-card); border-top: 1px solid var(--border-soft); box-shadow: 0 8px 0 var(--bg-card), 0 -10px 22px -18px rgba(0, 40, 40, .5); }
 .sheet:has(.mf) { padding-bottom: 0; }
 /* a tall tablet screen shows more of the ordering list than two and a half drugs */
-@media (min-width: 600px) and (min-height: 800px) { .recv-list--needs { max-height: 58vh; } }
+/* the page scrolls, not a box inside it: on a phone the old 260px box showed one drug of 182 at a time */
+.recv-list--needs { max-height: none; }
 @media (max-width: 340px) { .settings-screen .chip { white-space: normal; } }
 
 /* requisition tracker (รับเข้า) */
@@ -2283,4 +2284,5 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .plan-bar { display: block; height: 5px; margin-top: 5px; border-radius: 9px; background: var(--border-soft); overflow: hidden; } .plan-bar i { display: block; height: 100%; border-radius: 9px; background: var(--green); transition: width .7s var(--ease-out); }
 @keyframes planIn { from { opacity: 0; transform: translateY(8px); } } @media (prefers-reduced-motion: reduce) { .plan li { animation: none; } }
 .home-allnums { min-height: 44px; font-size: 13px; font-weight: 700; } .home-allnums small { margin-left: 6px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.count-first-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; margin: 4px 0 2px; padding: 5px 12px; border: 1px solid color-mix(in srgb, var(--amber-ink) 35%, transparent); border-radius: 12px; background: var(--amber-bg); color: var(--amber-ink); font-size: 12px; font-weight: 700; text-align: left; transition: transform .12s ease; } .count-first-chip:active { transform: scale(.97); }
 .ready-note { margin: 8px 0; padding: 10px 13px; border-radius: 13px; background: var(--green-tint); font-size: 12.5px; line-height: 1.6; } .ready-note > span { display: block; color: var(--muted); } .ready-note button { min-height: 32px; padding: 0 3px; border: 0; background: transparent; color: var(--green); font-size: 12.5px; font-weight: 700; }

@@ -9,6 +9,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildReport, buildText, buildFlex, urgencyLevel } from './notify-low-stock.mjs';
 
+delete process.env.GITHUB_ACTIONS; // several tests read the printed message, which is never printed inside Actions
+
 vi.mock('firebase-admin/app', () => ({
   initializeApp: vi.fn(),
   cert: vi.fn((x) => x),
@@ -59,7 +61,7 @@ describe('notify-low-stock — stale floorMin (Min above Max) regression', () =>
     // With the fix, the real Min is halfOfMaxRounded(60)=30, and floor=40 is not below that.
     // (This no-substock fixture is below its parFloor, so it may still appear in the separate
     // "ควรเบิกจากคลังใหญ่" section — what matters here is that it is NOT flagged below Min.)
-    expect(logSpy.mock.calls.some((c) => String(c[0]).includes('(Min)'))).toBe(false);
+    expect(logSpy.mock.calls.some((c) => String(c[0]).includes('🔴 ต่ำกว่า Min'))).toBe(false);
     logSpy.mockRestore();
   });
 
@@ -70,7 +72,7 @@ describe('notify-low-stock — stale floorMin (Min above Max) regression', () =>
     await main();
 
     const printed = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(printed).toContain('(Min)');
+    expect(printed).toContain('🔴 ต่ำกว่า Min');
     expect(printed).toContain(GENUINELY_LOW_MED.name);
     logSpy.mockRestore();
   });
@@ -92,7 +94,7 @@ describe('notify-low-stock — stale floorMin (Min above Max) regression', () =>
     await main();
     const printed = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
     expect(printed).toContain('ควรเบิกจากคลังใหญ่');
-    expect(printed).not.toContain('(Min)');
+    expect(printed).not.toContain('🔴 ต่ำกว่า Min');
     logSpy.mockRestore();
   });
 });
@@ -182,7 +184,7 @@ describe('notify-low-stock — report sections', () => {
   it('text and flex both carry every section and the app link', () => {
     const label = 'วันพุธ';
     const text = buildText(r, label);
-    expect(text).toContain('ยอดหน้างานเป็น 0');
+    expect(text).toContain('ควรนับก่อน — ยอดบนชั้นไม่น่าเชื่อ');
     expect(text).toContain('ใกล้หมดอายุ');
     const flex = buildFlex(r, label);
     expect(flex.type).toBe('flex');
@@ -204,7 +206,10 @@ describe('notify-low-stock — flex payload stays within LINE limits', () => {
     const rep = { emergency: many.map((m) => ({ name: m.name, unit: m.unit, onHand: 5, cover: 2, level: urgencyLevel(2), needQty: 100 })), horizonDays: 14, belowMin: many, belowSubPar: many, zeroFloor: many.map((m) => ({ name: m.name, unit: m.unit })), expiring: many.map((m) => ({ ...m, lotNo: 'L', qty: 1, days: 3 })), expiryWarnDays: 30, empty: false };
     const flex = buildFlex(rep, 'วันนี้');
     expect(flex.contents.contents.length).toBe(6);
-    expect(JSON.stringify(flex).length).toBeLessThan(30000); // LINE flex payload: stay under 30KB by shrinking rows per card
+    const bytes = (x) => Buffer.byteLength(JSON.stringify(x));
+    expect(bytes(flex)).toBeLessThan(41000); // LINE: carousel ≤ 50 KB, each card ≤ 10 KB
+    for (const b of flex.contents.contents) expect(bytes(b)).toBeLessThan(10000);
+    expect((JSON.stringify(flex.contents.contents[2]).match(/ยา \d+/g) || []).length).toBeGreaterThanOrEqual(10); // short rows: at least ten drugs a card on the busiest day
     expect(flex.altText.length).toBeLessThanOrEqual(400);
   });
 });
@@ -301,6 +306,46 @@ describe('notify-low-stock — stale usage statistics warning', () => {
   });
 });
 
+describe('notify-low-stock — public Actions log', () => {
+  it('prints counts but never a drug name when running in GitHub Actions', async () => {
+    vi.resetModules();
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY = JSON.stringify({ project_id: 'p' });
+    process.argv = ['node', 'x', '--dry-run'];
+    vi.stubEnv('GITHUB_ACTIONS', 'true');
+    mockFirestoreWith([GENUINELY_LOW_MED]);
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { main } = await import('./notify-low-stock.mjs');
+    await main();
+    const printed = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+    expect(printed).toContain('not printed');
+    expect(printed).not.toContain(GENUINELY_LOW_MED.name);
+    logSpy.mockRestore(); vi.unstubAllEnvs();
+  });
+});
+
+describe('notify-low-stock — แผนวันนี้', () => {
+  const NOW = Date.parse('2026-12-24T01:30:00Z'); const D = 86400000;
+  const base = { active: true, unit: 'เม็ด', parFloor: 100, floorMin: 50, parSub: 0, used30: 0 };
+  const r = buildReport({ now: NOW, lots: ['ready', 'wrong', 'zero'].map((medId) => ({ medId, qty: 500, exp: NOW + 900 * D })), meds: [
+    { ...base, id: 'ready', name: 'READY', floor: 10 },
+    { ...base, id: 'wrong', name: 'WRONG', floor: 10, shortDays14: 3, shortQty14: 40, shortLastTs: NOW - D, lastCountTs: NOW - 5 * D },
+    { ...base, id: 'zero', name: 'ZERO', floor: 0 },
+    { ...base, id: 'confirmed', name: 'CONFIRMED ZERO', floor: 0, lastCountTs: NOW - 2 * D },
+  ] });
+  it('splits what is below Min into refill now / count first / nothing in substock', () => {
+    expect(r.plan).toEqual({ ready: 1, count: 2, noStock: 1, emergency: 0, emergencyUnsure: 0 });
+    expect(r.belowMin.map((x) => [x.id, x.ready])).toEqual([['ready', true], ['confirmed', false]]);
+    expect(r.zeroFloor.map((x) => x.id)).toEqual(['wrong', 'zero']);
+  });
+  it('the message opens with the plan', () => {
+    const t = buildText(r, 'x');
+    expect(t.indexOf('แผนวันนี้')).toBeLessThan(t.indexOf('ต่ำกว่า Min'));
+    expect(t).toContain('เติมหน้างานที่เติมได้เลย: 1 ตัว');
+    expect(t).toContain('HOSxP จ่ายเกินยอดในแอป 3 วัน');
+    expect(JSON.stringify(buildFlex(r, 'x'))).toContain('substock หมด รอเบิก');
+  });
+});
+
 describe('notify-low-stock — one card per drug, HAD first', () => {
   const NOW = Date.parse('2026-11-25T03:00:00Z');
   const base = { active: true, unit: 'เม็ด', parFloor: 300, parSub: 0, noSubstock: true, used30: 300 }; // 10/day
@@ -323,9 +368,9 @@ describe('notify-low-stock — one card per drug, HAD first', () => {
     expect(idsOf('belowSubPar')).toEqual(['par']);
   });
   it('the primary row says what else is wrong with the drug', () => {
-    expect(r.emergency[0].also).toEqual(['ยอด 0', 'ต่ำกว่า Min', 'ต่ำกว่า par']);
+    expect(r.emergency[0].also).toEqual(['ควรนับก่อน', 'ต่ำกว่า Min', 'ต่ำกว่า par']);
     expect(r.emergency[1].also).toEqual(['ต่ำกว่า Min', 'ต่ำกว่า par']);
-    expect(buildText(r, 'x')).toContain('(+ยอด 0, ต่ำกว่า Min, ต่ำกว่า par)');
+    expect(buildText(r, 'x')).toContain('(+ควรนับก่อน, ต่ำกว่า Min, ต่ำกว่า par)');
   });
   it('high-alert (HAD) drugs are listed first within a card and marked', () => {
     expect(idsOf('belowMin')).toEqual(['had', 'min', 'plain']); // HAD first, then lowest stock relative to Min
@@ -333,7 +378,7 @@ describe('notify-low-stock — one card per drug, HAD first', () => {
     const flex = JSON.stringify(buildFlex(r, 'x'));
     expect(flex).toContain('⚠ HAD');
     expect(flex).toContain('ยังเข้าเกณฑ์:');
-    expect(flex).toContain('"text":"ยอด 0"'); // short pill label
+    expect(flex).toContain('"text":"นับก่อน"'); // short pill label
   });
   it('an emergency HAD drug sorts ahead of a non-HAD drug of the same urgency level', () => {
     const rep = buildReport({ meds: [

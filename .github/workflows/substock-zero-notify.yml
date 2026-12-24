@@ -13,7 +13,7 @@ on:
         type: choice
         options: [emergency, cycle]
       dry_run:
-        description: 'ทดสอบ: พิมพ์รายการใน log แต่ไม่ส่งเข้า LINE'
+        description: 'ทดสอบ: สรุปจำนวนใน log แต่ไม่ส่งเข้า LINE (log เป็นสาธารณะ จึงไม่พิมพ์ชื่อยา)'
         type: boolean
         default: false
 

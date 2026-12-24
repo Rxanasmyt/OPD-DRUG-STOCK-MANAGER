@@ -6,10 +6,10 @@ import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import { RowName } from '../components/RowName';
 import RecentMoves from './RecentMoves';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate, thDateWithWeekday } from '../utils/format';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -51,11 +51,14 @@ function boxRequestNote(m: Med, need: number): string | null {
   return label ? 'เบิกเป็นกล่อง — ' + label : null;
 }
 
+/** How many "ควรเบิก" rows are open. Kept outside the screen so coming back from a drug's card finds the same list at the same place. */
+let needsShown = 6;
+
 export default function ReceiveScreen() {
   const {
     state, sub, setRecvNo, setRecvSearch, pickRecvMed,
     removeRecvItem, commitReceive, approvePendingReceive, rejectPendingReceive, openScanSearch,
-    printWarehouseRequestList, printWarehouseRequestByCategory, promptAsync, goSubstockCardFor, refreshWhRequested,
+    printWarehouseRequestList, printWarehouseRequestByCategory, promptAsync, goSubstockCardFor, refreshWhRequested, goCountFor,
   } = useApp();
   // Which drugs are already on the last printed requisition (so a below-Min drug awaiting delivery is not shown as an emergency).
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
@@ -64,6 +67,8 @@ export default function ReceiveScreen() {
   // 🚨 = the stock on hand will not last until the next delivery lands (assessEmergency) — not merely "under 40 % of par".
   const emergencyOf = (m: Med) => assessEmergency(m, sub(m.id), { now: Date.now(), request: state.whRequested[m.id], leadDays });
   const isEmergency = (m: Med) => emergencyOf(m).emergency;
+  // An emergency worked out from a shelf number nobody trusts is a count to do, not an order to place (live, 24 Dec 2026: 35 of the 50 emergencies).
+  const doubtful = useMemo(() => new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs))), [state.meds, state.txs]);
   // Receiving a delivery is a run of drugs: cursor goes back to the search box when a drug is added / its sheet closes (see useRefocusSearch).
   const searchRowRef = useRef<HTMLDivElement>(null);
   useRefocusSearch(searchRowRef, !!state.recvMed);
@@ -122,7 +127,11 @@ export default function ReceiveScreen() {
         // below-Min (emergency) rows first, then the most depleted
         .sort((a, b) => (Number(isEmergency(b)) - Number(isEmergency(a))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
     : [];
-  const needsReceive = needsReceiveAll.slice(0, 20);
+  const [needsMax, setNeedsMax] = useState(needsShown);
+  // While a delivery is being entered the receipt and its button come next, so the "should request" list folds to one line above them.
+  const [needsOpen, setNeedsOpen] = useState(false);
+  const needsFolded = state.recvItems.length > 0 && !needsOpen;
+  const needsReceive = needsReceiveAll.slice(0, needsMax);
   // "ล่าสุด" quick-pick chips — same idea as TransferScreen's (see its own doc comment): the
   // handful of drugs actually received most delivery days shouldn't need typing their name
   // every time. Still can't skip the lot/exp/qty entry itself (nothing on a shelf label can
@@ -387,11 +396,14 @@ export default function ReceiveScreen() {
             ⏱ ของจากคลังมาส่งจริง: เฉลี่ย <b>{state.whLeadStats.avg}</b> วัน · ช้าสุด <b>{state.whLeadStats.max}</b> วัน (จาก {state.whLeadStats.n} รอบล่าสุด) — ถือว่ารอปกติถึง {leadDays + 2} วันหลังพิมพ์ใบขอ
           </div>
         )}
-        {needsReceiveAll.length > 0 && (
+        {needsReceiveAll.length > 0 && needsFolded && (
+          <button type="button" className="btn-outline rq-more" data-testid="needs-unfold" style={{ margin: '0 0 9px' }} onClick={() => setNeedsOpen(true)}>ดูยาที่ควรเบิกจากคลังใหญ่ ({nf(needsReceiveAll.length)})</button>
+        )}
+        {needsReceiveAll.length > 0 && !needsFolded && (
           <div style={{ marginBottom: 9 }}>
             <div className="muted" style={{ fontSize: 11.5, fontWeight: 600, margin: '2px 2px 6px' }}>ควรเบิกจากคลังใหญ่ ({needsReceiveAll.length})</div>
             {needsReceiveAll.length > needsReceive.length && (
-              <div className="muted" style={{ fontSize: 11, margin: '0 2px 6px' }}>แสดง {needsReceive.length} จาก {needsReceiveAll.length} รายการ — ค้นหาชื่อยาด้านบนเพื่อดูรายการอื่น</div>
+              <div className="muted" style={{ fontSize: 11, margin: '0 2px 6px' }}>แสดง {needsReceive.length} จาก {needsReceiveAll.length} รายการ — ตัวที่เร่งด่วนอยู่บน หรือค้นหาชื่อยาด้านบน</div>
             )}
             <div className="recv-list recv-list--needs">
               {needsReceive.map((m) => (
@@ -404,9 +416,14 @@ export default function ReceiveScreen() {
                       {(() => {
                         const e = emergencyOf(m);
                         if (e.emergency) return (
-                          <span data-testid="below-submin" className="emergency-badge" title={'ของที่มีอยู่ (substock + หน้างาน) จะหมดก่อนของรอบปกติมาถึง ' + thDate(Date.parse(e.arrivalIso + 'T00:00:00+07:00'))} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 12, padding: '3px 9px', maxWidth: '100%', overflowWrap: 'anywhere', lineHeight: 1.45 }}>
+                          <><span data-testid="below-submin" className="emergency-badge" title={'ของที่มีอยู่ (substock + หน้างาน) จะหมดก่อนของรอบปกติมาถึง ' + thDate(Date.parse(e.arrivalIso + 'T00:00:00+07:00'))} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 12, padding: '3px 9px', maxWidth: '100%', overflowWrap: 'anywhere', lineHeight: 1.45 }}>
                             {iconText('🚨', 14)} {e.daysLeft != null ? 'พอใช้อีก ~' + e.daysLeft + ' วัน · ของรอบปกติมาใน ' + e.horizonDays + ' วัน' : 'ต่ำกว่า Min'} — เตรียมเบิกฉุกเฉิน{e.emergencyQty > 0 ? ' ~' + nf(e.emergencyQty) + ' ' + m.unit : ''}
                           </span>
+                          {doubtful.has(m.id) && (
+                            <button type="button" className="count-first-chip" data-testid="count-before-order" onClick={(ev) => { ev.stopPropagation(); goCountFor(m.id); }} title="ยอดบนชั้นในแอปไม่ตรงกับที่จ่ายจริง หรือเป็น 0 ที่ยังไม่มีใครนับยืนยัน">
+                              {iconText('🔢', 14)} ยอดบนชั้นไม่น่าเชื่อ · นับก่อนเบิก
+                            </button>
+                          )}</>
                         );
                         if (isBelowSubMin(m, sub(m.id)) && isAwaitingRequest(state.whRequested[m.id], Date.now(), leadDays)) return (
                           <span data-testid="awaiting-delivery" title={'อยู่ในใบขอเบิกรอบล่าสุดแล้ว — ถ้าเกิน ' + (leadDays + 2) + ' วันแล้วของยังไม่มา จะกลับมาประเมินใหม่'} style={{ fontSize: 11, fontWeight: 700, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 20, padding: '2px 8px', whiteSpace: 'nowrap' }}>
@@ -439,6 +456,11 @@ export default function ReceiveScreen() {
                 </div>
               ))}
             </div>
+            {needsReceiveAll.length > needsMax && (
+              <button type="button" className="btn-outline rq-more" data-testid="needs-more" onClick={() => setNeedsMax((n) => (needsShown = n + 20))}>
+                แสดงเพิ่ม (เหลืออีก {nf(needsReceiveAll.length - needsMax)} ตัว)
+              </button>
+            )}
           </div>
         )}
 
