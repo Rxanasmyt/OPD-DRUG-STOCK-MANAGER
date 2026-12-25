@@ -265,6 +265,19 @@ await page.locator('[role=dialog] .mf-foot button:has-text("ยกเลิก")
   await shot('16b-substockcard-paper');
   await demo((rows) => window.__demo.fireCollection('txs', rows), txs);
 }
+// --- ⚖️ เบิกเข้าชั้น เทียบ จ่ายจริง
+await more('รายงานและ Export');
+if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
+await page.evaluate(() => { // invented figures, one drug per kind of result
+  const day = (n) => new Date(Date.now() - n * 86400000 + 7 * 3600000).toISOString().slice(0, 10), rows = [];
+  const cut = (medId, name, qty, reportedQty, n) => rows.push({ id: 'rc' + rows.length, type: 'reconcile_hosxp', medId, name, qty: -qty, reportedQty, coveredFrom: day(n), coveredTo: day(n), unit: 'เม็ด', by: 'x', ts: Date.now() - n * 86400000 });
+  const fill = (medId, name, qty, n) => rows.push({ id: 'rc' + rows.length, type: 'transfer_to_floor', medId, name, qty, unit: 'เม็ด', by: 'x', ts: Date.now() - n * 86400000 });
+  cut('m3', 'METFORMIN', 150, 1300, 2); fill('m3', 'METFORMIN', 200, 3); cut('m1', 'AMLODIPINE', 260, 900, 2); cut('m2', 'PARACETAMOL', 700, 700, 2); fill('m2', 'PARACETAMOL', 1000, 3);
+  cut('m6', 'AMOXICILLIN', 180, 180, 2); cut('m4', 'x', 240, 240, 2); fill('m4', 'x', 240, 3);
+  window.__demo.seedCollection('txs', rows);
+});
+await page.getByRole('button', { name: '⚖️ เบิกเข้าชั้น เทียบ จ่ายจริง' }).click(); await page.waitForTimeout(1300);
+await page.locator('.rc-chips button', { hasText: 'ทั้งหมด' }).click(); await page.waitForTimeout(600); await scrollMain(230); await shot('15h-refill-check');
 // --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
 await more('รายงานและ Export');
 if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');

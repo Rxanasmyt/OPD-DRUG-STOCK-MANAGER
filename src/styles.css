@@ -1259,6 +1259,7 @@ input[type='date'], input[type='time'], input[type='month'] { min-width: 0; max-
 .rr-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; line-height: 1.4; } .rr-txt b { font-size: 13.5px; }
 .rr-go { flex: none; border: 0; border-radius: 999px; padding: 0 14px; min-height: 40px; font-weight: 800; font-size: 13px; cursor: pointer; background: currentColor; }
 .rr-go { color: #fff; background: var(--amber, #b9740b); } .rr-banner[data-level='overdue'] .rr-go { background: var(--red, #a32b22); }
+[data-theme='dark'] .rr-banner .rr-go { color: #14211a; }
 .rr-banner[data-level='info'] { background: var(--green-tint, #e1f7f6); color: var(--green-dark, #004c4b); border-bottom-color: var(--green, #007371); } .rr-banner[data-level='info'] .rr-go { background: var(--green, #007371); }
 .rr-x { flex: none; border: 0; background: transparent; color: inherit; font-size: 16px; min-width: 40px; min-height: 40px; opacity: .7; cursor: pointer; }
 
@@ -2312,3 +2313,17 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .ready-note > .ready-done { display: flex; align-items: center; gap: 6px; margin: 6px 0; color: var(--green); font-weight: 700; }
 
 .kpi-acc { padding: 14px; margin-bottom: 16px; } .kpi-acc > div:first-child { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; } .kpi-acc b { font-family: var(--font-display); font-size: 30px; line-height: 1.1; } .kpi-acc span { font-size: 13px; color: var(--muted); } .kpi-acc p { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+
+/* เบิกเข้าชั้น เทียบ จ่ายจริง: teal = left the shelf (HOSxP), amber = came from substock, as everywhere else; each bar also carries its word and number */
+.rc-intro { margin: 0 2px 11px; font-size: 12.5px; line-height: 1.65; color: var(--muted); }
+.rc-top { padding: 15px; margin-bottom: 12px; } .rc-pct { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; } .rc-pct b { font-family: var(--font-display); font-size: 34px; line-height: 1.1; } .rc-pct span { font-size: 13.5px; } .rc-top p { margin: 9px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.rc-meter { height: 8px; margin-top: 9px; border-radius: 99px; background: var(--border-soft); overflow: hidden; } .rc-meter i { display: block; height: 100%; border-radius: 99px; background: var(--grad-brand); transform-origin: left; animation: rcGrow .7s var(--ease-out); } @keyframes rcGrow { from { transform: scaleX(0); } }
+.rc-chips { display: flex; gap: 7px; overflow-x: auto; margin: 0 0 8px -20px; padding-bottom: 2px; }
+.rc-help { margin: 0 2px 9px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.rc-key { display: flex; gap: 14px; margin: 0 2px 7px; font-size: 12px; color: var(--muted); } .rc-key span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; background: var(--green); } .rc-key span[data-k='r']::before { background: var(--amber); }
+.rc-row { display: grid; gap: 5px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--border-soft); background: transparent; color: var(--ink); text-align: left; }
+.rc-name { font-size: 14px; font-weight: 700; line-height: 1.4; }
+.rc-bar { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 10px; } .rc-bar i { height: 8px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--green); transform-origin: left; } .rc-bar[data-k='r'] i { background: var(--amber); } .rc-bar em { font-style: normal; font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.rc-note { display: flex; align-items: flex-start; gap: 5px; font-size: 12px; line-height: 1.5; color: var(--muted); } .rc-note svg { flex: none; margin-top: 2px; } .rc-note[data-v='missing'], .rc-note[data-v='less'] { color: var(--red); font-weight: 600; }
+@media (min-width: 900px) { .rc-row { grid-template-columns: minmax(220px, 1.1fr) 1fr; column-gap: 22px; } .rc-name { grid-row: 1; } .rc-note { grid-column: 1; grid-row: 2; } .rc-bar { grid-column: 2; } }
+@media (prefers-reduced-motion: reduce) { .rc-meter i { animation: none; } }
