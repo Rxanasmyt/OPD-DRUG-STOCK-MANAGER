@@ -2,7 +2,8 @@ import { iconText } from '../components/Glyph';
 import { useMemo } from 'react';
 import { useApp } from '../store/AppContext';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
-import { SHEET_MAX, SHEET_ONLY } from '../data/sheetMax';
+import { SHEET_MAX } from '../data/sheetMax';
+import { sheetHandRows } from '../store/selectors';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 import { isoDate, thDateWithWeekday } from '../utils/format';
 
@@ -21,13 +22,14 @@ export default function RequisitionStatus() {
   const printedThisRound = missingCats.length === 0;
   const partlyPrinted = printedCats.length > 0 && !printedThisRound;
 
+  const hand = useMemo(() => sheetHandRows(state.meds), [state.meds]);
   const offInApp = useMemo(() => {
     const byId = new Map(state.meds.map((m) => [m.id as string, m]));
     return Object.entries(SHEET_MAX)
-      .filter(([id]) => { const m = byId.get(id); return !!m && !m.active; })
+      .filter(([id]) => { const m = byId.get(id); return !!m && !m.active && !hand.some((h) => h.whCode && h.whCode === SHEET_MAX[id]!.whCode); })
       .map(([id, s]) => ({ name: byId.get(id)!.name, category: s.category, sheetNo: s.sheetNo }))
       .sort((a, b) => a.category.localeCompare(b.category) || a.sheetNo - b.sheetNo);
-  }, [state.meds]);
+  }, [state.meds, hand]);
   const catLabel = (id: string) => REQ_CATEGORIES.find((c) => c.id === id)?.label ?? id;
 
   const tone = printedThisRound ? 'green' : info.daysSinceDue === 0 || partlyPrinted ? 'amber' : 'red';
@@ -45,14 +47,14 @@ export default function RequisitionStatus() {
             ? <>{iconText('📅 วันนี้ถึงรอบเบิกที่ ')}{info.current.round} — นับให้ตรงก่อน แล้วออกใบทั้ง 4 หมวดด้านล่าง</>
             : <>{iconText('⚠ รอบเบิกที่ ')}{info.current.round} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่ได้ออกใบขอเบิก · รอบถัดไป {nextLabel}</>}
       </div>
-      {(SHEET_ONLY.length > 0 || offInApp.length > 0) && (
+      {(hand.length > 0 || offInApp.length > 0) && (
         <details data-testid="requisition-gaps" style={{ fontSize: 12, color: 'var(--muted)' }}>
           <summary className="disclosure" style={{ cursor: 'pointer', minHeight: 32, display: 'flex', alignItems: 'center' }}>
-            ใบเบิกเดิมมี {SHEET_ONLY.length + offInApp.length} รายการที่แอปพิมพ์ให้ไม่ได้ครบ — ดูรายการ
+            ใบเบิกเดิมมี {hand.length + offInApp.length} รายการที่แอปพิมพ์ให้ไม่ได้ครบ — ดูรายการ
           </summary>
           <div style={{ lineHeight: 1.6, padding: '2px 2px 6px' }}>
-            {SHEET_ONLY.length > 0 && (
-              <div><b>ไม่มียานี้ในแอป ({SHEET_ONLY.length})</b> — พิมพ์เป็นแถวให้กรอกเอง: {SHEET_ONLY.map((s) => s.name.trim()).join(' · ')}</div>
+            {hand.length > 0 && (
+              <div><b>ไม่มียานี้ในแอปหรือปิดไว้ ({hand.length})</b> — พิมพ์เป็นแถวให้กรอกเอง: {hand.map((s) => s.name.trim()).join(' · ')}</div>
             )}
             {offInApp.length > 0 && (
               <div><b>ปิดใช้งานในแอป ({offInApp.length})</b> — ไม่ขึ้นในใบเบิก เปิดใช้งานที่หน้ารายการยาถ้ายังต้องเบิก: {offInApp.map((o) => o.name + ' (' + catLabel(o.category).replace(/^\S+\s/, '') + ')').join(' · ')}</div>

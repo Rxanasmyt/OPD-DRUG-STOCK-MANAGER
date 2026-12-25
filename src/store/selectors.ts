@@ -1,5 +1,5 @@
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
-import { SHEET_MAX } from '../data/sheetMax';
+import { SHEET_MAX, SHEET_ONLY } from '../data/sheetMax';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
 /** The history-based shelf Min never goes above this share of Max (see parBreakdown). */
@@ -2520,4 +2520,14 @@ export const reqCountFresh = (m: Med, now: number): boolean => now - reqCountedT
 export function requisitionMeds(meds: readonly Med[], category: ReqCategory): Med[] {
   const pos = (m: Med) => sheetOrderOf(m) ?? (m.whCode && m.whCode in WAREHOUSE_SHEET_ORDER ? 1000 + WAREHOUSE_SHEET_ORDER[m.whCode]! : 9999);
   return meds.filter((m) => m.active && !isOnStockHold(m) && reqCategoryOf(m) === category).sort((a, b) => pos(a) - pos(b) || a.name.localeCompare(b.name, 'th'));
+}
+
+/** Lines of the old sheet the app cannot fill in: the drug is not in the app, or is switched off. Printed for writing by hand, until the drug is there — then its
+ * own row takes over, so nothing is asked for twice. */
+export function sheetHandRows(meds: readonly Med[], category?: ReqCategory): ((typeof SHEET_ONLY)[number] & { off: boolean })[] {
+  const word = (s: string) => /[a-z]+|[ก-๙]+/.exec(s.trim().toLowerCase())?.[0] ?? '', digits = (s: string) => s.replace(/\D/g, '');
+  return SHEET_ONLY.filter((so) => !category || so.category === category).flatMap((so) => {
+    const same = meds.filter((m) => (so.whCode ? requisitionCodeOf(m) === so.whCode : word(m.name) === word(so.name) && digits(m.name) === digits(so.name)));
+    return same.some((m) => m.active) ? [] : [{ ...so, off: same.length > 0 }];
+  });
 }
