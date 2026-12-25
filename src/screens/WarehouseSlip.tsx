@@ -4,12 +4,12 @@ import { Glyph } from '../components/Glyph';
 import { drugSearch } from '../utils/drugSearch';
 import { readDraft, writeDraft } from '../utils/draft';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
-import { usesSubstock, whOutstanding } from '../store/selectors';
+import { reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
 import { advanceLot, matchSlipRow, packMeaning, readSlipFile, sameStrength, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import type { Med } from '../types';
 
 /** Decisions made on one line. `as`: which reading of "12 X 5" is right when the price does not fit. */
-interface Choice { med?: string; skip?: boolean; qty?: string; as?: 'units' | 'packs' }
+interface Choice { med?: string; skip?: boolean; qty?: string; as?: 'units' | 'packs'; /** the goods themselves were counted against this line */ seen?: boolean }
 interface Kept { doc: SlipDoc; file: string; choice: Record<number, Choice>; /** per drug: these are the goods received before the slip (true), or a new delivery (false) */ same?: Record<string, boolean> }
 const KNOWN = 'opd-wh-known';
 const readKnown = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(KNOWN) ?? '{}') as Record<string, string>; } catch { return {}; } };
@@ -112,7 +112,19 @@ export function WarehouseSlip() {
   const whole = slipComplete(doc);
   const sum = doc.rows.reduce((a, r) => a + (r.value ?? 0), 0);
   const perMed = new Map<string, number>(); for (const r of ready) if (r.net > 0) perMed.set(r.med!.id, (perMed.get(r.med!.id) ?? 0) + r.net);
-  const shorts = [...perMed].filter(([id, q]) => { const owed = whOutstanding(state.whRequested[id]); return owed > 0 && q < owed; }).length;
+  // Against what was asked for: whatever this receipt already holds is no longer owed.
+  const inReceipt = new Map<string, number>(); for (const it of state.recvItems) inReceipt.set(it.medId, (inReceipt.get(it.medId) ?? 0) + it.qty);
+  const owedOf = (id: string) => Math.max(0, whOutstanding(state.whRequested[id]) - (inReceipt.get(id) ?? 0));
+  const onSlip = new Set(rows.flatMap((r) => (r.med ? [r.med.id as string] : [])));
+  const byId = new Map(state.meds.map((m) => [m.id as string, m]));
+  const cats = new Set([...onSlip].map((id) => reqCategoryOf(byId.get(id)!)));
+  const full = [...perMed].filter(([id, q]) => owedOf(id) > 0 && q >= owedOf(id));
+  const excess = full.filter(([id, q]) => q > owedOf(id));
+  const part = [...perMed].filter(([id, q]) => owedOf(id) > 0 && q < owedOf(id));
+  const extra = [...perMed].filter(([id]) => owedOf(id) <= 0);
+  const missing = Object.keys(state.whRequested).filter((id) => { const m = byId.get(id); return !!m?.active && !onSlip.has(id) && owedOf(id) > 0 && cats.has(reqCategoryOf(m)); });
+  const asked = Object.keys(state.whRequested).length > 0 && perMed.size > 0;
+  const seenN = ready.filter((r) => r.c.seen).length;
   const inCart = !!doc.recvNo && state.recvItems.some((it) => it.no === doc.recvNo);
   const before = again !== 'wait' && again !== 'unknown' && again > 0;
   const blocked = (before || inCart) && !sure;
@@ -204,10 +216,12 @@ export function WarehouseSlip() {
       {ready.length > 0 && (
         <>
           <button type="button" className="ws-h ws-fold" aria-expanded={openOk} data-testid="slip-ready" onClick={() => setOpenOk((o) => !o)}><span>พร้อมรับ {nf(ready.length)} รายการ</span><small>{openOk ? 'ย่อ' : 'ดูและแก้จำนวน'}</small></button>
+          <div className="ws-seen" data-done={seenN === ready.length ? '1' : undefined}><span>นับของจริงเทียบใบแล้ว <b>{nf(seenN)}/{nf(ready.length)}</b></span>{seenN < ready.length && <button type="button" data-testid="slip-seen-all" onClick={() => setKept((k) => { if (!k) return k; const choice = { ...k.choice }; for (const r of ready) choice[r.i] = { ...(choice[r.i] ?? {}), seen: true }; return { ...k, choice }; })}>นับครบทุกรายการแล้ว</button>}</div>
           {openOk && ready.map((r) => (
             <div key={r.i} className="ws-row" data-testid="slip-row">
+              <input type="checkbox" className="ws-tick" checked={!!r.c.seen} aria-label={'นับของจริงแล้ว ' + r.med!.name + ' lot ' + r.row.lot} onChange={(e) => set(r.i, { seen: e.target.checked })} />
               <div><b>{r.med!.name}</b><small>{lotLine(r.row)}</small><span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[r.row.code]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>จับคู่เอง · เปลี่ยนยา</button>}{r.qty !== r.full && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}</span></div>
-              <label><input value={r.c.qty ?? String(r.full)} inputMode="numeric" aria-label={'จำนวนรับ ' + r.med!.name + ' lot ' + r.row.lot} onFocus={(e) => e.currentTarget.select()} onChange={(e) => set(r.i, { qty: digitsOnly(e.target.value) })} /><small className="clip1">{r.med!.unit}</small></label>
+              <label><input value={r.c.qty ?? String(r.full)} inputMode="numeric" aria-label={'จำนวนรับ ' + r.med!.name + ' lot ' + r.row.lot} onFocus={(e) => e.currentTarget.select()} onChange={(e) => set(r.i, { qty: digitsOnly(e.target.value), seen: true })} /><small className="clip1">{r.med!.unit}</small></label>
               <button type="button" aria-label={'ไม่รับ ' + r.med!.name + ' lot ' + r.row.lot} onClick={() => set(r.i, { skip: true })}>✕</button>
             </div>
           ))}
@@ -216,7 +230,18 @@ export function WarehouseSlip() {
       )}
       {skipped.length > 0 && <details className="ws-skip"><summary>ไม่รับ {nf(skipped.length)} รายการ</summary>{skipped.map((r) => <div key={r.i}><span>{r.row.name}{r.off ? ' — ปิดใช้งานในแอป' : ''}</span><button type="button" onClick={() => set(r.i, { skip: false })}>รับด้วย</button></div>)}</details>}
       {settled.length > 0 && <p className="ws-sub" data-testid="slip-settled">หักของที่รับล่วงหน้าแล้ว {nf(new Set(settled.map((r) => r.med!.id)).size)} ตัว — ยอดที่เข้าเพิ่มคือส่วนที่เหลือ</p>}
-      {shorts > 0 && <p className="ws-sub">คลังจ่ายน้อยกว่าที่ค้างส่ง {nf(shorts)} ตัว — ส่วนที่เหลือยังอยู่ใน “ติดตามใบเบิก”</p>}
+      {asked && (
+        <details className="ws-skip ws-cmp" data-testid="slip-compare">
+          <summary><span>เทียบกับใบที่เราขอ<small>ครบ {nf(full.length)} · ไม่ครบ {nf(part.length)} · ไม่ได้ขอ {nf(extra.length)} · ขอแล้วไม่มา {nf(missing.length)}</small></span></summary>
+          {[
+            { t: 'มาไม่ครบ', tone: 'amber', l: part.map(([id, q]) => [id, 'ค้างส่ง ' + nf(owedOf(id)) + ' · ใบนี้ ' + nf(q) + ' · ขาด ' + nf(owedOf(id) - q)] as const) },
+            { t: 'ขอแล้วไม่อยู่ในใบนี้', tone: 'red', l: missing.map((id) => [id, 'ค้างส่ง ' + nf(owedOf(id))] as const) },
+            { t: 'มาโดยไม่ได้ขอ', tone: 'amber', l: extra.map(([id, q]) => [id, 'ใบนี้ ' + nf(q)] as const) },
+            { t: 'มาเกินที่ขอ', tone: 'amber', l: excess.map(([id, q]) => [id, 'ค้างส่ง ' + nf(owedOf(id)) + ' · ใบนี้ ' + nf(q)] as const) },
+          ].filter((g) => g.l.length > 0).map((g) => <section key={g.t}><b data-tone={g.tone}>{g.t} {nf(g.l.length)} ตัว</b>{g.l.map(([id, d]) => <p key={id}><span>{byId.get(id)!.name}</span><small>{d} {byId.get(id)!.unit}</small></p>)}</section>)}
+          <p className="ws-sub">ส่วนที่ยังไม่มาอยู่ใน “ติดตามใบเบิก” ต่อไป</p>
+        </details>
+      )}
       <button type="button" className="btn-primary ws-go" data-testid="slip-add" disabled={!ready.length || blocked} onClick={() => { if (left) toast('ยังเหลือ ' + nf(left) + ' รายการที่ต้องตัดสินใจก่อน'); else void add(); }} data-wait={left ? '1' : undefined}>
         {blocked ? (before ? 'ใบนี้เคยรับแล้ว' : 'ใบนี้อยู่ในใบรับแล้ว') : left ? 'ตัดสินใจอีก ' + nf(left) + ' รายการก่อน' : 'เพิ่มลงใบรับ ' + nf(ready.length) + ' รายการ'}
       </button>

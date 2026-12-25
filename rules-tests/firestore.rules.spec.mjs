@@ -351,3 +351,17 @@ test('advances: opened by whoever receives, settled upwards only, closed under t
   await assertFails(getDoc(doc(as('pending1'), 'advances/a1')));
   await assertSucceeds(getDoc(doc(as('tech1'), 'advances/a1')));
 });
+
+test('whRequests: an issued requisition is never edited; it is closed once, under the own name', async () => {
+  const s = { category: 'tab', printedAt: 1, printedBy: 'Tech', sheet: '{}' };
+  await assertFails(setDoc(doc(as('pending1'), 'whRequests/tab-1'), s));
+  await assertFails(setDoc(doc(as('tech1'), 'whRequests/tab-1'), { ...s, category: 'other' }));
+  await assertFails(setDoc(doc(as('tech1'), 'whRequests/tab-1'), { ...s, extra: 1 }));
+  await assertSucceeds(setDoc(doc(as('tech1'), 'whRequests/tab-1'), s));
+  await assertFails(updateDoc(doc(as('tech1'), 'whRequests/tab-1'), { sheet: 'x' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'whRequests/tab-1'), { closedAt: 2, closedBy: 'Someone Else' }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'whRequests/tab-1'), { closedAt: 2, closedBy: 'Tech', asked: 3, full: 1, part: 1 }));
+  await assertFails(updateDoc(doc(as('tech1'), 'whRequests/tab-1'), { closedAt: 3, closedBy: 'Tech' }));
+  await assertFails(deleteDoc(doc(as('tech1'), 'whRequests/tab-1')));
+  await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { printedAt: 1, printedBy: 'Tech', lines: {}, sheetId: 'tab-1' }));
+});

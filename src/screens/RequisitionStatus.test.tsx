@@ -31,7 +31,7 @@ describe('Receive — สถานะรอบเบิก + รายการ�
     fireCollection('meds', [{ ...base, id: 'M029', name: 'Acyclovir 400 mg', active: true }]);
     fireCollection('lots', []); fireCollection('pendingReceives', []);
     await waitFor(() => expect(screen.getByTestId('requisition-round')).toHaveAttribute('data-tone', 'green'));
-    expect(screen.getByTestId('requisition-round')).toHaveTextContent('พิมพ์ใบเบิกรอบที่');
+    expect(screen.getByTestId('requisition-round')).toHaveTextContent('ออกใบขอเบิกรอบที่');
   });
 
   it('only some category sheets printed this round → not done: says how many and which are still missing', async () => {
@@ -44,6 +44,6 @@ describe('Receive — สถานะรอบเบิก + รายการ�
     fireCollection('lots', []); fireCollection('pendingReceives', []);
     await waitFor(() => expect(screen.getByTestId('requisition-round')).toHaveTextContent('2/4 หมวด'));
     expect(screen.getByTestId('requisition-round')).toHaveAttribute('data-tone', 'amber');
-    expect(screen.getByTestId('requisition-round')).toHaveTextContent(/ยังไม่พิมพ์: ฉีด, /);
+    expect(screen.getByTestId('requisition-round')).toHaveTextContent(/ยังไม่ออก: ฉีด, /);
   });
 });

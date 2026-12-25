@@ -70,7 +70,7 @@ describe('printWarehouseRequestByCategory — replaces the Google Sheet', () => 
     expect(call[7]).toEqual({ approveCol: true });
   });
 
-  it('counts the shelf surplus (floor above Max) as supply: the printed balance includes it, the quantity shrinks, and the row says so', async () => {
+  it('counts the shelf surplus (floor above Max) as supply: the quantity shrinks and the row says so, while the printed balance stays what lies in substock', async () => {
     const user = userEvent.setup();
     renderWithApp(<Harness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -83,8 +83,8 @@ describe('printWarehouseRequestByCategory — replaces the Google Sheet', () => 
     await user.click(screen.getByRole('button', { name: 'print-tab' }));
     await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(before));
     const row = vi.mocked(printModule.printPickListSheet).mock.calls[before]![0].find((r) => r.name.startsWith('ALLOPURINOL'))!;
-    expect(row.curBalance).toBe(250);
+    expect(row.curBalance).toBe(0);
     expect(row.qty).toBe(350); // 600 − 250, rounded to the usual step
-    expect(row.note).toMatch(/ของเกิน Max บนชั้นหน้างาน 250/);
+    expect(row.note).toMatch(/หักออกแล้ว ของเกินบนชั้นหน้างาน 250/);
   });
 });

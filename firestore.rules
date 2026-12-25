@@ -554,14 +554,33 @@ service cloud.firestore {
     match /whRequestRounds/{category} {
       allow read: if isActive();
       allow create, update: if isActive()
-                            && request.resource.data.keys().hasOnly(['printedAt', 'printedBy', 'lines', 'firstReceivedAt', 'leadHistory'])
+                            && request.resource.data.keys().hasOnly(['printedAt', 'printedBy', 'lines', 'firstReceivedAt', 'leadHistory', 'sheetId'])
                             && request.resource.data.printedAt is number
                             && request.resource.data.printedBy is string
                             && request.resource.data.lines is map
                             // firstReceivedAt: when the first drug of this round was received (delivery lead time = this − printedAt);
                             // leadHistory: the last few measured lead times in days, carried over from print to print.
                             && (!('firstReceivedAt' in request.resource.data) || request.resource.data.firstReceivedAt is number)
-                            && (!('leadHistory' in request.resource.data) || (request.resource.data.leadHistory is list && request.resource.data.leadHistory.size() <= 24));
+                            && (!('leadHistory' in request.resource.data) || (request.resource.data.leadHistory is list && request.resource.data.leadHistory.size() <= 24))
+                            && (!('sheetId' in request.resource.data) || request.resource.data.sheetId is string);
+      allow delete: if isAdmin();
+    }
+
+    // ---- whRequests: every requisition sent to the warehouse, as printed. Never edited; closed once, by whoever issues the sheet that replaces it. ----
+    match /whRequests/{id} {
+      allow read: if isActive();
+      allow create: if isActive()
+                    && request.resource.data.keys().hasOnly(['category', 'printedAt', 'printedBy', 'sheet', 'closedAt', 'closedBy', 'asked', 'full', 'part'])
+                    && request.resource.data.category in ['tab', 'liquid', 'injection', 'external']
+                    && request.resource.data.printedAt is number
+                    && request.resource.data.printedBy is string
+                    && request.resource.data.sheet is string
+                    && request.resource.data.sheet.size() <= 400000;
+      allow update: if isActive()
+                    && !('closedAt' in resource.data)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closedAt', 'closedBy', 'asked', 'full', 'part'])
+                    && request.resource.data.closedAt is number
+                    && request.resource.data.closedBy == myProfile().name;
       allow delete: if isAdmin();
     }
 

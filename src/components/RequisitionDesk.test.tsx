@@ -1,0 +1,114 @@
+// The team's requisition day: check the room against the app, put it right, send one sheet; later compare what came with what was asked.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import ReceiveScreen from '../screens/ReceiveScreen';
+import ConfirmDialog from './ConfirmDialog';
+import Toast from './Toast';
+import * as printModule from '../utils/print';
+import { renderWithApp } from '../test-utils/renderWithApp';
+import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
+
+vi.mock('../utils/print', async (orig) => ({ ...(await orig<typeof import('../utils/print')>()), printPickListSheet: vi.fn(() => true), printRequisitionCheckSheet: vi.fn(() => true) }));
+const sheet = vi.mocked(printModule.printPickListSheet), check = vi.mocked(printModule.printRequisitionCheckSheet);
+const now = Date.now(), DAY = 86400000;
+const med = (id: string, name: string, o = {}) => ({ id, code: id, name, unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 1000, parFloor: 100, floorMin: 50, floor: 80, bin: 'F' + id, binSub: 'S' + id, noSubstock: false, reqCategory: 'liquid', packSize: 100, used30: 0, usedPrev30: 0, volatility: 0, lastSubCountTs: now - 9 * DAY, ...o });
+const A = med('qa', 'Aaazole 10 mg'), B = med('qb', 'Bbbpril 5 mg');
+const PREV = { printedAt: now - 20 * DAY, printedBy: 'x', lines: { qa: { qty: 500, curBalanceAtPrint: 0, receivedQty: 300 }, qb: { qty: 400, curBalanceAtPrint: 0 } } };
+const writes = () => getAllTransactionLogs().flatMap((l) => l.writes);
+const round = () => writes().filter((w) => w.path === 'whRequestRounds/liquid').pop()!.data as { sheetId: string; printedAt: number; lines: Record<string, { qty: number; carried?: number }> };
+async function open(meds = [A, B], prev: Record<string, unknown> | null = PREV) {
+  if (prev) seedDoc('whRequestRounds/liquid', prev);
+  const lots = [{ id: 'la', medId: 'qa', qty: 400, lotNo: 'L' }];
+  seedCollection('lots', []); lots.forEach((l) => seedDoc('lots/' + l.id, l)); meds.forEach((m) => seedDoc('meds/' + m.id, m));
+  renderWithApp(<><ReceiveScreen /><ConfirmDialog /><Toast /></>);
+  await signInAs('u1', { role: 'tech', name: 'ทดสอบ จพ.', username: 'test' });
+  await waitFor(() => expect(hasListener('meds')).toBe(true));
+  fireCollection('meds', meds); fireCollection('lots', lots); fireCollection('pendingReceives', []);
+  document.querySelectorAll('details').forEach((d) => { if (d.dataset.testid === 'print-block') d.open = true; });
+  await screen.findByTestId('req-liquid');
+}
+const row = (name: string) => sheet.mock.calls[sheet.mock.calls.length - 1]![0].find((r) => r.name.startsWith(name))!;
+
+describe('requisition day', () => {
+  beforeEach(() => { localStorage.clear(); sheet.mockClear(); check.mockClear(); });
+
+  it('the check sheet records nothing and shows what lies in substock, not a sum with the shelf', async () => {
+    await open([{ ...A, floor: 350 }, B]);
+    fireEvent.click(within(screen.getByTestId('req-liquid')).getByRole('button', { name: 'หรือพิมพ์ใบตรวจนับ' }));
+    expect(check.mock.calls[0]![0].find((r) => r.name === A.name)).toMatchObject({ qty: 400, bin: 'Sqa', shelf: false, counted: false });
+    expect(writes()).toHaveLength(0); expect(sheet).not.toHaveBeenCalled();
+  });
+
+  it('after a check print the issued sheet still says what the OLD sheet owes; the new one asks for the full shortage and replaces it', async () => {
+    await open();
+    fireEvent.click(within(screen.getByTestId('req-liquid')).getByRole('button', { name: 'หรือพิมพ์ใบตรวจนับ' }));
+    fireEvent.click(screen.getByTestId('req-issue-liquid'));
+    await waitFor(() => expect(screen.getByTestId('issue-sheet')).toHaveTextContent('ค้างจากใบก่อน 2 ตัว'));
+    expect(screen.getByTestId('issue-sheet')).toHaveTextContent('ยังไม่ได้นับยืนยัน 2 จาก 2 ตัว');
+    fireEvent.click(screen.getByTestId('issue-go'));
+    await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+    expect(row('Aaa')).toMatchObject({ curBalance: 400, qty: 600, carryOver: 200 }); expect(row('Bbb')).toMatchObject({ qty: 1000, carryOver: 400 });
+    expect(sheet.mock.calls[0]![7]!.banner).toMatch(/ใบนี้แทนใบขอเบิกรอบก่อนทั้งหมด/);
+    expect(round().lines).toMatchObject({ qa: { qty: 600 }, qb: { qty: 1000 } });
+    expect(writes().find((w) => w.path === 'whRequests/liquid-' + PREV.printedAt)!.data).toMatchObject({ asked: 2, full: 0, part: 1, sheet: '' }); // the old one is kept, closed
+    expect(writes().find((w) => w.path === 'whRequests/' + round().sheetId)!.data.sheet).toContain('Aaazole');
+  });
+
+  it('a drug the warehouse says is on its way is not asked for again, but is still expected', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('req-issue-liquid'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Bbbpril/ }));
+    fireEvent.click(screen.getByTestId('issue-go'));
+    await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+    expect(row('Bbb').qty).toBe(600); expect(row('Bbb').note).toMatch(/กำลังส่งมา 400/);
+    expect(round().lines.qb).toMatchObject({ qty: 1000, carried: 400 });
+  });
+
+  it('writes nothing over a sheet another device issued meanwhile', async () => {
+    await open(); fireEvent.click(screen.getByTestId('req-issue-liquid')); await screen.findByText(/ค้างจากใบก่อน/);
+    seedDoc('whRequestRounds/liquid', { ...PREV, printedAt: now - 1000 });
+    fireEvent.click(screen.getByTestId('issue-go'));
+    await screen.findByText(/มีคนออกใบหมวดนี้ไปก่อนแล้ว/);
+    expect(sheet).not.toHaveBeenCalled(); expect(writes().some((w) => w.path.startsWith('whRequest'))).toBe(false);
+  });
+
+  it('an issued sheet is printed again as it was, without touching what has been received', async () => {
+    const body = { rows: [{ bin: 'S', name: 'Kept row', qty: 7, unit: 'เม็ด' }], heading: 'ใบขอเบิก', sub: 'รอบที่ 1', held: [] };
+    seedDoc('whRequests/s1', { category: 'liquid', printedAt: now - 1000, printedBy: 'ก', sheet: JSON.stringify(body) });
+    await open([A, B], { ...PREV, printedAt: now - 1000, sheetId: 's1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'พิมพ์ซ้ำใบเดิม' }));
+    await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+    expect(sheet.mock.calls[0]![0]).toEqual(body.rows); expect(sheet.mock.calls[0]![2]).toMatch(/^สำเนา ออกใบเมื่อ/);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('counts where the balance is kept: one tap when it is right, a number when it is not', async () => {
+    const C = med('qc', 'Cccsyrup 60 ml', { noSubstock: true, floor: 12, unit: 'ขวด', packSize: undefined });
+    await open([A, C]);
+    fireEvent.click(screen.getByTestId('req-count-liquid'));
+    const box = await screen.findByTestId('count-walk');
+    expect(box).toHaveTextContent('Sqa'); expect(box).toHaveTextContent('400 เม็ด (4 กล่อง)');
+    seedCollection('lots', [{ id: 'la', medId: 'qa', qty: 400, lotNo: 'L' }]);
+    fireEvent.click(screen.getByTestId('walk-same'));
+    await waitFor(() => expect(writes().find((w) => w.data.type === 'count')?.data).toMatchObject({ medId: 'qa', qty: 0, loc: 'substock' }));
+    fireCollection('meds', [{ ...A, lastSubCountTs: Date.now() }, C]);
+    await waitFor(() => expect(screen.getByTestId('count-walk')).toHaveTextContent('Cccsyrup'));
+    fireEvent.change(screen.getByLabelText('นับได้ Cccsyrup 60 ml'), { target: { value: '10' } });
+    fireEvent.click(screen.getByTestId('walk-save'));
+    fireEvent.click(await screen.findByRole('button', { name: /^(ยืนยัน|ตกลง)/ })); // substock → shelf: asked once
+    await waitFor(() => expect(writes().filter((w) => w.data.type === 'count').pop()!.data).toMatchObject({ medId: 'qc', qty: -2, loc: 'floor' }));
+  });
+
+  it('names what came short, what never came and what nobody asked for', async () => {
+    const D = med('qd', 'Dddcillin 1 mg', { whCode: '9200004' });
+    await open([{ ...A, whCode: '9200001' } as typeof A, B, D]);
+    const csv = 'ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง,,เลขที่ใบเบิก,7099009\n9200001,Aaazole 10mg,1 X 100,50.00,50.00,25/5/2572,X,L1,6\n9200004,Dddcillin 1mg,2 X 100,50.00,100.00,25/5/2572,X,L2,6\nรายการรวม,2,รายการ,มูลค่ารวม,150.00';
+    const f = new File([csv], 's.csv'); Object.defineProperty(f, 'arrayBuffer', { value: async () => { const u = new TextEncoder().encode(csv); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); } });
+    fireEvent.change(screen.getByTestId('slip-file'), { target: { files: [f] } });
+    await screen.findByTestId('wh-slip');
+    const cmp = await screen.findByTestId('slip-compare');
+    expect(cmp).toHaveTextContent('ครบ 0 · ไม่ครบ 1 · ไม่ได้ขอ 1 · ขอแล้วไม่มา 1');
+    expect(cmp).toHaveTextContent('Aaazole 10 mgค้างส่ง 200 · ใบนี้ 100 · ขาด 100 เม็ด'); expect(cmp).toHaveTextContent('Bbbpril 5 mgค้างส่ง 400');
+    expect(screen.getByText('0/2')).toBeInTheDocument(); fireEvent.click(screen.getByTestId('slip-seen-all')); expect(screen.getByText('2/2')).toBeInTheDocument();
+  });
+});

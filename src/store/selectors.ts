@@ -1,3 +1,4 @@
+import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { SHEET_MAX } from '../data/sheetMax';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
@@ -2507,4 +2508,16 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
     emergencyQty = m.packSize && m.packSize > 1 && raw > 0 ? Math.ceil(raw / m.packSize) * m.packSize : Math.ceil(raw);
   }
   return { emergency, daysLeft, horizonDays, arrivalIso, basis, emergencyQty };
+}
+
+/** Where a requisition's balance for this drug is counted: the substock room, or the dispensing shelf when it has no substock. */
+export const reqCountPlace = (m: Med): 'sub' | 'floor' => (usesSubstock(m) ? 'sub' : 'floor');
+/** A count this recent still stands behind the numbers on a requisition: the sheet is checked on the day, or a day or two before over a weekend. */
+export const REQ_COUNT_FRESH_MS = 3 * 86400000;
+export const reqCountedTs = (m: Med): number => (reqCountPlace(m) === 'sub' ? m.lastSubCountTs : m.lastCountTs) ?? 0;
+export const reqCountFresh = (m: Med, now: number): boolean => now - reqCountedTs(m) < REQ_COUNT_FRESH_MS;
+/** The drugs of one requisition category in the order of its paper sheet. */
+export function requisitionMeds(meds: readonly Med[], category: ReqCategory): Med[] {
+  const pos = (m: Med) => sheetOrderOf(m) ?? (m.whCode && m.whCode in WAREHOUSE_SHEET_ORDER ? 1000 + WAREHOUSE_SHEET_ORDER[m.whCode]! : 9999);
+  return meds.filter((m) => m.active && !isOnStockHold(m) && reqCategoryOf(m) === category).sort((a, b) => pos(a) - pos(b) || a.name.localeCompare(b.name, 'th'));
 }

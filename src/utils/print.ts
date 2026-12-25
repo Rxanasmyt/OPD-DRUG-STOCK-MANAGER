@@ -452,7 +452,7 @@ export function printPickListSheet(
   // this; the cart-based ใบจัดยาเติมชั้น doesn't.
   heldRows: HeldRow[] = [],
   // Requisition sheet only: an empty "อนุมัติ" column for the warehouse to write what it actually released (the old sheet had one).
-  extra: { approveCol?: boolean } = {},
+  extra: { approveCol?: boolean; /** one bold line above the table, for what the reader must not miss */ banner?: string } = {},
 ): boolean {
   // `order` (when any row sets it) sorts first, bin-order as the tie-break for the rest — a row
   // with no `order` (never set, by either of the two bin-sorted callers, or a stray row this
@@ -568,6 +568,7 @@ export function printPickListSheet(
 
   .doctitle { text-align: center; font-size: 12.5pt; font-weight: 700; margin: 2mm 0 1mm; letter-spacing: .01em; }
   .docsub { text-align: center; font-size: 8.5pt; color: #555; margin-bottom: 2mm; }
+  .docban { margin: 1.5mm 0; padding: 1.5mm 3mm; border: 0.5mm solid #111; font-size: 10pt; font-weight: 700; text-align: center; }
 
   /* Real-world request (ใบขอเบิกคลังยา/ใบเติมหน้างาน — this round): "ยังเปลืองกระดาษอยู่", this time
      backed by a real HOSxP-system printout the request compared against — a much plainer 8-column
@@ -694,6 +695,7 @@ export function printPickListSheet(
     </div>
     <div class="doctitle">${escapeHtml(heading)}</div>
     <div class="docsub">${escapeHtml(subheading)}</div>
+    ${extra.banner ? `<div class="docban">${escapeHtml(extra.banner)}</div>` : ''}
     <div class="metabox">
       <div class="pair"><div class="k">วันที่</div><div class="v">${escapeHtml(thDateLong(now))}</div></div>
       <div class="pair"><div class="k">จำนวนรายการ</div><div class="v">${sorted.length} รายการ</div></div>
@@ -1445,6 +1447,40 @@ export function printCountSheet(rows: CountSheetRow[], meta: { place: string; pr
 <table><thead><tr><th>ที่</th><th>ชั้น</th><th>ชื่อยา</th><th>กล่องละ</th><th>กล่อง</th><th>เศษ</th><th>รวม</th><th>หน่วย</th></tr></thead><tbody>${body}</tbody></table>
 <div class="sign"><span>ผู้นับ ........................................</span><span>วันที่/เวลา ........................................</span><span>ผู้กรอกในแอป ........................................</span></div>
 <script>window.onload = function () { var go = function () { window.print(); }; if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go); } else { go(); } };</script>
+</body></html>`;
+  const win = window.open('', '_blank');
+  if (!win) return false;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  return true;
+}
+
+export interface ReqCheckRow { bin: string; name: string; unit: string; packSize?: number | undefined; code: string; qty: number; shelf: boolean; counted: boolean }
+/** ใบตรวจนับก่อนเบิก: one requisition category in its paper order with the app's balance beside empty boxes for what is really there. It says in large letters
+ * that it is not the requisition, because the two used to be the same sheet. */
+export function printRequisitionCheckSheet(rows: ReqCheckRow[], meta: { title: string; printedBy: string }): boolean {
+  const e = escapeHtml, n = (v: number) => v.toLocaleString('en-US');
+  const when = new Date().toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
+  const inBoxes = (r: ReqCheckRow) => (r.packSize && r.packSize > 1 && r.qty >= r.packSize ? `<small>${n(Math.floor(r.qty / r.packSize))} กล่อง${r.qty % r.packSize ? ' + ' + n(r.qty % r.packSize) : ''}</small>` : '');
+  const body = rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="c">${e(r.code || '—')}</td><td class="n">${e(r.name)}${r.shelf ? '<small>ไม่มี substock — นับบนชั้นหน้างาน</small>' : ''}</td><td class="c">${r.packSize && r.packSize > 1 ? n(r.packSize) : '—'}</td><td class="r b">${n(r.qty)} ${e(r.unit)}${inBoxes(r)}</td><td class="c">${r.counted ? '✓ นับแล้ว' : '☐'}</td><td class="w"></td></tr>`).join('');
+  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบตรวจนับก่อนเบิก — ${e(meta.title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4 portrait; margin: 11mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Sarabun', 'TH Sarabun New', sans-serif; font-size: 10.5pt; color: #111; margin: 0; }
+  h1 { font-size: 17pt; margin: 0; } .not { display: inline-block; margin: 3px 0; padding: 2px 10px; border: 2px solid #111; font-weight: 700; } .sub { margin: 2px 0 7px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; } thead { display: table-header-group; } tr { break-inside: avoid; }
+  th, td { border: 1px solid #555; padding: 3px 5px; vertical-align: middle; } th { background: #eee; font-size: 9.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  small { display: block; font-size: 8.5pt; font-weight: 400; color: #444; }
+  .c { text-align: center; white-space: nowrap; } .r { text-align: right; white-space: nowrap; } .b { font-weight: 700; } .n { font-weight: 600; } 
+</style></head><body>
+<h1>ใบตรวจนับก่อนเบิก — ${e(meta.title)}</h1>
+<div class="not">ใช้ในห้องยาเท่านั้น ไม่ใช่ใบขอเบิก — ไม่ต้องส่งคลัง</div>
+<div class="sub">กลุ่มงานเภสัชกรรม โรงพยาบาลกรงปินัง · ${rows.length} รายการ · พิมพ์ ${e(when)} โดย ${e(meta.printedBy)}<br>ตรงให้ติ๊ก ☐ · ไม่ตรงให้เขียนจำนวนที่นับได้ แล้วแก้ในแอปก่อนออกใบขอเบิก</div>
+<table><colgroup><col style="width:9mm"><col style="width:17mm"><col style="width:18mm"><col><col style="width:14mm"><col style="width:28mm"><col style="width:19mm"><col style="width:32mm"></colgroup><thead><tr><th>ที่</th><th>ชั้น</th><th>รหัสคลัง</th><th>ชื่อยา</th><th>ต่อกล่อง</th><th>ในแอป</th><th>ตรง</th><th>นับได้จริง</th></tr></thead><tbody>${body}</tbody></table>
+<script>window.onload = function () { var go = function () { window.print(); }; if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go); } else go(); };</script>
 </body></html>`;
   const win = window.open('', '_blank');
   if (!win) return false;

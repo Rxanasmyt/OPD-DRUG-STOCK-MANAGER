@@ -2135,9 +2135,7 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
 
   it('computes ยาที่ค้าง from the previous round\'s stored qty/curBalance, and saves a fresh round after printing', async () => {
     const user = userEvent.setup();
-    // Seeded as if ยาเม็ด was last printed asking for 100 units when curBalance (substock) was
-    // 0 — today's substock (WH_CAT_TAB_MED.binSub lots below) sits at only 30, so only 30 of
-    // that 100 can have arrived: carryOver = max(0, 100 - 30) = 70.
+    // Asked for 100 and nothing booked as received: all of it is owed, as "ติดตามใบเบิก" says — a balance that rose by 30 (a count, a return) is no delivery.
     seedDoc('whRequestRounds/tab', { printedAt: Date.now() - 7 * 86400000, printedBy: 'คนก่อน', lines: { [WH_CAT_TAB_MED.id]: { qty: 100, curBalanceAtPrint: 0 } } });
     renderWithApp(<PrintWarehouseRequestByCategoryHarness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -2147,18 +2145,14 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     fireCollection('lots', [{ id: 'l1', medId: WH_CAT_TAB_MED.id, qty: 30, loc: WH_CAT_TAB_MED.binSub }]);
 
     const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
-    const setDocCallsBefore = vi.mocked(setDoc).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-wh-tab' }));
     await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
     const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
     const row = rows.find((r) => r.name === WH_CAT_TAB_MED.name);
     expect(row?.curBalance).toBe(30);
-    expect(row?.carryOver).toBe(70);
+    expect(row?.carryOver).toBe(100);
 
-    // The new round this print just created must be saved so the NEXT print can estimate off it.
-    await waitFor(() => expect(vi.mocked(setDoc).mock.calls.length).toBeGreaterThan(setDocCallsBefore));
-    const roundCall = vi.mocked(setDoc).mock.calls.slice(setDocCallsBefore).find((c) => (c[0] as { path?: string }).path === 'whRequestRounds/tab');
-    const savedRound = roundCall?.[1] as { lines: Record<string, { qty: number; curBalanceAtPrint: number }> } | undefined;
+    const savedRound = getLastTransactionWrites().find((w) => w.path === 'whRequestRounds/tab')!.data as { lines: Record<string, { qty: number; curBalanceAtPrint: number }> };
     expect(savedRound?.lines[WH_CAT_TAB_MED.id]?.curBalanceAtPrint).toBe(30);
     expect(savedRound?.lines[WH_CAT_TAB_MED.id]?.qty).toBe(row?.qty);
   });
@@ -2173,12 +2167,11 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     fireCollection('meds', [WH_CAT_TAB_MED]);
     await waitFor(() => expect(hasListener('lots')).toBe(true));
     fireCollection('lots', [{ id: 'l1', medId: WH_CAT_TAB_MED.id, qty: 30, loc: WH_CAT_TAB_MED.binSub }]);
-    const before = vi.mocked(setDoc).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-wh-tab' }));
-    await waitFor(() => expect(vi.mocked(setDoc).mock.calls.length).toBeGreaterThan(before));
-    const call = vi.mocked(setDoc).mock.calls.slice(before).find((c) => (c[0] as { path?: string }).path === 'whRequestRounds/tab');
-    expect((call![1] as unknown as { leadHistory?: number[] }).leadHistory).toEqual([6.5, 7, 8]);
-    expect((call![1] as unknown as Record<string, unknown>).firstReceivedAt).toBeUndefined(); // the new round starts clean
+    await waitFor(() => expect(getLastTransactionWrites().some((w) => w.path === 'whRequestRounds/tab')).toBe(true));
+    const round = getLastTransactionWrites().find((w) => w.path === 'whRequestRounds/tab')!.data;
+    expect(round.leadHistory).toEqual([6.5, 7, 8]);
+    expect(round.firstReceivedAt).toBeUndefined(); // the new round starts clean
   });
 
   it('uses the EXACT received qty recorded on the previous round for ยาที่ค้าง (not the balance-rise estimate)', async () => {
