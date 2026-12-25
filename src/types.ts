@@ -577,6 +577,8 @@ export interface RecvItem {
   lotNo?: string | undefined;
   exp?: number | undefined;
   qty: number;
+  /** From an attached warehouse slip: maker and what the warehouse has left, kept in the transaction's note. */
+  src?: string | undefined;
 }
 
 /** One queued line in the "ตะกร้าคืนยา" (return cart) — real-world request: "ผู้ป่วย HN 1 คน

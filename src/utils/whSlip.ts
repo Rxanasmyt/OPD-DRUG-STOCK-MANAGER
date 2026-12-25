@@ -1,0 +1,202 @@
+import type { Med } from '../types';
+import { requisitionCodeOf } from '../store/selectors';
+
+/** One dispensed lot on the warehouse's "ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง". The slip counts in packs ("5 X 70" = 5 packs of 70) and prices one pack. */
+export interface SlipRow {
+  code: string; name: string; packs: number; pack: number; price: number | null; value: number | null;
+  /** ISO date, '' when the slip has none */ exp: string; company: string; lot: string;
+  /** packs of this same lot still at the warehouse (the slip's own footnote says so) */ left: number | null;
+  /** packs × price does not give the value printed beside it: the row was probably read wrong */ odd?: boolean;
+}
+export interface SlipDoc { rows: SlipRow[]; recvNo: string; date: string; /** the slip's own totals, to prove every line was read */ count: number | null; total: number | null }
+
+const num = (s: string | undefined): number => (s && /^-?\d[\d,]*(?:\.\d+)?$/.test(s) ? Number(s.replace(/,/g, '')) : NaN);
+const pad = (n: number) => String(n).padStart(2, '0');
+const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+
+/** 25/5/2571, 25-05-2028, 2028-05-25, 25/5/71, or an Excel day number → '2028-05-25'; '' when it is not a date. Day comes first, as on the slip. */
+export function slipDate(s: string, now = Date.now()): string {
+  let d = 0, m = 0, y = 0;
+  const t = s.trim().replace(/\s+\d{1,2}:\d{2}.*$/, '');
+  const a = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(t), b = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:T.*)?$/.exec(t);
+  if (a) { d = +a[1]!; m = +a[2]!; y = +a[3]!; if (m > 12 && d <= 12) [d, m] = [m, d]; }
+  else if (b) { y = +b[1]!; m = +b[2]!; d = +b[3]!; }
+  else if (/^\d{5,6}(?:\.\d+)?$/.test(t)) { const x = new Date(Date.UTC(1899, 11, 30) + Math.floor(+t) * 86400000); y = x.getUTCFullYear(); m = x.getUTCMonth() + 1; d = x.getUTCDate(); }
+  else return '';
+  if (y < 100) { const nowY = new Date(now).getUTCFullYear(); y = [2000 + y, 2500 + y - 543].sort((p, q) => Math.abs(p - nowY - 2) - Math.abs(q - nowY - 2))[0]!; }
+  if (y > 2400) y -= 543;
+  if (y < 2015 || y > 2060 || m < 1 || m > 12 || d < 1 || new Date(Date.UTC(y, m - 1, d)).getUTCMonth() !== m - 1) return '';
+  return y + '-' + pad(m) + '-' + pad(d);
+}
+
+/** Thai without tone marks and the like: PDFs drop them ("มูลค่ารวม" comes out as "มูลคารวม"), so words are compared without. */
+const bare = (s: string) => s.normalize('NFC').replace(/\u0e33/g, '\u0e32').replace(/[\u0e47-\u0e4e]/g, '');
+
+const PACK = /(\d[\d,]*)\s*[xX×*]\s*(\d[\d,]*)(?![\d.]*[A-Za-z])/g;
+const MONTHS_BARE = THAI_MONTHS.map(bare);
+const FOOT = /หมายเหตุ|page\s*\d|รายการรวม|รายการที่มี|มูลค่ารวม|ลงชื่อ|ตำแหน่ง|เวชภัณฑ์|LotNo/i;
+const FOOT_BARE = new RegExp(bare(FOOT.source), 'i');
+const COMPANY = /^[A-Z]{2,5}\d{0,4}$/;
+
+/** What follows the quantity: price, value, expiry, company, lot, what is left. Read by what each piece looks like, since a blank one leaves no trace in a PDF. */
+function readTail(cells: string[]): Pick<SlipRow, 'price' | 'value' | 'exp' | 'company' | 'lot' | 'left'> {
+  const c = cells.filter(Boolean);
+  const take = () => { const v = num(c[0]); if (Number.isNaN(v)) return null; c.shift(); return v; };
+  const price = take(), value = price === null ? null : take();
+  const di = c.findIndex((x) => slipDate(x) !== '' && (/[/.-]/.test(x) || c.length >= 3));
+  const exp = di >= 0 && di <= 1 ? slipDate(c.splice(di, 1)[0]!) : '';
+  let left: number | null = null;
+  if (c.length >= 2 || (c.length === 1 && /^\d{1,4}$/.test(c[0]!))) { const v = num(c[c.length - 1]); if (!Number.isNaN(v) && (c.length >= 3 || /^\d[\d,]{0,5}$/.test(c[c.length - 1]!))) { left = v; c.pop(); } }
+  const company = c.length && COMPANY.test(c[0]!) && (c.length > 1 || /^[A-Z]{3}\d{3}$/.test(c[0]!)) ? c.shift()! : c.length > 1 ? c.shift()! : '';
+  return { price, value, exp, company, lot: c.join(' '), left };
+}
+
+/** Reads the slip from lines of cells — the same reader for a PDF's text, a spreadsheet and a CSV, since the report keeps its order in all three. */
+export function parseSlipLines(lines: readonly (readonly unknown[])[]): SlipDoc {
+  const doc: SlipDoc = { rows: [], recvNo: '', date: '', count: null, total: null };
+  let wrap = 0, code = '', name = '';
+  for (const raw of lines) {
+    const cells = raw.map((c) => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? '')).replace(/\u00a0/g, ' ').trim());
+    const text = cells.filter(Boolean).join('\t');
+    if (!text) continue;
+    const flat = text.replace(/\s+/g, ' '), plain = bare(flat);
+    let hit: { row: SlipRow; at: number; code: string; label: string } | null = null;
+    PACK.lastIndex = 0;
+    for (let m = PACK.exec(text); m; m = PACK.exec(text)) {
+      const tail = readTail(text.slice(m.index + m[0].length).split(/\t|\s{2,}|\s(?=\S)/).map((x) => x.trim()));
+      if (tail.price === null) continue;
+      const packs = num(m[1]), pack = num(m[2]);
+      const fits = tail.value !== null && Math.abs(packs * tail.price - tail.value) <= Math.max(0.05, tail.value * 0.01);
+      if (hit && !fits) continue;
+      const head = /^\W*(\d{6,8})(?!\d)\s*/.exec(text.slice(0, m.index));
+      const label = text.slice(head ? head[0].length : 0, m.index).replace(/\s+/g, ' ').trim();
+      hit = { row: { code: '', name: '', packs, pack, ...tail, ...(tail.value !== null && !fits ? { odd: true } : {}) }, at: m.index, code: head?.[1] ?? '', label };
+      if (fits) break;
+    }
+    if (hit) {
+      if (hit.code) { code = hit.code; name = hit.label; wrap = 2; } else if (hit.label && !doc.rows.length) { code = ''; name = hit.label; } else { wrap = 0; }
+      if (hit.row.packs > 0 && hit.row.pack > 0) doc.rows.push({ ...hit.row, code, name });
+      continue;
+    }
+    if (!doc.recvNo) { const r = /เลขที่ใบเบิก\D{0,12}(\d{4,})/.exec(plain) ?? (!doc.rows.length ? /(?:^|\D)(\d{7})(?:\D|$)/.exec(flat) : null); if (r) doc.recvNo = r[1]!; }
+    if (!doc.date) { const d = new RegExp('(\\d{1,2})\\s*(' + MONTHS_BARE.join('|') + ')\\s*(\\d{4})').exec(plain); if (d) doc.date = slipDate(d[1] + '/' + (MONTHS_BARE.indexOf(d[2]!) + 1) + '/' + d[3]); }
+    if (doc.rows.length) {
+      const c = /รายการ\s*รวม\D*(\d+)/.exec(plain), t = /มูลคา\s*รวม\D*(\d[\d,]*(?:\.\d+)?)/.exec(plain), both = /(?:^|\D)(\d{1,3})\D+(\d[\d,]*\.\d{2})(?:\D|$)/.exec(flat);
+      if (c) doc.count = num(c[1]); if (t) doc.total = num(t[1]);
+      if (!c && !t && both && doc.count === null && !/\/\d{4}/.test(flat)) { doc.count = num(both[1]); doc.total = num(both[2]); }
+      // A long name runs on to the next line of the paper; it belongs to the row above.
+      if (wrap > 0 && code && !FOOT_BARE.test(plain) && !c && !t && flat.length <= 60 && /[A-Za-z0-9ก-๙]/.test(flat)) {
+        wrap--; name = (name + ' ' + flat).trim();
+        for (let i = doc.rows.length - 1; i >= 0 && doc.rows[i]!.code === code; i--) doc.rows[i]!.name = name;
+      } else wrap = 0;
+    }
+  }
+  return doc;
+}
+
+/** Everything on the slip was read: same number of lines and the same money as its own footer. null = the file carries no footer to compare with. */
+export function slipComplete(d: SlipDoc): boolean | null {
+  if (d.count === null && d.total === null) return null;
+  const sum = d.rows.reduce((a, r) => a + (r.value ?? 0), 0);
+  return (d.count === null || d.count === d.rows.length) && (d.total === null || Math.abs(sum - d.total) < 0.06);
+}
+
+const STOP = new Set(['tab', 'tabs', 'cap', 'caps', 'capsule', 'tablet', 'inj', 'injection', 'syrup', 'susp', 'cream', 'mg', 'mcg', 'ml', 'gm', 'vial', 'amp', 'hcl', 'maleate', 'mesilate', 'mesylate', 'sodium', 'มิลลิกรัม', 'แคปซูล', 'แคบซูล', 'เมด', 'ขวด', 'หลอด', 'ซอง']);
+const words = (s: string, all = false) => (bare(s).toLowerCase().match(/[a-z]{3,}|[ก-๙]{3,}/g) ?? []).map((w) => w.replace(/^ยา(?=.{3})/, '').replace(/แคปซูล|แคบซูล|มิลลิกรัม/g, '')).filter((w) => w.length > 2 && (all || !STOP.has(w)));
+function dice(a: string, b: string): number {
+  if (a === b) return 1;
+  const g = (s: string) => { const o: string[] = []; for (let i = 0; i < s.length - 1; i++) o.push(s.slice(i, i + 2)); return o; };
+  const x = g(a), y = g(b); if (!x.length || !y.length) return 0;
+  const left = [...y]; let hit = 0;
+  for (const p of x) { const i = left.indexOf(p); if (i >= 0) { hit++; left.splice(i, 1); } }
+  return (2 * hit) / (x.length + y.length);
+}
+/** How alike two drug names are, 0–1, by their leading words ("Amoxycillin" ~ "AMOXicillin"). */
+export function nameLikeness(slip: string, app: string): number {
+  let a = words(slip); if (!a.length) a = words(slip, true);
+  const b = words(app, true); if (!a.length || !b.length) return 0;
+  const best = [...new Set(a)].slice(0, 2).map((w) => Math.max(...b.map((v) => dice(w, v))));
+  return best.reduce((p, q) => p + q, 0) / best.length;
+}
+const figures = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+/** Same strength: the slip's first figure ("10mg tab 10mg" → 10) appears in the app's name. true when either has no figure to compare. */
+export function sameStrength(slip: string, app: string): boolean {
+  const a = figures(slip), b = figures(app);
+  return !a.length || !b.length || b.includes(a[0]!);
+}
+
+export type SlipState = 'ok' | 'check' | 'pick' | 'off';
+export interface SlipMatch { state: SlipState; med: Med | null; why: string; ideas: Med[] }
+
+/** Which drug in the app a slip line is. The code alone is not trusted: on the first real slip (25 Dec 2026) two codes pointed at another strength of the
+ * same drug (10 mg on paper, 25 mg in the app). `known` holds pairs somebody already confirmed. */
+export function matchSlipRow(row: Pick<SlipRow, 'code' | 'name'>, meds: readonly Med[], known: Readonly<Record<string, string>> = {}): SlipMatch {
+  const k = known[row.code] ? meds.find((m) => m.id === known[row.code] && m.active && sameStrength(row.name, m.name)) : undefined;
+  if (k) return { state: 'ok', med: k, why: '', ideas: [] };
+  const like = (m: Med) => nameLikeness(row.name, m.name);
+  const ideas = () => meds.filter((m) => m.active).map((m) => ({ m, s: like(m) + (sameStrength(row.name, m.name) ? 0.35 : 0), l: like(m) })).filter((x) => x.l >= 0.5).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.m);
+  const coded = row.code ? meds.filter((m) => requisitionCodeOf(m) === row.code) : [];
+  const live = coded.filter((m) => m.active).sort((a, b) => like(b) - like(a));
+  if (!live.length) return coded.length ? { state: 'off', med: null, why: 'ยานี้ปิดใช้งานในแอป', ideas: ideas() } : { state: 'pick', med: null, why: 'ไม่มีรหัส ' + (row.code || 'นี้') + ' ในแอป', ideas: ideas() };
+  const m = live[0]!;
+  if (!sameStrength(row.name, m.name)) return { state: 'pick', med: null, why: 'ความแรงไม่ตรง — รหัสนี้ในแอปคือ ' + m.name, ideas: [...ideas().filter((x) => x.id !== m.id), m].slice(0, 3) };
+  if (like(m) < 0.45) return { state: 'check', med: m, why: 'รหัสตรง แต่ชื่อไม่เหมือน — ใช่ยาตัวเดียวกันไหม', ideas: [] };
+  return { state: 'ok', med: m, why: '', ideas: [] };
+}
+
+/** "12 X 5" is 60 tablets, but for a tube it can mean 12 tubes of 5 g. The price tells them apart: ask when a whole pack costs about what the app has for ONE
+ * unit and a piece of it does not. (App prices are selling prices, two to six times the warehouse's, so only a gross difference counts.) */
+export function packMeaning(row: Pick<SlipRow, 'packs' | 'pack' | 'price'>, med: Med): 'units' | 'ask' {
+  if (row.pack <= 1 || !row.price || !(med.price > 0)) return 'units';
+  const off = (p: number) => Math.abs(Math.log(p / med.price));
+  return off(row.price / row.pack) > off(row.price) + 1.1 ? 'ask' : 'units';
+}
+
+/** Lines of cells out of a PDF: pieces on one baseline make a line, a wide gap starts a new cell. Exported for the test. */
+export function pdfItemsToLines(items: readonly { str: string; transform: readonly number[]; width: number }[]): string[][] {
+  const its = items.filter((i) => i.str.trim()).map((i) => ({ s: i.str, x: i.transform[4]!, y: i.transform[5]!, w: i.width, h: Math.max(4, Math.abs(i.transform[3]!) || Math.abs(i.transform[0]!)) })).sort((a, b) => b.y - a.y || a.x - b.x);
+  const out: (typeof its)[] = [];
+  for (const i of its) { const l = out[out.length - 1]; if (l && Math.abs(l[0]!.y - i.y) <= Math.max(2, i.h * 0.35)) l.push(i); else out.push([i]); }
+  return out.map((l) => {
+    const cells: string[] = []; let end = -Infinity;
+    for (const i of l.sort((a, b) => a.x - b.x)) {
+      const gap = i.x - end;
+      if (gap > i.h * 0.9 || !cells.length) cells.push(i.s.trim()); else cells[cells.length - 1] += (gap > i.h * 0.15 ? ' ' : '') + i.s.trim();
+      end = i.x + i.w;
+    }
+    return cells;
+  });
+}
+
+export class SlipError extends Error {}
+
+/** Opens the attached file (PDF, Excel or CSV) and reads it. Throws SlipError with a sentence for the person when it cannot. */
+export async function readSlipFile(file: { name: string; arrayBuffer: () => Promise<ArrayBuffer> }): Promise<SlipDoc> {
+  const buf = await file.arrayBuffer();
+  const head = String.fromCharCode(...new Uint8Array(buf.slice(0, 5)));
+  let lines: unknown[][] = [];
+  if (head === '%PDF-') {
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const worker = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
+    pdfjs.GlobalWorkerOptions.workerSrc = worker;
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+    for (let p = 1; p <= Math.min(pdf.numPages, 60); p++) {
+      const page = await pdf.getPage(p);
+      lines.push(...pdfItemsToLines((await page.getTextContent()).items as { str: string; transform: number[]; width: number }[]));
+    }
+    void pdf.destroy();
+    if (!lines.length) throw new SlipError('ไฟล์ PDF นี้เป็นภาพสแกน ไม่มีตัวอักษรให้อ่าน — ขอไฟล์ที่ออกจากโปรแกรมคลังโดยตรง (PDF หรือ Excel)');
+  } else if (/\.(jpe?g|png|heic|webp)$/i.test(file.name)) {
+    throw new SlipError('ยังอ่านรูปถ่ายไม่ได้ — ขอไฟล์ PDF หรือ Excel ที่ออกจากโปรแกรมคลัง');
+  } else if (/\.(csv|txt)$/i.test(file.name)) {
+    const { decodeTextBytes, splitCsvRows } = await import('./usageImport');
+    lines = splitCsvRows(decodeTextBytes(buf));
+  } else {
+    const XLSX = await import('xlsx');
+    const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
+    for (const n of wb.SheetNames) lines.push(...XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: '' }));
+  }
+  const doc = parseSlipLines(lines);
+  if (!doc.rows.length) throw new SlipError('ไม่พบรายการยาในไฟล์นี้ — ต้องเป็นใบเบิกเวชภัณฑ์จากคลังที่มีช่อง “จำนวนจ่าย” แบบ 5 X 70');
+  return doc;
+}

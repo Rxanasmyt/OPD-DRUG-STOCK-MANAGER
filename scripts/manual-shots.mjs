@@ -179,6 +179,11 @@ if (await page.locator('text=ตรวจก่อนบันทึก').count(
 await page.waitForTimeout(1200); await shot('03d-transfer-done');
 // --- รับเข้า
 await nav('รับเข้า'); await scrollMain(0); await shot('08-receive');
+// --- แนบไฟล์ใบเบิกจากคลัง: an invented slip, one line whose code points at another strength
+await page.evaluate(() => { const code = { m1: '9100001', m2: '9100002', m4: '9100004', m5: '9100005', m6: '9100006' }; window.__demo.fireCollection('meds', window.__demo.dump('meds').map((m) => (code[m.id] ? { ...m, whCode: code[m.id] } : m))); });
+await page.setInputFiles('[data-testid=slip-file]', { name: 'slip.csv', mimeType: 'text/csv', buffer: Buffer.from(['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง,,เลขที่ใบเบิก,7099001', 'วันที่ใบเบิก,5 มกราคม 2570', '9100001,Amlodipine 10mg tab 10mg,20 X 100,32.00,640.00,15/7/2572,ABC001,A72071,160', '9100002,Paracetamol 500mg tab 500mg,4 X 500,95.00,380.00,24/3/2573,ABC002,P73032,12', '9100004,Simvastatin 40mg tab 40mg,6 X 100,71.00,426.00,15/8/2573,ABC003,S73081,20', '9100005,Omeprazole 20mg tab 20mg,10 X 100,50.00,500.00,1/6/2571,ABC001,O71061,0', ',,5 X 100,50.00,250.00,26/10/2571,ABC001,O71102,74', '9100006,Amoxycillin 500mg tab 500mg,2 X 500,535.00,"1,070.00",29/5/2572,ABC004,X72051,3', 'รายการรวม,6,รายการ,มูลค่ารวม,"3,266.00"'].join('\n')) });
+await page.waitForSelector('[data-testid=wh-slip]'); await page.waitForTimeout(1200); await shot('08h-receive-slip');
+await page.locator('[data-testid=wh-slip] button:has-text("เอาไฟล์ออก")').click(); await page.waitForTimeout(300); await page.getByLabel('เลขที่ใบเบิก').fill(''); await scrollMain(0);
 // --- ติดตามใบเบิก: open, type what arrived for two drugs
 await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(500);
 await page.getByLabel('ได้ครบ SIMVASTATIN 20 mg เม็ด').click(); await page.getByLabel('จำนวนที่ได้รับ METFORMIN 500 mg เม็ด').fill('1000'); await page.waitForTimeout(400);
