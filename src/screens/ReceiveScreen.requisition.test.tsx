@@ -29,19 +29,21 @@ describe('Receive — requisition vs receipt', () => {
     expect(s).toHaveTextContent('ค้างส่ง 250');
   });
 
-  it('ติดตามใบเบิก: a delivery still owed after 9+ days is counted as overdue and listed with what is missing', async () => {
+  it('ค้างส่งจากคลัง: a delivery still owed after 9+ days is counted as overdue and listed with what is missing', async () => {
     const user = userEvent.setup();
     await open(round(12, 400, 150));
     const panel = await screen.findByTestId('requisition-tracker');
-    expect(panel).toHaveTextContent('เกินกำหนด 1 ตัว');
-    await user.click(within(panel).getByRole('button', { name: /ติดตามใบเบิก/ }));
-    expect(panel).toHaveTextContent('ขอ 400 · ได้ 150 · ค้าง 250 เม็ด · คงเหลือ 100');
+    expect(panel).toHaveTextContent('ค้างส่งจากคลัง 1 ตัวเกินกำหนด 1');
+    await user.click(within(panel).getByRole('button', { name: /ค้างส่งจากคลัง/ }));
+    expect(panel).toHaveTextContent('ขอ 400 · ได้ 150 · ค้าง 250 เม็ด · คงเหลือ 100 · ขอเมื่อ');
+    expect(within(panel).queryByLabelText(/จำนวนที่ได้รับ/)).toBeNull(); // reading only: goods are booked from the slip file
   });
-  it('ติดตามใบเบิก: books what arrived in one go — short amounts are said, "ครบ" fills what is owed', async () => {
+  it('ค้างส่งจากคลัง: with paper only, books what arrived in one go — short amounts are said, "ครบ" fills what is owed', async () => {
     const user = userEvent.setup();
     await open(round(3, 400, 150));
     const panel = await screen.findByTestId('requisition-tracker');
-    await user.click(within(panel).getByRole('button', { name: /ติดตามใบเบิก/ }));
+    await user.click(within(panel).getByRole('button', { name: /ค้างส่งจากคลัง/ }));
+    await user.click(within(panel).getByTestId('rq-typing'));
     const qty = within(panel).getByLabelText('จำนวนที่ได้รับ Amoxicillin 500mg') as HTMLInputElement;
     await user.type(qty, '200');
     expect(panel).toHaveTextContent('ได้ไม่ครบ ขาดอีก 50 เม็ด');
@@ -49,7 +51,7 @@ describe('Receive — requisition vs receipt', () => {
     expect(qty.value).toBe('250');
     await user.click(within(panel).getByRole('button', { name: 'เพิ่มลงใบรับ' }));
     await waitFor(() => expect(panel).toHaveTextContent('อยู่ในใบรับแล้ว 250'));
-    expect(qty.value).toBe('');
+    expect(within(panel).queryByLabelText(/จำนวนที่ได้รับ/)).toBeNull(); // back to reading
     expect(screen.getByRole('button', { name: /^รับเข้า/ })).toBeInTheDocument(); // nothing is booked until this is pressed
   });
   it('no overdue panel when the request is recent', async () => {
@@ -57,10 +59,10 @@ describe('Receive — requisition vs receipt', () => {
     await screen.findAllByTestId('wh-request-status');
     expect(screen.getByTestId('requisition-tracker')).not.toHaveTextContent('เกินกำหนด');
   });
-  it('no overdue panel when it was received in full', async () => {
+  it('disappears once everything has arrived', async () => {
     await open(round(12, 400, 400));
     await screen.findAllByTestId('wh-request-status');
-    expect(screen.getByTestId('requisition-tracker')).not.toHaveTextContent('เกินกำหนด');
+    expect(screen.queryByTestId('requisition-tracker')).toBeNull();
   });
 
   it('while typing the received qty: exact → ✓, short → ค้างส่งเหลือ, over → ตรวจใบส่งของ', async () => {

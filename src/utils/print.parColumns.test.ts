@@ -57,7 +57,7 @@ describe('printPickListSheet — par/คงเหลือ columns regression', 
     const html = getHtml();
 
     // Insulin NPH (boxes: 0) must print as a plain "12 ขวด" cell, never a "0 กล่อง" line.
-    expect(html).toContain('<td class="qty">12 ขวด</td>');
+    expect(html).toContain('<td class="qty">12 <span class="unit">ขวด</span></td>');
     expect(html).not.toContain('0 กล่อง');
   });
 
@@ -69,7 +69,7 @@ describe('printPickListSheet — par/คงเหลือ columns regression', 
     expect(html).not.toContain('class="par"');
     expect(html).not.toContain('class="curbal"');
     expect(html).not.toContain('class="qtybox"');
-    expect(html).toContain('<td class="qty">30 เม็ด</td>');
+    expect(html).toContain('<td class="qty">30 <span class="unit">เม็ด</span></td>');
   });
 
   // Real-world follow-up request: "อาจจะไม่ต้อง มี par substock แต่ต้องมี min max ของชั้นวางยา...
@@ -89,5 +89,10 @@ describe('printPickListSheet — par/คงเหลือ columns regression', 
     expect(html).toContain('<th class="curbal">คงเหลือ</th>'); // curBalance keeps its default label
     expect(html).toContain('<td class="par">50 / 200</td>');
     expect(html).toContain('<td class="curbal">10</td>');
+  });
+  it('keeps a unit that starts with a figure apart from the quantity', () => {
+    const { getHtml } = captureWrittenHtml();
+    printPickListSheet([{ bin: 'A', name: 'x', qty: 44, unit: '30 dose/กล่อง', par: 52, curBalance: 8 }], 'h', 's');
+    expect(getHtml()).toContain('44 × <span class="unit">30 dose/กล่อง</span>');
   });
 });

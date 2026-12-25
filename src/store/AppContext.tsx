@@ -2693,6 +2693,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const coming = new Map((opts.coming ?? []).map((id) => [id, owedOf(id)] as const).filter(([, q]) => q > 0));
         const { items, rows, heldRows } = buildWarehouseRequestRows(category, coming);
         rows.forEach((row, i) => {
+          row.name = items[i]!.name; // "(ไม่มี substock)" is our own housekeeping: the warehouse has no use for it, and it cost a printed line per drug
           delete row.route; // the four sheets keep the old sheet's own sequence, never regrouped by route
           const no = sheetOrderOf(items[i]!), code = items[i]!.whCode;
           if (no != null) row.order = no;
