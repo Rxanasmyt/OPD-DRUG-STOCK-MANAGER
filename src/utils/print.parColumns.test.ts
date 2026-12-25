@@ -93,7 +93,7 @@ describe('printPickListSheet — par/คงเหลือ columns regression', 
   it('keeps a unit that starts with a figure apart from the quantity', () => {
     const { getHtml } = captureWrittenHtml();
     printPickListSheet([{ bin: 'A', name: 'x', qty: 44, unit: '30 dose/กล่อง', par: 52, curBalance: 8 }], 'h', 's');
-    expect(getHtml()).toContain('44 × <span class="unit">30 dose/กล่อง</span>');
+    expect(getHtml()).toContain('44 <span class="unit">กล่อง (30 dose)</span>');
   });
   it('the requisition: code, name, strength, unit and Max in columns of their own, no shelf', () => {
     const { getHtml } = captureWrittenHtml();

@@ -10,6 +10,7 @@ import { computeReturnRates, pctText, MIN_DISPENSED_QTY, type DispensedMonth } f
 import { EmptyState } from '../../components/EmptyState';
 import { SkeletonList } from '../../components/Skeleton';
 import { chip, ExecStat } from './shared';
+import HospitalCrest from '../../components/HospitalCrest';
 import { takeDashDeepLink } from '../../utils/deepLink';
 import { Donut, TrendArea, WeekdayBars } from './dashCharts';
 import {
@@ -173,6 +174,12 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
         </select>
       </div>
 
+      {/* paper only: the same letterhead as every other printed form (utils/printDoc.ts) */}
+      <div className="dash-print-head" data-testid="dash-print-head" aria-hidden="true">
+        <div className="dash-print-org"><HospitalCrest size={44} /><span><b>โรงพยาบาลกรงปินัง</b>ห้องยา ฝ่ายเภสัชกรรม</span></div>
+        <div className="dash-print-title">รายงานยาคืนจากผู้ป่วย</div>
+        <div className="dash-print-facts">พิมพ์เมื่อ {thDate(nowMs)}</div>
+      </div>
       <div className="dash-hero">
         <div className="dash-hero-glow" aria-hidden="true" />
         <div className="dash-hero-k">แดชบอร์ดยาคืน · งานเภสัชกรรม รพ.กรงปินัง</div>
@@ -194,7 +201,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
       {error && !cur && <EmptyState icon="⚠️" title="โหลดข้อมูลไม่สำเร็จ" sub="ตรวจอินเทอร์เน็ตแล้วกด “โหลดใหม่”" />}
 
       {cur && (
-        <div style={{ opacity: loading ? 0.5 : 1 }}>
+        <div className="dash-body" style={{ opacity: loading ? 0.5 : 1 }}>
           <div className="grid-2 tablet-4" style={{ marginBottom: 12 }}>
             <ExecStat label="ผู้ป่วยที่มาคืนยา (คน)" value={nf(cur.patients)} note={cur.patients ? 'เฉลี่ย ' + nf(Math.round(cur.value / cur.patients)) + ' บาท/คน' : undefined} />
             <ExecStat label="จำนวนครั้งที่คืน" value={nf(cur.count)} note={'เฉลี่ย ' + nf(cur.avg) + ' บาท/ครั้ง'} />

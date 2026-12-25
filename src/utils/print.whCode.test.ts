@@ -30,18 +30,18 @@ const PLAIN_ROWS: PickListRow[] = [
   { bin: 'A1', name: 'Amoxicillin 500mg', qty: 30, unit: 'เม็ด' },
 ];
 
-describe('printPickListSheet — รหัสยาคลัง column regression', () => {
-  it('shows the รหัสยาคลัง column, falling back to "—" for a row with no code, when at least one row sets it', () => {
+describe('printPickListSheet — รหัสยา column regression', () => {
+  it('shows the รหัสยา column, falling back to "—" for a row with no code, when at least one row sets it', () => {
     const { getHtml } = captureWrittenHtml();
     printPickListSheet(WAREHOUSE_ROWS, 'ใบขอเบิกจากคลังใหญ่', 'ทดสอบ', { bin: 'ชั้นวาง substock', qty: 'จำนวนที่ควรเบิก' });
     const html = getHtml();
 
-    expect(html).toContain('<th class="whcode">รหัสยาคลัง</th>');
+    expect(html).toContain('<th class="whcode">รหัสยา</th>');
     expect(html).toContain('<td class="whcode">WH-0042</td>');
     expect(html).toContain('<td class="whcode">—</td>');
   });
 
-  it('never shows the รหัสยาคลัง column when no row sets it (the other two pick-list sheets)', () => {
+  it('never shows the รหัสยา column when no row sets it (the other two pick-list sheets)', () => {
     const { getHtml } = captureWrittenHtml();
     printPickListSheet(PLAIN_ROWS, 'ใบเติมหน้างานประจำวัน', 'ทดสอบ');
     const html = getHtml();

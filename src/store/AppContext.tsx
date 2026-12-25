@@ -2650,7 +2650,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // this guard only ever fires on a genuinely empty formulary now, never "nothing needs
     // restocking today" (that's just every row printing qty 0, a normal, expected result).
     if (!items.length && !heldMeds.length) { toast('ไม่มีรายการยาที่ active อยู่ในระบบ'); return; }
-    const ok = printPickListSheet(rows, 'ใบขอเบิกจากคลังใหญ่', 'รายการยาทั้งหมด (รวมถึงรายการที่ไม่มีการสำรองคลังย่อย — Substock) — จำนวนที่ควรเบิกคำนวณจากปริมาณคงคลังเทียบกับเกณฑ์มาตรฐาน (Par); 0 หมายถึงยังไม่ต้องเบิกเพิ่ม', { bin: 'ชั้นวาง substock', qty: 'จำนวนที่ควรเบิก' }, { printedBy: userName() }, ['ผู้จัดทำคำขอ (ห้องยา)', 'ผู้อนุมัติคำขอ (ห้องยา)', 'ผู้จ่ายยา (คลังใหญ่)'], heldRows);
+    const ok = printPickListSheet(rows, 'ใบขอเบิกจากคลังใหญ่', 'รายการยาทั้งหมด (รวมถึงรายการที่ไม่มีการสำรองคลังย่อย — Substock) — จำนวนที่ควรเบิกคำนวณจากปริมาณคงคลังเทียบกับ Max; 0 หมายถึงยังไม่ต้องเบิกเพิ่ม', { bin: 'ชั้น substock', qty: 'จำนวนขอเบิก', par: 'Max' }, { printedBy: userName() }, ['ผู้จัดทำคำขอ (ห้องยา)', 'ผู้อนุมัติคำขอ (ห้องยา)', 'ผู้จ่ายยา (คลังใหญ่)'], heldRows);
     toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
 
