@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
 import { REQ_CATEGORIES, type ReqCategory } from '../data/reqCategories';
@@ -62,16 +62,16 @@ export function RequisitionDesk() {
 
 /** The last look before a sheet goes out: what was not counted, and which of the old sheet's drugs are already on their way. */
 function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: number; onCount: () => void; onClose: () => void }) {
-  const { state, printWarehouseRequestByCategory } = useApp();
+  const { state, printWarehouseRequestByCategory, refreshWhRequested } = useApp();
+  useEffect(() => { void refreshWhRequested(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- what is owed must be as of now, not the ten-minute-old copy
   const [coming, setComing] = useState<string[]>([]);
   const meds = requisitionMeds(state.meds, cat);
   const at = state.whRoundPrintedByCat[cat] ?? null;
-  const seen = useState(at)[0]; // the round this person decided on; if another device issues one meanwhile, nothing is overwritten
   const owed = meds.flatMap((m) => { const l = state.whRequested[m.id]; const o = whOutstanding(l); return o > 0 ? [{ m, o }] : []; });
   const label = plain(REQ_CATEGORIES.find((c) => c.id === cat)!.label);
   const reissue = !!at && at >= Date.parse(requisitionRoundFor(isoDate(Date.now())).current.iso + 'T00:00:00+07:00');
   const busy = !!state.busy['issueReq:' + cat];
-  const go = async () => { if (await printWarehouseRequestByCategory(cat, { seen, coming })) onClose(); };
+  const go = async () => { if (await printWarehouseRequestByCategory(cat, { seen: at, coming })) onClose(); };
   return (
     <BottomSheet open onClose={onClose} title={'ออกใบขอเบิก — ' + label}>
       <div className="rd-issue" data-testid="issue-sheet">

@@ -4,6 +4,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReceiveScreen from '../screens/ReceiveScreen';
 import ConfirmDialog from './ConfirmDialog';
 import Toast from './Toast';
+import { reqCategoryOf, sheetHandRows } from '../store/selectors';
+import type { Med } from '../types';
 import * as printModule from '../utils/print';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
@@ -97,6 +99,21 @@ describe('requisition day', () => {
     fireEvent.click(screen.getByTestId('walk-save'));
     fireEvent.click(await screen.findByRole('button', { name: /^(ยืนยัน|ตกลง)/ })); // substock → shelf: asked once
     await waitFor(() => expect(writes().filter((w) => w.data.type === 'count').pop()!.data).toMatchObject({ medId: 'qc', qty: -2, loc: 'floor' }));
+  });
+
+  it('decides on what is owed now, not on a copy read before the last delivery', async () => {
+    await open();
+    seedDoc('whRequestRounds/liquid', { ...PREV, lines: { ...PREV.lines, qa: { ...PREV.lines.qa, receivedQty: 500 } } });
+    fireEvent.click(screen.getByTestId('req-issue-liquid'));
+    await waitFor(() => expect(screen.getByTestId('issue-sheet')).toHaveTextContent('ค้างจากใบก่อน 1 ตัว'));
+  });
+
+  it('writes a line by hand only while the app cannot fill it in', () => {
+    const lev = med('ql', 'Levetiracetam 500 mg. เม็ด') as unknown as Med, terra = { ...med('M492', 'Terramycin'), active: false, reqCategory: undefined } as unknown as Med;
+    const names = (ms: Med[]) => sheetHandRows(ms).map((r) => r.name.split(' ')[0]!.toLowerCase() + (r.off ? ' off' : ''));
+    expect(names([])).toEqual(['levetiracetam', 'terramycin', 'povidine', 'ลูกประคบสมุนไพร', 'bemiparin']);
+    expect(names([lev, terra, med('qx', 'Bemiparin 5,000 IU') as unknown as Med])).toEqual(['terramycin off', 'povidine', 'ลูกประคบสมุนไพร', 'bemiparin']);
+    expect(names([{ ...terra, active: true }])).not.toContain('terramycin'); expect(reqCategoryOf(terra)).toBe('external');
   });
 
   it('names what came short, what never came and what nobody asked for', async () => {

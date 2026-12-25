@@ -122,7 +122,9 @@ export function WarehouseSlip() {
   const excess = full.filter(([id, q]) => q > owedOf(id));
   const part = [...perMed].filter(([id, q]) => owedOf(id) > 0 && q < owedOf(id));
   const extra = [...perMed].filter(([id]) => owedOf(id) <= 0);
-  const missing = Object.keys(state.whRequested).filter((id) => { const m = byId.get(id); return !!m?.active && !onSlip.has(id) && owedOf(id) > 0 && cats.has(reqCategoryOf(m)); });
+  // a line still to be decided may well be the drug that looks missing
+  const maybe = new Set(todo.flatMap((r) => (r.med ? [] : [r.auto.med, ...r.auto.ideas].flatMap((m) => (m ? [m.id as string] : [])))));
+  const missing = Object.keys(state.whRequested).filter((id) => { const m = byId.get(id); return !!m?.active && !onSlip.has(id) && !maybe.has(id) && owedOf(id) > 0 && cats.has(reqCategoryOf(m)); });
   const asked = Object.keys(state.whRequested).length > 0 && perMed.size > 0;
   const seenN = ready.filter((r) => r.c.seen).length;
   const inCart = !!doc.recvNo && state.recvItems.some((it) => it.no === doc.recvNo);

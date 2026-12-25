@@ -1456,14 +1456,14 @@ export function printCountSheet(rows: CountSheetRow[], meta: { place: string; pr
   return true;
 }
 
-export interface ReqCheckRow { bin: string; name: string; unit: string; packSize?: number | undefined; code: string; qty: number; shelf: boolean; counted: boolean }
+export interface ReqCheckRow { bin: string; name: string; unit: string; packSize?: number | undefined; code: string; /** null: the app does not keep this drug */ qty: number | null; shelf: boolean; counted: boolean }
 /** ใบตรวจนับก่อนเบิก: one requisition category in its paper order with the app's balance beside empty boxes for what is really there. It says in large letters
  * that it is not the requisition, because the two used to be the same sheet. */
 export function printRequisitionCheckSheet(rows: ReqCheckRow[], meta: { title: string; printedBy: string }): boolean {
   const e = escapeHtml, n = (v: number) => v.toLocaleString('en-US');
   const when = new Date().toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
-  const inBoxes = (r: ReqCheckRow) => (r.packSize && r.packSize > 1 && r.qty >= r.packSize ? `<small>${n(Math.floor(r.qty / r.packSize))} กล่อง${r.qty % r.packSize ? ' + ' + n(r.qty % r.packSize) : ''}</small>` : '');
-  const body = rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="c">${e(r.code || '—')}</td><td class="n">${e(r.name)}${r.shelf ? '<small>ไม่มี substock — นับบนชั้นหน้างาน</small>' : ''}</td><td class="c">${r.packSize && r.packSize > 1 ? n(r.packSize) : '—'}</td><td class="r b">${n(r.qty)} ${e(r.unit)}${inBoxes(r)}</td><td class="c">${r.counted ? '✓ นับแล้ว' : '☐'}</td><td class="w"></td></tr>`).join('');
+  const inBoxes = (r: ReqCheckRow) => (r.qty !== null && r.packSize && r.packSize > 1 && r.qty >= r.packSize ? `<small>${n(Math.floor(r.qty / r.packSize))} กล่อง${r.qty % r.packSize ? ' + ' + n(r.qty % r.packSize) : ''}</small>` : '');
+  const body = rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="c">${e(r.code || '—')}</td><td class="n">${e(r.name)}${r.shelf ? '<small>ไม่มี substock — นับบนชั้นหน้างาน</small>' : r.qty === null ? '<small>ไม่มีในแอป — นับแล้วเขียนในใบขอเบิกเอง</small>' : ''}</td><td class="c">${r.packSize && r.packSize > 1 ? n(r.packSize) : '—'}</td><td class="r b">${r.qty === null ? '—' : n(r.qty) + ' ' + e(r.unit)}${inBoxes(r)}</td><td class="c">${r.counted ? '✓ นับแล้ว' : '☐'}</td><td class="w"></td></tr>`).join('');
   const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบตรวจนับก่อนเบิก — ${e(meta.title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
 <style>

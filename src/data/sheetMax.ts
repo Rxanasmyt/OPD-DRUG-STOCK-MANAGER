@@ -297,6 +297,8 @@ export const SHEET_MAX: Record<string, { max: number; sheetNo: number; category:
   "M515": { max: 2, sheetNo: 71, category: "injection", whCode: "1400276" },
   "M071": { max: 50, sheetNo: 72, category: "injection", whCode: "1400280" },
   "M533": { max: 30, sheetNo: 73, category: "injection", whCode: "1400283" },
+  "M492": { max: 2, sheetNo: 23, category: "external", whCode: "1500324" },
+  "M577": { max: 1, sheetNo: 48, category: "external", whCode: "1600314" },
 };
 
 export const SHEET_ONLY: Array<{ category: SheetCategory; sheetNo: number; whCode: string; name: string; unit: string; max: number }> = [

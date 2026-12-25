@@ -38,7 +38,7 @@ import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchA
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
-import { reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -55,7 +55,6 @@ import type { RouteType } from '../data/routes';
 import { type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
 import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, type WhRequestRound, type WhRequestRoundLine, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
-import { SHEET_ONLY } from '../data/sheetMax';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { withTimeout, TimeoutError } from '../utils/timeout';
@@ -2696,7 +2695,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const lines: Record<string, WhRequestRoundLine> = {};
         items.forEach((m, i) => { const c = coming.get(m.id) ?? 0; lines[m.id] = { qty: rows[i]!.qty + c, curBalanceAtPrint: rows[i]!.curBalance ?? 0, ...(c > 0 ? { carried: c } : {}) }; });
         // Lines of the old sheet that no drug in the app matches: hand-fill rows, so nothing it asked for is silently dropped.
-        for (const so of SHEET_ONLY) if (so.category === category) rows.push({ bin: '—', name: so.name.trim(), qty: 0, unit: so.unit, par: so.max, whCode: so.whCode || undefined, order: so.sheetNo, note: 'ไม่มียานี้ในแอป — ตรวจนับและกรอกเอง' });
+        for (const so of sheetHandRows(state.meds, category)) rows.push({ bin: '—', name: so.name.trim(), qty: 0, unit: so.unit, par: so.max, whCode: so.whCode || undefined, order: so.sheetNo, note: (so.off ? 'ปิดใช้งานในแอป' : 'ไม่มียานี้ในแอป') + ' — ตรวจนับและกรอกเอง' });
         const counted = items.filter((m) => reqCountFresh(m, now)).length;
         const replaces = Object.keys(prev?.lines ?? {}).some((id) => owedOf(id) > 0);
         const sheet: WhSheetBody = {
@@ -2741,7 +2740,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const printRequisitionCheck = useCallback((category: ReqCategory) => {
     const rows = requisitionMeds(state.meds, category).map((m) => { const s = usesSubstock(m); return { bin: s ? (m.binSub || '') : binDisplayAll(m), name: m.name, unit: m.unit, packSize: m.packSize, code: requisitionCodeOf(m) ?? '', qty: s ? subQty(state, m.id) : m.floor, shelf: !s, counted: reqCountFresh(m, Date.now()) }; });
     if (!rows.length) { toast('หมวดนี้ยังไม่มีรายการยา'); return; }
-    if (!printRequisitionCheckSheet(rows, { title: reqCategoryLabel(category).replace(/^\S+\s/, ''), printedBy: userName() })) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
+    const hand = sheetHandRows(state.meds, category).map((so) => ({ bin: '', name: so.name.trim(), unit: so.unit, packSize: undefined, code: so.whCode, qty: null, shelf: false, counted: false }));
+    if (!printRequisitionCheckSheet([...rows, ...hand], { title: reqCategoryLabel(category).replace(/^\S+\s/, ''), printedBy: userName() })) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
 
   const commitTransfer = useCallback(guardOnce('transfer', async () => {
