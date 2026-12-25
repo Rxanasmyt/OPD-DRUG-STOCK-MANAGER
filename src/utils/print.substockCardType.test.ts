@@ -31,7 +31,7 @@ describe('printSubstockCardSheet — type/note detail column regression', () => 
     printSubstockCardSheet(MED, ROWS);
     const html = getHtml();
 
-    expect(html).toContain('ประเภท / รายละเอียด');
+    expect(html).toMatch(/<th[^>]*>รายการ<\/th>/);
     for (const r of ROWS) {
       expect(html).toContain(r.typeLabel);
       expect(html).toContain(r.note);
@@ -59,8 +59,8 @@ describe('printSubstockCardSheet — per-type accent color regression', () => {
     printSubstockCardSheet(MED, rows);
     const html = getHtml();
 
-    expect(html).toContain('border-left:3px solid #1c64c7'); // receive_from_central
-    expect(html).toContain('border-left:3px solid #007371'); // transfer_to_floor
+    expect(html).toContain('border-left:3pt solid #1c64c7'); // receive_from_central
+    expect(html).toContain('border-left:3pt solid #007371'); // transfer_to_floor
   });
 
   it('falls back to a neutral gray accent for a row with no type (never crashes)', () => {
@@ -69,7 +69,7 @@ describe('printSubstockCardSheet — per-type accent color regression', () => {
       { ts: Date.now(), received: 5, dispensed: 0, balance: 5, by: 'ทดสอบ ภก.', typeLabel: 'รับจากคลังใหญ่' },
     ];
     expect(() => printSubstockCardSheet(MED, rows)).not.toThrow();
-    expect(getHtml()).toContain('border-left:3px solid #c7cbc3');
+    expect(getHtml()).toContain('border-left:3pt solid #c7cbc3');
   });
 });
 

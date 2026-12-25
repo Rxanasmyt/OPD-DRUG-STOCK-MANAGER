@@ -1,17 +1,12 @@
 import { qrSvgMarkup } from './qr';
 import { fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle, MIN_CONDENSE } from './labelName';
-import { fiscalYear, thDateLong } from './format';
-import { HOSPITAL_CREST_DATA_URI } from './crestImage';
+import { fiscalYear, thDate } from './format';
+import { escapeHtml, num, printDoc } from './printDoc';
+import { reqNameParts, reqUnit } from './reqColumns';
 import { boxBreakdownLabel } from '../store/selectors';
 import { ROUTES, routeGroupLabel, type RouteType } from '../data/routes';
 import type { DailyMetrics } from '../types';
 
-// The real crest (see HospitalCrest.tsx / crestImage.ts) as a plain <img>, sized to fit an
-// sizePx-tall box while keeping its real (non-square) aspect ratio — the source crop is
-// wider than tall, and stretching it to a forced square would visibly distort it.
-function crestImgMarkup(sizePx: number): string {
-  return `<img src="${HOSPITAL_CREST_DATA_URI}" alt="ตรารพ.กรงปินัง" style="height:${sizePx}px;width:auto;display:block;" />`;
-}
 
 export interface PrintLabel {
   payload: string;
@@ -30,9 +25,11 @@ export interface PrintLabel {
   ward?: 'opd' | 'ipd';
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-}
+/** The name with its strength but without the unit, which has a place of its own on every form: "… 500 mg. เม็ด" left a lone "เม็ด" on a second line. */
+const drug = (name: string, unit: string): string => { const p = reqNameParts(name, unit); const dose = p.strength.length < 16 ? p.strength.replace(/ /g, '\u00a0') : p.strength; return escapeHtml(dose ? p.name + ' ' + dose : p.name); };
+const unitOf = (u: string): string => escapeHtml(reqUnit(u));
+/** "💊 ยากิน" → "ยากิน": a form carries no pictures. */
+const plainLabel = (s: string) => s.replace(/^[^A-Za-zก-๙]+/, '');
 
 // Bug fix (readability/consistency): the title used to pick from a handful of discrete font
 // sizes by character count (titleSizeStep/TITLE_PT_BY_STEP) and wrap onto up to 2 lines when a
@@ -465,7 +462,6 @@ export function printPickListSheet(
   // original bin-only sort.
   const sorted = rows.slice().sort((a, b) =>
     (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY) || a.bin.localeCompare(b.bin));
-  const now = Date.now();
   // Only show the "pick from" column when at least one row actually sets it — the cart-based
   // ใบจัดยาเติมชั้น (printPickList) never does, so it keeps its original layout unchanged.
   const showPickBin = sorted.some((r) => r.pickBin);
@@ -482,10 +478,9 @@ export function printPickListSheet(
   const approveCol = !!extra.approveCol;
   const colCount = 3 + (approveCol ? 1 : 0) + (showPickBin ? 1 : 0) + (showParCols ? 2 : 0) + (showWhCode ? 1 : 0) + (showCarryOver ? 1 : 0) + 2; // ลำดับ, ชั้น, [หยิบจาก], [รหัสคลัง], รายการยา, [Par, คงเหลือ], [ยาที่ค้าง], จำนวน, ✓
   const qtyCell = (r: PickListRow) => showParCols && r.boxes
-    ? `<td class="qty"><span class="qtybox">${r.boxes.toLocaleString('en-US')} กล่อง</span> <span class="qtysub">(${r.qty.toLocaleString('en-US')} ${escapeHtml(r.unit)})</span></td>`
-    // a unit that starts with a figure ("30 dose/กล่อง") would run into the quantity: "44 30 dose" reads as 4,430
-    : `<td class="qty">${r.qty.toLocaleString('en-US')} ${/^\d/.test(r.unit.trim()) ? '× ' : ''}<span class="unit">${escapeHtml(r.unit)}</span></td>`;
-  const num = (v: number | string | undefined) => (v == null ? '—' : typeof v === 'number' ? v.toLocaleString('en-US') : escapeHtml(v));
+    ? `<td class="qty"><span class="qtybox">${r.boxes.toLocaleString('en-US')} กล่อง</span> <span class="qtysub">(${r.qty.toLocaleString('en-US')} ${unitOf(r.unit)})</span></td>`
+    // reqUnit also turns "30 dose/กล่อง" round: "44 30 dose" would read as 4,430
+    : `<td class="qty">${r.qty.toLocaleString('en-US')} <span class="unit">${unitOf(r.unit)}</span></td>`;
   const noteHtml = (r: PickListRow) => (r.note ? `<div class="note">${escapeHtml(r.note)}</div>` : '');
   /** Long names made of parts ("Ipratropium+Fenoterol") break between the parts, not in the middle of a word. */
   const breakable = (s: string) => escapeHtml(s).replace(/([+/])(?=\S)/g, '$1<wbr>').replace(/(\S)\(/g, '$1<wbr>(');
@@ -505,9 +500,9 @@ export function printPickListSheet(
   const rowHtml = (r: PickListRow, i: number) => approveCol ? reqRowHtml(r, i) : `<tr>
       <td class="n">${i + 1}</td>
       <td class="bin">${escapeHtml(r.bin || '—')}</td>
-      ${showPickBin ? `<td class="pickbin">${escapeHtml(r.pickBin || '—')}${r.pickBinQty != null ? `<div class="pickbinsub">${r.pickBinQty.toLocaleString('en-US')} ${escapeHtml(r.unit)}</div>` : ''}</td>` : ''}
+      ${showPickBin ? `<td class="pickbin">${escapeHtml(r.pickBin || '—')}${r.pickBinQty != null ? ` <span class="pickbinsub">(${r.pickBinQty.toLocaleString('en-US')})</span>` : ''}</td>` : ''}
       ${showWhCode ? `<td class="whcode">${escapeHtml(r.whCode || '—')}</td>` : ''}
-      <td class="name">${escapeHtml(r.name)}${r.note ? `<div class="note${r.noteCritical ? ' notecrit' : ''}">${r.noteCritical ? '⚠ ' : 'หมายเหตุ: '}${escapeHtml(r.note)}</div>` : ''}</td>
+      <td class="name">${drug(r.name, r.unit)}${r.note ? `<div class="note${r.noteCritical ? ' notecrit' : ''}">${r.noteCritical ? '⚠ ' : 'หมายเหตุ: '}${escapeHtml(r.note)}</div>` : ''}</td>
       ${showParCols ? `<td class="par">${r.par != null ? (typeof r.par === 'number' ? r.par.toLocaleString('en-US') : escapeHtml(r.par)) : '—'}</td><td class="curbal">${r.curBalance != null ? r.curBalance.toLocaleString('en-US') : '—'}</td>` : ''}
       ${showCarryOver ? `<td class="carryover">${r.carryOver ? r.carryOver.toLocaleString('en-US') : '—'}</td>` : ''}
       ${qtyCell(r)}
@@ -535,7 +530,7 @@ export function printPickListSheet(
     let i = 0;
     body = byGroup.map((g) => {
       if (!g.rows.length) return '';
-      const header = nonEmptyGroupCount > 1 ? `<tr class="grouphead"><td colspan="${colCount}">${escapeHtml(g.label)} (${g.rows.length} รายการ)</td></tr>` : '';
+      const header = nonEmptyGroupCount > 1 ? `<tr class="grouphead"><td colspan="${colCount}">${escapeHtml(plainLabel(g.label))} (${g.rows.length} รายการ)</td></tr>` : '';
       return header + g.rows.map((r) => rowHtml(r, i++)).join('');
     }).join('');
   } else {
@@ -552,222 +547,26 @@ export function printPickListSheet(
     </tr>`)
     .join('');
 
-  const html = `<!doctype html>
-<html lang="th"><head><meta charset="utf-8"><title>${escapeHtml(heading)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  /* Real-world request: "ใบปริ้นใบเติมหน้างาน หรือเบิกจากคลัง ใช้พื้นที่เยอะทำให้เปลืองกระดาษ
-     ช่วยลดพื้นที่การใช้แต่ข้อมูลยังครบถ้วนเหมือนเดิม" — this sheet (shared by ใบจัดยาเติมชั้น,
-     ใบเติมหน้างานประจำวัน, and ใบขอเบิกจากคลังใหญ่, exactly the three documents named) is the one
-     genuinely long one in this file: a real run can list most of the ~580-med formulary, so every
-     mm of margin/padding here is multiplied by hundreds of rows. First pass (spacing only): page
-     margin/letterhead/table padding tightened while keeping every column/row/piece of information
-     exactly as it was, with body/table text held at 9.5–10pt — explicitly NOT trading readability
-     for page count.
-     Follow-up real-world request (this round): "ใบเบิกคลังยาสามารถลดขนาดฟอนต์ให้ประหยัดพื้นที่กระดาษ
-     ได้อีกมั้ยครับ" — asked explicitly to go further and accept smaller text this time (offered the
-     spacing-only option again first; this was the one chosen). Every font-size below is cut by
-     roughly 1pt from the first pass. The drug-name column — the one safety-critical read on this
-     sheet (see .name's own comment) — drops too (11.5pt → 10.5pt) but deliberately keeps the SAME
-     ~1pt gap over body text it always had, so the "this one column is bigger, read it first"
-     signal this sheet relies on for pick-safety is preserved relative to everything else, not
-     flattened out by this pass. */
-  @page { size: A4; margin: 8mm; }
-  * { box-sizing: border-box; }
-  /* Sarabun is the closest freely-loadable match to TH Sarabun New — the typeface the 2015
-     cabinet resolution set as the standard for official Thai government documents — with
-     'Noto Sans Thai'/system sans as a fallback if the page prints before the web font loads. */
-  body { font-family: 'Sarabun', 'Noto Sans Thai', system-ui, -apple-system, sans-serif; margin: 0; color: #14211a; font-size: 9.5pt; }
-
-  .letterhead { display: flex; align-items: center; gap: 3mm; padding-bottom: 1.5mm; border-bottom: 1pt solid #14211a; }
-  .letterhead .crest { flex: none; display: flex; align-items: center; }
-  .letterhead .org .h1 { font-size: 12pt; font-weight: 700; line-height: 1.2; }
-  .letterhead .org .h2 { font-size: 8.5pt; color: #444; line-height: 1.2; }
-
-  .doctitle { text-align: center; font-size: 12.5pt; font-weight: 700; margin: 2mm 0 1mm; letter-spacing: .01em; }
-  .docsub { text-align: center; font-size: 8.5pt; color: #555; margin-bottom: 2mm; }
-  .docban { margin: 1.5mm 0; padding: 1.5mm 3mm; border: 0.5mm solid #111; font-size: 10pt; font-weight: 700; text-align: center; }
-
-  /* Real-world request (ใบขอเบิกคลังยา/ใบเติมหน้างาน — this round): "ยังเปลืองกระดาษอยู่", this time
-     backed by a real HOSxP-system printout the request compared against — a much plainer 8-column
-     sheet with no letterhead crest/org block and no metadata box at all, fitting ~28 rows/page vs
-     this sheet's measured 31 (after the qty-cell fix in the same round). This sheet deliberately
-     keeps its crest/letterhead (official-document identity, per the 2015 cabinet resolution
-     standard already cited above) and its metadata (who printed it and when — real provenance the
-     old blank handwritten "วันที่..." line never had), so it was never going to match that bare
-     printout row-for-row — but the metabox itself was still carrying more height than its 4 plain
-     label/value pairs need: a bordered 2-ROW×4-cell TABLE, when every value here is short enough
-     to read as one line. Collapsed to a single flex row (same .k/.v classes, same 4 values, same
-     border/background treatment per pair) — measured (Playwright/Chromium, not guessed) at 6.3mm
-     instead of the old 12.72mm, exactly halved, with zero information removed. */
-  .metabox { display: flex; flex-wrap: wrap; gap: 0; font-size: 8.5pt; margin-bottom: 2mm; border: 0.6pt solid #b8c4bd; border-radius: 1mm; overflow: hidden; }
-  .metabox .pair { display: flex; align-items: stretch; }
-  .metabox .k { background: #eef6f6; font-weight: 700; color: #245a59; white-space: nowrap; padding: 1mm 2mm; display: flex; align-items: center; }
-  .metabox .v { white-space: nowrap; padding: 1mm 2.5mm 1mm 2mm; display: flex; align-items: center; border-right: 0.6pt solid #b8c4bd; }
-  .metabox .pair:last-child .v { border-right: none; }
-
-  /* Bug fix (print pagination): a genuinely long pick/replenish list (this formulary runs
-     ~580 meds) can span many pages — nothing here kept a single row's own top/bottom halves
-     from splitting across the page cut. Same fix as the other print sheets' tables in this file. */
-  table.rows { width: 100%; border-collapse: collapse; font-size: 9pt; }
-  table.rows tr { break-inside: avoid; }
-  table.rows th { text-align: left; font-size: 8pt; font-weight: 700; color: #14211a; background: #eef6f6; border: 0.6pt solid #9fb8b8; padding: 1.1mm 2mm; }
-  table.rows td { padding: 1.1mm 2mm; border: 0.5pt solid #cdd6d1; }
-  table.rows tbody tr:nth-child(even) { background: #f8faf9; }
-  /* Route-group header row (see PickListRow.route's own doc comment) — a full-width row inside
-     the SAME table (not a separate table per group) so the printed sheet stays one continuous,
-     numbered checklist across groups — no thead repeats, no page-break oddities from splitting
-     into multiple tables. Distinct from the even/odd striping above (its own background always
-     wins via source order) so a group header never gets mistaken for a data row at a glance. */
-  table.rows tr.grouphead td { background: #e4efe9; color: #17552f; font-weight: 700; font-size: 9pt; padding: 1.4mm 2mm; border: 0.6pt solid #9fb8b8; }
-  .n { width: 7mm; color: #667; text-align: center; }
-  /* Real-world request: "คอลัมน์ชั้นวางยา และหยิบจาก substock สามารถทำให้แคบกว่านี้ได้...ส่วน
-     รายการความกว้างคอลัมน์ให้เพิ่มพื้นที่หน่อย" — bin/shelf codes (nowrap) rarely need the room
-     this originally gave them; trimmed so the drug-name column (no fixed width of its own —
-     auto table layout gives it whatever's left) gets more of the page back. An outlier long
-     code still just grows its own column (nowrap never clips), same as before. */
-  .bin { width: 14mm; font-weight: 700; white-space: nowrap; }
-  .pickbin { width: 16mm; font-weight: 700; white-space: nowrap; color: #245a59; }
-  /* รหัสยาคลัง (printWarehouseRequestList only — see PickListRow.whCode's own doc comment) —
-     a plain code, same narrow/nowrap treatment as .bin, since it's an identifier to scan, not
-     prose. Bug fix (measured, not guessed — see qty's own comment below): a real browser render
-     of the longest realistic code (7 digits, e.g. "1100002") only ever needs ~14.4mm including
-     cell padding; the old 18mm was never actually earning its keep, so the surplus moved to
-     qty below, which measurably needed it. */
-  .whcode { width: 15mm; white-space: nowrap; color: #556; }
-  /* ยาที่ค้าง (printWarehouseRequestByCategory only — see PickListRow.carryOver's own doc
-     comment) — a small flag number, amber like .note above since it's the same "worth a
-     second look, not an error" severity. */
-  .approve { width: 22mm; }
-  .carryover { width: 16mm; text-align: right; font-weight: 700; color: #a15c00; }
-  .pickbinsub { font-size: 7pt; color: #667; font-weight: 400; margin-top: 0.3mm; white-space: normal; }
-  /* Real-world request: "อยากให้ชื่อรายการยามีความเด่น เพื่อป้องกันการหยิบยาผิด" — the drug name is
-     the single safety-critical read on every row of this sheet (picking the wrong med off the
-     shelf is the actual failure this guards against), so it gets its own larger/bolder weight
-     instead of blending into the same body text as every other column. Kept ~1pt above body
-     text through the later font-shrink pass above too — see that comment for why. */
-  .name { font-size: 10.5pt; font-weight: 700; }
-  /* Real-world request (this round): "ใบเบิกคลังยา...ยังเปลืองกระดาษอยู่" — this column used to be
-     the SINGLE biggest forced cost on this sheet: qtyCell() rendered the box count and the real
-     unit count as two stacked block-level lines, which meant EVERY row on this sheet (every
-     caller that sets 'boxes' sets showParCols too — see qtyCell() above) was at least 2 lines
-     tall, regardless of whether the drug name itself needed to wrap or not. A real-browser
-     measurement (not a guess — scratchpad script rendering actual generated HTML through
-     Playwright/Chromium) confirmed a uniform-height sheet at 2 lines/row; now rendered as one
-     line ("56 กล่อง (5,625 เม็ด)") instead. 30mm was ALSO measured, not guessed: the realistic
-     worst case this formulary can produce (a 3-digit box count with a 5-digit real quantity,
-     e.g. "199 กล่อง (19,999 เม็ด)") needs ~27.4mm of text plus this cell's own padding — 30mm
-     clears that with margin to spare without reaching all the way to the literal (and
-     unrealistic for any real par/floor value here) worst case of 5-digit boxes. */
-  .qty { width: 30mm; font-weight: 700; text-align: right; }
-  /* the requisition carries every column, so each gets a fixed share and the drug name takes all that is left */
-  .req { table-layout: fixed; } table.req th, table.req td { padding: 0.9mm 1.4mm; } .req td.name { font-size: 10pt; line-height: 1.25; overflow-wrap: anywhere; } .req .size { white-space: nowrap; } .req .whcode { width: 15mm; } .req .strength { width: 23mm; overflow-wrap: anywhere; } .req .unitcol { width: 20mm; } .req .par { width: 12mm; text-align: right; } .req .curbal { width: 12mm; } .req .carryover { width: 12mm; } .req .qty { width: 27mm; } .req .approve { width: 14mm; } .req .check { width: 6mm; }
-  .qty .qtybox, .qty .qtysub, .qty .unit { display: inline-block; } /* a long unit moves to a line of its own instead of squeezing the drug names */
-  /* Bug fix (measured): a bare "☐" glyph needs ~5mm including padding — 10mm was pure surplus,
-     moved to qty above, which measurably needed it (see qty's own comment). */
-  .check { width: 8mm; text-align: center; font-size: 11pt; }
-  .note { font-size: 7.5pt; color: #a15c00; font-weight: 600; margin-top: 0.5mm; }
-  /* Real-world request: "...ให้มีหมายเหตุไว้ว่า substock เป็น 0 เพื่อที่จะแก้ไขปัญหาที่ยาขาดครับ" — a
-     zero-substock row (printTodayReplenishList) is a real shortage to escalate, not just the
-     ordinary "picked less than full par" heads-up .note already covers, so it reads in red/
-     bold instead of amber — it should be the one thing on the row the eye can't skip past. */
-  .notecrit { color: #b3261e; font-weight: 700; }
-  /* Par/คงเหลือ (ใบขอเบิกจากคลังใหญ่ only — see PickListRow.par's own doc comment) — narrow
-     plain-number columns, kept visually lighter than .qty (which is the actual action item on
-     this sheet) so the reviewer's eye still lands on "เบิกเท่าไหร่" first. */
-  /* .par is also reused for printTodayReplenishList's "Min / Max" combined text (PickListRow.par
-     can be a string there — see its own doc comment), noticeably wider than a plain number like
-     printWarehouseRequestList's own substock par — centered and given more room so "9,999 / 9,999"
-     never wraps or crowds the next column. */
-  .par { width: 20mm; text-align: center; color: #556; }
-  .curbal { width: 14mm; text-align: right; color: #556; }
-  .qtybox { font-weight: 700; }
-  .qtysub { font-size: 7pt; color: #667; font-weight: 400; }
-
-  .heldsection { margin-top: 3mm; }
-  .heldsection .heldtitle { font-size: 9.5pt; font-weight: 700; color: #8a2e2e; margin-bottom: 1mm; }
-  .heldsection .heldsub { font-size: 8pt; color: #666; margin-bottom: 1.2mm; }
-  table.held { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
-  table.held tr { break-inside: avoid; }
-  table.held th { text-align: left; font-size: 8pt; font-weight: 700; color: #8a2e2e; background: #fbeceb; border: 0.6pt solid #e3b6b3; padding: 1mm 2mm; }
-  table.held td { padding: 1.1mm 2mm; border: 0.5pt solid #e8d3d2; }
-  table.held tbody tr:nth-child(even) { background: #fdf6f5; }
-  .heldsince { width: 32mm; white-space: nowrap; color: #666; }
-
-  .signers { display: grid; grid-template-columns: 1fr 1fr; gap: 9mm 14mm; margin-top: 12mm; break-inside: avoid; text-align: center; font-size: 11pt; line-height: 1.7; }
-  .signers .dots { width: 62mm; margin: 0 auto 1mm; border-bottom: 1.3pt dotted #14211a; }
-  .signoff { display: flex; justify-content: space-between; gap: 8mm; margin-top: 5mm; break-inside: avoid; }
-  .signoff .sig { flex: 1; text-align: center; font-size: 8.5pt; }
-  .signoff .sig .line { border-bottom: 0.6pt solid #14211a; height: 6mm; }
-  .signoff .sig .lbl { margin-top: 1mm; font-weight: 700; }
-  .signoff .sig .date { margin-top: 2mm; color: #555; }
-
-  @media screen {
-    body { background: #eee; padding: 14mm; }
-    .sheet { background: #fff; padding: 14mm 12mm; margin: 0 auto; max-width: 210mm; box-shadow: 0 0 0 1px #ddd; }
-  }
-</style></head>
-<body>
-  <div class="sheet">
-    <div class="letterhead">
-      <div class="crest">${crestImgMarkup(44)}</div>
-      <div class="org">
-        <div class="h1">โรงพยาบาลกรงปินัง</div>
-        <div class="h2">ห้องยา ฝ่ายเภสัชกรรม</div>
-      </div>
-    </div>
-    <div class="doctitle">${escapeHtml(heading)}</div>
-    <div class="docsub">${escapeHtml(subheading)}</div>
-    ${extra.banner ? `<div class="docban">${escapeHtml(extra.banner)}</div>` : ''}
-    <div class="metabox">
-      <div class="pair"><div class="k">วันที่</div><div class="v">${escapeHtml(thDateLong(now))}</div></div>
-      <div class="pair"><div class="k">จำนวนรายการ</div><div class="v">${sorted.length} รายการ</div></div>
-      <div class="pair"><div class="k">ผู้จัดทำรายการ</div><div class="v">${escapeHtml(meta.printedBy || '—')}</div></div>
-      <div class="pair"><div class="k">วันที่จัดพิมพ์เอกสาร</div><div class="v">${escapeHtml(new Date(now).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }))}</div></div>
-    </div>
-    <table class="rows${approveCol ? ' req' : ''}">
-      <thead><tr>${approveCol ? `<th class="n">ที่</th><th class="whcode">รหัสยา</th><th class="name">รายการยา</th><th class="strength">ความแรง</th><th class="unitcol">หน่วย</th><th class="par">Max</th><th class="curbal">คงเหลือ</th>${showCarryOver ? '<th class="carryover">ยาที่ค้าง</th>' : ''}<th class="qty">จำนวนขอเบิก</th><th class="approve">อนุมัติ</th><th class="check">✓</th></tr></thead>` : `<th class="n">ลำดับ</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยาคลัง</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th><th class="check">✓</th></tr></thead>`}
+  const css = `
+  .n { width: 8mm; text-align: center; color: #444; font-size: 9pt; } .bin { width: 16mm; text-align: center; font-weight: 700; } .pickbin { width: 25mm; text-align: center; font-weight: 700; } .pickbinsub { font-size: 8.5pt; font-weight: 400; color: #333; }
+  .whcode { width: 16mm; text-align: center; white-space: nowrap; font-size: 9pt; } td.name { font-size: 10.5pt; font-weight: 700; line-height: 1.25; } .par { width: 23mm; text-align: center; white-space: nowrap; } .curbal { width: 14mm; text-align: right; } .carryover { width: 15mm; text-align: right; }
+  .qty { width: 40mm; text-align: right; font-weight: 700; } .qtysub { font-size: 8.5pt; font-weight: 400; color: #333; } .qty .qtybox, .qty .qtysub, .qty .unit { display: inline-block; } .check { width: 7mm; text-align: center; font-size: 11pt; } th { text-align: center !important; }
+  .note { font-size: 8.5pt; font-weight: 400; color: #333; } .notecrit { color: #a01818; font-weight: 700; } .grouphead { break-after: avoid; } .grouphead td { background: #f3f3f3; font-weight: 700; border-color: #444; }
+  .req { table-layout: fixed; } .req td { padding-top: 0.6mm; padding-bottom: 0.6mm; } .req td.name { font-size: 10pt; overflow-wrap: anywhere; } .req .size { white-space: nowrap; } .req .n { width: 7mm; } .req .whcode { width: 15mm; } .req .strength { width: 22mm; overflow-wrap: anywhere; } .req .unitcol { width: 19mm; } .req .par, .req .curbal, .req .carryover { width: 12.5mm; text-align: right; } .req .qty { width: 27mm; } .req .approve { width: 14mm; } .req .check { width: 6mm; }
+  .heldsince { width: 27mm; text-align: center; white-space: nowrap; } .held td.name { font-size: 10pt; }`;
+  return printDoc({
+    title: heading, sub: subheading, banner: extra.banner, printedBy: meta.printedBy, facts: ['จำนวน ' + sorted.length + ' รายการ'], css,
+    signers: extra.signers ?? signoffLabels.map((role) => ({ role })), ...(extra.signers ? { signCols: 2 } : {}),
+    body: `<table class="rows${approveCol ? ' req' : ''}">
+      <thead><tr>${approveCol ? `<th class="n">ที่</th><th class="whcode">รหัสยา</th><th class="name">รายการยา</th><th class="strength">ความแรง</th><th class="unitcol">หน่วย</th><th class="par">Max</th><th class="curbal">คงเหลือ</th>${showCarryOver ? '<th class="carryover">ยาที่ค้าง</th>' : ''}<th class="qty">จำนวนขอเบิก</th><th class="approve">อนุมัติ</th><th class="check">✓</th></tr></thead>` : `<th class="n">ที่</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยา</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th><th class="check">✓</th></tr></thead>`}
       <tbody>${body}</tbody>
     </table>
-    ${heldRows.length ? `<div class="heldsection">
-      <div class="heldtitle">⏸ ยาขาดชั่วคราว (${heldRows.length} รายการ — ไม่รวมอยู่ในรายการข้างต้น)</div>
-      <div class="heldsub">รอดำเนินการจัดหา — ไม่ต้องเบิก/เติมรายการเหล่านี้จนกว่าจะมีของเข้ามาจริง</div>
-      <table class="held">
-        <thead><tr><th>รายการยา</th><th>เหตุผล</th><th class="heldsince">ขาดตั้งแต่</th><th class="heldsince">คาดว่าจะมีของ</th></tr></thead>
-        <tbody>${heldBody}</tbody>
-      </table>
-    </div>` : ''}
-    ${extra.signers ? `<div class="signers">${extra.signers.map((s) => `<div><div class="dots"></div><div>( ${s.name.trim() ? escapeHtml(s.name.trim()) : '&nbsp;'.repeat(44)} )</div><div>${escapeHtml(s.role)}</div></div>`).join('')}</div>` : `<div class="signoff">
-      ${signoffLabels.map((lbl) => `<div class="sig"><div class="line"></div><div class="lbl">${escapeHtml(lbl)}</div><div class="date">วันที่ ____ /____ /______</div></div>`).join('')}
-    </div>`}
-  </div>
-  <script>window.onload = function () {
-    // Bug fix (print timing): window.onload fires once the Google Fonts stylesheet LINK has
-    // loaded and the CSSOM is built — it does NOT wait for the @font-face glyph files (Sarabun
-    // woff2) referenced inside that stylesheet to actually finish downloading, since font
-    // loading is asynchronous and decoupled from the page's own load event. Calling print()
-    // right on load could fire while Sarabun is still downloading on a slow/first-load device,
-    // silently falling back to the declared fallback font for that print job instead of the
-    // intended official Sarabun (the typeface Thai government documents are supposed to use —
-    // see this sheet's own comment on that). document.fonts.ready resolves once every font
-    // actually used on the page has finished loading; raced against a short timeout in case a
-    // browser's Font Loading API support is flaky, so a real failure still prints rather than
-    // hanging forever.
-    var go = function () { window.print(); };
-    if (window.document && document.fonts && document.fonts.ready) {
-      Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go);
-    } else { go(); }
-  };</script>
-</body></html>`;
-
-  const win = window.open('', '_blank');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+    ${heldRows.length ? `<h2>ยาขาดชั่วคราว ${heldRows.length} รายการ <span class="s">(ไม่รวมในรายการข้างต้น — ไม่ต้องเบิกหรือเติมจนกว่าจะมีของ)</span></h2>
+    <table class="held">
+      <thead><tr><th>รายการยา</th><th>เหตุผล</th><th class="heldsince">ขาดตั้งแต่</th><th class="heldsince">คาดว่าจะมีของ</th></tr></thead>
+      <tbody>${heldBody}</tbody>
+    </table>` : ''}`,
+  });
 }
 
 export interface SubstockCardRow {
@@ -843,6 +642,7 @@ export function printSubstockCardSheet(
   meta: { totals?: { received: number; dispensed: number } | undefined; openingBalance?: number | undefined; liveBalance?: number | undefined; printedBy?: string | undefined } = {},
 ): boolean {
   const now = new Date();
+  const small = (x: string) => ` <span class="s">${escapeHtml(x)}</span>`;
   // Defaults to today's fiscal year (the original single-year behavior), but the substock
   // card screen now lets someone view/print a past year or "ทุกปี" pooled together — the
   // printed band has to say which one, or a sheet for last year's history would misleadingly
@@ -864,16 +664,7 @@ export function printSubstockCardSheet(
   // (not row #1) so it reads as context, not as an actual transaction that happened.
   // a recount / correction gets its own column (only when this sheet has any), so รับ and จ่าย hold only real receipts and issues
   const hasAdj = rows.some((r) => r.adjusted);
-  const openingRow = meta.openingBalance !== undefined ? `<tr style="background:#f3f6f4">
-      <td class="no">—</td>
-      <td class="date" style="font-style:italic;color:#245a59">ยอดยกมา</td>
-      <td class="type"></td>
-      <td class="num"></td>
-      <td class="num"></td>
-      ${hasAdj ? '<td class="num"></td>' : ''}
-      <td class="num bal">${meta.openingBalance.toLocaleString('en-US')}</td>
-      <td class="by"></td>
-    </tr>` : '';
+  const openingRow = meta.openingBalance !== undefined ? `<tr class="open"><td class="no"></td><td class="c">ยอดยกมา</td><td></td><td></td><td></td>${hasAdj ? '<td></td>' : ''}<td class="r b">${num(meta.openingBalance)}</td><td></td></tr>` : '';
   // Real-world request: "ในส่วนบัตรสต็อคหรือบัตรหน้างาน เขียนรูปแบบนี้ด้วยเพื่อให้ง่ายต่อการมอง
   // ข้อมูล" — the printed card's รับ/จ่าย/คงเหลือ columns get the same "1x60" box breakdown
   // already shown on screen (SubstockCardScreen) and in the cart (TransferScreen), via the same
@@ -881,7 +672,7 @@ export function printSubstockCardSheet(
   // (nothing useful to add under a number that's already shown in full).
   const boxSub = (qty: number): string => {
     const label = med.packSize ? boxBreakdownLabel({ packSize: med.packSize, unit: med.unit }, qty, true) : undefined;
-    return label?.includes('x') ? `<br><span style="font-size:7.5pt;font-weight:500;color:#667">${escapeHtml(label)}</span>` : '';
+    return label?.includes('x') ? small('(' + label + ')') : '';
   };
   const body = openingRow + rows
     .map((r, i) => {
@@ -889,166 +680,45 @@ export function printSubstockCardSheet(
       // accent bar the on-screen ledger gives this exact type (TYPE_META, SubstockCardScreen.tsx),
       // via TX_TYPE_COLOR_HEX's literal-hex mirror of those colors.
       const accent = (r.type && TX_TYPE_COLOR_HEX[r.type]) || '#c7cbc3';
-      return `<tr${r.balance < 0 ? ' style="background:#fbeceb"' : ''}>
+      return `<tr>
       <td class="no">${i + 1}</td>
-      <td class="date">${escapeHtml(new Date(r.ts).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'Asia/Bangkok' }))}</td>
-      <td class="type" style="border-left:3px solid ${accent}">${escapeHtml(r.typeLabel)}${r.note ? `<br><span style="font-size:7.5pt;font-weight:500;color:#667">${escapeHtml(r.note)}</span>` : ''}</td>
-      <td class="num recv">${r.received ? r.received.toLocaleString('en-US') + boxSub(Math.abs(r.received)) : ''}</td>
-      <td class="num disp">${r.dispensed ? r.dispensed.toLocaleString('en-US') + boxSub(Math.abs(r.dispensed)) : ''}</td>
-      ${hasAdj ? `<td class="num adj">${r.adjusted ? (r.adjusted > 0 ? '+' : '') + r.adjusted.toLocaleString('en-US') + boxSub(Math.abs(r.adjusted)) : ''}</td>` : ''}
-      <td class="num bal" style="${r.balance < 0 ? 'color:#a32b22' : ''}">${r.balance.toLocaleString('en-US')}${r.balance < 0 ? ' *' : ''}${boxSub(Math.abs(r.balance))}</td>
-      <td class="by">${escapeHtml(r.by)}</td>
+      <td class="c nw">${escapeHtml(new Date(r.ts).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'Asia/Bangkok' }))}</td>
+      <td style="border-left:3pt solid ${accent}">${escapeHtml(r.typeLabel)}${r.note ? small('— ' + r.note) : ''}</td>
+      <td class="r b">${r.received ? num(r.received) : ''}</td>
+      <td class="r b">${r.dispensed ? num(r.dispensed) : ''}</td>
+      ${hasAdj ? `<td class="r b">${r.adjusted ? (r.adjusted > 0 ? '+' : '') + num(r.adjusted) : ''}</td>` : ''}
+      <td class="r b${r.balance < 0 ? ' red' : ''}">${num(r.balance)}${r.balance < 0 ? ' *' : ''}${boxSub(Math.abs(r.balance))}</td>
+      <td class="s c">${escapeHtml(r.by)}</td>
     </tr>`;
     })
     .join('');
 
-  // Styled after the real hand-written yellow "บัตรคุมสต็อกยา" ledger card — a boxed field
-  // grid for the drug's identity up top (the way the paper card has ชื่อยา/รหัส/หน่วยนับ each
-  // in their own ruled cell), then a fully grid-ruled table (vertical AND horizontal rules,
-  // not just underlines) with a running-number column, same as the paper. A flat modern list
-  // read fine on screen but didn't read as "the same card" once printed — this does.
-  //
-  // Bug fix (real-world request): this used to be its own generic gold/amber "old paper card"
-  // palette with no letterhead at all — every OTHER printed sheet in the app (printPickListSheet
-  // below) already carries the real hospital crest + official TH Sarabun New font + the
-  // hospital's own teal brand color, and this one didn't match any of that. A pharmacist
-  // printing this to file or hand to someone outside the department had no way to tell at a
-  // glance which hospital it came from. Brought in line: same letterhead block, same font, and
-  // the band recolored from generic gold to the hospital's own teal (--green/--green-dark),
-  // with the coral brand accent as a thin rule under it instead of introducing a third color.
-  const html = `<!doctype html>
-<html lang="th"><head><meta charset="utf-8"><title>บัตรสต็อก ${escapeHtml(med.name)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4; margin: 14mm; }
-  * { box-sizing: border-box; }
-  body { font-family: 'Sarabun', 'Noto Sans Thai', system-ui, -apple-system, sans-serif; margin: 0; color: #14211a; }
-
-  .letterhead { display: flex; align-items: center; gap: 4mm; padding-bottom: 3mm; margin-bottom: 5mm; border-bottom: 1pt solid #14211a; }
-  .letterhead .org .h1 { font-size: 14.5pt; font-weight: 700; line-height: 1.3; }
-  .letterhead .org .h2 { font-size: 10.5pt; color: #444; line-height: 1.3; }
-
-  .card { border: 1.2pt solid #004c4b; border-radius: 2mm; overflow: hidden; }
-  .band { background: linear-gradient(135deg, #007371, #004c4b); color: #fff; padding: 3mm 5mm; display: flex; justify-content: space-between; align-items: center; border-bottom: 1.4pt solid #f7a68b; }
-  .band .title { font-size: 13pt; font-weight: 800; letter-spacing: .02em; }
-  .band .fy { font-size: 9.5pt; font-weight: 700; background: rgba(255,255,255,.18); padding: 1mm 2.6mm; border-radius: 8pt; }
-  .fields { display: grid; grid-template-columns: 1fr 1fr; }
-  .field { border-bottom: 0.6pt solid #cfe3e3; border-right: 0.6pt solid #cfe3e3; padding: 2.4mm 5mm; display: flex; gap: 2mm; background: #eef6f6; }
-  .field:nth-child(2n) { border-right: 0; }
-  .field .lbl { flex: none; font-size: 8.5pt; color: #245a59; font-weight: 700; width: 24mm; }
-  .field .val { font-size: 10.5pt; font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
-  /* Bug fix (print pagination): every OTHER "keep this together" block on this sheet (.field,
-     .band, ...) already uses break-inside: avoid — a real ledger table (a fiscal year's worth
-     of transactions) can run to many pages, and without this a browser is free to split a
-     single row's own top/bottom halves across the page cut instead of pushing the whole row
-     to the next page. <thead> itself already repeats on every printed page natively (Chrome/
-     Firefox both treat it as a table-header-group), so this is the one piece that was missing. */
-  tr { break-inside: avoid; }
-  th { text-align: center; font-size: 8.5pt; color: #14211a; background: #eef6f6; border: 0.6pt solid #9fb8b8; padding: 2mm 2mm; font-weight: 700; }
-  th.num, td.num { text-align: right; }
-  td { padding: 1.8mm 2.6mm; border: 0.4pt solid #cdd6d1; text-align: left; }
-  td.no { text-align: center; color: #667; width: 9mm; font-size: 9pt; }
-  td.date { width: 22mm; }
-  td.type { font-size: 9pt; }
-  .recv { color: #175554; font-weight: 700; }
-  .disp { color: #a32b22; font-weight: 700; }
-  .bal { font-weight: 700; }
-  .by { font-size: 9pt; color: #667; }
-  /* Period summary — mirrors the on-screen SummaryTile cards (รับเข้ารวม/เติมหน้างานรวม) that
-     used to only exist on screen; without them the printed sheet made someone re-derive the
-     same totals by hand-adding every row in the table. */
-  .totals { display: flex; border-top: 0.6pt solid #cfe3e3; }
-  .totals .t { flex: 1; padding: 2.4mm 5mm; border-right: 0.6pt solid #cfe3e3; }
-  .totals .t:last-child { border-right: 0; }
-  .totals .k { display: block; font-size: 8pt; color: #245a59; font-weight: 700; }
-  .totals .v { display: block; font-size: 12pt; font-weight: 800; margin-top: 0.5mm; }
-  .totals .v.recv { color: #175554; }
-  .totals .v.disp { color: #a32b22; }
-  /* Ledger-vs-shelf tie-out — puts "what the paper trail says" next to "what's really on the
-     shelf right now" side by side, so a mismatch (see the ยอดจากประวัติ... banner on screen) is
-     visible on the printed page itself, not only discoverable by opening the app. .off tints
-     it amber the same way the on-screen mismatch banner does. */
-  td.adj { color: #8a5407; font-weight: 700; background: #fdf3e2; }
-  .tieout { display: flex; border-top: 0.6pt solid #cfe3e3; background: #fbf6ea; }
-  .tieout.off { background: #fdf3e2; }
-  .tieout .t { flex: 1; padding: 2.4mm 5mm; border-right: 0.6pt solid #f0dfbc; }
-  .tieout .t:last-child { border-right: 0; }
-  .tieout .k { display: block; font-size: 8pt; color: #8a5407; font-weight: 700; }
-  .tieout .v { display: block; font-size: 12pt; font-weight: 800; margin-top: 0.5mm; }
-  .note { font-size: 8pt; color: #a32b22; line-height: 1.5; padding: 2mm 5mm; background: #fbeceb; border-top: 0.6pt solid #cfe3e3; }
-  .foot { display: flex; justify-content: space-between; font-size: 8.5pt; color: #245a59; padding: 2.5mm 5mm; border-top: 0.6pt solid #cfe3e3; background: #eef6f6; }
-  @media screen {
-    body { background: #eee; padding: 14mm; }
-    .sheet { background: #fff; padding: 10mm; margin: 0 auto; max-width: 210mm; box-shadow: 0 2px 14px rgba(0,0,0,.15); }
-  }
-</style></head>
-<body>
-  <div class="sheet">
-    <div class="letterhead">
-      <div class="crest">${crestImgMarkup(52)}</div>
-      <div class="org">
-        <div class="h1">โรงพยาบาลกรงปินัง</div>
-        <div class="h2">ห้องยา ฝ่ายเภสัชกรรม</div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="band"><span class="title">${escapeHtml(med.heading || 'บัตรคุมสต็อกยา (Substock)')}</span><span class="fy">ปีงบประมาณ ${fy}</span></div>
-      <div class="fields">
-        <div class="field"><span class="lbl">ชื่อยา</span><span class="val">${escapeHtml(med.name)}</span></div>
-        <div class="field"><span class="lbl">รหัสยา</span><span class="val">${escapeHtml(med.code)}</span></div>
-        <div class="field"><span class="lbl">หน่วยนับ</span><span class="val">${escapeHtml(med.unit)}</span></div>
-        <div class="field"><span class="lbl">${escapeHtml(med.parLabel || 'par substock')}</span><span class="val">${med.parSub.toLocaleString('en-US')} ${escapeHtml(med.unit)}</span></div>
-      </div>
-      <table>
-        <thead><tr><th style="width:9mm">ลำดับ</th><th style="width:22mm">วันที่</th><th>ประเภท / รายละเอียด</th><th class="num">รับ</th><th class="num">จ่าย</th>${hasAdj ? '<th class="num">ปรับ (นับ)</th>' : ''}<th class="num">คงเหลือ</th><th>ผู้บันทึก</th></tr></thead>
-        <tbody>${body}</tbody>
-      </table>
-      ${rows.length === 0 ? '<div style="text-align:center;color:#245a59;padding:12mm 0;">รายการยานี้ยังไม่มีประวัติการเคลื่อนไหวในระบบสำรองคลังย่อย (Substock)</div>' : ''}
-      ${meta.totals ? `<div class="totals">
-        <div class="t"><span class="k">รับเข้ารวม</span><span class="v recv">${meta.totals.received.toLocaleString('en-US')} ${escapeHtml(med.unit)}</span></div>
-        <div class="t"><span class="k">เติมหน้างานรวม</span><span class="v disp">${meta.totals.dispensed.toLocaleString('en-US')} ${escapeHtml(med.unit)}</span></div>
-      </div>` : ''}
-      ${meta.liveBalance !== undefined ? (() => {
-        const lastBal = rows.length ? rows[rows.length - 1].balance : (meta.openingBalance ?? 0);
-        const tie = lastBal === meta.liveBalance;
-        return `<div class="tieout${tie ? '' : ' off'}">
-          <div class="t"><span class="k">ยอดคงเหลือตามประวัติ (รายการล่าสุด)</span><span class="v">${lastBal.toLocaleString('en-US')} ${escapeHtml(med.unit)}</span></div>
-          <div class="t"><span class="k">ยอดคงเหลือจริงในปัจจุบัน (เรียลไทม์)</span><span class="v">${meta.liveBalance.toLocaleString('en-US')} ${escapeHtml(med.unit)}</span></div>
-        </div>${!tie ? '<div class="note">หมายเหตุ: ยอดคงเหลือทั้งสองรายการข้างต้นไม่สอดคล้องกัน โปรดตรวจสอบรายละเอียดเพิ่มเติมในระบบบันทึกการตรวจสอบ (Audit Log)</div>' : ''}`;
-      })() : ''}
-      ${hasNegative ? '<div class="note">หมายเหตุ: ยอดคงเหลือในรายการนี้คำนวณจากประวัติการทำธุรกรรมภายในระบบเท่านั้น ปรากฏเป็นจำนวนติดลบเนื่องจากมีสต็อกยกยอดเริ่มต้นหรือรายการก่อนการบันทึกข้อมูลในระบบซึ่งไม่ปรากฏในประวัตินี้ มิใช่ยอดคงเหลือที่แท้จริงบนชั้นวาง โปรดตรวจสอบยอดคงเหลือที่แท้จริงผ่านหน้าจอ "บัตรสต็อก substock" เท่านั้น</div>' : ''}
-      <div class="foot"><span>ห้องยา ${med.ward === 'ipd' ? 'IPD' : 'OPD'} · รพ.กรงปินัง · จัดพิมพ์โดย: ${escapeHtml(meta.printedBy || '—')}</span><span>จัดพิมพ์จากระบบเมื่อวันที่ ${escapeHtml(now.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }))}</span></div>
-    </div>
-  </div>
-  <script>window.onload = function () {
-    // Bug fix (print timing): window.onload fires once the Google Fonts stylesheet LINK has
-    // loaded and the CSSOM is built — it does NOT wait for the @font-face glyph files (Sarabun
-    // woff2) referenced inside that stylesheet to actually finish downloading, since font
-    // loading is asynchronous and decoupled from the page's own load event. Calling print()
-    // right on load could fire while Sarabun is still downloading on a slow/first-load device,
-    // silently falling back to the declared fallback font for that print job instead of the
-    // intended official Sarabun (the typeface Thai government documents are supposed to use —
-    // see this sheet's own comment on that). document.fonts.ready resolves once every font
-    // actually used on the page has finished loading; raced against a short timeout in case a
-    // browser's Font Loading API support is flaky, so a real failure still prints rather than
-    // hanging forever.
-    var go = function () { window.print(); };
-    if (window.document && document.fonts && document.fonts.ready) {
-      Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go);
-    } else { go(); }
-  };</script>
-</body></html>`;
-
-  const win = window.open('', '_blank');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  // The hand-written card's shape: what the drug is in ruled boxes on top, then one ruled line per movement. The balance alone carries the count of boxes.
+  const lastBal = rows.length ? rows[rows.length - 1]!.balance : (meta.openingBalance ?? 0);
+  const off = meta.liveBalance !== undefined && lastBal !== meta.liveBalance;
+  const u = ' ' + escapeHtml(med.unit);
+  const sums = [
+    ...(meta.totals ? [['รับเข้ารวม', num(meta.totals.received) + u], ['เติมหน้างานรวม', num(meta.totals.dispensed) + u]] : []),
+    ...(meta.liveBalance !== undefined ? [['คงเหลือตามประวัติ', num(lastBal) + u], ['คงเหลือจริงขณะพิมพ์', num(meta.liveBalance) + u]] : []),
+  ];
+  return printDoc({
+    title: med.heading || 'บัตรคุมสต็อกยา (Substock)', printedBy: meta.printedBy, facts: ['ปีงบประมาณ ' + fy + ' · ห้องยา ' + (med.ward === 'ipd' ? 'IPD' : 'OPD')],
+    css: `
+  .id td { padding: 1.2mm 2mm; } .id th { width: 21mm; text-align: left; } .open td { background: #f3f3f3; font-style: italic; } .sum { break-inside: avoid; } .sum td { font-size: 11pt; font-weight: 700; text-align: center; padding: 1.2mm; }`,
+    body: `<table class="id"><tr><th>ชื่อยา</th><td class="nm" colspan="5">${escapeHtml(med.name)}</td></tr><tr><th>รหัสยา</th><td>${escapeHtml(med.code)}</td><th>หน่วยนับ</th><td>${escapeHtml(med.unit)}</td><th>${escapeHtml(med.parLabel || 'par substock')}</th><td>${num(med.parSub)}</td></tr></table>
+    <table>
+      <thead><tr><th class="no">ที่</th><th style="width:18mm">วันที่</th><th>รายการ</th><th style="width:13mm">รับ</th><th style="width:13mm">จ่าย</th>${hasAdj ? '<th style="width:12mm">ปรับ (นับ)</th>' : ''}<th style="width:35mm">คงเหลือ</th><th style="width:25mm">ผู้บันทึก</th></tr></thead>
+      <tbody>${body}${rows.length === 0 ? `<tr><td colspan="${hasAdj ? 8 : 7}" class="c" style="padding:8mm">ยังไม่มีประวัติการเคลื่อนไหว</td></tr>` : ''}</tbody>
+    </table>
+    ${sums.length ? `<table class="sum"><thead><tr>${sums.map(([k]) => `<th>${k}</th>`).join('')}</tr></thead><tbody><tr>${sums.map(([, v]) => `<td>${v}</td>`).join('')}</tr></tbody></table>` : ''}
+    ${off ? '<p class="s"><b class="red">หมายเหตุ</b> ยอดตามประวัติกับยอดจริงไม่ตรงกัน โปรดตรวจนับหรือดูรายละเอียดในระบบ</p>' : ''}
+    ${hasNegative ? '<p class="s"><b class="red">*</b> ยอดติดลบ เพราะคำนวณจากประวัติในระบบเท่านั้น และอาจมีของที่มีอยู่ก่อนเริ่มใช้ระบบ</p>' : ''}`,
+  });
 }
+
+/** A row of headline figures: one ruled box each, the figure first. */
+const STATS_CSS = `
+  .stats { table-layout: fixed; } .stats td { padding: 1.8mm 2mm; text-align: center; vertical-align: top; font-size: 9pt; line-height: 1.35; } .stats td > b { display: block; font-size: 14pt; line-height: 1.3; } .stats .s { display: block; }`;
 
 export interface ExecSummaryStat { label: string; value: string; note?: string; tone?: 'red' | 'amber' | 'green' | 'ink' }
 export interface ExecSummaryRow { name: string; unit: string; a: string; b: string }
@@ -1067,125 +737,19 @@ export function printExecutiveSummarySheet(
   topUsage: ExecSummaryRow[],
   meta: { printedBy?: string; periodLabel: string } = { periodLabel: '' },
 ): boolean {
-  const now = Date.now();
-  const toneColor = (t?: string) => t === 'red' ? '#b3261e' : t === 'amber' ? '#a15c00' : t === 'green' ? '#175554' : '#14211a';
-  const statCards = stats
-    .map((s) => `<div class="stat">
-      <div class="v" style="color:${toneColor(s.tone)}">${escapeHtml(s.value)}</div>
-      <div class="l">${escapeHtml(s.label)}</div>
-      ${s.note ? `<div class="n">${escapeHtml(s.note)}</div>` : ''}
-    </div>`)
-    .join('');
-  const rowsHtml = (rows: ExecSummaryRow[], aLabel: string, bLabel: string) => `<table class="rows">
-    <thead><tr><th class="n">#</th><th class="name">รายการยา</th><th class="a">${escapeHtml(aLabel)}</th><th class="b">${escapeHtml(bLabel)}</th></tr></thead>
-    <tbody>${rows.map((r, i) => `<tr>
-      <td class="n">${i + 1}</td>
-      <td class="name">${escapeHtml(r.name)}</td>
-      <td class="a">${escapeHtml(r.a)}</td>
-      <td class="b">${escapeHtml(r.b)} ${escapeHtml(r.unit)}</td>
-    </tr>`).join('')}</tbody>
-  </table>`;
-
-  const html = `<!doctype html>
-<html lang="th"><head><meta charset="utf-8"><title>ภาพรวมสำหรับผู้บริหาร</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4; margin: 16mm 14mm; }
-  * { box-sizing: border-box; }
-  body { font-family: 'Sarabun', 'Noto Sans Thai', system-ui, -apple-system, sans-serif; margin: 0; color: #14211a; font-size: 11.5pt; }
-
-  .letterhead { display: flex; align-items: center; gap: 4mm; padding-bottom: 3mm; border-bottom: 1pt solid #14211a; }
-  .letterhead .crest { flex: none; display: flex; align-items: center; }
-  .letterhead .org .h1 { font-size: 14.5pt; font-weight: 700; line-height: 1.3; }
-  .letterhead .org .h2 { font-size: 10.5pt; color: #444; line-height: 1.3; }
-
-  .doctitle { text-align: center; font-size: 16.5pt; font-weight: 700; margin: 5mm 0 1mm; letter-spacing: .01em; }
-  .docsub { text-align: center; font-size: 10.5pt; color: #555; margin-bottom: 5mm; }
-
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin-bottom: 6mm; }
-  .stat { border: 0.6pt solid #b8c4bd; border-radius: 2mm; padding: 3mm 3mm 2.5mm; background: #f8faf9; }
-  .stat .v { font-size: 15pt; font-weight: 700; line-height: 1.15; }
-  .stat .l { font-size: 8.8pt; color: #444; margin-top: 1mm; line-height: 1.35; }
-  .stat .n { font-size: 8pt; color: #667; margin-top: 0.5mm; }
-
-  .sectitle { font-size: 12pt; font-weight: 700; margin: 6mm 0 2.5mm; padding-top: 4mm; border-top: 0.6pt solid #cdd6d1; }
-  .sectitle:first-of-type { border-top: none; padding-top: 0; }
-
-  /* Bug fix (print pagination): break-inside: avoid used to sit on the TABLE itself, not its
-     rows — for a table this could actually run to several pages (top-10-by-value/by-usage
-     tables can still be long), that forces the whole table to try to fit on one page (or the
-     browser just overrides the constraint), instead of the real goal: never split a single
-     ROW's own top/bottom halves across a page cut. Moved to the "tr" rule below, same fix as the
-     sibling ledger print sheet's table.
-     Bug fix (CSS syntax): this comment block itself used to be written with JS-style "//" line
-     comments, which CSS does not recognize — "//" is invalid, so the parser treated all of it
-     (plus the apostrophe in "ROW's" opening an unterminated string) as a garbage selector
-     prelude for the next rule, silently dropping the whole table.rows{...} rule below (width/
-     border-collapse/font-size) on the real printed/PDF output. Must be a /* */ block comment. */
-  table.rows { width: 100%; border-collapse: collapse; font-size: 10pt; }
-  table.rows tr { break-inside: avoid; }
-  table.rows th { text-align: left; font-size: 9pt; font-weight: 700; color: #14211a; background: #eef6f6; border: 0.6pt solid #9fb8b8; padding: 1.8mm 2.6mm; }
-  table.rows td { padding: 2mm 2.6mm; border: 0.5pt solid #cdd6d1; }
-  table.rows tbody tr:nth-child(even) { background: #f8faf9; }
-  table.rows .n { width: 7mm; color: #667; text-align: center; }
-  table.rows .a, table.rows .b { width: 30mm; text-align: right; font-weight: 600; white-space: nowrap; }
-
-  .foot { display: flex; justify-content: space-between; font-size: 8.5pt; color: #667; margin-top: 6mm; padding-top: 2.5mm; border-top: 0.5pt solid #cdd6d1; }
-
-  @media screen {
-    body { background: #eee; padding: 14mm; }
-    .sheet { background: #fff; padding: 14mm 12mm; margin: 0 auto; max-width: 210mm; box-shadow: 0 0 0 1px #ddd; }
-  }
-</style></head>
-<body>
-  <div class="sheet">
-    <div class="letterhead">
-      <div class="crest">${crestImgMarkup(56)}</div>
-      <div class="org">
-        <div class="h1">โรงพยาบาลกรงปินัง</div>
-        <div class="h2">ห้องยา ฝ่ายเภสัชกรรม</div>
-      </div>
-    </div>
-    <div class="doctitle">ภาพรวมคลังยาสำหรับผู้บริหาร</div>
-    <div class="docsub">${escapeHtml(meta.periodLabel)} · จัดทำเพื่อประกอบวาระการประชุมคณะกรรมการเภสัชกรรมและการบำบัด (PTC) หรือการรายงานต่อผู้บริหาร</div>
-
-    <div class="stats">${statCards}</div>
-
-    <div class="sectitle">รายการยาที่มีมูลค่าคงคลังสูงสุด 10 อันดับแรก</div>
-    ${rowsHtml(topValue, 'จำนวนคงเหลือ', 'มูลค่า (บาท)')}
-
-    <div class="sectitle">รายการยาที่มีอัตราการใช้สูงสุด 10 อันดับแรก (ยอดจ่ายในรอบ 30 วัน)</div>
-    ${rowsHtml(topUsage, 'จ่าย 30 วัน', 'คงคลัง (วัน)')}
-
-    <div class="foot"><span>จัดทำโดย: ${escapeHtml(meta.printedBy || '—')}</span><span>จัดพิมพ์จากระบบเมื่อวันที่ ${escapeHtml(new Date(now).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }))}</span></div>
-  </div>
-  <script>window.onload = function () {
-    // Bug fix (print timing): window.onload fires once the Google Fonts stylesheet LINK has
-    // loaded and the CSSOM is built — it does NOT wait for the @font-face glyph files (Sarabun
-    // woff2) referenced inside that stylesheet to actually finish downloading, since font
-    // loading is asynchronous and decoupled from the page's own load event. Calling print()
-    // right on load could fire while Sarabun is still downloading on a slow/first-load device,
-    // silently falling back to the declared fallback font for that print job instead of the
-    // intended official Sarabun (the typeface Thai government documents are supposed to use —
-    // see this sheet's own comment on that). document.fonts.ready resolves once every font
-    // actually used on the page has finished loading; raced against a short timeout in case a
-    // browser's Font Loading API support is flaky, so a real failure still prints rather than
-    // hanging forever.
-    var go = function () { window.print(); };
-    if (window.document && document.fonts && document.fonts.ready) {
-      Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go);
-    } else { go(); }
-  };</script>
-</body></html>`;
-
-  const win = window.open('', '_blank');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  const toneClass = (x?: string) => (x === 'red' ? ' red' : '');
+  // Two lists side by side: the whole paper is one page, which is what a committee agenda carries.
+  const list = (title: string, rows: ExecSummaryRow[], aLabel: string, bLabel: string) => `<div><h2>${title}</h2><table>
+    <thead><tr><th class="no">ที่</th><th>รายการยา</th><th style="width:21mm">${escapeHtml(aLabel)}</th><th style="width:16mm">${escapeHtml(bLabel)}</th></tr></thead>
+    <tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}</td><td class="nm" style="font-size:9.5pt">${drug(r.name, r.unit)}</td><td class="r">${escapeHtml(r.a)} <span class="s">${unitOf(r.unit).replace(/\s*\(.*$/, '')}</span></td><td class="r b">${escapeHtml(r.b)}</td></tr>`).join('')}</tbody></table></div>`;
+  return printDoc({
+    title: 'ภาพรวมคลังยาสำหรับผู้บริหาร', sub: meta.periodLabel + ' · ประกอบการประชุมคณะกรรมการเภสัชกรรมและการบำบัด (PTC) หรือการรายงานผู้บริหาร', printedBy: meta.printedBy,
+    css: STATS_CSS + `
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: start; }`,
+    body: `<table class="stats"><tr>${stats.map((x) => `<td><b class="${toneClass(x.tone)}">${escapeHtml(x.value)}</b>${escapeHtml(x.label)}${x.note ? `<span class="s">${escapeHtml(x.note)}</span>` : ''}</td>`).join('')}</tr></table>
+    <div class="two">${list('มูลค่าคงคลังสูงสุด 10 อันดับ', topValue, 'คงเหลือ', 'มูลค่า (บาท)')}${list('ยาที่จ่ายมากที่สุด 10 อันดับ', topUsage, 'จ่าย 30 วัน', 'พอใช้ (วัน)')}</div>`,
+    signers: [{ role: 'ผู้จัดทำรายงาน' }, { role: 'หัวหน้ากลุ่มงาน / ผู้รับรอง' }],
+  });
 }
 
 /**
@@ -1197,7 +761,7 @@ export function printExecutiveSummarySheet(
  * same as every other sheet in this file.
  */
 function trendChartSvg(rows: { label: string; value: number }[], color: string, valueFmt: (n: number) => string): string {
-  const width = 700, height = 170, padL = 56, padR = 12, padT = 10, padB = 24;
+  const width = 330, height = 118, padL = 42, padR = 10, padT = 8, padB = 18;
   const plotW = width - padL - padR, plotH = height - padT - padB;
   if (!rows.length) return '<div style="padding:20px;text-align:center;color:#8a9490;font-size:10.5pt">ไม่มีข้อมูลในช่วงที่เลือก</div>';
   const values = rows.map((r) => r.value);
@@ -1207,27 +771,27 @@ function trendChartSvg(rows: { label: string; value: number }[], color: string, 
   const x = (i: number) => padL + (rows.length === 1 ? plotW / 2 : (i / (rows.length - 1)) * plotW);
   const y = (v: number) => padT + plotH - ((v - min) / range) * plotH;
   const pathD = rows.map((r, i) => (i === 0 ? 'M' : 'L') + ' ' + x(i).toFixed(1) + ' ' + y(r.value).toFixed(1)).join(' ');
-  const dots = rows.map((r, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(r.value).toFixed(1)}" r="2" fill="${color}"/>`).join('');
+  const dots = rows.map((r, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(r.value).toFixed(1)}" r="1.3" fill="${color}"/>`).join('');
   const gridN = 4;
   let grid = '', yLabels = '';
   for (let g = 0; g <= gridN; g++) {
     const v = min + (range * g) / gridN;
     const gy = y(v);
-    grid += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${width - padR}" y2="${gy.toFixed(1)}" stroke="#e1e8e4" stroke-width="0.6"/>`;
-    yLabels += `<text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" font-size="7.5" fill="#667" text-anchor="end" font-family="Sarabun, sans-serif">${escapeHtml(valueFmt(Math.round(v)))}</text>`;
+    grid += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${width - padR}" y2="${gy.toFixed(1)}" stroke="#ccc" stroke-width="0.6"/>`;
+    yLabels += `<text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" font-size="7.5" fill="#222" text-anchor="end" font-family="Sarabun, sans-serif">${escapeHtml(valueFmt(Math.round(v)))}</text>`;
   }
   // Sparse x labels (at most ~7) — a full 90-day range printed with every date would be
   // unreadable; the underlying data table below the chart still carries every single day.
-  const maxXLabels = 7;
+  const maxXLabels = 6;
   const step = Math.max(1, Math.ceil(rows.length / maxXLabels));
   let xLabels = '';
   rows.forEach((r, i) => {
-    if (i % step === 0 || i === rows.length - 1) {
-      xLabels += `<text x="${x(i).toFixed(1)}" y="${height - 6}" font-size="7.5" fill="#667" text-anchor="middle" font-family="Sarabun, sans-serif">${escapeHtml(r.label)}</text>`;
+    if ((i % step === 0 && rows.length - 1 - i >= step / 2) || i === rows.length - 1) {
+      xLabels += `<text x="${x(i).toFixed(1)}" y="${height - 6}" font-size="7.5" fill="#222" text-anchor="middle" font-family="Sarabun, sans-serif">${escapeHtml(r.label)}</text>`;
     }
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="display:block;width:100%;height:auto">
-    ${grid}<path d="${pathD}" fill="none" stroke="${color}" stroke-width="1.6"/>${dots}${yLabels}${xLabels}
+    ${grid}<path d="${pathD}" fill="none" stroke="${color}" stroke-width="1.2"/>${dots}${yLabels}${xLabels}
   </svg>`;
 }
 
@@ -1241,12 +805,12 @@ function trendChartSvg(rows: { label: string; value: number }[], color: string, 
  * other sheet here works the same way).
  */
 export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: string; toDate: string; printedBy?: string } = { fromDate: '', toDate: '' }): boolean {
-  const now = new Date();
+  const day = (iso: string) => thDate(Date.parse(iso + 'T12:00:00+07:00'));
   const sum = (f: (r: DailyMetrics) => number) => rows.reduce((s, r) => s + f(r), 0);
   const last = rows[rows.length - 1];
-  const short = (d: string) => d.slice(5); // "2026-09-22" -> "09-22", plenty for a chart axis
+  const short = (d: string) => Number(d.slice(8)) + '/' + Number(d.slice(5, 7)); // "2026-09-22" -> "22/9", plenty for a chart axis
   const stats: { label: string; value: string; note?: string | undefined; tone?: string | undefined }[] = [
-    { label: 'มูลค่าคงคลังล่าสุด', value: last ? Math.round(last.totalStockValue).toLocaleString('en-US') + ' บาท' : '—', note: last ? 'ณ ' + last.date : undefined },
+    { label: 'มูลค่าคงคลังล่าสุด', value: last ? Math.round(last.totalStockValue).toLocaleString('en-US') + ' บาท' : '—', note: last ? 'ณ ' + day(last.date) : undefined },
     // Bug fix (KPI clarity): same fix as ReportScreen's on-screen tiles — this sums a raw qty
     // across the entire active formulary (tablets + ml + vials + ... all in one number), unlike
     // every other tile here which uses one real, consistent unit. Labeled explicitly so this
@@ -1283,164 +847,36 @@ export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: stri
       };
     })(),
   ];
-  const statCards = stats
-    .map((s) => `<div class="stat"><div class="v" style="color:${s.tone || '#14211a'}">${escapeHtml(s.value)}</div><div class="l">${escapeHtml(s.label)}</div>${s.note ? `<div class="n">${escapeHtml(s.note)}</div>` : ''}</div>`)
-    .join('');
-
-  const valueChart = trendChartSvg(rows.map((r) => ({ label: short(r.date), value: r.totalStockValue })), '#007371', (n) => n.toLocaleString('en-US'));
-  const dispensedChart = trendChartSvg(rows.map((r) => ({ label: short(r.date), value: r.dispensedQty })), '#a15c00', (n) => n.toLocaleString('en-US'));
-  const parErrorChart = trendChartSvg(rows.map((r) => ({ label: short(r.date), value: r.parErrorCount })), '#b3261e', (n) => n.toLocaleString('en-US'));
-
-  const tableRows = rows
-    .map((r) => `<tr>
-      <td>${escapeHtml(r.date)}</td>
-      <td class="num">${Math.round(r.totalStockValue).toLocaleString('en-US')}</td>
-      <td class="num">${r.receivedQty.toLocaleString('en-US')}</td>
-      <td class="num">${r.dispensedQty.toLocaleString('en-US')}</td>
-      <td class="num" style="${r.parErrorCount > 0 ? 'color:#b3261e;font-weight:700' : ''}">${r.parErrorCount.toLocaleString('en-US')}</td>
-      <td class="num">${r.stockoutCount.toLocaleString('en-US')}</td>
-      <td class="num">${r.activeUserCount.toLocaleString('en-US')}</td>
-    </tr>`)
-    .join('');
-
-  const html = `<!doctype html>
-<html lang="th"><head><meta charset="utf-8"><title>รายงานตัวชี้วัดคลังยา</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4; margin: 16mm 14mm; }
-  * { box-sizing: border-box; }
-  body { font-family: 'Sarabun', 'Noto Sans Thai', system-ui, -apple-system, sans-serif; margin: 0; color: #14211a; font-size: 11.5pt; }
-
-  .letterhead { display: flex; align-items: center; gap: 4mm; padding-bottom: 3mm; border-bottom: 1pt solid #14211a; }
-  .letterhead .crest { flex: none; display: flex; align-items: center; }
-  .letterhead .org .h1 { font-size: 14.5pt; font-weight: 700; line-height: 1.3; }
-  .letterhead .org .h2 { font-size: 10.5pt; color: #444; line-height: 1.3; }
-
-  .doctitle { text-align: center; font-size: 16.5pt; font-weight: 700; margin: 5mm 0 1mm; letter-spacing: .01em; }
-  .docsub { text-align: center; font-size: 10.5pt; color: #555; margin-bottom: 5mm; }
-
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin-bottom: 6mm; }
-  .stat { border: 0.6pt solid #b8c4bd; border-radius: 2mm; padding: 3mm 3mm 2.5mm; background: #f8faf9; break-inside: avoid; }
-  .stat .v { font-size: 14pt; font-weight: 700; line-height: 1.15; }
-  .stat .l { font-size: 8.8pt; color: #444; margin-top: 1mm; line-height: 1.35; }
-  .stat .n { font-size: 8pt; color: #667; margin-top: 0.5mm; }
-
-  .sectitle { font-size: 12pt; font-weight: 700; margin: 6mm 0 2.5mm; padding-top: 4mm; border-top: 0.6pt solid #cdd6d1; break-after: avoid; }
-  .sectitle:first-of-type { border-top: none; padding-top: 0; }
-  .chartbox { border: 0.6pt solid #b8c4bd; border-radius: 2mm; padding: 3mm; background: #fff; break-inside: avoid; margin-bottom: 4mm; }
-
-  /* Bug fix (print pagination): this table can carry up to 90 daily rows (a 90-day KPI range)
-     — real risk of spanning several pages, but nothing here kept a single row's own top/bottom
-     halves from splitting across the page cut. Every other "keep together" block elsewhere in
-     this file (.stat, .chartbox) already uses break-inside: avoid; this table's rows never got
-     it. <thead> itself already repeats on every printed page natively.
-     Bug fix (CSS syntax): same as the sibling exec-summary sheet's table.rows comment above —
-     this was written with invalid JS-style "//" comments, which silently dropped the whole
-     table.rows{...} rule (width/border-collapse/font-size) below on the real printed output. */
-  table.rows { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
-  table.rows tr { break-inside: avoid; }
-  table.rows th { text-align: left; font-size: 8.8pt; font-weight: 700; color: #14211a; background: #eef6f6; border: 0.6pt solid #9fb8b8; padding: 1.8mm 2.4mm; }
-  table.rows td { padding: 1.8mm 2.4mm; border: 0.5pt solid #cdd6d1; }
-  table.rows tbody tr:nth-child(even) { background: #f8faf9; }
-  table.rows .num { text-align: right; }
-
-  .foot { display: flex; justify-content: space-between; font-size: 8.5pt; color: #667; margin-top: 6mm; padding-top: 2.5mm; border-top: 0.5pt solid #cdd6d1; }
-
-  @media screen {
-    body { background: #eee; padding: 14mm; }
-    .sheet { background: #fff; padding: 14mm 12mm; margin: 0 auto; max-width: 210mm; box-shadow: 0 0 0 1px #ddd; }
-  }
-</style></head>
-<body>
-  <div class="sheet">
-    <div class="letterhead">
-      <div class="crest">${crestImgMarkup(56)}</div>
-      <div class="org">
-        <div class="h1">โรงพยาบาลกรงปินัง</div>
-        <div class="h2">ห้องยา ฝ่ายเภสัชกรรม</div>
-      </div>
-    </div>
-    <div class="doctitle">รายงานตัวชี้วัดคลังยา (KPI Report)</div>
-    <div class="docsub">ช่วงวันที่ ${escapeHtml(meta.fromDate)} ถึง ${escapeHtml(meta.toDate)} · ${rows.length} วัน</div>
-
-    <div class="stats">${statCards}</div>
-
-    <div class="sectitle">แนวโน้มมูลค่าคงคลัง (บาท)</div>
-    <div class="chartbox">${valueChart}</div>
-
-    <div class="sectitle">แนวโน้มจ่ายจริงรายวัน (ตามไฟล์ HOSxP)</div>
-    <div class="chartbox">${dispensedChart}</div>
-
-    <div class="sectitle">แนวโน้ม par ที่ผิดพลาดรายวัน</div>
-    <div class="chartbox">${parErrorChart}</div>
-
-    <div class="sectitle">ข้อมูลรายวัน</div>
-    <table class="rows">
-      <thead><tr><th>วันที่</th><th class="num">มูลค่าคงคลัง</th><th class="num">รับเข้า</th><th class="num">จ่ายจริง</th><th class="num">par ผิด</th><th class="num">ขาดสต็อก</th><th class="num">ผู้ใช้งาน</th></tr></thead>
-      <tbody>${tableRows}</tbody>
-    </table>
-
-    <div class="foot"><span>จัดทำโดย: ${escapeHtml(meta.printedBy || '—')}</span><span>จัดพิมพ์จากระบบเมื่อวันที่ ${escapeHtml(now.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }))}</span></div>
-  </div>
-  <script>window.onload = function () {
-    // Bug fix (print timing): window.onload fires once the Google Fonts stylesheet LINK has
-    // loaded and the CSSOM is built — it does NOT wait for the @font-face glyph files (Sarabun
-    // woff2) referenced inside that stylesheet to actually finish downloading, since font
-    // loading is asynchronous and decoupled from the page's own load event. Calling print()
-    // right on load could fire while Sarabun is still downloading on a slow/first-load device,
-    // silently falling back to the declared fallback font for that print job instead of the
-    // intended official Sarabun (the typeface Thai government documents are supposed to use —
-    // see this sheet's own comment on that). document.fonts.ready resolves once every font
-    // actually used on the page has finished loading; raced against a short timeout in case a
-    // browser's Font Loading API support is flaky, so a real failure still prints rather than
-    // hanging forever.
-    var go = function () { window.print(); };
-    if (window.document && document.fonts && document.fonts.ready) {
-      Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go);
-    } else { go(); }
-  };</script>
-</body></html>`;
-
-  const win = window.open('', '_blank');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  const cell = (x: (typeof stats)[number]) => `<td><b${x.tone === '#b3261e' ? ' class="red"' : ''}>${escapeHtml(x.value)}</b>${escapeHtml(x.label)}${x.note ? `<span class="s">${escapeHtml(x.note)}</span>` : ''}</td>`;
+  const lines: string[] = [];
+  for (let i = 0; i < stats.length; i += 4) lines.push('<tr>' + Array.from({ length: 4 }, (_, k) => (stats[i + k] ? cell(stats[i + k]!) : '<td></td>')).join('') + '</tr>');
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  const chart = (title: string, f: (r: DailyMetrics) => number) => `<div class="box"><b>${title}</b>${trendChartSvg(rows.map((r) => ({ label: short(r.date), value: f(r) })), '#111', fmt)}</div>`;
+  return printDoc({
+    title: 'รายงานตัวชี้วัดคลังยา', sub: 'ช่วงวันที่ ' + (meta.fromDate ? day(meta.fromDate) : '—') + ' ถึง ' + (meta.toDate ? day(meta.toDate) : '—') + ' (' + rows.length + ' วัน)', printedBy: meta.printedBy,
+    css: STATS_CSS + `
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin-top: 3mm; } .box { border: 0.5pt solid #777; padding: 1.5mm 2mm; break-inside: avoid; font-size: 9.5pt; }
+  .daily td { text-align: right; padding: 0.55mm 1.6mm; } .daily td:first-child { text-align: center; }`,
+    body: `<table class="stats">${lines.join('')}</table>
+    <div class="charts">${chart('มูลค่าคงคลัง (บาท)', (r) => r.totalStockValue)}${chart('ยอดจ่ายรายวันตาม HOSxP (คละหน่วย)', (r) => r.dispensedQty)}${chart('par ผิดพลาด (รายการ)', (r) => r.parErrorCount)}${chart('ยาที่ขาดสต็อก (รายการ)', (r) => r.stockoutCount)}</div>
+    <h2>ข้อมูลรายวัน</h2>
+    <table class="daily">
+      <thead><tr><th>วันที่</th><th>มูลค่าคงคลัง (บาท)</th><th>รับเข้า</th><th>จ่ายจริง</th><th>par ผิด</th><th>ขาดสต็อก</th><th>ผู้ใช้งาน</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><td class="nw">${escapeHtml(day(r.date))}</td><td>${num(Math.round(r.totalStockValue))}</td><td>${num(r.receivedQty)}</td><td>${num(r.dispensedQty)}</td><td${r.parErrorCount > 0 ? ' class="red"' : ''}>${num(r.parErrorCount)}</td><td>${num(r.stockoutCount)}</td><td>${num(r.activeUserCount)}</td></tr>`).join('')}</tbody>
+    </table>`,
+    signers: [{ role: 'ผู้จัดทำรายงาน' }, { role: 'หัวหน้ากลุ่มงาน / ผู้รับรอง' }],
+  });
 }
 
 export interface ChaseRow { code?: string | undefined; name: string; unit: string; asked: number; received: number; owed: number; left: number; date: string }
 /** "ใบตามของ": what the central warehouse still owes from the printed requisitions, in the requisition's own order, with room for its answer. */
 export function printDeliveryChase(rows: ChaseRow[], meta: { printedBy: string }): boolean {
-  const e = escapeHtml, n = (v: number) => v.toLocaleString('en-US');
-  const when = new Date().toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
-  const body = rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c">${e(r.code || '—')}</td><td class="n">${e(r.name)}</td><td class="c">${e(r.date)}</td><td class="r">${n(r.asked)}</td><td class="r">${n(r.received)}</td><td class="r b">${n(r.owed)}</td><td class="c">${e(r.unit)}</td><td class="r">${n(r.left)}</td><td></td></tr>`).join('');
-  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบติดตามของค้างส่ง</title>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4 portrait; margin: 12mm; }
-  * { box-sizing: border-box; }
-  body { font-family: 'Sarabun', 'TH Sarabun New', sans-serif; font-size: 11pt; color: #111; margin: 0; }
-  h1 { font-size: 17pt; margin: 0; } .sub { font-size: 11pt; margin: 2px 0 8px; }
-  table { width: 100%; border-collapse: collapse; } thead { display: table-header-group; } tr { break-inside: avoid; }
-  th, td { border: 1px solid #555; padding: 4px 5px; vertical-align: middle; } th { background: #eee; font-size: 10pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .c { text-align: center; white-space: nowrap; } .r { text-align: right; white-space: nowrap; } .b { font-weight: 700; } .n { font-weight: 600; } td:last-child { width: 32mm; }
-  .sign { display: flex; justify-content: space-between; margin-top: 12mm; font-size: 11pt; }
-</style></head><body>
-<h1>ใบติดตามของค้างส่งจากคลังใหญ่</h1>
-<div class="sub">กลุ่มงานเภสัชกรรม โรงพยาบาลกรงปินัง · ค้าง ${rows.length} รายการ · พิมพ์ ${e(when)} โดย ${e(meta.printedBy)}</div>
-<table><thead><tr><th>ที่</th><th>รหัสคลัง</th><th>ชื่อยา</th><th>วันที่ขอ</th><th>ขอ</th><th>ได้แล้ว</th><th>ค้าง</th><th>หน่วย</th><th>คงเหลือ</th><th>คลังตอบ / กำหนดส่ง</th></tr></thead><tbody>${body}</tbody></table>
-<div class="sign"><span>ผู้ติดตาม ........................................</span><span>เจ้าหน้าที่คลัง ........................................</span></div>
-<script>window.onload = function () { var go = function () { window.print(); }; if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go); } else go(); };</script>
-</body></html>`;
-  const win = window.open('', '_blank');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  const e = escapeHtml;
+  return printDoc({
+    title: 'ใบติดตามยาค้างส่งจากคลังใหญ่', sub: 'รายการที่ขอเบิกแล้วยังไม่ได้รับครบ — ขอให้คลังระบุกำหนดส่ง หรือแจ้งว่าไม่มีของ', printedBy: meta.printedBy, facts: ['ค้าง ' + rows.length + ' รายการ'],
+    body: `<table><thead><tr><th class="no">ที่</th><th style="width:16mm">รหัสยา</th><th>รายการยา</th><th style="width:17mm">วันที่ขอ</th><th style="width:13mm">ขอ</th><th style="width:13mm">ได้แล้ว</th><th style="width:24mm">ค้าง</th><th style="width:14mm">คงเหลือ</th><th style="width:34mm">คลังตอบ / กำหนดส่ง</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}</td><td class="c nw">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="c nw s">${e(r.date)}</td><td class="r">${num(r.asked)}</td><td class="r">${num(r.received)}</td><td class="r nw"><b>${num(r.owed)}</b> <span class="s">${unitOf(r.unit).replace(/\s*\(.*$/, '')}</span></td><td class="r">${num(r.left)}</td><td></td></tr>`).join('')}</tbody></table>`,
+    signers: [{ role: 'ผู้ติดตาม (ห้องยา)' }, { role: 'เจ้าหน้าที่คลังยา' }],
+  });
 }
 
 export interface CountSheetRow { bin: string; name: string; unit: string; packSize?: number | undefined; note?: string | undefined }
@@ -1449,68 +885,31 @@ export interface CountSheetRow { bin: string; name: string; unit: string; packSi
 export function printCountSheet(rows: CountSheetRow[], meta: { place: string; printedBy: string }): boolean {
   const e = escapeHtml;
   const sorted = rows.slice().sort((a, b) => (!a.bin !== !b.bin ? (a.bin ? -1 : 1) : a.bin.localeCompare(b.bin, 'en', { numeric: true }) || a.name.localeCompare(b.name, 'th')));
-  const when = new Date().toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
   const body = sorted.map((r, i) => {
     const boxed = !!r.packSize && r.packSize > 1;
-    return `<tr><td class="c">${i + 1}</td><td class="bin">${e(r.bin || '—')}</td><td class="n">${e(r.name)}${r.note ? `<small>${e(r.note)}</small>` : ''}</td><td class="c">${boxed ? r.packSize!.toLocaleString('en-US') : '—'}</td><td class="w${boxed ? '' : ' x'}"></td><td class="w"></td><td class="w"></td><td class="c">${e(r.unit)}</td></tr>`;
+    return `<tr><td class="no">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="nm">${drug(r.name, r.unit)}${r.note ? `<div class="s">${e(r.note)}</div>` : ''}</td><td class="c">${boxed ? num(r.packSize!) : '—'}</td><td class="w${boxed ? '' : ' x'}"></td><td class="w"></td><td class="w"></td><td class="c s">${unitOf(r.unit)}</td></tr>`;
   }).join('');
-  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบเดินนับสต็อก</title>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4 portrait; margin: 12mm; }
-  * { box-sizing: border-box; }
-  body { font-family: 'Sarabun', 'TH Sarabun New', sans-serif; font-size: 12pt; color: #111; margin: 0; }
-  h1 { font-size: 17pt; margin: 0; } .sub { font-size: 11pt; margin: 2px 0 8px; }
-  table { width: 100%; border-collapse: collapse; } thead { display: table-header-group; } tr { break-inside: avoid; }
-  th, td { border: 1px solid #555; padding: 5px 6px; vertical-align: middle; } th { background: #eee; font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .c { text-align: center; } .bin { text-align: center; font-weight: 700; white-space: nowrap; } .n { font-weight: 600; } .n small { display: block; font-weight: 400; font-size: 10pt; color: #444; }
-  .w { width: 19mm; height: 10mm; } .x { background: repeating-linear-gradient(135deg, #fff 0 4px, #ddd 4px 5px); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .sign { display: flex; justify-content: space-between; margin-top: 12mm; font-size: 11pt; }
-</style></head><body>
-<h1>ใบเดินนับสต็อก — ${e(meta.place)}</h1>
-<div class="sub">กลุ่มงานเภสัชกรรม โรงพยาบาลกรงปินัง · ${sorted.length} รายการ เรียงตามชั้น · พิมพ์ ${e(when)} โดย ${e(meta.printedBy)}<br>ไม่แสดงยอดในระบบ เพื่อให้นับจากของจริง · นับแล้วกรอกที่หน้า “นับสต็อก” วันเดียวกัน</div>
-<table><thead><tr><th>ที่</th><th>ชั้น</th><th>ชื่อยา</th><th>กล่องละ</th><th>กล่อง</th><th>เศษ</th><th>รวม</th><th>หน่วย</th></tr></thead><tbody>${body}</tbody></table>
-<div class="sign"><span>ผู้นับ ........................................</span><span>วันที่/เวลา ........................................</span><span>ผู้กรอกในแอป ........................................</span></div>
-<script>window.onload = function () { var go = function () { window.print(); }; if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go); } else { go(); } };</script>
-</body></html>`;
-  const win = window.open('', '_blank');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  return printDoc({
+    title: 'ใบเดินนับสต็อก — ' + meta.place, sub: 'ไม่แสดงยอดในระบบ เพื่อให้นับจากของจริง · นับแล้วกรอกที่หน้า “นับสต็อก” ภายในวันเดียวกัน', printedBy: meta.printedBy, facts: [sorted.length + ' รายการ เรียงตามชั้น'],
+    css: `
+  td { height: 8.6mm; } .w { width: 19mm; } .x { background: repeating-linear-gradient(135deg, #fff 0 4px, #ccc 4px 5px); }`,
+    body: `<table><thead><tr><th class="no">ที่</th><th style="width:19mm">ชั้น</th><th>รายการยา</th><th style="width:14mm">กล่องละ</th><th class="w">กล่อง</th><th class="w">เศษ</th><th class="w">รวม</th><th style="width:20mm">หน่วย</th></tr></thead><tbody>${body}</tbody></table>`,
+    signers: [{ role: 'ผู้นับ' }, { role: 'ผู้กรอกในระบบ' }],
+  });
 }
 
 export interface ReqCheckRow { bin: string; name: string; unit: string; packSize?: number | undefined; code: string; /** null: the app does not keep this drug */ qty: number | null; shelf: boolean; counted: boolean }
 /** ใบตรวจนับก่อนเบิก: one requisition category in its paper order with the app's balance beside empty boxes for what is really there. It says in large letters
  * that it is not the requisition, because the two used to be the same sheet. */
 export function printRequisitionCheckSheet(rows: ReqCheckRow[], meta: { title: string; printedBy: string }): boolean {
-  const e = escapeHtml, n = (v: number) => v.toLocaleString('en-US');
-  const when = new Date().toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
-  const inBoxes = (r: ReqCheckRow) => (r.qty !== null && r.packSize && r.packSize > 1 && r.qty >= r.packSize ? `<small>${n(Math.floor(r.qty / r.packSize))} กล่อง${r.qty % r.packSize ? ' + ' + n(r.qty % r.packSize) : ''}</small>` : '');
-  const body = rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="c">${e(r.code || '—')}</td><td class="n">${e(r.name)}${r.shelf ? '<small>ไม่มี substock — นับบนชั้นหน้างาน</small>' : r.qty === null ? '<small>ไม่มีในแอป — นับแล้วเขียนในใบขอเบิกเอง</small>' : ''}</td><td class="c">${r.packSize && r.packSize > 1 ? n(r.packSize) : '—'}</td><td class="r b">${r.qty === null ? '—' : n(r.qty) + ' ' + e(r.unit)}${inBoxes(r)}</td><td class="c">${r.counted ? '✓ นับแล้ว' : '☐'}</td><td class="w"></td></tr>`).join('');
-  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบตรวจนับก่อนเบิก — ${e(meta.title)}</title>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4 portrait; margin: 11mm; }
-  * { box-sizing: border-box; }
-  body { font-family: 'Sarabun', 'TH Sarabun New', sans-serif; font-size: 10.5pt; color: #111; margin: 0; }
-  h1 { font-size: 17pt; margin: 0; } .not { display: inline-block; margin: 3px 0; padding: 2px 10px; border: 2px solid #111; font-weight: 700; } .sub { margin: 2px 0 7px; }
-  table { width: 100%; border-collapse: collapse; table-layout: fixed; } thead { display: table-header-group; } tr { break-inside: avoid; }
-  th, td { border: 1px solid #555; padding: 3px 5px; vertical-align: middle; } th { background: #eee; font-size: 9.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  small { display: block; font-size: 8.5pt; font-weight: 400; color: #444; }
-  .c { text-align: center; white-space: nowrap; } .r { text-align: right; white-space: nowrap; } .b { font-weight: 700; } .n { font-weight: 600; } 
-</style></head><body>
-<h1>ใบตรวจนับก่อนเบิก — ${e(meta.title)}</h1>
-<div class="not">ใช้ในห้องยาเท่านั้น ไม่ใช่ใบขอเบิก — ไม่ต้องส่งคลัง</div>
-<div class="sub">กลุ่มงานเภสัชกรรม โรงพยาบาลกรงปินัง · ${rows.length} รายการ · พิมพ์ ${e(when)} โดย ${e(meta.printedBy)}<br>ตรงให้ติ๊ก ☐ · ไม่ตรงให้เขียนจำนวนที่นับได้ แล้วแก้ในแอปก่อนออกใบขอเบิก</div>
-<table><colgroup><col style="width:9mm"><col style="width:17mm"><col style="width:18mm"><col><col style="width:14mm"><col style="width:28mm"><col style="width:19mm"><col style="width:32mm"></colgroup><thead><tr><th>ที่</th><th>ชั้น</th><th>รหัสยา</th><th>ชื่อยา</th><th>ต่อกล่อง</th><th>ในแอป</th><th>ตรง</th><th>นับได้จริง</th></tr></thead><tbody>${body}</tbody></table>
-<script>window.onload = function () { var go = function () { window.print(); }; if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go); } else go(); };</script>
-</body></html>`;
-  const win = window.open('', '_blank');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  return true;
+  const e = escapeHtml;
+  const inBoxes = (r: ReqCheckRow) => (r.qty !== null && r.packSize && r.packSize > 1 && r.qty >= r.packSize ? ` <span class="s">(${num(Math.floor(r.qty / r.packSize))} กล่อง${r.qty % r.packSize ? ' + ' + num(r.qty % r.packSize) : ''})</span>` : '');
+  return printDoc({
+    title: 'ใบตรวจนับก่อนเบิก — ยา' + meta.title, banner: 'ใช้ในห้องยาเท่านั้น ไม่ใช่ใบขอเบิก — ไม่ต้องส่งคลัง', printedBy: meta.printedBy, facts: ['จำนวน ' + rows.length + ' รายการ'],
+    sub: 'ยอดตรงให้ติ๊ก ☐ · ไม่ตรงให้เขียนจำนวนที่นับได้ แล้วแก้ในแอปก่อนออกใบขอเบิก',
+    css: `
+  td { height: 6.6mm; }`,
+    body: `<table><thead><tr><th class="no">ที่</th><th style="width:17mm">ชั้น</th><th style="width:16mm">รหัสยา</th><th>รายการยา</th><th style="width:44mm">ยอดในแอป</th><th style="width:12mm">ตรง</th><th style="width:28mm">นับได้จริง</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="c nw s">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}${r.shelf ? '<div class="s">ไม่มี substock — นับบนชั้นหน้างาน</div>' : r.qty === null ? '<div class="s">ไม่มีในแอป — นับแล้วเขียนในใบขอเบิกเอง</div>' : ''}</td><td class="r"><b>${r.qty === null ? '—' : num(r.qty)}</b>${r.qty === null ? '' : ' ' + unitOf(r.unit).replace(/\s*\(.*$/, '')}${inBoxes(r)}</td><td class="c">${r.counted ? '✓' : '☐'}</td><td></td></tr>`).join('')}</tbody></table>`,
+    signers: [{ role: 'ผู้ตรวจนับ' }, { role: 'ผู้แก้ยอดในระบบ' }],
+  });
 }

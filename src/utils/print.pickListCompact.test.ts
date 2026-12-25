@@ -43,53 +43,25 @@ const ROUTE_ROWS: PickListRow[] = [
 afterEach(() => vi.restoreAllMocks());
 
 describe('printPickListSheet — compact-layout regression', () => {
-  it('uses a smaller @page margin and tighter table/letterhead padding than the old spacious layout', () => {
+  it('keeps narrow page margins and tight rows, so a round does not spill onto extra sheets', () => {
     const { getHtml } = captureWrittenHtml();
     printPickListSheet(ROWS, 'ใบเติมหน้างานประจำวัน', 'ทดสอบ');
     const html = getHtml();
-
-    expect(html).toContain('@page { size: A4; margin: 8mm; }');
-    // Both the pre-first-pass values AND the first pass's own since-superseded values must be
-    // gone, not just a new rule added alongside them.
-    expect(html).not.toContain('margin: 16mm 14mm');
-    expect(html).not.toContain('@page { size: A4; margin: 10mm; }');
-    expect(html).toContain('table.rows td { padding: 1.1mm 2mm;');
-    expect(html).not.toContain('padding: 2.4mm 3mm');
-    expect(html).not.toContain('padding: 1.5mm 2.5mm');
+    expect(html).toContain('margin: 8mm 8mm 11mm;');
+    const rowPadding = Number(/\btd \{[^}]*?padding: ([\d.]+)mm/.exec(html)?.[1]);
+    expect(rowPadding).toBeGreaterThan(0);
+    expect(rowPadding).toBeLessThanOrEqual(1.1);
   });
 
-  it('reflows column widths so qty (now one line, not two) gets the room reclaimed from whcode/check', () => {
-    const { getHtml } = captureWrittenHtml();
-    printPickListSheet(ROWS, 'ใบเติมหน้างานประจำวัน', 'ทดสอบ');
-    const html = getHtml();
-
-    expect(html).toContain('.qty { width: 30mm;');
-    expect(html).not.toContain('.qty { width: 26mm;');
-    expect(html).toContain('.whcode { width: 15mm;');
-    expect(html).not.toContain('.whcode { width: 18mm;');
-    expect(html).toContain('.check { width: 8mm;');
-    expect(html).not.toContain('.check { width: 10mm;');
-    // .bin and .par are NOT touched this round — .bin already sits near the real minimum a long
-    // HAD-prefixed shelf code needs, and .par is shared with printTodayReplenishList's wider
-    // "Min / Max" combined text (see that column's own doc comment in print.ts).
-    expect(html).toContain('.bin { width: 14mm;');
-    expect(html).toContain('.par { width: 20mm;');
-  });
-
-  it('renders the metadata box as a single compact row instead of a bordered 2-row table, with all 4 values preserved', () => {
+  it('puts the print date, who made the list and the number of rows in the letterhead instead of a box of their own', () => {
     const { getHtml } = captureWrittenHtml();
     printPickListSheet(ROWS, 'ใบเติมหน้างานประจำวัน', 'ทดสอบ', undefined, { printedBy: 'ทดสอบ ผู้จัดทำ' });
     const html = getHtml();
-
-    expect(html).not.toContain('<table class="metabox">');
-    expect(html).toContain('<div class="metabox">');
-    // All 4 label/value pairs the old 2x2 table held must still be here — restructured, not cut.
-    expect(html).toContain('<div class="k">วันที่</div>');
-    expect(html).toContain('<div class="k">จำนวนรายการ</div>');
-    expect(html).toContain('<div class="v">2 รายการ</div>');
-    expect(html).toContain('<div class="k">ผู้จัดทำรายการ</div>');
-    expect(html).toContain('<div class="v">ทดสอบ ผู้จัดทำ</div>');
-    expect(html).toContain('<div class="k">วันที่จัดพิมพ์เอกสาร</div>');
+    expect(html).not.toContain('metabox');
+    const head = /<div class="facts">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
+    expect(head).toContain('พิมพ์เมื่อ');
+    expect(head).toContain('ผู้จัดทำ ทดสอบ ผู้จัดทำ');
+    expect(head).toContain('2 รายการ');
   });
 
   it('still prints every row and column of real data — bin, pick-from bin, name, qty, unit', () => {
@@ -111,17 +83,17 @@ describe('printPickListSheet — compact-layout regression', () => {
 // ไปในตัว" — pickBinQty prints as a small secondary line under the pick-from bin code, same
 // primary/secondary two-line pattern the qty cell's own box/unit split already uses.
 describe('printPickListSheet — pick-from substock balance regression', () => {
-  it('prints pickBinQty as a secondary line under the pick-from bin code', () => {
+  it('prints pickBinQty in brackets beside the pick-from bin code', () => {
     const { getHtml } = captureWrittenHtml();
     printPickListSheet(
       [{ bin: 'B2', name: 'Cefazolin 1g', qty: 10, unit: 'Vial', pickBin: 'S20', pickBinQty: 450 }],
       'ใบเติมหน้างานประจำวัน', 'ทดสอบ',
     );
     const html = getHtml();
-    expect(html).toContain('<td class="pickbin">S20<div class="pickbinsub">450 Vial</div></td>');
+    expect(html).toContain('<td class="pickbin">S20 <span class="pickbinsub">(450)</span></td>');
   });
 
-  it('shows no secondary line when a row sets pickBin but not pickBinQty', () => {
+  it('shows no brackets when a row sets pickBin but not pickBinQty', () => {
     const { getHtml } = captureWrittenHtml();
     printPickListSheet(ROWS, 'ใบเติมหน้างานประจำวัน', 'ทดสอบ'); // ROWS' pickBin row never sets pickBinQty
     const html = getHtml();
@@ -165,22 +137,22 @@ describe('printPickListSheet — critical-note regression', () => {
 // list already does, but ONLY when the caller's rows actually set `route` (printPickList, the
 // cart-based ใบจัดยาเติมชั้น, never does — see its own doc comment on PickListRow.route).
 describe('printPickListSheet — route-grouping regression', () => {
-  it('groups rows under 💊/💉/📦 headers, in one continuous numbered table, when rows set route', () => {
+  it('groups rows under plain route headers (no emoji on paper), in one continuous numbered table, when rows set route', () => {
     const { getHtml } = captureWrittenHtml();
     printPickListSheet(ROUTE_ROWS, 'ใบเติมหน้างานประจำวัน', 'ทดสอบ');
     const html = getHtml();
 
-    expect(html).toContain('💊 ยากิน (1 รายการ)');
-    expect(html).toContain('💉 ยาฉีด (1 รายการ)');
-    expect(html).toContain('📦 อื่นๆ / ยังไม่ระบุประเภท (1 รายการ)');
+    expect(html).toContain('ยากิน (1 รายการ)');
+    expect(html).toContain('ยาฉีด (1 รายการ)');
+    expect(html).toContain('อื่นๆ / ยังไม่ระบุประเภท (1 รายการ)');
 
     // Groups must stay intact (not interleaved) — oral header before its row, before the
     // injection header, before its row, before the unclassified header, before its row.
-    const oralHeaderIdx = html.indexOf('💊 ยากิน');
+    const oralHeaderIdx = html.indexOf('ยากิน');
     const oralRowIdx = html.indexOf(ROUTE_ROWS[0].name);
-    const injHeaderIdx = html.indexOf('💉 ยาฉีด');
+    const injHeaderIdx = html.indexOf('ยาฉีด');
     const injRowIdx = html.indexOf(ROUTE_ROWS[1].name);
-    const otherHeaderIdx = html.indexOf('📦 อื่นๆ');
+    const otherHeaderIdx = html.indexOf('อื่นๆ');
     const otherRowIdx = html.indexOf(ROUTE_ROWS[2].name);
     expect(oralHeaderIdx).toBeLessThan(oralRowIdx);
     expect(oralRowIdx).toBeLessThan(injHeaderIdx);
