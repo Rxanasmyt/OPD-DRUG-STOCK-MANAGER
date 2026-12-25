@@ -38,19 +38,31 @@ const BASE = `
   .nm { font-size: 10.5pt; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; } .s { font-size: 8.5pt; font-weight: 400; color: #333; } .red { color: #a01818; font-weight: 700; }
   .grp { break-after: avoid; } .grp td { background: #f3f3f3; font-weight: 700; border-color: #444; }
   h2 { margin: 4mm 0 0; font-size: 11.5pt; font-weight: 700; break-after: avoid; } h2 + table, h2 + .s + table { margin-top: 1mm; }
-  .sg { display: grid; gap: 7mm 12mm; margin-top: 11mm; break-inside: avoid; text-align: center; font-size: 10.5pt; line-height: 1.6; }
+  .sg { display: grid; gap: 7mm 12mm; margin-top: 10mm; break-inside: avoid; text-align: center; font-size: 10.5pt; line-height: 1.6; }
   .sg i { display: block; width: 100%; max-width: 60mm; margin: 0 auto 1mm; border-bottom: 1.2pt dotted #111; } .sg small { display: block; font-size: 9.5pt; }
+  .sgr { break-before: avoid; } .sgr td { border: 0; padding: 0; font-weight: 400; }
   @media screen { body { background: #e8e8e8; padding: 8mm; } .sheet { background: #fff; padding: 10mm; margin: 0 auto; max-width: 210mm; box-shadow: 0 0 0 1px #ccc; } }
   @media screen and (max-width: 700px) { body { padding: 0; } .sheet { padding: 5mm; } .lh { grid-template-columns: 1fr; } .lh .facts { text-align: center; } .lh .org { justify-content: center; } }
 `;
 
 const cssText = (s: string) => s.replace(/[\\"\n<]/g, ' ');
 
+/** The places to sign go into the last table as a row that may not start a page: otherwise a list that just fills its page sent them off to a sheet of their own. */
+function withSigners(body: string, sg: string): string {
+  const tail = /<\/tbody>\s*<\/table>\s*$/.exec(body);
+  const end = tail?.index ?? 0;
+  const table = body.slice(body.lastIndexOf('<table', end), end);
+  const cols = (/<thead>[\s\S]*?<\/thead>/.exec(table)?.[0].match(/<th[ >]/g) ?? []).length;
+  if (!sg || !tail || !cols) return body + sg;
+  return body.slice(0, end) + `<tr class="sgr"><td colspan="${cols}">${sg}</td></tr>` + body.slice(end);
+}
+
 export function docHtml(d: Doc): string {
   const now = new Date();
   const when = now.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
   const cols = d.signCols ?? Math.min(d.signers?.length ?? 0, 4);
   const named = d.signers?.some((s) => s.name !== undefined);
+  const sg = d.signers?.length ? `<div class="sg" style="grid-template-columns:repeat(${cols},1fr)">${d.signers.map((s) => `<div><i></i>( ${s.name?.trim() ? escapeHtml(s.name.trim()) : '&nbsp;'.repeat(cols > 2 ? 30 : 44)} )<br>${escapeHtml(s.role)}${named ? '' : '<small>วันที่ ........ / ........ / ............</small>'}</div>`).join('')}</div>` : '';
   return `<!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(d.title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -70,8 +82,7 @@ ${BASE}${d.css ?? ''}
   </div>
   ${d.sub ? `<p class="dsub">${escapeHtml(d.sub)}</p>` : ''}
   ${d.banner ? `<p class="dban">${escapeHtml(d.banner)}</p>` : ''}
-  ${d.body}
-  ${d.signers?.length ? `<div class="sg" style="grid-template-columns:repeat(${cols},1fr)">${d.signers.map((s) => `<div><i></i>( ${s.name?.trim() ? escapeHtml(s.name.trim()) : '&nbsp;'.repeat(cols > 2 ? 30 : 44)} )<br>${escapeHtml(s.role)}${named ? '' : '<small>วันที่ ........ / ........ / ............</small>'}</div>`).join('')}</div>` : ''}
+  ${withSigners(d.body, sg)}
 </div>
 <script>window.onload = function () {
   // The web font finishes loading after the page does; printing at once would fall back to another typeface. Never waits longer than 1.5 s.

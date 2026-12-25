@@ -11,6 +11,8 @@ import type { Med } from '../types';
 /** Decisions made on one line. `as`: which reading of "12 X 5" is right when the price does not fit. */
 interface Choice { med?: string; skip?: boolean; qty?: string; as?: 'units' | 'packs'; /** the goods themselves were counted against this line */ seen?: boolean }
 interface Kept { doc: SlipDoc; file: string; choice: Record<number, Choice>; /** per drug: these are the goods received before the slip (true), or a new delivery (false) */ same?: Record<string, boolean> }
+/** Lots of one drug: the same code, or the same name where the slip prints no code. */
+const sameItem = (a: SlipRow, b: SlipRow) => a.code === b.code && (!!a.code || (!!a.name && a.name === b.name));
 const KNOWN = 'opd-wh-known';
 const readKnown = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(KNOWN) ?? '{}') as Record<string, string>; } catch { return {}; } };
 
@@ -72,12 +74,12 @@ export function WarehouseSlip() {
   /** The same drug can sit on several lines (one per lot): deciding once settles them all, and the pair is remembered on this device. */
   const choose = (row: SlipRow, i: number, med: Med) => {
     setFinding(null);
-    setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if (j === i || (row.code && r.code === row.code)) choice[j] = { ...(choice[j] ?? {}), med: med.id, skip: false }; }); return { ...k, choice }; });
+    setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if (j === i || sameItem(r, row)) choice[j] = { ...(choice[j] ?? {}), med: med.id, skip: false }; }); return { ...k, choice }; });
     if (row.code && sameStrength(row.name, med.name)) { const n = { ...known, [row.code]: med.id }; setKnown(n); try { localStorage.setItem(KNOWN, JSON.stringify(n)); } catch { /* just not remembered */ } }
   };
 
   const unchoose = (row: SlipRow, i: number) => {
-    setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if ((j === i || (row.code && r.code === row.code)) && choice[j]) { const { med: _m, ...rest } = choice[j]!; void _m; choice[j] = rest; } }); return { ...k, choice }; });
+    setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if ((j === i || sameItem(r, row)) && choice[j]) { const { med: _m, ...rest } = choice[j]!; void _m; choice[j] = rest; } }); return { ...k, choice }; });
     const { [row.code]: _gone, ...rest } = known; void _gone; setKnown(rest); try { localStorage.setItem(KNOWN, JSON.stringify(rest)); } catch { /* nothing to undo */ }
     setFinding({ i, q: '' });
   };

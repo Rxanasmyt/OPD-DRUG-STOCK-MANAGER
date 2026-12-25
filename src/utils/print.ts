@@ -503,7 +503,7 @@ export function printPickListSheet(
       <td class="bin">${escapeHtml(r.bin || '—')}</td>
       ${showPickBin ? `<td class="pickbin">${escapeHtml(r.pickBin || '—')}${r.pickBinQty != null ? ` <span class="pickbinsub">(${r.pickBinQty.toLocaleString('en-US')})</span>` : ''}</td>` : ''}
       ${showWhCode ? `<td class="whcode">${escapeHtml(r.whCode || '—')}</td>` : ''}
-      <td class="name">${drug(r.name, r.unit)}${r.note ? `<div class="note${r.noteCritical ? ' notecrit' : ''}">${r.noteCritical ? '⚠ ' : 'หมายเหตุ: '}${escapeHtml(r.note)}</div>` : ''}</td>
+      <td class="name">${drug(r.name, r.unit)}${r.note ? `<div class="note${r.noteCritical ? ' notecrit' : ''}">${r.noteCritical ? '⚠ ' : ''}${escapeHtml(r.note)}</div>` : ''}</td>
       ${showParCols ? `<td class="par">${r.par != null ? (typeof r.par === 'number' ? r.par.toLocaleString('en-US') : escapeHtml(r.par)) : '—'}</td><td class="curbal">${r.curBalance != null ? r.curBalance.toLocaleString('en-US') : '—'}</td>` : ''}
       ${showCarryOver ? `<td class="carryover">${r.carryOver ? r.carryOver.toLocaleString('en-US') : '—'}</td>` : ''}
       ${qtyCell(r)}
@@ -549,11 +549,11 @@ export function printPickListSheet(
     .join('');
 
   const css = `
-  .n { width: 8mm; text-align: center; color: #444; font-size: 9pt; } .bin { width: 16mm; text-align: center; font-weight: 700; } .pickbin { width: 25mm; text-align: center; font-weight: 700; } .pickbinsub { font-size: 8.5pt; font-weight: 400; color: #333; }
-  .whcode { width: 16mm; text-align: center; white-space: nowrap; font-size: 9pt; } td.name { font-size: 10.5pt; font-weight: 700; line-height: 1.25; } .par { width: 23mm; text-align: center; white-space: nowrap; } .curbal { width: 14mm; text-align: right; } .carryover { width: 15mm; text-align: right; }
-  .qty { width: 40mm; text-align: right; font-weight: 700; } .qtysub { font-size: 8.5pt; font-weight: 400; color: #333; } .qty .qtybox, .qty .qtysub, .qty .unit { display: inline-block; } .check { width: 7mm; text-align: center; font-size: 11pt; } th { text-align: center !important; }
+  .n { width: 8mm; text-align: center; color: #444; font-size: 9pt; } .bin { width: 16mm; text-align: center; font-weight: 700; } .pickbin { width: 24mm; text-align: center; font-weight: 700; } .pickbinsub { font-size: 8.5pt; font-weight: 400; color: #333; }
+  .whcode { width: 16mm; text-align: center; white-space: nowrap; font-size: 9pt; } td.name { font-size: 10.5pt; font-weight: 700; line-height: 1.25; } .par { width: 21mm; text-align: center; white-space: nowrap; } .curbal { width: 14mm; text-align: right; } .carryover { width: 15mm; text-align: right; }
+  .qty { width: 37mm; text-align: right; font-weight: 700; } .qtysub { font-size: 8.5pt; font-weight: 400; color: #333; } .qty .qtybox, .qty .qtysub, .qty .unit { display: inline-block; } .check { width: 7mm; text-align: center; font-size: 11pt; } th { text-align: center !important; }
   .note { font-size: 8.5pt; font-weight: 400; color: #333; } .notecrit { color: #a01818; font-weight: 700; } .grouphead { break-after: avoid; } .grouphead td { background: #f3f3f3; font-weight: 700; border-color: #444; }
-  .req { table-layout: fixed; } .req td { padding-top: 0.6mm; padding-bottom: 0.6mm; } .req td.name { font-size: 10pt; overflow-wrap: anywhere; } .req .size { white-space: nowrap; } .req .n { width: 7mm; } .req .whcode { width: 15mm; } .req .strength { width: 22mm; overflow-wrap: anywhere; } .req .unitcol { width: 19mm; } .req .par, .req .curbal, .req .carryover { width: 12.5mm; text-align: right; } .req .qty { width: 27mm; } .req .approve { width: 14mm; } .req .check { width: 6mm; }
+  .req { table-layout: fixed; } .req td { padding-top: 0.6mm; padding-bottom: 0.6mm; } .req td.name { font-size: 10pt; overflow-wrap: anywhere; } .req .size { white-space: nowrap; } .req .n { width: 7mm; } .req .whcode { width: 15mm; } .req td.strength, .req td.unitcol { font-size: 9pt; padding-left: 1mm; padding-right: 0.8mm; } .req .strength { width: 23mm; overflow-wrap: anywhere; } .req .unitcol { width: 21mm; } .req .par, .req .curbal, .req .carryover { width: 12.5mm; text-align: right; } .req .qty { width: 26mm; } .req .approve { width: 13mm; } .req .check { width: 6mm; }
   .heldsince { width: 27mm; text-align: center; white-space: nowrap; } .held td.name { font-size: 10pt; }`;
   return printDoc({
     title: heading, sub: subheading, banner: extra.banner, printedBy: meta.printedBy, facts: ['จำนวน ' + sorted.length + ' รายการ'], css,

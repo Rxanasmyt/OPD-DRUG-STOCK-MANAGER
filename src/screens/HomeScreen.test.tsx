@@ -37,4 +37,17 @@ describe('HomeScreen — expiry day-0 classification regression', () => {
     await screen.findByRole('button', { name: 'ตัดออก' });
     expect(screen.queryByRole('button', { name: 'ใช้ก่อน' })).not.toBeInTheDocument();
   });
+
+  it('a drug without substock is watched by the lots on its shelf; one with substock is not counted twice', async () => {
+    renderWithApp(<HomeScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED, { ...MED, id: 'm2', code: 'MED-0002', name: 'Eye drop', noSubstock: true }]);
+    fireCollection('lots', []);
+    const soon = Date.now() + 20 * 86400000;
+    fireCollection('floorLots', [{ id: 'f1', medId: 'm1', lotNo: 'A', qty: 5, exp: soon }, { id: 'f2', medId: 'm2', lotNo: 'B', qty: 7, exp: soon }]);
+    await screen.findByText('● ใกล้ครบ 1');
+    expect(screen.getByText(/บนชั้น · lot B/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ใช้ก่อน' })).not.toBeInTheDocument();
+  });
 });

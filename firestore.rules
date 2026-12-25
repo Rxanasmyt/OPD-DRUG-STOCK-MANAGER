@@ -184,6 +184,8 @@ service cloud.firestore {
       // without an extra equality check. Every field here is individually type-checked only
       // when it's actually part of this write's diff (same pattern users' own role/active
       // guard above uses), since no single admin action touches all of them at once.
+      // Every check below reads get(field, default) instead of "absent or of this type": Firestore stops at 1000 expressions per request, and a drug that
+      // carried all of its optional fields went over it, so that every edit of it was refused with nothing but "permission denied".
       allow update: if (isAdmin()
                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                               'name', 'unit', 'dosageForm', 'price', 'had', 'fridge', 'bin',
@@ -200,58 +202,58 @@ service cloud.firestore {
                               // batch is rejected for any med that was ever counted.
                               'lastCountTs', 'lastSubCountTs'
                             ])
-                         && (!('lastCountTs' in request.resource.data) || request.resource.data.lastCountTs is number)
-                         && (!('lastSubCountTs' in request.resource.data) || request.resource.data.lastSubCountTs is number)
-                         && (!('name' in request.resource.data) || request.resource.data.name is string)
-                         && (!('unit' in request.resource.data) || request.resource.data.unit is string)
-                         && (!('dosageForm' in request.resource.data) || request.resource.data.dosageForm is string)
-                         && (!('price' in request.resource.data) || isNonNegNum(request.resource.data.price))
-                         && (!('had' in request.resource.data) || request.resource.data.had is bool)
-                         && (!('fridge' in request.resource.data) || request.resource.data.fridge is bool)
-                         && (!('bin' in request.resource.data) || request.resource.data.bin is string)
-                         && (!('parSub' in request.resource.data) || isNonNegNum(request.resource.data.parSub))
-                         && (!('parFloor' in request.resource.data) || isNonNegNum(request.resource.data.parFloor))
-                         && (!('floor' in request.resource.data) || isNonNegNum(request.resource.data.floor))
-                         && (!('floorMin' in request.resource.data) || isNonNegNum(request.resource.data.floorMin))
-                         && (!('subMin' in request.resource.data) || isNonNegNum(request.resource.data.subMin))
-                         && (!('used30' in request.resource.data) || isNonNegNum(request.resource.data.used30))
-                         && (!('usedPrev30' in request.resource.data) || isNonNegNum(request.resource.data.usedPrev30))
-                         && (!('volatility' in request.resource.data) || request.resource.data.volatility is number)
-                         && (!('ward' in request.resource.data) || request.resource.data.ward in ['opd', 'ipd'])
-                         && (!('noSubstock' in request.resource.data) || request.resource.data.noSubstock is bool)
-                         && (!('shared' in request.resource.data) || request.resource.data.shared is bool)
-                         && (!('binIpd' in request.resource.data) || request.resource.data.binIpd is string)
-                         && (!('binSub' in request.resource.data) || request.resource.data.binSub is string)
-                         && (!('category' in request.resource.data) || request.resource.data.category is string)
-                         && (!('packSize' in request.resource.data) || isNonNegNum(request.resource.data.packSize))
-                         && (!('route' in request.resource.data) || request.resource.data.route is string)
-                         && (!('active' in request.resource.data) || request.resource.data.active is bool)
-                         && (!('mergedInto' in request.resource.data) || request.resource.data.mergedInto is string)
-                         && (!('outOfStockSince' in request.resource.data) || request.resource.data.outOfStockSince is number)
-                         && (!('outOfStockReason' in request.resource.data) || request.resource.data.outOfStockReason is string)
-                         && (!('outOfStockExpectedReturn' in request.resource.data) || request.resource.data.outOfStockExpectedReturn is number)
-                         && (!('weekdayPeakFactor' in request.resource.data) || request.resource.data.weekdayPeakFactor is number)
-                         && (!('weekdayPeakDay' in request.resource.data) || request.resource.data.weekdayPeakDay is number)
-                         && (!('weekdayPeakOccurrences' in request.resource.data) || request.resource.data.weekdayPeakOccurrences is number)
-                         && (!('weekdayPattern' in request.resource.data) || request.resource.data.weekdayPattern is list)
-                         && (!('peakDayQty' in request.resource.data) || request.resource.data.peakDayQty is number)
-                         && (!('peakDayDate' in request.resource.data) || request.resource.data.peakDayDate is string)
-                         && (!('peakDayP90Qty' in request.resource.data) || isNonNegNum(request.resource.data.peakDayP90Qty))
-                         && (!('hosxpAliases' in request.resource.data) || request.resource.data.hosxpAliases is list)
-                         && (!('dispenseDays30' in request.resource.data) || isNonNegNum(request.resource.data.dispenseDays30))
-                         && (!('usageCv' in request.resource.data) || isNonNegNum(request.resource.data.usageCv))
-                         && (!('demandP95ByWindow' in request.resource.data) || request.resource.data.demandP95ByWindow is list)
-                         && (!('recentDailyRate' in request.resource.data) || isNonNegNum(request.resource.data.recentDailyRate))
-                         && (!('demandDayP90' in request.resource.data) || isNonNegNum(request.resource.data.demandDayP90))
-                         && (!('demandP95Long' in request.resource.data) || request.resource.data.demandP95Long is list)
-                         && (!('whCode' in request.resource.data) || request.resource.data.whCode is string)
-                         && (!('reqCategory' in request.resource.data) || request.resource.data.reqCategory is string))
+                         && request.resource.data.get('lastCountTs', 0) is number
+                         && request.resource.data.get('lastSubCountTs', 0) is number
+                         && request.resource.data.get('name', '') is string
+                         && request.resource.data.get('unit', '') is string
+                         && request.resource.data.get('dosageForm', '') is string
+                         && isNonNegNum(request.resource.data.get('price', 0))
+                         && request.resource.data.get('had', false) is bool
+                         && request.resource.data.get('fridge', false) is bool
+                         && request.resource.data.get('bin', '') is string
+                         && isNonNegNum(request.resource.data.get('parSub', 0))
+                         && isNonNegNum(request.resource.data.get('parFloor', 0))
+                         && isNonNegNum(request.resource.data.get('floor', 0))
+                         && isNonNegNum(request.resource.data.get('floorMin', 0))
+                         && isNonNegNum(request.resource.data.get('subMin', 0))
+                         && isNonNegNum(request.resource.data.get('used30', 0))
+                         && isNonNegNum(request.resource.data.get('usedPrev30', 0))
+                         && request.resource.data.get('volatility', 0) is number
+                         && request.resource.data.get('ward', 'opd') in ['opd', 'ipd']
+                         && request.resource.data.get('noSubstock', false) is bool
+                         && request.resource.data.get('shared', false) is bool
+                         && request.resource.data.get('binIpd', '') is string
+                         && request.resource.data.get('binSub', '') is string
+                         && request.resource.data.get('category', '') is string
+                         && isNonNegNum(request.resource.data.get('packSize', 0))
+                         && request.resource.data.get('route', '') is string
+                         && request.resource.data.get('active', false) is bool
+                         && request.resource.data.get('mergedInto', '') is string
+                         && request.resource.data.get('outOfStockSince', 0) is number
+                         && request.resource.data.get('outOfStockReason', '') is string
+                         && request.resource.data.get('outOfStockExpectedReturn', 0) is number
+                         && request.resource.data.get('weekdayPeakFactor', 0) is number
+                         && request.resource.data.get('weekdayPeakDay', 0) is number
+                         && request.resource.data.get('weekdayPeakOccurrences', 0) is number
+                         && request.resource.data.get('weekdayPattern', []) is list
+                         && request.resource.data.get('peakDayQty', 0) is number
+                         && request.resource.data.get('peakDayDate', '') is string
+                         && isNonNegNum(request.resource.data.get('peakDayP90Qty', 0))
+                         && request.resource.data.get('hosxpAliases', []) is list
+                         && isNonNegNum(request.resource.data.get('dispenseDays30', 0))
+                         && isNonNegNum(request.resource.data.get('usageCv', 0))
+                         && request.resource.data.get('demandP95ByWindow', []) is list
+                         && isNonNegNum(request.resource.data.get('recentDailyRate', 0))
+                         && isNonNegNum(request.resource.data.get('demandDayP90', 0))
+                         && request.resource.data.get('demandP95Long', []) is list
+                         && request.resource.data.get('whCode', '') is string
+                         && request.resource.data.get('reqCategory', '') is string)
                     || (isActive() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['floor', 'lastCountTs', 'lastSubCountTs'])
                         && isNonNegNum(request.resource.data.floor)
                         && (!('lastCountTs' in resource.data) || 'lastCountTs' in request.resource.data)
                         && (!('lastSubCountTs' in resource.data) || 'lastSubCountTs' in request.resource.data)
-                        && (!('lastCountTs' in request.resource.data) || request.resource.data.lastCountTs is number)
-                        && (!('lastSubCountTs' in request.resource.data) || request.resource.data.lastSubCountTs is number))
+                        && request.resource.data.get('lastCountTs', 0) is number
+                        && request.resource.data.get('lastSubCountTs', 0) is number)
                     // Real-world request: "ให้ admin และเภสัชกรเป็นคนตัดยอด" — commitReconcile()
                     // (AppContext.tsx) now auto-triggers recomputeUsageStats()/analyzeWeekdayUsage()
                     // right after a HOSxP reconcile, and a pharmacist routinely performs that
@@ -265,21 +267,21 @@ service cloud.firestore {
                            'weekdayPeakOccurrences', 'weekdayPattern', 'peakDayQty', 'peakDayDate',
                            'peakDayP90Qty', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long'
                          ])
-                        && (!('used30' in request.resource.data) || isNonNegNum(request.resource.data.used30))
-                        && (!('usedPrev30' in request.resource.data) || isNonNegNum(request.resource.data.usedPrev30))
-                        && (!('dispenseDays30' in request.resource.data) || isNonNegNum(request.resource.data.dispenseDays30))
-                        && (!('weekdayPeakFactor' in request.resource.data) || request.resource.data.weekdayPeakFactor is number)
-                        && (!('weekdayPeakDay' in request.resource.data) || request.resource.data.weekdayPeakDay is number)
-                        && (!('weekdayPeakOccurrences' in request.resource.data) || request.resource.data.weekdayPeakOccurrences is number)
-                        && (!('weekdayPattern' in request.resource.data) || request.resource.data.weekdayPattern is list)
-                        && (!('peakDayQty' in request.resource.data) || request.resource.data.peakDayQty is number)
-                        && (!('peakDayDate' in request.resource.data) || request.resource.data.peakDayDate is string)
-                        && (!('peakDayP90Qty' in request.resource.data) || isNonNegNum(request.resource.data.peakDayP90Qty))
-                        && (!('usageCv' in request.resource.data) || isNonNegNum(request.resource.data.usageCv))
-                        && (!('demandP95ByWindow' in request.resource.data) || request.resource.data.demandP95ByWindow is list)
-                        && (!('recentDailyRate' in request.resource.data) || isNonNegNum(request.resource.data.recentDailyRate))
-                        && (!('demandDayP90' in request.resource.data) || isNonNegNum(request.resource.data.demandDayP90))
-                        && (!('demandP95Long' in request.resource.data) || request.resource.data.demandP95Long is list));
+                        && isNonNegNum(request.resource.data.get('used30', 0))
+                        && isNonNegNum(request.resource.data.get('usedPrev30', 0))
+                        && isNonNegNum(request.resource.data.get('dispenseDays30', 0))
+                        && request.resource.data.get('weekdayPeakFactor', 0) is number
+                        && request.resource.data.get('weekdayPeakDay', 0) is number
+                        && request.resource.data.get('weekdayPeakOccurrences', 0) is number
+                        && request.resource.data.get('weekdayPattern', []) is list
+                        && request.resource.data.get('peakDayQty', 0) is number
+                        && request.resource.data.get('peakDayDate', '') is string
+                        && isNonNegNum(request.resource.data.get('peakDayP90Qty', 0))
+                        && isNonNegNum(request.resource.data.get('usageCv', 0))
+                        && request.resource.data.get('demandP95ByWindow', []) is list
+                        && isNonNegNum(request.resource.data.get('recentDailyRate', 0))
+                        && isNonNegNum(request.resource.data.get('demandDayP90', 0))
+                        && request.resource.data.get('demandP95Long', []) is list);
     }
     // ---- lots: any approved staff can read/write (receiving, FEFO transfer, scrap
     // all touch lots as part of normal day-to-day work, not just pharm/admin). Schema-checked

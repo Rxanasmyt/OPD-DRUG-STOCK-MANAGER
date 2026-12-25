@@ -45,6 +45,10 @@ describe('parseSlipLines', () => {
   it('flags a line whose figures do not agree', () => {
     expect(parseSlipLines([['9100001', 'X 5mg', '5 X 70', '140.00', '900.00', '25/5/2571', 'ADV', 'L1', '6']]).rows[0]!.odd).toBe(true);
   });
+  it('a further lot belongs to the drug above it; a line with a name but no code is another drug', () => {
+    const r = parseSlipLines([['9100001', 'Testazole 5mg', '2 X 10', '5.00', '10.00', '1/2/2571', 'ADV', 'L1', '3'], ['1 X 10', '5.00', '5.00', '1/3/2571', 'ADV', 'L2', '1'], ['Otherol 500 mg', '3 X 10', '5.00', '15.00', '1/2/2571', 'ADV', 'L3', '3'], ['1 X 10', '5.00', '5.00', '1/3/2571', 'ADV', 'L4', '1']]).rows;
+    expect(r.map((x) => [x.code, x.name, x.lot])).toEqual([['9100001', 'Testazole 5mg', 'L1'], ['9100001', 'Testazole 5mg', 'L2'], ['', 'Otherol 500 mg', 'L3'], ['', 'Otherol 500 mg', 'L4']]);
+  });
   it('copes with a blank expiry, lot or company, and with a PDF that dropped the tone marks', () => {
     const p = (r: string[]) => parseSlipLines([['9100001', 'X 5mg', '2 X 10', '5.00', '10.00', ...r]]).rows[0]!;
     expect(p(['ADV001', 'L1', '3'])).toMatchObject({ exp: '', company: 'ADV001', lot: 'L1', left: 3 });
@@ -87,8 +91,9 @@ describe('matchSlipRow', () => {
     expect(m('9100013', 'Amitriptyline 25mg tab 25mg')).toMatchObject({ state: 'ok', med: { id: 'a25' } });
   });
   it('asks once when the code fits but the name does not, then remembers', () => {
-    expect(m('9100059', 'Chlorpheniramine maleate 4mg')).toMatchObject({ state: 'check', med: { id: 'cpm' } });
-    expect(m('9100059', 'Chlorpheniramine maleate 4mg', { 9100059: 'cpm' }).state).toBe('ok');
+    expect(m('9100059', 'Zyxomine maleate 4mg')).toMatchObject({ state: 'check', med: { id: 'cpm' } });
+    expect(m('9100059', 'Zyxomine maleate 4mg', { 9100059: 'cpm' }).state).toBe('ok');
+    expect(m('9100059', 'Chlorpheniramine maleate 4mg')).toMatchObject({ state: 'ok', med: { id: 'cpm' } }); // the short name everybody uses
     expect(m('9100013', 'Amitriptyline 10mg', { 9100013: 'a25' }).state).toBe('pick'); // a remembered pair is still checked for strength
   });
   it('picks by name when two drugs share a code; reports a switched-off drug; suggests by name when the code is unknown', () => {
@@ -100,6 +105,13 @@ describe('matchSlipRow', () => {
     expect(nameLikeness('Amoxycillin 500mg', 'AMOXICILlin 500 mg')).toBeGreaterThan(0.6);
     expect(sameStrength('Ergotamine 1 mg + Caffeine', 'Cafergot 1/100 mg')).toBe(true);
     expect(sameStrength('Drug 5 mg', 'Drug 0.5 mg')).toBe(false);
+    expect(nameLikeness('ขิงแคปซูล 500 มิลลิกรัม', 'ขิงแคปซูล 500 mg. แค็บซูล')).toBe(1);
+  });
+  it('the same dose written another way is the same strength; another dose or another container is not', () => {
+    const yes: [string, string][] = [['Drug 6 mg/2 ml', 'Drug 3 mg/ml Vial'], ['Drug inj 20 mg/2 ml', 'Drug 10 mg./ml. Amp. (2 ml.)'], ['Drug 0.4MG/ML', 'Drug 400 mcg./ml. Amphule (1 ml.)'], ['Drug SO4 0.6 mg/1 ml', 'Drug inj 0.6 mg./ml.'], ['Drug 1,000 u/10 ml', 'Drug 100 units/ml. Vial (10 ml.)'], ['Drug 1 g', 'Drug 1000 mg'], ['B12 1000 mcg', 'Vit B12 1 mg'], ['Drug 200 \u00b5g', 'Drug 0.2 mg'], ['Drug 200 \u03bcg', 'Drug 0.2 mg']];
+    const no: [string, string][] = [['Drug 6 mg/2 ml', 'Drug 6.5 mg/ml'], ['Drug 20 mg/2 ml', 'Drug 10 mg./ml. Amp. (1 ml.)'], ['Drug 25000 iu', 'Drug 5000 units/ml. Vial'], ['Drug 0.5 mg', 'Drug 5 mg'], ['Drug 1 mg', 'Drug 100 mcg'], ['Drug 450 mg', 'Drug 400']];
+    for (const [a, b] of yes) expect([a, b, sameStrength(a, b)]).toEqual([a, b, true]);
+    for (const [a, b] of no) expect([a, b, sameStrength(a, b)]).toEqual([a, b, false]);
   });
 });
 
