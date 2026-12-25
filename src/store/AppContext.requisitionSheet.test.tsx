@@ -85,6 +85,6 @@ describe('printWarehouseRequestByCategory — replaces the Google Sheet', () => 
     const row = vi.mocked(printModule.printPickListSheet).mock.calls[before]![0].find((r) => r.name.startsWith('ALLOPURINOL'))!;
     expect(row.curBalance).toBe(0);
     expect(row.qty).toBe(350); // 600 − 250, rounded to the usual step
-    expect(row.note).toMatch(/หักออกแล้ว ของเกินบนชั้นหน้างาน 250/);
+    expect(row.note).toMatch(/หักแล้ว ของเกินบนชั้น 250/);
   });
 });

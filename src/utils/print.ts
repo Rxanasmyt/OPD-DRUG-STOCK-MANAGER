@@ -381,6 +381,8 @@ export interface PickListRow {
   // (AppContext.tsx) sets this, so the other two pick-list sheets keep their current layout,
   // column count, and width completely unchanged. See Med.whCode's own doc comment (types.ts).
   whCode?: string | undefined;
+  /** Requisition only: the strength, in a column of its own as on the hospital's old sheet (`name` is then the bare name). */
+  strength?: string | undefined;
   // Real-world request: the original Google-Sheet requisition had a "ยาที่ค้าง" column (how much
   // of LAST round's request still hasn't shown up) — see printWarehouseRequestByCategory's own
   // doc comment (AppContext.tsx) for how this is estimated. Informational only: never added back
@@ -483,7 +485,24 @@ export function printPickListSheet(
     ? `<td class="qty"><span class="qtybox">${r.boxes.toLocaleString('en-US')} กล่อง</span> <span class="qtysub">(${r.qty.toLocaleString('en-US')} ${escapeHtml(r.unit)})</span></td>`
     // a unit that starts with a figure ("30 dose/กล่อง") would run into the quantity: "44 30 dose" reads as 4,430
     : `<td class="qty">${r.qty.toLocaleString('en-US')} ${/^\d/.test(r.unit.trim()) ? '× ' : ''}<span class="unit">${escapeHtml(r.unit)}</span></td>`;
-  const rowHtml = (r: PickListRow, i: number) => `<tr>
+  const num = (v: number | string | undefined) => (v == null ? '—' : typeof v === 'number' ? v.toLocaleString('en-US') : escapeHtml(v));
+  const noteHtml = (r: PickListRow) => (r.note ? `<div class="note">${escapeHtml(r.note)}</div>` : '');
+  /** Long names made of parts ("Ipratropium+Fenoterol") break between the parts, not in the middle of a word. */
+  const breakable = (s: string) => escapeHtml(s).replace(/([+/])(?=\S)/g, '$1<wbr>').replace(/(\S)\(/g, '$1<wbr>(');
+  // The requisition has its own columns, the ones of the sheet the warehouse has always been sent: code, name, strength, unit, Max.
+  const reqRowHtml = (r: PickListRow, i: number) => `<tr>
+      <td class="n">${i + 1}</td>
+      <td class="whcode">${escapeHtml(r.whCode || '—')}</td>
+      <td class="name">${breakable(r.name)}${noteHtml(r)}</td>
+      <td class="strength">${breakable(r.strength || '')}</td>
+      <td class="unitcol">${escapeHtml(r.unit).replace(/\([^()]*\)/, (x) => `<span class="size">${x}</span>`)}</td>
+      <td class="par">${num(r.par)}</td><td class="curbal">${num(r.curBalance)}</td>
+      ${showCarryOver ? `<td class="carryover">${r.carryOver ? num(r.carryOver) : '—'}</td>` : ''}
+      <td class="qty">${r.boxes ? `<span class="qtybox">${num(r.boxes)} กล่อง</span> <span class="qtysub">(${num(r.qty)})</span>` : num(r.qty)}</td>
+      <td class="approve"></td>
+      <td class="check">☐</td>
+    </tr>`;
+  const rowHtml = (r: PickListRow, i: number) => approveCol ? reqRowHtml(r, i) : `<tr>
       <td class="n">${i + 1}</td>
       <td class="bin">${escapeHtml(r.bin || '—')}</td>
       ${showPickBin ? `<td class="pickbin">${escapeHtml(r.pickBin || '—')}${r.pickBinQty != null ? `<div class="pickbinsub">${r.pickBinQty.toLocaleString('en-US')} ${escapeHtml(r.unit)}</div>` : ''}</td>` : ''}
@@ -492,7 +511,6 @@ export function printPickListSheet(
       ${showParCols ? `<td class="par">${r.par != null ? (typeof r.par === 'number' ? r.par.toLocaleString('en-US') : escapeHtml(r.par)) : '—'}</td><td class="curbal">${r.curBalance != null ? r.curBalance.toLocaleString('en-US') : '—'}</td>` : ''}
       ${showCarryOver ? `<td class="carryover">${r.carryOver ? r.carryOver.toLocaleString('en-US') : '—'}</td>` : ''}
       ${qtyCell(r)}
-      ${approveCol ? '<td class="approve"></td>' : ''}
       <td class="check">☐</td>
     </tr>`;
 
@@ -645,7 +663,7 @@ export function printPickListSheet(
      unrealistic for any real par/floor value here) worst case of 5-digit boxes. */
   .qty { width: 30mm; font-weight: 700; text-align: right; }
   /* the requisition carries every column, so each gets a fixed share and the drug name takes all that is left */
-  .req { table-layout: fixed; } .req .bin, .req .whcode { white-space: normal; } .req .bin { width: 16mm; } .req .whcode { width: 17mm; } .req .par { width: 13mm; } .req .curbal { width: 13mm; } .req .carryover { width: 13mm; } .req .qty { width: 33mm; } .req .approve { width: 18mm; } .req .check { width: 7mm; }
+  .req { table-layout: fixed; } table.req th, table.req td { padding: 0.9mm 1.4mm; } .req td.name { font-size: 10pt; line-height: 1.25; overflow-wrap: anywhere; } .req .size { white-space: nowrap; } .req .whcode { width: 15mm; } .req .strength { width: 23mm; overflow-wrap: anywhere; } .req .unitcol { width: 20mm; } .req .par { width: 12mm; text-align: right; } .req .curbal { width: 12mm; } .req .carryover { width: 12mm; } .req .qty { width: 27mm; } .req .approve { width: 14mm; } .req .check { width: 6mm; }
   .qty .qtybox, .qty .qtysub, .qty .unit { display: inline-block; } /* a long unit moves to a line of its own instead of squeezing the drug names */
   /* Bug fix (measured): a bare "☐" glyph needs ~5mm including padding — 10mm was pure surplus,
      moved to qty above, which measurably needed it (see qty's own comment). */
@@ -710,7 +728,7 @@ export function printPickListSheet(
       <div class="pair"><div class="k">วันที่จัดพิมพ์เอกสาร</div><div class="v">${escapeHtml(new Date(now).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }))}</div></div>
     </div>
     <table class="rows${approveCol ? ' req' : ''}">
-      <thead><tr><th class="n">${approveCol ? 'ที่' : 'ลำดับ'}</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยาคลัง</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th>${approveCol ? '<th class="approve">อนุมัติ</th>' : ''}<th class="check">✓</th></tr></thead>
+      <thead><tr>${approveCol ? `<th class="n">ที่</th><th class="whcode">รหัสยา</th><th class="name">รายการยา</th><th class="strength">ความแรง</th><th class="unitcol">หน่วย</th><th class="par">Max</th><th class="curbal">คงเหลือ</th>${showCarryOver ? '<th class="carryover">ยาที่ค้าง</th>' : ''}<th class="qty">จำนวนขอเบิก</th><th class="approve">อนุมัติ</th><th class="check">✓</th></tr></thead>` : `<th class="n">ลำดับ</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยาคลัง</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th><th class="check">✓</th></tr></thead>`}
       <tbody>${body}</tbody>
     </table>
     ${heldRows.length ? `<div class="heldsection">
@@ -1486,7 +1504,7 @@ export function printRequisitionCheckSheet(rows: ReqCheckRow[], meta: { title: s
 <h1>ใบตรวจนับก่อนเบิก — ${e(meta.title)}</h1>
 <div class="not">ใช้ในห้องยาเท่านั้น ไม่ใช่ใบขอเบิก — ไม่ต้องส่งคลัง</div>
 <div class="sub">กลุ่มงานเภสัชกรรม โรงพยาบาลกรงปินัง · ${rows.length} รายการ · พิมพ์ ${e(when)} โดย ${e(meta.printedBy)}<br>ตรงให้ติ๊ก ☐ · ไม่ตรงให้เขียนจำนวนที่นับได้ แล้วแก้ในแอปก่อนออกใบขอเบิก</div>
-<table><colgroup><col style="width:9mm"><col style="width:17mm"><col style="width:18mm"><col><col style="width:14mm"><col style="width:28mm"><col style="width:19mm"><col style="width:32mm"></colgroup><thead><tr><th>ที่</th><th>ชั้น</th><th>รหัสคลัง</th><th>ชื่อยา</th><th>ต่อกล่อง</th><th>ในแอป</th><th>ตรง</th><th>นับได้จริง</th></tr></thead><tbody>${body}</tbody></table>
+<table><colgroup><col style="width:9mm"><col style="width:17mm"><col style="width:18mm"><col><col style="width:14mm"><col style="width:28mm"><col style="width:19mm"><col style="width:32mm"></colgroup><thead><tr><th>ที่</th><th>ชั้น</th><th>รหัสยา</th><th>ชื่อยา</th><th>ต่อกล่อง</th><th>ในแอป</th><th>ตรง</th><th>นับได้จริง</th></tr></thead><tbody>${body}</tbody></table>
 <script>window.onload = function () { var go = function () { window.print(); }; if (document.fonts && document.fonts.ready) { Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go); } else go(); };</script>
 </body></html>`;
   const win = window.open('', '_blank');

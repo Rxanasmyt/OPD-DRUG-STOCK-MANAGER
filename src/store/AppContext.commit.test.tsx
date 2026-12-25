@@ -2112,9 +2112,9 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     await user.click(screen.getByRole('button', { name: 'print-wh-tab' }));
     await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
     const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
-    expect(rows.some((r) => r.name === WH_CAT_TAB_MED.name)).toBe(true);
-    expect(rows.some((r) => r.name === WH_CAT_INJ_MED.name)).toBe(false);
-    expect(rows.some((r) => r.name === WH_CAT_UNSET_MED.name)).toBe(false);
+    expect(rows.some((r) => WH_CAT_TAB_MED.name.startsWith(r.name) /* strength and unit stand in their own columns */)).toBe(true);
+    expect(rows.some((r) => WH_CAT_INJ_MED.name.startsWith(r.name))).toBe(false);
+    expect(rows.some((r) => WH_CAT_UNSET_MED.name.startsWith(r.name))).toBe(false);
   });
 
   it('uses the original 4-role signature block (ผู้ขอเบิก/ผู้จ่าย/ผู้อนุมัติ/ผู้รับของ), not the combined sheet\'s 3-role one', async () => {
@@ -2148,7 +2148,7 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     await user.click(screen.getByRole('button', { name: 'print-wh-tab' }));
     await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
     const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
-    const row = rows.find((r) => r.name === WH_CAT_TAB_MED.name);
+    const row = rows.find((r) => WH_CAT_TAB_MED.name.startsWith(r.name));
     expect(row?.curBalance).toBe(30);
     expect(row?.carryOver).toBe(100);
 
@@ -2188,7 +2188,7 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-wh-tab' }));
     await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
-    const row = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0].find((r) => r.name === WH_CAT_TAB_MED.name);
+    const row = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0].find((r) => WH_CAT_TAB_MED.name.startsWith(r.name));
     expect(row?.carryOver).toBe(20);
   });
 
@@ -2210,8 +2210,8 @@ describe('printWarehouseRequestByCategory — 4-sheet split regression', () => {
     await user.click(screen.getByRole('button', { name: 'print-wh-tab' }));
     await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
     const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
-    const first = rows.find((r) => r.name === SHEET_FIRST.name);
-    const second = rows.find((r) => r.name === SHEET_SECOND.name);
+    const first = rows.find((r) => SHEET_FIRST.name.startsWith(r.name));
+    const second = rows.find((r) => SHEET_SECOND.name.startsWith(r.name));
     // m30/m31 are not in the sheet table (data/sheetMax.ts, which wins by med id) — they fall back to their whCode's position, offset after every sheet row
     expect(first?.order).toBe(1000);
     expect(second?.order).toBe(1001);
