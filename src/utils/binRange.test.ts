@@ -103,6 +103,11 @@ describe('binCompare', () => {
     expect(codes.slice().sort(binCompare)).toEqual(['A1', 'A2', 'ABC']);
   });
 
+  it('reads every number in a two-part substock code ("C4-3" before "C4-11", "C4" before "C10")', () => {
+    expect(['C10-1', 'C4-11', 'C4-3', 'C4'].sort(binCompare)).toEqual(['C4', 'C4-3', 'C4-11', 'C10-1']);
+    expect(['HAD10-1', 'HAD2-2', 'จ2-1', 'จ1-10', 'จ1-9'].sort(binCompare)).toEqual(['HAD2-2', 'HAD10-1', 'จ1-9', 'จ1-10', 'จ2-1']);
+  });
+
   it('pushes an empty/missing code to the very end, after every real shelf code', () => {
     const codes = ['B1', '', 'A1'];
     expect(codes.slice().sort(binCompare)).toEqual(['A1', 'B1', '']);

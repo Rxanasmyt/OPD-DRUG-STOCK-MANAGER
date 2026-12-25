@@ -3,10 +3,12 @@
 // app drift from the real shelf silently — and every alert (Min / par / emergency) is computed from those numbers.
 // Rule = same as the app's Home screen: any `reconcile_hosxp` transaction dated today (Bangkok time) counts as done.
 // Reads only today's transactions (single-field `ts` range — no composite index needed; `type` is filtered here).
-// Public holidays: there is no calendar in the app — list them in the repo variable HOLIDAYS (comma-separated YYYY-MM-DD).
+// Fixed-date national holidays (and their substitution days) are known; list lunar and special ones in the repo variable HOLIDAYS (comma-separated
+// YYYY-MM-DD).
 //   FIREBASE_SERVICE_ACCOUNT_KEY=... MOPH_NOTIFY_CLIENT_KEY=... MOPH_NOTIFY_SECRET_KEY=... node scripts/notify-hosxp-missing.mjs [--dry-run]
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { isWorkingDay } from './notify-low-stock.mjs';
 import { alertFlex, sendIfConfigured, waitUntilBangkokTime, stampRun, inOfficeHours, alreadySentToday } from './moph-notify.mjs';
 
 const BKK = 7 * 3600000;
@@ -19,7 +21,7 @@ export function needsReminder({ txs, now = Date.now(), holidays = [], missing = 
   const today = bkkDay(now);
   const dow = new Date(now + BKK).getUTCDay(); // 0 = Sunday … 6 = Saturday (Bangkok)
   if (dow === 0 || dow === 6) return { remind: false, reason: 'weekend' };
-  if (holidays.includes(today)) return { remind: false, reason: 'holiday' };
+  if (!isWorkingDay(today) || holidays.includes(today)) return { remind: false, reason: 'holiday' };
   // Defence in depth (real case: a reminder arrived at 00:51): LINE only inside office hours, Mon–Fri 08:30–16:30.
   if (!inOfficeHours(now)) return { remind: false, reason: 'off-hours' };
   // A malformed tx without a numeric ts must not crash the check (new Date(NaN).toISOString() throws).
@@ -45,7 +47,7 @@ const thShort = (iso) => { const [, m, d] = iso.split('-').map(Number); return `
 // against the RETURNS reversal prefix ('↩ ยกเลิกรายการคืน · '), which a HOSxP reversal never has — so a cancelled range was trusted as the last covered date.
 const HOSXP_REVERSAL_PREFIX = 'ย้อนการตัดยอด';
 
-/** Working days (Mon–Fri, minus listed holidays) between the day after the last covered date and YESTERDAY — the same rule as the app's
+/** Working days (Mon–Fri, minus national and listed holidays) between the day after the last covered date and YESTERDAY — the same rule as the app's
  * reconcileReminder() (src/store/selectors.ts). `lastCoveredTo` = newest `coveredTo` of any reconcile row (YYYY-MM-DD). */
 export function missingWorkdays(lastCoveredTo, now = Date.now(), holidays = []) {
   const none = { n: 0, first: null, last: null };
@@ -55,8 +57,7 @@ export function missingWorkdays(lastCoveredTo, now = Date.now(), holidays = []) 
   let n = 0, first = null, last = null;
   for (let d = Date.parse(lastCoveredTo + 'T00:00:00Z') + 86400000; d <= Date.parse(yesterday + 'T00:00:00Z'); d += 86400000) {
     const iso = new Date(d).toISOString().slice(0, 10);
-    const wd = new Date(d).getUTCDay();
-    if (wd === 0 || wd === 6 || holidays.includes(iso)) continue;
+    if (!isWorkingDay(iso) || holidays.includes(iso)) continue;
     n++; first = first ?? iso; last = iso;
   }
   return { n, first, last };

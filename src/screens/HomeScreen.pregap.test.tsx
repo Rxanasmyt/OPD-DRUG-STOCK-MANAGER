@@ -22,7 +22,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('HomeScreen — เติมก่อนหยุด row', () => {
   it('appears on Friday with the count', async () => {
     await open(FRIDAY);
-    const label = await screen.findByText(/วันศุกร์ — เติมก่อนหยุดสุดสัปดาห์/);
+    const label = await screen.findByText(/พรุ่งนี้หยุด — เติมก่อนหยุด/);
     expect(label.closest('button, [role="button"], div')?.parentElement ?? label).toHaveTextContent('1 รายการ');
   });
   it('does not appear on other days', async () => {

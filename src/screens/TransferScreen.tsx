@@ -9,7 +9,9 @@ import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { Med, MedId } from '../types';
 import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
-import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday } from '../utils/format';
+import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday, thDateWithWeekday } from '../utils/format';
+import { binCompare } from '../utils/binRange';
+import { isWorkingDay, nextWorkingIso } from '../utils/thaiHolidays';
 import { medColor } from '../utils/color';
 import { boxBreakdown, DeficitBadge, PackSizeBadge, StockInfoLine, shortUnit } from '../components/Qty';
 import { HadTag } from '../components/Badge';
@@ -152,20 +154,19 @@ export default function TransferScreen() {
   // a fresh "should I check today's clinics" nudge once a day, not once per screen visit.
   const [showClinicInfo, setShowClinicInfo] = useState(() => !readDismissedToday('opd-clinic-banner-dismissed'));
   // Thai weekday (not the device's own): a tablet with a wrong OS timezone would otherwise show yesterday's/tomorrow's clinics near midnight.
-  const todayClinics = WEEKDAY_CLINICS[bangkokWeekday(Date.now())];
-  // Friday-only nudge, separate from the clinic-info banner above (this one is actionable, not
-  // just FYI) — the shelf isn't topped up again until Monday, so whatever's left after Friday's
+  const todayClinics = isWorkingDay(isoDate(Date.now())) ? WEEKDAY_CLINICS[bangkokWeekday(Date.now())] : undefined; // no clinic on a national holiday
+  // The nudge on the last working day before a gap (Friday, or the eve of a national holiday), separate from the clinic-info banner above (this one is
+  // actionable, not just FYI) — the shelf isn't topped up again until the next working day, so whatever's left after Friday's
   // fill has to survive a real 3-day gap (Fri+Sat+Sun). Filling only up to Min on Friday (the
   // everyday habit the rest of the week) leaves a shelf just barely above its weekday reorder
   // point to somehow last three days with nobody there to top it up if it runs low — filling all
   // the way to Max specifically on Friday is what actually closes that gap.
   const [showFridayNudge, setShowFridayNudge] = useState(() => !readDismissedToday('opd-friday-nudge-dismissed'));
-  const isFriday = bangkokWeekday(Date.now()) === 5;
   // Follow-up to the weekday-usage-pattern analysis (analyzeWeekdayUsage, AppContext.tsx) —
   // ผู้ใช้ถามว่า "มีอะไรตกหล่นบ้าง" หลัง merge รอบแรก แล้วขอให้ทำทั้งหมด: the detected pattern
   // previously only ever showed up in the Admin-only SettingsScreen insight card — invisible to
   // whoever is actually walking the floor doing today's real เติมหน้างาน. bangkokWeekday() (not
-  // the device-local new Date().getDay() isFriday above uses) so this agrees with how
+  // the device-local new Date().getDay()) so this agrees with how
   // analyzeWeekdayUsage() itself computed weekdayPeakDay in the first place.
   const todayWeekday = bangkokWeekday(Date.now());
   // noSubstock meds (liquids/sprays — received straight to the shelf, see ReceiveScreen)
@@ -236,17 +237,11 @@ export default function TransferScreen() {
         // Blank shelf codes sort last rather than first — an unassigned bin is not "shelf A",
         // it's "nobody has told the app where this lives yet", and floating those to the top
         // of a walking route would be actively wrong.
-        const ab = binDisplayAll(a);
-        const bb = binDisplayAll(b);
-        if (!ab !== !bb) return ab ? -1 : 1;
-        return ab.localeCompare(bb, 'en') || a.name.localeCompare(b.name, 'th');
+        return binCompare(binDisplayAll(a), binDisplayAll(b)) || a.name.localeCompare(b.name, 'th');
       }
       if (sort === 'pick') {
         // The route someone walks to PICK the stock: substock shelf order (blank substock codes last, same reasoning as 'bin').
-        const ap = a.binSub || '';
-        const bp = b.binSub || '';
-        if (!ap !== !bp) return ap ? -1 : 1;
-        return ap.localeCompare(bp, 'en') || a.name.localeCompare(b.name, 'th');
+        return binCompare(a.binSub || '', b.binSub || '') || a.name.localeCompare(b.name, 'th');
       }
       return a.floor / Math.max(1, a.parFloor) - b.floor / Math.max(1, b.parFloor);
     }), [filteredByStatus, catTab, sort, widened]);
@@ -290,12 +285,12 @@ export default function TransferScreen() {
           <button onClick={() => { dismissToday('opd-clinic-banner-dismissed'); setShowClinicInfo(false); }} aria-label="ปิดข้อความนี้" style={{ flex: 'none', border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 15, padding: '10px 12px', margin: '-8px -8px -8px 0', lineHeight: 1 }}>✕</button>
         </div>
       )}
-      {/* Actionable (not just FYI) — เฉพาะวันศุกร์: เสาร์-อาทิตย์ไม่มีเติมหน้างาน ของที่เติมวันนี้
-          ต้องอยู่ได้ถึงเช้าวันจันทร์ เติมแค่ถึง Min แบบวันธรรมดาทั่วไปไม่พอ */}
-      {isFriday && showFridayNudge && (
+      {/* Actionable (not just FYI) — เฉพาะวันทำการสุดท้ายก่อนหยุด (ศุกร์ หรือก่อนวันหยุดราชการ): ของที่เติมวันนี้
+          ต้องอยู่ได้ถึงวันทำการถัดไป เติมแค่ถึง Min แบบวันธรรมดาทั่วไปไม่พอ */}
+      {preGapDay && showFridayNudge && (
         <div style={{ margin: '10px 14px 0', padding: '9px 12px', background: 'var(--amber-bg)', border: '1px solid var(--amber)', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
           <span style={{ flex: 'none', color: 'var(--amber-ink)' }}><Glyph e="⚠️" size={20} /></span>
-          <span style={{ flex: 1, lineHeight: 1.4, color: 'var(--amber-ink)' }}>วันนี้ศุกร์ — เสาร์-อาทิตย์ไม่มีเติมหน้างาน แนะนำเติมให้เต็ม Max แทนแค่ถึง Min เผื่อของอยู่ได้ถึงวันจันทร์</span>
+          <span style={{ flex: 1, lineHeight: 1.4, color: 'var(--amber-ink)' }}>พรุ่งนี้เป็นวันหยุด — เติมหน้างานครั้งต่อไป {thDateWithWeekday(nextWorkingIso(isoDate(Date.now())))} แนะนำเติมให้เต็ม Max แทนแค่ถึง Min เผื่อของอยู่ได้ถึงวันนั้น</span>
           <button onClick={() => { dismissToday('opd-friday-nudge-dismissed'); setShowFridayNudge(false); }} aria-label="ปิดข้อความนี้" style={{ flex: 'none', border: 0, background: 'transparent', color: 'var(--amber-ink)', fontSize: 15, padding: '10px 12px', margin: '-8px -8px -8px 0', lineHeight: 1 }}>✕</button>
         </div>
       )}

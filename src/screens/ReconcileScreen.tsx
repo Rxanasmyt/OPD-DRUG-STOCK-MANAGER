@@ -5,11 +5,11 @@ import { useApp } from '../store/AppContext';
 import { printCountSheet } from '../utils/print';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
-import { subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
+import { missingReconcileDays, subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
-import { nf, thDate, isoDate, bangkokWeekday, thRangeLabelIso } from '../utils/format';
+import { nf, thDate, isoDate, thRangeLabelIso } from '../utils/format';
 import type { HosxpMatch, Med, MedId, ReconcileGapDay, ReconcileMonthDay } from '../types';
 import { asMedId } from '../types';
 import { Badge } from '../components/Badge';
@@ -65,16 +65,7 @@ export default function ReconcileScreen() {
   // lastReconcileCoveredToIso()/weekday-skip convention commitReconcile's own continuity check
   // and fetchReconcileGaps use (see their own doc comments, selectors.ts/AppContext.tsx).
   const lastCoveredTo = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), [state.txs, state.lastReconcileFetched]);
-  const missingWeekdaysSoFar = useMemo(() => {
-    if (!lastCoveredTo) return 0;
-    const yesterdayTs = new Date(isoDate(Date.now() - DAY) + 'T00:00:00+07:00').getTime();
-    let count = 0;
-    for (let ts = new Date(lastCoveredTo + 'T00:00:00+07:00').getTime() + DAY; ts <= yesterdayTs; ts += DAY) {
-      const wd = bangkokWeekday(ts);
-      if (wd !== 0 && wd !== 6) count++;
-    }
-    return count;
-  }, [lastCoveredTo]);
+  const missingWeekdaysSoFar = useMemo(() => (lastCoveredTo ? missingReconcileDays(lastCoveredTo, Date.now()).length : 0), [lastCoveredTo]);
 
   // Bug fix: `before` used to read `med.floor` fresh off live app state for every row
   // independently — correct for the common case (one line per drug), but commitReconcile()

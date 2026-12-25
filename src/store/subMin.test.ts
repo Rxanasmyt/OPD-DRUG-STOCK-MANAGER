@@ -121,4 +121,9 @@ describe('เติมก่อนหยุด (pre-gap top-up)', () => {
     expect(isPreGapDay(Date.UTC(2026, 11, 3, 18))).toBe(true);  // Fri 01:00 Bangkok (Thu 18:00 UTC)
     expect(isPreGapDay(Date.UTC(2026, 11, 2, 2))).toBe(false);  // Wed
   });
+  it('the eve of a national holiday is one too; the holiday itself is not', () => {
+    expect(isPreGapDay(Date.UTC(2026, 11, 30, 2))).toBe(true);  // Wed 30 Dec: closed until Mon 4 Jan
+    expect(isPreGapDay(Date.UTC(2026, 11, 31, 2))).toBe(false);
+    expect(isPreGapDay(Date.UTC(2027, 0, 1, 2))).toBe(false);   // a Friday, but nobody refills today
+  });
 });

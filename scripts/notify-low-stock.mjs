@@ -193,7 +193,7 @@ function thaiFixedHolidays(y) {
   }
   return out;
 }
-function isWorkingDay(iso) {
+export function isWorkingDay(iso) {
   const w = new Date(Date.parse(iso + 'T12:00:00Z')).getUTCDay();
   return w !== 0 && w !== 6 && !thaiFixedHolidays(Number(iso.slice(0, 4))).has(iso);
 }

@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { effectiveLastCoveredTo, reconcileReminder } from '../store/selectors';
-import { thDate } from '../utils/format';
+import { isoDate, thDate } from '../utils/format';
 
 const DISMISS_KEY = 'opd-reconcile-reminder-dismissed';
 
@@ -27,7 +27,7 @@ export default function ReconcileReminder() {
     <div className="rr-banner" data-level={r.level} role="alert" data-testid="reconcile-reminder">
       <span className="rr-ico" aria-hidden="true">{overdue ? '🚨' : '⏰'}</span>
       <div className="rr-txt">
-        <b>{overdue ? 'ยังไม่ได้ตัดยอด HOSxP ' + r.missingWeekdays + ' วันทำการ' : 'ยังไม่ได้แนบไฟล์ HOSxP ของเมื่อวาน'}</b>
+        <b>{overdue ? 'ยังไม่ได้ตัดยอด HOSxP ' + r.missingWeekdays + ' วันทำการ' : r.lastMissingIso === isoDate(now - 86400000) ? 'ยังไม่ได้แนบไฟล์ HOSxP ของเมื่อวาน' : 'ยังไม่ได้แนบไฟล์ HOSxP ของวันทำการก่อนหยุด'}</b>
         <span>{range} — ถ้าไม่ตัดยอด ตัวเลขหน้างานจะค่อยๆ เพี้ยนจากของจริง</span>
       </div>
       <button type="button" className="rr-go" onClick={() => go('reconcile')}>ตัดยอดเลย ›</button>

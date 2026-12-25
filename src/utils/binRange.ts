@@ -58,15 +58,13 @@ export function binSortKey(code: string): number {
 // A code with no numeric suffix, or no code at all, sorts to the very end of its group/the whole
 // list rather than being dropped — still printed, just last, since there's no shelf position to
 // place it ahead of anything by.
-function binSortGroup(code: string): [string, number] {
-  const c = (code || '').trim().toUpperCase();
-  if (!c) return ['￿', Number.MAX_SAFE_INTEGER];
-  const m = c.match(/^([A-Z฀-๿]*)(\d+)$/);
-  return m ? [m[1], parseInt(m[2], 10)] : [c, Number.MAX_SAFE_INTEGER];
-}
+//
+// Bug fix: only "letters + number" codes used to be read as numbers. The substock room's codes have two parts ("C4-3", "C4-11"), so they fell back to
+// plain text and C4-11 came before C4-3 on labels; the walking lists on screen and on paper compared plain text throughout (M10, M6, M9).
+const SHELF_ORDER = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 export function binCompare(a: string, b: string): number {
-  const [pa, na] = binSortGroup(a);
-  const [pb, nb] = binSortGroup(b);
-  return pa !== pb ? (pa < pb ? -1 : 1) : na - nb;
+  const x = (a || '').trim(), y = (b || '').trim();
+  if (!x || !y) return x ? -1 : y ? 1 : 0;
+  return SHELF_ORDER.compare(x, y);
 }
