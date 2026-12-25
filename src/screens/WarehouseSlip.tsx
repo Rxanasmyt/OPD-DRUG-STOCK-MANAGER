@@ -241,7 +241,7 @@ export function WarehouseSlip() {
             { t: 'มาโดยไม่ได้ขอ', tone: 'amber', l: extra.map(([id, q]) => [id, 'ใบนี้ ' + nf(q)] as const) },
             { t: 'มาเกินที่ขอ', tone: 'amber', l: excess.map(([id, q]) => [id, 'ค้างส่ง ' + nf(owedOf(id)) + ' · ใบนี้ ' + nf(q)] as const) },
           ].filter((g) => g.l.length > 0).map((g) => <section key={g.t}><b data-tone={g.tone}>{g.t} {nf(g.l.length)} ตัว</b>{g.l.map(([id, d]) => <p key={id}><span>{byId.get(id)!.name}</span><small>{d} {byId.get(id)!.unit}</small></p>)}</section>)}
-          <p className="ws-sub">ส่วนที่ยังไม่มาอยู่ใน “ติดตามใบเบิก” ต่อไป</p>
+          <p className="ws-sub">ส่วนที่ยังไม่มาอยู่ใน “ค้างส่งจากคลัง” ต่อไป</p>
         </details>
       )}
       <button type="button" className="btn-primary ws-go" data-testid="slip-add" disabled={!ready.length || blocked} onClick={() => { if (left) toast('ยังเหลือ ' + nf(left) + ' รายการที่ต้องตัดสินใจก่อน'); else void add(); }} data-wait={left ? '1' : undefined}>

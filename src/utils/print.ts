@@ -481,7 +481,8 @@ export function printPickListSheet(
   const colCount = 3 + (approveCol ? 1 : 0) + (showPickBin ? 1 : 0) + (showParCols ? 2 : 0) + (showWhCode ? 1 : 0) + (showCarryOver ? 1 : 0) + 2; // ลำดับ, ชั้น, [หยิบจาก], [รหัสคลัง], รายการยา, [Par, คงเหลือ], [ยาที่ค้าง], จำนวน, ✓
   const qtyCell = (r: PickListRow) => showParCols && r.boxes
     ? `<td class="qty"><span class="qtybox">${r.boxes.toLocaleString('en-US')} กล่อง</span> <span class="qtysub">(${r.qty.toLocaleString('en-US')} ${escapeHtml(r.unit)})</span></td>`
-    : `<td class="qty">${r.qty.toLocaleString('en-US')} ${escapeHtml(r.unit)}</td>`;
+    // a unit that starts with a figure ("30 dose/กล่อง") would run into the quantity: "44 30 dose" reads as 4,430
+    : `<td class="qty">${r.qty.toLocaleString('en-US')} ${/^\d/.test(r.unit.trim()) ? '× ' : ''}<span class="unit">${escapeHtml(r.unit)}</span></td>`;
   const rowHtml = (r: PickListRow, i: number) => `<tr>
       <td class="n">${i + 1}</td>
       <td class="bin">${escapeHtml(r.bin || '—')}</td>
@@ -642,7 +643,10 @@ export function printPickListSheet(
      e.g. "199 กล่อง (19,999 เม็ด)") needs ~27.4mm of text plus this cell's own padding — 30mm
      clears that with margin to spare without reaching all the way to the literal (and
      unrealistic for any real par/floor value here) worst case of 5-digit boxes. */
-  .qty { width: 30mm; font-weight: 700; text-align: right; white-space: nowrap; }
+  .qty { width: 30mm; font-weight: 700; text-align: right; }
+  /* the requisition carries every column, so each gets a fixed share and the drug name takes all that is left */
+  .req { table-layout: fixed; } .req .bin, .req .whcode { white-space: normal; } .req .bin { width: 16mm; } .req .whcode { width: 17mm; } .req .par { width: 13mm; } .req .curbal { width: 13mm; } .req .carryover { width: 13mm; } .req .qty { width: 33mm; } .req .approve { width: 18mm; } .req .check { width: 7mm; }
+  .qty .qtybox, .qty .qtysub, .qty .unit { display: inline-block; } /* a long unit moves to a line of its own instead of squeezing the drug names */
   /* Bug fix (measured): a bare "☐" glyph needs ~5mm including padding — 10mm was pure surplus,
      moved to qty above, which measurably needed it (see qty's own comment). */
   .check { width: 8mm; text-align: center; font-size: 11pt; }
@@ -705,8 +709,8 @@ export function printPickListSheet(
       <div class="pair"><div class="k">ผู้จัดทำรายการ</div><div class="v">${escapeHtml(meta.printedBy || '—')}</div></div>
       <div class="pair"><div class="k">วันที่จัดพิมพ์เอกสาร</div><div class="v">${escapeHtml(new Date(now).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' }))}</div></div>
     </div>
-    <table class="rows">
-      <thead><tr><th class="n">ลำดับ</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยาคลัง</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th>${approveCol ? '<th class="approve">อนุมัติ</th>' : ''}<th class="check">✓</th></tr></thead>
+    <table class="rows${approveCol ? ' req' : ''}">
+      <thead><tr><th class="n">${approveCol ? 'ที่' : 'ลำดับ'}</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยาคลัง</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th>${approveCol ? '<th class="approve">อนุมัติ</th>' : ''}<th class="check">✓</th></tr></thead>
       <tbody>${body}</tbody>
     </table>
     ${heldRows.length ? `<div class="heldsection">

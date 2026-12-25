@@ -203,11 +203,10 @@ await page.waitForSelector('[data-testid=slip-overlap]'); await page.waitForTime
 await page.evaluate(() => window.__demo.seedCollection('advances', []));
 await page.locator('[data-testid=wh-slip] button:has-text("เอาไฟล์ออก")').click(); await page.waitForTimeout(300); await page.getByLabel('เลขที่ใบเบิก').fill(''); await scrollMain(0);
 await nav('หน้าหลัก'); await nav('รับเข้า'); // the screen reads the emptied list again
-// --- ติดตามใบเบิก: open, type what arrived for two drugs
+// --- ค้างส่งจากคลัง: what was asked for and has not come
 await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(500);
-await page.getByLabel('ได้ครบ SIMVASTATIN 20 mg เม็ด').click(); await page.getByLabel('จำนวนที่ได้รับ METFORMIN 500 mg เม็ด').fill('1000'); await page.waitForTimeout(400);
 await page.evaluate(() => document.querySelector('[data-testid=requisition-tracker]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(700); await shot('08g-receive-tracker');
-await page.locator('.rq-bar button:has-text("ล้าง")').click(); await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(400);
+await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(400);
 await page.fill('input[placeholder*="ค้นหา / สแกนชื่อยา"]', 'AMLODIPINE'); await page.waitForTimeout(700);
 await page.evaluate(() => document.querySelector('input[placeholder*="สแกนชื่อยา"]').scrollIntoView({ block: 'start' }));
 await shot('08b-receive-search');
