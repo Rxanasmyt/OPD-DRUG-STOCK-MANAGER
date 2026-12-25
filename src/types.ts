@@ -583,6 +583,8 @@ export interface RecvItem {
   settle?: number | undefined;
   /** Received before the real slip exists: the number of the advance slip ('' when there is none). Kept on the line itself so a restored receipt still knows. */
   advance?: string | undefined;
+  /** Slip number the line was read from. On the line, not only in the form: two slips can share one receipt, and a restored receipt keeps it. */
+  no?: string | undefined;
 }
 
 /** Goods received before the warehouse's own acceptance ("จ่ายก่อนตรวจรับ"): in stock already, the real slip still to come. Collection `advances`. */

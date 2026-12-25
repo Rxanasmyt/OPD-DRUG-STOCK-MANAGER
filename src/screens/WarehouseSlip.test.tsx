@@ -1,5 +1,6 @@
 // Attaching the warehouse's slip on รับเข้า: read, decide on the doubtful lines, into the receipt, saved as lots.
 import { describe, it, expect, beforeEach } from 'vitest';
+import { useState } from 'react';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -15,9 +16,10 @@ const CSV = `ใบเบิกเวชภัณฑ์/พัสดุ จา�
 9100004,Oldazine 5mg tab 5mg,1 X 100,50.00,50.00,29/5/2572,ANB001,O1,3
 รายการรวม,4,รายการ,มูลค่ารวม,"1,090.00"`;
 const attach = (text = CSV) => { const f = new File([text], 'slip.csv'); Object.defineProperty(f, 'arrayBuffer', { value: async () => { const u = new TextEncoder().encode(text); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); } }); fireEvent.change(screen.getByTestId('slip-file'), { target: { files: [f] } }); };
+function Leave() { const [on, setOn] = useState(true); return <>{on && <ReceiveScreen />}<ConfirmDialog /><button onClick={() => setOn(!on)}>ไปกลับ</button></>; }
 async function open() {
   MEDS.forEach((m) => seedDoc('meds/' + m.id, m));
-  renderWithApp(<><ReceiveScreen /><ConfirmDialog /></>);
+  renderWithApp(<Leave />);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', MEDS); fireCollection('lots', []); fireCollection('pendingReceives', []);
@@ -59,6 +61,25 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     expect(screen.getByTestId('slip-add')).toBeDisabled();
     fireEvent.click(screen.getByTestId('slip-sure'));
     expect(screen.getByTestId('slip-add')).toBeEnabled();
+  });
+
+  it('keeps each slip number on its own lines when two slips share a receipt, and leaves the typed number field alone', async () => {
+    await open(); attach(REAL); fireEvent.click(await screen.findByTestId('slip-add')); await screen.findByTestId('recv-cart');
+    attach(REAL); expect(await screen.findByText('อยู่ในใบรับด้านล่างแล้ว')).toBeInTheDocument(); expect(screen.getByTestId('slip-add')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'เอาไฟล์ออก' }));
+    attach(CSV.split('\n').slice(0, 3).join('\n').replace('T1', 'T8')); fireEvent.click(await screen.findByTestId('slip-add'));
+    await waitFor(() => expect(screen.getByTestId('recv-cart').children).toHaveLength(3));
+    save();
+    await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central')).toHaveLength(3));
+    expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => String(w.data.note).split(' · ').slice(0, 2).join(' ').split(' exp')[0]).sort()).toEqual(['ใบเบิก 7099001 lot T2', 'ใบเบิก 7099001 lot T8', 'ใบเบิก 7099002 lot T1']);
+  });
+
+  it('still warns about a slip received before when somebody leaves the screen and comes back', async () => {
+    seedCollection('txs', [{ id: 'r1', type: 'receive_from_central', name: 'Testazole 400 mg', medId: '1', qty: 350, unit: 'เม็ด', by: 'x', ts: Date.now() - 86400000, note: 'ใบเบิก 7099001 · lot T1 exp 25 พ.ค. 71' }]);
+    await open(); attach(CSV.split('\n').slice(0, 3).join('\n')); await screen.findByText('เคยรับเข้าแล้ว');
+    fireEvent.click(screen.getByRole('button', { name: 'ไปกลับ' })); expect(screen.queryByTestId('wh-slip')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'ไปกลับ' }));
+    expect(await screen.findByText('เคยรับเข้าแล้ว')).toBeInTheDocument(); expect(screen.getByTestId('slip-add')).toBeDisabled();
   });
 
   it('says why a file cannot be used and leaves the button there', async () => {
