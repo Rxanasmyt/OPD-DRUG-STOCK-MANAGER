@@ -1183,6 +1183,8 @@ export interface AppState {
   // HOSxP file names the admin marked "ไม่ตามสต็อก — ข้ามทุกวัน" (normalised keys, meta/settings.hosxpIgnoredNames). Only consulted for
   // rows that match NO med, so it can never hide a drug the app does track.
   hosxpIgnoredNames: string[];
+  /** names printed under the signature lines of the requisition (meta/settings.reqSigners) */
+  reqSigners: import('./data/reqCategories').ReqSigners;
   /** Days an admin marked "ตัดยอดไปแล้ว" although no import is recorded under that date (e.g. a long-holiday file saved under a wrong date). Display only — meta/settings.reconcileAcks. */
   reconcileAcks: ReconcileAck[];
   // When used30/usedPrev30 (the par-suggestion inputs) were last recomputed from real HOSxP

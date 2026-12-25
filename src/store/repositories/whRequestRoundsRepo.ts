@@ -7,7 +7,7 @@
 // "last round" per category to compare against — no growing history, no query/index needed to
 // find the most recent one.
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, type DocumentReference } from 'firebase/firestore';
-import type { PickListRow } from '../../utils/print';
+import type { PickListRow, SheetSigner } from '../../utils/print';
 import { db } from '../../firebase';
 import type { ReqCategory } from '../../data/reqCategories';
 
@@ -51,7 +51,7 @@ export interface WhRequestSheet {
   /** when it was replaced: drugs asked for, delivered in full, delivered in part */
   asked?: number; full?: number; part?: number;
 }
-export interface WhSheetBody { rows: PickListRow[]; heading: string; sub: string; banner?: string; held: { name: string; reason: string; since: string; expectedReturn?: string | undefined }[] }
+export interface WhSheetBody { rows: PickListRow[]; heading: string; sub: string; banner?: string; /** who signs, as named on the day it was issued */ signers?: SheetSigner[]; held: { name: string; reason: string; since: string; expectedReturn?: string | undefined }[] }
 
 export const whRequestSheetId = (category: ReqCategory, printedAt: number): string => category + '-' + printedAt;
 export const whRequestSheetRef = (id: string): DocumentReference => doc(db, 'whRequests', id);

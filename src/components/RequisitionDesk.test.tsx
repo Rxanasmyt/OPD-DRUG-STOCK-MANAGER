@@ -1,6 +1,7 @@
 // The team's requisition day: check the room against the app, put it right, send one sheet; later compare what came with what was asked.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { updateDoc } from 'firebase/firestore';
 import ReceiveScreen from '../screens/ReceiveScreen';
 import ConfirmDialog from './ConfirmDialog';
 import Toast from './Toast';
@@ -8,7 +9,7 @@ import { reqCategoryOf, sheetHandRows } from '../store/selectors';
 import type { Med } from '../types';
 import * as printModule from '../utils/print';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, fireDoc, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 
 vi.mock('../utils/print', async (orig) => ({ ...(await orig<typeof import('../utils/print')>()), printPickListSheet: vi.fn(() => true), printRequisitionCheckSheet: vi.fn(() => true) }));
 const sheet = vi.mocked(printModule.printPickListSheet), check = vi.mocked(printModule.printRequisitionCheckSheet);
@@ -18,12 +19,12 @@ const A = med('qa', 'Aaazole 10 mg'), B = med('qb', 'Bbbpril 5 mg');
 const PREV = { printedAt: now - 20 * DAY, printedBy: 'x', lines: { qa: { qty: 500, curBalanceAtPrint: 0, receivedQty: 300 }, qb: { qty: 400, curBalanceAtPrint: 0 } } };
 const writes = () => getAllTransactionLogs().flatMap((l) => l.writes);
 const round = () => writes().filter((w) => w.path === 'whRequestRounds/liquid').pop()!.data as { sheetId: string; printedAt: number; lines: Record<string, { qty: number; carried?: number }> };
-async function open(meds = [A, B], prev: Record<string, unknown> | null = PREV) {
+async function open(meds = [A, B], prev: Record<string, unknown> | null = PREV, role = 'tech') {
   if (prev) seedDoc('whRequestRounds/liquid', prev);
   const lots = [{ id: 'la', medId: 'qa', qty: 400, lotNo: 'L' }];
   seedCollection('lots', []); lots.forEach((l) => seedDoc('lots/' + l.id, l)); meds.forEach((m) => seedDoc('meds/' + m.id, m));
   renderWithApp(<><ReceiveScreen /><ConfirmDialog /><Toast /></>);
-  await signInAs('u1', { role: 'tech', name: 'ทดสอบ จพ.', username: 'test' });
+  await signInAs('u1', { role, name: 'ทดสอบ จพ.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', meds); fireCollection('lots', lots); fireCollection('pendingReceives', []);
   document.querySelectorAll('details').forEach((d) => { if (d.dataset.testid === 'print-block') d.open = true; });
@@ -114,6 +115,21 @@ describe('requisition day', () => {
     expect(names([])).toEqual(['levetiracetam', 'terramycin', 'povidine', 'ลูกประคบสมุนไพร', 'bemiparin']);
     expect(names([lev, terra, med('qx', 'Bemiparin 5,000 IU') as unknown as Med])).toEqual(['terramycin off', 'povidine', 'ลูกประคบสมุนไพร', 'bemiparin']);
     expect(names([{ ...terra, active: true }])).not.toContain('terramycin'); expect(reqCategoryOf(terra)).toBe('external');
+  });
+
+  it('prints the four names an admin has set, on the sheet and on its copy, and leaves the line open when there is none', async () => {
+    await open([A, B], PREV, 'admin');
+    fireDoc('meta/settings', { reqSigners: { request: 'นางสาวตัวอย่าง หนึ่ง', issue: 'นายตัวอย่าง สอง' } });
+    const box = screen.getByTestId('req-signers'); await waitFor(() => expect(box).toHaveTextContent('ผู้ขอเบิกนางสาวตัวอย่าง หนึ่ง'));
+    fireEvent.click(within(box).getByRole('button', { name: 'แก้ชื่อ' }));
+    fireEvent.change(within(box).getByLabelText('ผู้อนุมัติ'), { target: { value: '  นายตัวอย่าง สาม ' } });
+    fireEvent.click(within(box).getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() => expect(vi.mocked(updateDoc).mock.calls.some((c) => JSON.stringify(c[1]) === JSON.stringify({ reqSigners: { request: 'นางสาวตัวอย่าง หนึ่ง', issue: 'นายตัวอย่าง สอง', approve: 'นายตัวอย่าง สาม' } }))).toBe(true));
+    fireEvent.click(screen.getByTestId('req-issue-liquid')); fireEvent.click(await screen.findByTestId('issue-go'));
+    await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+    const want = [{ role: 'ผู้ขอเบิก', name: 'นางสาวตัวอย่าง หนึ่ง' }, { role: 'ผู้จ่าย', name: 'นายตัวอย่าง สอง' }, { role: 'ผู้อนุมัติ', name: '' }, { role: 'ผู้รับของ', name: '' }];
+    expect(sheet.mock.calls[0]![7]!.signers).toEqual(want);
+    expect(JSON.parse(String(writes().find((w) => w.path === 'whRequests/' + round().sheetId)!.data.sheet)).signers).toEqual(want);
   });
 
   it('names what came short, what never came and what nobody asked for', async () => {

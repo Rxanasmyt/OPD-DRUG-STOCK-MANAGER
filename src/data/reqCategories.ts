@@ -7,6 +7,9 @@ import type { Med } from '../types';
 
 export type ReqCategory = NonNullable<Med['reqCategory']>;
 
+/** The four people who sign a requisition, in the order they stand on the paper (two by two). Their names are a setting (meta/settings.reqSigners). */
+export const REQ_SIGNERS = [{ id: 'request', role: 'ผู้ขอเบิก' }, { id: 'issue', role: 'ผู้จ่าย' }, { id: 'approve', role: 'ผู้อนุมัติ' }, { id: 'receive', role: 'ผู้รับของ' }] as const;
+export type ReqSigners = Partial<Record<(typeof REQ_SIGNERS)[number]['id'], string>>;
 export interface ReqCategoryOption {
   id: ReqCategory;
   label: string;
