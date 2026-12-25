@@ -27,7 +27,7 @@ export interface PrintLabel {
 }
 
 /** The name with its strength but without the unit, which has a place of its own on every form: "… 500 mg. เม็ด" left a lone "เม็ด" on a second line. */
-const drug = (name: string, unit: string): string => { const p = reqNameParts(name, unit); const dose = p.strength.length < 16 ? p.strength.replace(/ /g, '\u00a0') : p.strength; return escapeHtml(dose ? p.name + ' ' + dose : p.name); };
+const drug = (name: string, unit: string): string => { const p = reqNameParts(name, unit); const dose = p.strength.length < 16 ? p.strength.replace(/ /g, '\u00a0') : p.strength; return escapeHtml(dose ? p.name + ' ' + dose : p.name).replace(/\+(?=[A-Za-z])/g, '+<wbr>'); };
 const unitOf = (u: string): string => escapeHtml(reqUnit(u));
 /** "💊 ยากิน" → "ยากิน": a form carries no pictures. */
 const plainLabel = (s: string) => s.replace(/^[^A-Za-zก-๙]+/, '');
@@ -903,17 +903,27 @@ export function printCountSheet(rows: CountSheetRow[], meta: { place: string; pr
 }
 
 export interface ReqCheckRow { bin: string; name: string; unit: string; packSize?: number | undefined; code: string; /** null: the app does not keep this drug */ qty: number | null; shelf: boolean; counted: boolean }
-/** ใบตรวจนับก่อนเบิก: one requisition category in its paper order with the app's balance beside empty boxes for what is really there. It says in large letters
+/** ใบตรวจนับก่อนเบิก: one requisition category in the order the shelves are walked — the substock room, then the dispensing shelves, then what the app does not
+ * keep — with the app's balance beside empty boxes for what is really there. It says in large letters
  * that it is not the requisition, because the two used to be the same sheet. */
 export function printRequisitionCheckSheet(rows: ReqCheckRow[], meta: { title: string; printedBy: string }): boolean {
   const e = escapeHtml;
   const inBoxes = (r: ReqCheckRow) => (r.qty !== null && r.packSize && r.packSize > 1 && r.qty >= r.packSize ? ` <span class="s">(${num(Math.floor(r.qty / r.packSize))} กล่อง${r.qty % r.packSize ? ' + ' + num(r.qty % r.packSize) : ''})</span>` : '');
+  const groups = [
+    { label: 'ห้อง substock', rows: rows.filter((r) => r.qty !== null && !r.shelf) },
+    { label: 'ชั้นหน้างาน — ยาที่ไม่มี substock', rows: rows.filter((r) => r.qty !== null && r.shelf) },
+    { label: 'ไม่มีในแอป — นับแล้วเขียนในใบขอเบิกเอง', rows: rows.filter((r) => r.qty === null) },
+  ].filter((g) => g.rows.length > 0);
+  let n = 0;
+  const line = (r: ReqCheckRow) => `<tr><td class="no">${++n}</td><td class="c b">${e(r.bin || '—')}</td><td class="c nw s">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="r"><b>${r.qty === null ? '—' : num(r.qty)}</b>${r.qty === null ? '' : ' ' + unitOf(r.unit).replace(/\s*\(.*$/, '')}${inBoxes(r)}</td><td class="c">${r.counted ? '✓' : '☐'}</td><td></td></tr>`;
+  const body = groups.map((g) => (groups.length > 1 || g.rows[0]!.qty === null || g.rows[0]!.shelf ? `<tr class="grp"><td colspan="7">${g.label} (${g.rows.length} รายการ)</td></tr>` : '')
+    + g.rows.slice().sort((a, b) => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th')).map(line).join('')).join('');
   return printDoc({
-    title: 'ใบตรวจนับก่อนเบิก — ยา' + meta.title, banner: 'ใช้ในห้องยาเท่านั้น ไม่ใช่ใบขอเบิก — ไม่ต้องส่งคลัง', printedBy: meta.printedBy, facts: ['จำนวน ' + rows.length + ' รายการ'],
+    title: 'ใบตรวจนับก่อนเบิก — ยา' + meta.title, banner: 'ใช้ในห้องยาเท่านั้น ไม่ใช่ใบขอเบิก — ไม่ต้องส่งคลัง', printedBy: meta.printedBy, facts: ['จำนวน ' + rows.length + ' รายการ เรียงตามชั้น'],
     sub: 'ยอดตรงให้ติ๊ก ☐ · ไม่ตรงให้เขียนจำนวนที่นับได้ แล้วแก้ในแอปก่อนออกใบขอเบิก',
     css: `
-  td { height: 6.6mm; }`,
-    body: `<table><thead><tr><th class="no">ที่</th><th style="width:17mm">ชั้น</th><th style="width:16mm">รหัสยา</th><th>รายการยา</th><th style="width:44mm">ยอดในแอป</th><th style="width:12mm">ตรง</th><th style="width:28mm">นับได้จริง</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="c nw s">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}${r.shelf ? '<div class="s">ไม่มี substock — นับบนชั้นหน้างาน</div>' : r.qty === null ? '<div class="s">ไม่มีในแอป — นับแล้วเขียนในใบขอเบิกเอง</div>' : ''}</td><td class="r"><b>${r.qty === null ? '—' : num(r.qty)}</b>${r.qty === null ? '' : ' ' + unitOf(r.unit).replace(/\s*\(.*$/, '')}${inBoxes(r)}</td><td class="c">${r.counted ? '✓' : '☐'}</td><td></td></tr>`).join('')}</tbody></table>`,
+  td { height: 6.3mm; padding-top: 0.5mm; padding-bottom: 0.5mm; } .sg { margin-top: 9mm; }`,
+    body: `<table><thead><tr><th class="no">ที่</th><th style="width:17mm">ชั้น</th><th style="width:16mm">รหัสยา</th><th>รายการยา</th><th style="width:44mm">ยอดในแอป</th><th style="width:12mm">ตรง</th><th style="width:28mm">นับได้จริง</th></tr></thead><tbody>${body}</tbody></table>`,
     signers: [{ role: 'ผู้ตรวจนับ' }, { role: 'ผู้แก้ยอดในระบบ' }],
   });
 }

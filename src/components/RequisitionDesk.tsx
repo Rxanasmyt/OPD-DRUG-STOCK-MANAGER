@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
+import { binDisplayAll, reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
 import { REQ_CATEGORIES, REQ_SIGNERS, type ReqCategory, type ReqSigners } from '../data/reqCategories';
+import type { Med } from '../types';
+import { binCompare } from '../utils/binRange';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { fetchWhRequestSheets, type WhRequestSheet } from '../store/repositories/whRequestRoundsRepo';
 import { isoDate, nf, thDate, thTime } from '../utils/format';
@@ -10,6 +12,7 @@ import { CountWalk } from './CountWalk';
 import { Glyph, iconText } from './Glyph';
 
 const plain = (label: string) => label.replace(/^\S+\s/, '');
+const shelfOf = (m: Med) => (reqCountPlace(m) === 'floor' ? binDisplayAll(m) : m.binSub ?? '');
 const NONE = new Map<string, never>();
 
 /** The four requisitions, each in the order the work is done: check the room, put the app right, then send one sheet. The check never counts as a requisition;
@@ -23,7 +26,7 @@ export function RequisitionDesk() {
   const cats = useMemo(() => REQ_CATEGORIES.map((c) => { const meds = requisitionMeds(state.meds, c.id); return { ...c, meds, todo: meds.filter((m) => !reqCountFresh(m, Date.now())) }; }), [state.meds]);
   const startWalk = (cat: ReqCategory) => {
     const c = cats.find((x) => x.id === cat)!;
-    const ids = (c.todo.length ? c.todo : c.meds).slice().sort((a, b) => Number(reqCountPlace(a) === 'floor') - Number(reqCountPlace(b) === 'floor')).map((m) => m.id as string); // the substock room first, then the shelves
+    const ids = (c.todo.length ? c.todo : c.meds).slice().sort((a, b) => Number(reqCountPlace(a) === 'floor') - Number(reqCountPlace(b) === 'floor') || binCompare(shelfOf(a), shelfOf(b)) || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string); // the substock room first, then the shelves, each as it is walked (the paper check sheet has the same order)
     setIssue(null); setWalk({ cat, ids });
   };
   return (

@@ -36,7 +36,7 @@ const BASE = `
   th { background: #e9e9e9; border-color: #444; font-size: 9pt; font-weight: 700; line-height: 1.2; text-align: center; padding: 1mm 1.2mm; }
   .c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; } .nw { white-space: nowrap; } .no { width: 8mm; text-align: center; color: #444; font-size: 9pt; }
   .nm { font-size: 10.5pt; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; } .s { font-size: 8.5pt; font-weight: 400; color: #333; } .red { color: #a01818; font-weight: 700; }
-  .grp td { background: #f3f3f3; font-weight: 700; border-color: #444; }
+  .grp { break-after: avoid; } .grp td { background: #f3f3f3; font-weight: 700; border-color: #444; }
   h2 { margin: 4mm 0 0; font-size: 11.5pt; font-weight: 700; break-after: avoid; } h2 + table, h2 + .s + table { margin-top: 1mm; }
   .sg { display: grid; gap: 7mm 12mm; margin-top: 11mm; break-inside: avoid; text-align: center; font-size: 10.5pt; line-height: 1.6; }
   .sg i { display: block; width: 100%; max-width: 60mm; margin: 0 auto 1mm; border-bottom: 1.2pt dotted #111; } .sg small { display: block; font-size: 9.5pt; }

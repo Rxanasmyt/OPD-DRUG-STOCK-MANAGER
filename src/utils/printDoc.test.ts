@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { docHtml, printDoc } from './printDoc';
-import { printExecutiveSummarySheet, printKpiReportSheet, printPickListSheet } from './print';
+import { printExecutiveSummarySheet, printKpiReportSheet, printPickListSheet, printRequisitionCheckSheet, type ReqCheckRow } from './print';
 import type { DailyMetrics } from '../types';
 afterEach(() => vi.restoreAllMocks());
 
@@ -68,5 +68,18 @@ describe('ลำดับและตัวเลขบนกระดาษ', (
     printKpiReportSheet([row('2026-12-01', 0), row('2026-12-02', 2)], { fromDate: '2026-12-01', toDate: '2026-12-02' });
     const svg = o.html.slice(o.html.indexOf('par ผิดพลาด (รายการ)')).split('</svg>')[0]!;
     expect([...svg.matchAll(/text-anchor="end"[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(['0', '1', '2']);
+  });
+});
+
+describe('ใบตรวจนับก่อนเบิก', () => {
+  it('is walked: the substock room by shelf, then the dispensing shelves, then what the app does not keep', () => {
+    let html = '';
+    vi.spyOn(window, 'open').mockReturnValue({ document: { open() {}, write: (h: string) => { html = h; }, close() {} } } as unknown as Window);
+    const row = (name: string, bin: string, p: Partial<ReqCheckRow> = {}): ReqCheckRow => ({ bin, name, unit: 'เม็ด', code: '1', qty: 10, shelf: false, counted: false, ...p });
+    printRequisitionCheckSheet([row('Zero.', '', { qty: null }), row('Shelf.', 'A1', { shelf: true }), row('Eleven.', 'C4-11'), row('Three.', 'C4-3'), row('NoBin.', '')], { title: 'เม็ด', printedBy: 'ก' });
+    const at = ['>ห้อง substock (3', '>Three.', '>Eleven.', '>NoBin.', '>ชั้นหน้างาน', '>Shelf.', '>ไม่มีในแอป', '>Zero.'].map((x) => html.indexOf(x));
+    expect(at.every((x) => x > 0)).toBe(true);
+    expect(at).toEqual(at.slice().sort((a, b) => a - b));
+    expect([...html.matchAll(/<td class="no">(\d+)</g)].map((m) => m[1])).toEqual(['1', '2', '3', '4', '5']);
   });
 });
