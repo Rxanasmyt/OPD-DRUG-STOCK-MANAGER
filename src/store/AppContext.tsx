@@ -588,6 +588,8 @@ export interface AppCtx {
   /** per-month dispensed summaries (meta/dispensed-YYYY-MM) for the return rate on the returns dashboard */
   fetchDispensedMonths: (months: string[]) => Promise<import('../utils/returnRates').DispensedMonth[]>;
   exportDrugReturnsCsv: (records: import('../types').DrugReturnRecord[]) => Promise<void>;
+  /** Every transaction saved between two ISO dates, both included. */
+  fetchTxsBetween: (fromDate: string, toDate: string) => Promise<Tx[]>;
   fetchFloorRefills: (fromDate: string, toDate: string) => Promise<Tx[]>;
   exportFloorRefillsCsv: (records: Tx[]) => Promise<void>;
   scrapLot: (lotId: LotId) => void;
@@ -4145,7 +4147,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // export button for all three in favor of their own date-range-scoped export
     // (exportDailyMetricsCsv / exportUsageHistoryCsv / exportStockAsOfCsv) — but the map still
     // needs every ReportTab key to satisfy state.reportTab's type below.
-    const names = { aging: 'stock_aging.csv', category: 'stock_by_category.csv', turn: 'turnover.csv', disc: 'discrepancy_log.csv', insights: 'usage_insights.csv', exec: 'executive_summary.csv', kpi: 'kpi_metrics.csv', usage: 'usage_history.csv', stockasof: 'stock_as_of.csv', returns: 'drug_returns.csv', rdash: 'returns_dashboard.csv', replenish: 'floor_refills.csv', parsim: 'par_backtest.csv' };
+    const names = { aging: 'stock_aging.csv', category: 'stock_by_category.csv', turn: 'turnover.csv', disc: 'discrepancy_log.csv', insights: 'usage_insights.csv', exec: 'executive_summary.csv', kpi: 'kpi_metrics.csv', usage: 'usage_history.csv', stockasof: 'stock_as_of.csv', returns: 'drug_returns.csv', rdash: 'returns_dashboard.csv', replenish: 'floor_refills.csv', refcheck: 'refill_vs_dispensed.csv', parsim: 'par_backtest.csv' };
     // Bug fix (report accuracy): ReportScreen.tsx dropped OPD/IPD ward tabs a while back ("reports
     // always cover the whole formulary" — see its own comment) and every on-screen computation
     // there (aging/category/turn/insights/exec/disc) reads straight from state.meds.filter(active)
@@ -6620,6 +6622,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // single-date bound does, then filters to transfer_to_floor client-side — queryTxsByDateRange
   // has no type filter built in (a composite index tradeoff every other caller of it already
   // accepts; see its own doc comment, txsRepo.ts).
+  const fetchTxsBetween = useCallback(async (fromDate: string, toDate: string): Promise<Tx[]> => {
+    const snap = await withTimeout(getDocs(queryTxsByDateRange(new Date(fromDate + 'T00:00:00+07:00').getTime(), new Date(toDate + 'T23:59:59.999+07:00').getTime())));
+    return snap.docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }));
+  }, []);
   const fetchFloorRefills = useCallback(async (fromDate: string, toDate: string): Promise<import('../types').Tx[]> => {
     const fromMs = new Date(fromDate + 'T00:00:00+07:00').getTime();
     const toMs = new Date(toDate + 'T23:59:59.999+07:00').getTime();
@@ -8512,7 +8518,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
     addRecvMany, setLotExpiry, goReceiveTracker,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
