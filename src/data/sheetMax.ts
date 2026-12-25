@@ -304,7 +304,7 @@ export const SHEET_MAX: Record<string, { max: number; sheetNo: number; category:
 export const SHEET_ONLY: Array<{ category: SheetCategory; sheetNo: number; whCode: string; name: string; unit: string; max: number }> = [
   { category: "tab", sheetNo: 72, whCode: "", name: "Levetiracetam 500 mg", unit: "เม็ด", max: 60 },
   { category: "external", sheetNo: 23, whCode: "1500324", name: "terramycin  eye oint 5g", unit: "หลอด(3.5 gm)", max: 2 },
-  { category: "external", sheetNo: 25, whCode: "1300398", name: "Povidine   30 ml 0.1", unit: "Amphule (10 ml.)", max: 36 },
+  { category: "external", sheetNo: 25, whCode: "1300398", name: "Povidine 10 % 30 ml", unit: "Amphule (10 ml.)", max: 36 },
   { category: "external", sheetNo: 48, whCode: "1600314", name: "ลูกประคบสมุนไพร 200 g", unit: "ลูก", max: 1 },
-  { category: "injection", sheetNo: 9, whCode: "", name: "Bemiparin inj. ## 7 500 IU", unit: "Syring", max: 4 },
+  { category: "injection", sheetNo: 9, whCode: "", name: "Bemiparin inj. 7500 IU", unit: "Syring", max: 4 },
 ];

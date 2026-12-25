@@ -95,4 +95,12 @@ describe('printPickListSheet — par/คงเหลือ columns regression', 
     printPickListSheet([{ bin: 'A', name: 'x', qty: 44, unit: '30 dose/กล่อง', par: 52, curBalance: 8 }], 'h', 's');
     expect(getHtml()).toContain('44 × <span class="unit">30 dose/กล่อง</span>');
   });
+  it('the requisition: code, name, strength, unit and Max in columns of their own, no shelf', () => {
+    const { getHtml } = captureWrittenHtml();
+    printPickListSheet([{ bin: 'A1', whCode: '110', name: 'Testazole', strength: '5 mg.', unit: 'Amp (1 ml.)', qty: 200, boxes: 2, par: 1500, curBalance: 30, carryOver: 70 }], 'h', 's', undefined, {}, [], [], { approveCol: true, signers: [] });
+    const html = getHtml(), heads = [...html.matchAll(/<th class="[a-z]+">([^<]*)<\/th>/g)].map((m) => m[1]);
+    expect(heads).toEqual(['ที่', 'รหัสยา', 'รายการยา', 'ความแรง', 'หน่วย', 'Max', 'คงเหลือ', 'ยาที่ค้าง', 'จำนวนขอเบิก', 'อนุมัติ', '✓']);
+    const row = /<tbody>([\s\S]*?)<\/tbody>/.exec(html)![1]!;
+    expect([...row.matchAll(/<td class="[a-z]+">([\s\S]*?)<\/td>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ''))).toEqual(['1', '110', 'Testazole', '5 mg.', 'Amp (1 ml.)', '1,500', '30', '70', '2 กล่อง (200)', '', '☐']);
+  });
 });
