@@ -1,5 +1,6 @@
 import { RequisitionTracker } from './RequisitionTracker';
 import { AdvanceList } from './AdvanceList';
+import { RequisitionDesk } from '../components/RequisitionDesk';
 import { WarehouseSlip } from './WarehouseSlip';
 import { PickerNotes, isNearOnly } from '../components/SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
@@ -60,7 +61,7 @@ export default function ReceiveScreen() {
   const {
     state, sub, setRecvNo, setRecvSearch, pickRecvMed,
     removeRecvItem, setRecvAdvance, commitReceive, approvePendingReceive, rejectPendingReceive, openScanSearch,
-    printWarehouseRequestList, printWarehouseRequestByCategory, promptAsync, goSubstockCardFor, refreshWhRequested, goCountFor,
+    printWarehouseRequestList, promptAsync, goSubstockCardFor, refreshWhRequested, goCountFor,
   } = useApp();
   // Which drugs are already on the last printed requisition (so a below-Min drug awaiting delivery is not shown as an emergency).
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
@@ -209,20 +210,8 @@ export default function ReceiveScreen() {
       {/* Folded once every category sheet of this round is printed (it is printed twice a month) — the list of drugs to request comes up
           first then; open while the round still needs printing. */}
       <details className="print-block" open={printToday} data-testid="print-block">
-      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 40, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>{iconText('🖨 พิมพ์ใบขอเบิกจากคลังใหญ่ (แยกตามหมวด)')}{roundFullyPrinted ? ' — รอบนี้พิมพ์ครบแล้ว' : ''}</summary>
-      <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>รอบ 2 สัปดาห์ · แยกตามหมวดเดิม</div>
-      <div className="req-grid">
-        {REQ_CATEGORIES.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => printWarehouseRequestByCategory(c.id)}
-            className="btn-outline"
-            style={{ padding: 11, borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 44 }}
-          >
-            {iconText(c.label, 19)}
-          </button>
-        ))}
-      </div>
+      <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 700, minHeight: 40, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>{iconText('🖨 ใบขอเบิกจากคลังใหญ่ (แยกตามหมวด)')}{roundFullyPrinted ? ' — รอบนี้ออกครบแล้ว' : ''}</summary>
+      <RequisitionDesk />
       {missingCategoryCount > 0 && (
         <div style={{ fontSize: 12, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 10, padding: '8px 10px', marginBottom: 8 }}>
           ⚠️ มียา {missingCategoryCount} รายการที่ยังไม่ได้ตั้งหมวดใบเบิก — จะไม่ขึ้นในใบเบิกแยกหมวดทั้ง 4 ด้านบน
@@ -235,7 +224,7 @@ export default function ReceiveScreen() {
         className="btn-outline"
         style={{ width: '100%', padding: 10, borderRadius: 11, fontSize: 12, fontWeight: 600, minHeight: 40, marginBottom: 16, color: 'var(--muted)' }}
       >
-        {iconText('🖨 พิมพ์รวมทุกหมวดในใบเดียว (แบบเดิมก่อนแยก)')}
+        {iconText('🖨 พิมพ์รวมทุกหมวด (ดูเท่านั้น ไม่นับเป็นใบขอเบิก)')}
       </button>
       </details>
 

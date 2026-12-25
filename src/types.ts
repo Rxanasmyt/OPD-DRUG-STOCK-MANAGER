@@ -1016,6 +1016,8 @@ export interface AppState {
   whRoundPrintedAt: number | null;
   /** printedAt of each requisition category's round doc (whRequestRounds/{category}) — RequisitionStatus shows a round as done only when every category was printed */
   whRoundPrintedByCat: Record<string, number>;
+  /** archived sheet of each category's current round (whRequests/{id}), for printing it again */
+  whRoundSheetByCat: Record<string, string>;
   /** Measured delivery lead time of the warehouse (print → first receipt), from the 4 round docs; null until a round has been received. */
   whLeadStats: { n: number; avg: number; p90: number; max: number } | null;
   /** newest reconcile_hosxp coveredTo read straight from Firestore when the live 300-row txs window no longer contains one (null = not fetched yet / none found) */

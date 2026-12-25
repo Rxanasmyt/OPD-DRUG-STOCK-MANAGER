@@ -38,12 +38,12 @@ export default function RequisitionStatus() {
     <div data-testid="requisition-status" style={{ marginBottom: 8 }}>
       <div data-testid="requisition-round" data-tone={tone} style={{ background: bg, color, borderRadius: 10, padding: '8px 11px', fontSize: 12.5, fontWeight: 600, lineHeight: 1.55, marginBottom: 6 }}>
         {printedThisRound
-          ? <>✓ พิมพ์ใบเบิกรอบที่ {info.current.round} ของรอบนี้แล้ว · รอบถัดไป {nextLabel} อีก {info.daysToNext} วัน</>
+          ? <>✓ ออกใบขอเบิกรอบที่ {info.current.round} ครบแล้ว · รอบถัดไป {nextLabel} อีก {info.daysToNext} วัน</>
           : partlyPrinted
-            ? <>◐ พิมพ์ใบเบิกรอบที่ {info.current.round} แล้ว {printedCats.length}/{REQ_CATEGORIES.length} หมวด — ยังไม่พิมพ์: {missingCats.map((c) => c.label.replace(/^\S+\s/, '')).join(', ')} · รอบถัดไป {nextLabel}</>
+            ? <>◐ ออกใบขอเบิกรอบที่ {info.current.round} แล้ว {printedCats.length}/{REQ_CATEGORIES.length} หมวด — ยังไม่ออก: {missingCats.map((c) => c.label.replace(/^\S+\s/, '')).join(', ')} · รอบถัดไป {nextLabel}</>
           : info.daysSinceDue === 0
-            ? <>{iconText('📅 วันนี้ถึงรอบเบิกที่ ')}{info.current.round} — กดพิมพ์ใบเบิกทั้ง 4 หมวดด้านล่าง</>
-            : <>{iconText('⚠ รอบเบิกที่ ')}{info.current.round} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่เห็นการพิมพ์ใบเบิก · รอบถัดไป {nextLabel}</>}
+            ? <>{iconText('📅 วันนี้ถึงรอบเบิกที่ ')}{info.current.round} — นับให้ตรงก่อน แล้วออกใบทั้ง 4 หมวดด้านล่าง</>
+            : <>{iconText('⚠ รอบเบิกที่ ')}{info.current.round} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่ได้ออกใบขอเบิก · รอบถัดไป {nextLabel}</>}
       </div>
       {(SHEET_ONLY.length > 0 || offInApp.length > 0) && (
         <details data-testid="requisition-gaps" style={{ fontSize: 12, color: 'var(--muted)' }}>

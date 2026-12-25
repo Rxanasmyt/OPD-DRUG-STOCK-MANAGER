@@ -6,12 +6,16 @@
 // carryover calculation this backs. Doc id = the category itself, so there's always exactly one
 // "last round" per category to compare against — no growing history, no query/index needed to
 // find the most recent one.
-import { doc, type DocumentReference } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, type DocumentReference } from 'firebase/firestore';
+import type { PickListRow } from '../../utils/print';
 import { db } from '../../firebase';
 import type { ReqCategory } from '../../data/reqCategories';
 
 export interface WhRequestRoundLine {
+  /** Units expected from the warehouse because of this sheet: what it asks for, plus `carried`. */
   qty: number;
+  /** Part of `qty` still on its way from the sheet before, which this one therefore does not ask for again. */
+  carried?: number;
   /** This med's curBalance at the moment this round was printed — see
    * printWarehouseRequestByCategory's own doc comment for why carryover is estimated from this
    * instead of a tx-history scan (state.txs is capped to the 300 most-recent rows app-wide,
@@ -30,8 +34,32 @@ export interface WhRequestRound {
   firstReceivedAt?: number;
   /** The last ≤ 12 measured lead times (days), carried from print to print: each new print appends the finished previous round's lead. */
   leadHistory?: number[];
+  /** The archived sheet this round was issued with (whRequests/{sheetId}); absent on rounds issued before sheets were kept. */
+  sheetId?: string;
 }
 
 export function whRequestRoundRef(category: ReqCategory): DocumentReference {
   return doc(db, 'whRequestRounds', category);
+}
+
+/** One issued requisition, kept as it was printed so it can be printed again word for word, and closed with what had arrived when the next one replaced it. */
+export interface WhRequestSheet {
+  id: string; category: ReqCategory; printedAt: number; printedBy: string;
+  /** JSON of WhSheetBody; '' for a round issued before sheets were kept */
+  sheet: string;
+  closedAt?: number; closedBy?: string;
+  /** when it was replaced: drugs asked for, delivered in full, delivered in part */
+  asked?: number; full?: number; part?: number;
+}
+export interface WhSheetBody { rows: PickListRow[]; heading: string; sub: string; banner?: string; held: { name: string; reason: string; since: string; expectedReturn?: string | undefined }[] }
+
+export const whRequestSheetId = (category: ReqCategory, printedAt: number): string => category + '-' + printedAt;
+export const whRequestSheetRef = (id: string): DocumentReference => doc(db, 'whRequests', id);
+export async function fetchWhRequestSheet(id: string): Promise<WhRequestSheet | null> {
+  const s = await getDoc(whRequestSheetRef(id));
+  return s.exists() ? { ...(s.data() as Omit<WhRequestSheet, 'id'>), id } : null;
+}
+export async function fetchWhRequestSheets(n = 16): Promise<WhRequestSheet[]> {
+  const s = await getDocs(query(collection(db, 'whRequests'), orderBy('printedAt', 'desc'), limit(n)));
+  return s.docs.map((d) => ({ ...(d.data() as Omit<WhRequestSheet, 'id'>), id: d.id })).sort((a, b) => b.printedAt - a.printedAt).slice(0, n);
 }
