@@ -52,7 +52,7 @@ import { suggestCategoryId } from '../data/categorySuggest';
 import { suggestRoute } from '../data/routeSuggest';
 import { categoryLabel } from '../data/categories';
 import type { RouteType } from '../data/routes';
-import { type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
+import { REQ_SIGNERS, type ReqSigners, type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
 import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, type WhRequestRound, type WhRequestRoundLine, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
@@ -206,8 +206,11 @@ const EVENT_TYPE_LABEL: Record<string, string> = {
 // Bug fix: เลขที่ใบเบิก used to be pre-filled with an invented number ('REQ-6908-14x'). It looked real, so nobody retyped it and every
 // receive on record carried a made-up requisition number that matches no paper slip. The field now starts empty (and is emptied after each
 // receive); a receive saved without one says so instead of naming a document that does not exist.
+const cleanSigners = (v: unknown): ReqSigners => Object.fromEntries(REQ_SIGNERS.flatMap(({ id }) => { const n = (v as Record<string, unknown> | null | undefined)?.[id]; return typeof n === 'string' && n.trim() ? [[id, n.trim().slice(0, 80)]] : []; }));
+const signersFor = (names: ReqSigners) => REQ_SIGNERS.map(({ id, role }) => ({ role, name: names[id] ?? '' }));
+
 /** The requisition as the warehouse gets it: the old sheet's four signatures and an empty column for what is approved. */
-const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickListSheet(b.rows, b.heading, b.sub, { bin: 'ชั้นวาง substock', qty: 'จำนวนที่ควรเบิก' }, { printedBy: by }, ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], b.held, { approveCol: true, ...(b.banner ? { banner: b.banner } : {}) });
+const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickListSheet(b.rows, b.heading, b.sub, { bin: 'ชั้นวาง substock', qty: 'จำนวนที่ควรเบิก' }, { printedBy: by }, ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], b.held, { approveCol: true, signers: b.signers ?? signersFor({}), ...(b.banner ? { banner: b.banner } : {}) });
 
 /** Marks the transaction of goods received before their real slip; reverseMove looks for it. */
 const ADVANCE_NOTE = 'รับล่วงหน้า รอใบจริง';
@@ -430,6 +433,7 @@ function freshState(): AppState {
     requireHadScan: true,
     lineNotifyCategories: null,
     hosxpIgnoredNames: [],
+    reqSigners: {},
     reconcileAcks: [],
 
     confirmDialog: null,
@@ -535,6 +539,8 @@ export interface AppCtx {
   /** Issues a category's requisition: replaces the round, archives the sheet, prints it. `seen` = the round the person was looking at; `coming` = drugs of the old round already on their way. */
   printWarehouseRequestByCategory: (category: ReqCategory, opts?: { seen?: number | null; coming?: readonly string[] }) => Promise<boolean | undefined>;
   reprintRequisition: (sheetId: string) => void;
+  /** Names under the signature lines of the requisition (admin). */
+  saveReqSigners: (names: ReqSigners) => Promise<boolean>;
   printRequisitionCheck: (category: ReqCategory) => void;
   removeFromCart: (id: MedId) => void;
   /** Empties the whole fill cart in one action — the only way out of a mis-built cart used
@@ -1704,6 +1710,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           idleLogoutMinutes: typeof d.idleLogoutMinutes === 'number' ? d.idleLogoutMinutes : st.idleLogoutMinutes,
           requireHadScan: typeof d.requireHadScan === 'boolean' ? d.requireHadScan : st.requireHadScan,
           lineNotifyCategories: d.lineNotifyCategories === null ? null : Array.isArray(d.lineNotifyCategories) ? d.lineNotifyCategories.filter((x): x is string => typeof x === 'string') : st.lineNotifyCategories,
+          reqSigners: cleanSigners((snap.data() as { reqSigners?: unknown }).reqSigners),
           hosxpIgnoredNames: Array.isArray(d.hosxpIgnoredNames) ? d.hosxpIgnoredNames.filter((x): x is string => typeof x === 'string') : st.hosxpIgnoredNames,
           reconcileAcks: Array.isArray(d.reconcileAcks)
             ? d.reconcileAcks.filter((x): x is ReconcileAck => !!x && typeof (x as ReconcileAck).iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test((x as ReconcileAck).iso))
@@ -2699,7 +2706,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const counted = items.filter((m) => reqCountFresh(m, now)).length;
         const replaces = Object.keys(prev?.lines ?? {}).some((id) => owedOf(id) > 0);
         const sheet: WhSheetBody = {
-          rows, held: heldRows, heading: 'ใบขอเบิกจากคลังใหญ่ — ' + reqCategoryLabel(category),
+          rows, held: heldRows, signers: signersFor(state.reqSigners), heading: 'ใบขอเบิกจากคลังใหญ่ — ' + reqCategoryLabel(category),
           sub: 'รอบที่ ' + requisitionRoundFor(isoDate(now)).current.round + ' วันที่ ' + thDate(now) + ' — นับยืนยันยอดแล้ว ' + nf(counted) + '/' + nf(items.length) + ' รายการ · 0 หมายถึงยังไม่ต้องเบิกเพิ่ม',
           ...(replaces ? { banner: 'ใบนี้แทนใบขอเบิกรอบก่อนทั้งหมด — ยาที่ค้างรวมอยู่ในจำนวนที่ขอแล้ว ไม่ต้องส่งแยก' + (coming.size ? ' ยกเว้นรายการที่หมายเหตุว่า “ใบก่อนกำลังส่งมา”' : '') } : {}),
         };
@@ -2732,9 +2739,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const s = await withTimeout(fetchWhRequestSheet(sheetId));
       if (!s?.sheet) { toast('ใบนี้ออกก่อนแอปเริ่มเก็บสำเนา จึงพิมพ์ซ้ำไม่ได้'); return; }
       const body = JSON.parse(s.sheet) as WhSheetBody;
-      if (!printRequisitionBody({ ...body, sub: 'สำเนา ออกใบเมื่อ ' + thDate(s.printedAt) + ' ' + thTime(s.printedAt) + ' โดย ' + s.printedBy + ' · ' + body.sub }, userName())) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
+      if (!printRequisitionBody({ ...body, signers: body.signers ?? signersFor(state.reqSigners), sub: 'สำเนา ออกใบเมื่อ ' + thDate(s.printedAt) + ' ' + thTime(s.printedAt) + ' โดย ' + s.printedBy + ' · ' + body.sub }, userName())) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
     } catch (e) { toastErr(e, 'เปิดใบเดิมไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }, [toast, toastErr, userName]);
+  }, [toast, toastErr, userName, state.reqSigners]);
+
+  const saveReqSigners = useCallback(async (names: ReqSigners): Promise<boolean> => {
+    if (!canEditMeds) return false;
+    const next = cleanSigners(names);
+    try {
+      await withTimeout(updateDoc(settingsRef(), { reqSigners: next }));
+      void logAudit({ type: 'par_updated', note: 'แก้ชื่อผู้ลงนามในใบขอเบิก: ' + REQ_SIGNERS.map(({ id, role }) => role + ' ' + (next[id] ?? '(ว่าง)')).join(' · ') });
+      toast('บันทึกชื่อผู้ลงนามแล้ว — ใช้กับใบที่ออกต่อจากนี้'); return true;
+    } catch (e) { toastErr(e, 'บันทึกชื่อผู้ลงนามไม่สำเร็จ'); return false; }
+  }, [canEditMeds, logAudit, toast, toastErr]);
 
   /** The sheet to check the room against before anything is asked for. Records nothing. */
   const printRequisitionCheck = useCallback((category: ReqCategory) => {
@@ -8646,7 +8663,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
     setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer,
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
-    printWarehouseRequestByCategory, reprintRequisition, printRequisitionCheck,
+    printWarehouseRequestByCategory, reprintRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
     refreshAdvances, closeAdvance, setRecvAdvance, slipReceivedBefore, addRecvMany, setLotExpiry, goReceiveTracker,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,

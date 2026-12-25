@@ -314,6 +314,7 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
   return true;
 }
 
+export interface SheetSigner { role: string; name: string }
 export interface PickListRow {
   bin: string;
   name: string;
@@ -452,7 +453,7 @@ export function printPickListSheet(
   // this; the cart-based ใบจัดยาเติมชั้น doesn't.
   heldRows: HeldRow[] = [],
   // Requisition sheet only: an empty "อนุมัติ" column for the warehouse to write what it actually released (the old sheet had one).
-  extra: { approveCol?: boolean; /** one bold line above the table, for what the reader must not miss */ banner?: string } = {},
+  extra: { approveCol?: boolean; /** the requisition's own signature block: two by two, a dotted line over each printed name, as on the old sheet */ signers?: SheetSigner[]; /** one bold line above the table, for what the reader must not miss */ banner?: string } = {},
 ): boolean {
   // `order` (when any row sets it) sorts first, bin-order as the tie-break for the rest — a row
   // with no `order` (never set, by either of the two bin-sorted callers, or a stray row this
@@ -673,6 +674,8 @@ export function printPickListSheet(
   table.held tbody tr:nth-child(even) { background: #fdf6f5; }
   .heldsince { width: 32mm; white-space: nowrap; color: #666; }
 
+  .signers { display: grid; grid-template-columns: 1fr 1fr; gap: 9mm 14mm; margin-top: 12mm; break-inside: avoid; text-align: center; font-size: 11pt; line-height: 1.7; }
+  .signers .dots { width: 62mm; margin: 0 auto 1mm; border-bottom: 1.3pt dotted #14211a; }
   .signoff { display: flex; justify-content: space-between; gap: 8mm; margin-top: 5mm; break-inside: avoid; }
   .signoff .sig { flex: 1; text-align: center; font-size: 8.5pt; }
   .signoff .sig .line { border-bottom: 0.6pt solid #14211a; height: 6mm; }
@@ -714,9 +717,9 @@ export function printPickListSheet(
         <tbody>${heldBody}</tbody>
       </table>
     </div>` : ''}
-    <div class="signoff">
+    ${extra.signers ? `<div class="signers">${extra.signers.map((s) => `<div><div class="dots"></div><div>( ${s.name.trim() ? escapeHtml(s.name.trim()) : '&nbsp;'.repeat(44)} )</div><div>${escapeHtml(s.role)}</div></div>`).join('')}</div>` : `<div class="signoff">
       ${signoffLabels.map((lbl) => `<div class="sig"><div class="line"></div><div class="lbl">${escapeHtml(lbl)}</div><div class="date">วันที่ ____ /____ /______</div></div>`).join('')}
-    </div>
+    </div>`}
   </div>
   <script>window.onload = function () {
     // Bug fix (print timing): window.onload fires once the Google Fonts stylesheet LINK has

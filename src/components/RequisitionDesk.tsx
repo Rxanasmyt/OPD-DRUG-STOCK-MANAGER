@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
-import { REQ_CATEGORIES, type ReqCategory } from '../data/reqCategories';
+import { REQ_CATEGORIES, REQ_SIGNERS, type ReqCategory, type ReqSigners } from '../data/reqCategories';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { fetchWhRequestSheets, type WhRequestSheet } from '../store/repositories/whRequestRoundsRepo';
 import { isoDate, nf, thDate, thTime } from '../utils/format';
@@ -53,6 +53,7 @@ export function RequisitionDesk() {
           );
         })}
       </div>
+      <Signers />
       <PastSheets />
       <CountWalk ids={walk?.ids ?? null} shortages={NONE} forReq={walk ? plain(REQ_CATEGORIES.find((c) => c.id === walk.cat)!.label) : ''} onClose={() => setWalk(null)} onMore={null} />
       {issue && <IssueSheet key={issue} cat={issue} todo={cats.find((c) => c.id === issue)!.todo.length} onCount={() => startWalk(issue)} onClose={() => setIssue(null)} />}
@@ -95,6 +96,31 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
         <button type="button" className="btn-primary ws-go" data-testid="issue-go" disabled={busy} onClick={() => void go()}>{busy ? 'กำลังบันทึก…' : todo > 0 ? 'ออกใบทั้งที่ยังนับไม่ครบ' : reissue ? 'ออกใบใหม่แทนใบเดิม' : 'ออกใบและพิมพ์'}</button>
       </div>
     </BottomSheet>
+  );
+}
+
+/** The names printed under the four signature lines. Anyone can see them; an admin changes them when somebody else takes over. */
+function Signers() {
+  const { state, saveReqSigners } = useApp();
+  const [draft, setDraft] = useState<ReqSigners | null>(null);
+  const [busy, setBusy] = useState(false);
+  const none = !REQ_SIGNERS.some(({ id }) => state.reqSigners[id]);
+  const save = async () => { setBusy(true); if (await saveReqSigners(draft ?? {})) setDraft(null); setBusy(false); };
+  return (
+    <details className="ws-skip rd-past" data-testid="req-signers">
+      <summary>ชื่อผู้ลงนามในใบขอเบิก{none ? ' — ยังไม่ได้ใส่' : ''}</summary>
+      {draft ? (
+        <form className="rd-sign" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          {REQ_SIGNERS.map(({ id, role }) => <label key={id}><span>{role}</span><input value={draft[id] ?? ''} maxLength={80} placeholder="เว้นว่างได้" onChange={(e) => setDraft({ ...draft, [id]: e.target.value })} /></label>)}
+          <p><button type="button" onClick={() => setDraft(null)}>ยกเลิก</button><button type="submit" disabled={busy}>{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button></p>
+        </form>
+      ) : (
+        <>
+          {REQ_SIGNERS.map(({ id, role }) => <div key={id}><span>{role}</span><b>{state.reqSigners[id] ?? '—'}</b></div>)}
+          {state.role === 'admin' ? <button type="button" onClick={() => setDraft({ ...state.reqSigners })}>แก้ชื่อ</button> : <p className="ws-sub">แก้ได้เฉพาะ Admin</p>}
+        </>
+      )}
+    </details>
   );
 }
 
