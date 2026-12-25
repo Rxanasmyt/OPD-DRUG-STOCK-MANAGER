@@ -49,6 +49,7 @@ import { printLabelSheet, printPickListSheet, printRequisitionCheckSheet, printE
 import { parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDateFromFilename, type RawUsageRow } from '../utils/usageImport';
 import { LOCS, FRIDGE_LOCS } from '../data/locations';
 import { binCompare } from '../utils/binRange';
+import { isWorkingDay } from '../utils/thaiHolidays';
 import { suggestCategoryId } from '../data/categorySuggest';
 import { suggestRoute } from '../data/routeSuggest';
 import { categoryLabel } from '../data/categories';
@@ -7858,8 +7859,7 @@ Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit
       const ts = Date.now() - i * DAY;
       const dateIso = isoDate(ts);
       if (dateIso === todayIso) continue;
-      const wd = bangkokWeekday(ts);
-      if (wd === 0 || wd === 6) continue; // Sun/Sat — this hospital never reconciles on a weekend
+      if (!isWorkingDay(dateIso)) continue; // Sat/Sun or a national holiday — this hospital never reconciles on those; the next file covers them
       const deducted = deductedByDay.get(dateIso);
       if (!deducted) {
         if (state.reconcileAcks.some((a) => a.iso === dateIso)) continue; // an admin marked it as already reconciled (file saved under a wrong date)

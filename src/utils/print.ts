@@ -1,6 +1,7 @@
 import { qrSvgMarkup } from './qr';
 import { fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle, MIN_CONDENSE } from './labelName';
 import { fiscalYear, thDate } from './format';
+import { binCompare } from './binRange';
 import { escapeHtml, num, printDoc } from './printDoc';
 import { reqNameParts, reqUnit } from './reqColumns';
 import { boxBreakdownLabel } from '../store/selectors';
@@ -461,7 +462,7 @@ export function printPickListSheet(
   // existing callers), every row compares equal on the first term and this is byte-for-byte the
   // original bin-only sort.
   const sorted = rows.slice().sort((a, b) =>
-    (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY) || a.bin.localeCompare(b.bin));
+    (a.order ?? Number.POSITIVE_INFINITY) - (b.order ?? Number.POSITIVE_INFINITY) || binCompare(a.bin, b.bin));
   // Only show the "pick from" column when at least one row actually sets it — the cart-based
   // ใบจัดยาเติมชั้น (printPickList) never does, so it keeps its original layout unchanged.
   const showPickBin = sorted.some((r) => r.pickBin);
@@ -765,17 +766,20 @@ function trendChartSvg(rows: { label: string; value: number }[], color: string, 
   const plotW = width - padL - padR, plotH = height - padT - padB;
   if (!rows.length) return '<div style="padding:20px;text-align:center;color:#8a9490;font-size:10.5pt">ไม่มีข้อมูลในช่วงที่เลือก</div>';
   const values = rows.map((r) => r.value);
-  const max = Math.max(...values, 0);
-  const min = Math.min(...values, 0);
-  const range = max - min || 1;
+  // Gridlines on whole, round figures: quarters of the peak used to be rounded for the label only, so a line drawn at 2.5 said "3".
+  const top = Math.max(...values, 0), low = Math.min(...values, 0);
+  const raw = Math.max(1, (top - low) / 4), mag = 10 ** Math.floor(Math.log10(raw));
+  const gridStep = [1, 2, 5, 10].map((k) => k * mag).find((s) => s >= raw)!;
+  const min = Math.floor(low / gridStep) * gridStep, max = Math.max(min + gridStep, Math.ceil(top / gridStep) * gridStep);
+  const range = max - min;
   const x = (i: number) => padL + (rows.length === 1 ? plotW / 2 : (i / (rows.length - 1)) * plotW);
   const y = (v: number) => padT + plotH - ((v - min) / range) * plotH;
   const pathD = rows.map((r, i) => (i === 0 ? 'M' : 'L') + ' ' + x(i).toFixed(1) + ' ' + y(r.value).toFixed(1)).join(' ');
   const dots = rows.map((r, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(r.value).toFixed(1)}" r="1.3" fill="${color}"/>`).join('');
-  const gridN = 4;
+  const gridN = Math.round(range / gridStep);
   let grid = '', yLabels = '';
   for (let g = 0; g <= gridN; g++) {
-    const v = min + (range * g) / gridN;
+    const v = min + gridStep * g;
     const gy = y(v);
     grid += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${width - padR}" y2="${gy.toFixed(1)}" stroke="#ccc" stroke-width="0.6"/>`;
     yLabels += `<text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" font-size="7.5" fill="#222" text-anchor="end" font-family="Sarabun, sans-serif">${escapeHtml(valueFmt(Math.round(v)))}</text>`;
@@ -884,7 +888,7 @@ export interface CountSheetRow { bin: string; name: string; unit: string; packSi
  * to find 30 — and the sheet says so. */
 export function printCountSheet(rows: CountSheetRow[], meta: { place: string; printedBy: string }): boolean {
   const e = escapeHtml;
-  const sorted = rows.slice().sort((a, b) => (!a.bin !== !b.bin ? (a.bin ? -1 : 1) : a.bin.localeCompare(b.bin, 'en', { numeric: true }) || a.name.localeCompare(b.name, 'th')));
+  const sorted = rows.slice().sort((a, b) => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th'));
   const body = sorted.map((r, i) => {
     const boxed = !!r.packSize && r.packSize > 1;
     return `<tr><td class="no">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="nm">${drug(r.name, r.unit)}${r.note ? `<div class="s">${e(r.note)}</div>` : ''}</td><td class="c">${boxed ? num(r.packSize!) : '—'}</td><td class="w${boxed ? '' : ' x'}"></td><td class="w"></td><td class="w"></td><td class="c s">${unitOf(r.unit)}</td></tr>`;

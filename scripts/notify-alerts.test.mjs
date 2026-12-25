@@ -97,6 +97,12 @@ describe('required keys (a scheduled report that silently sends nothing must fai
 
 describe('outstanding working days (same rule as the app banner)', () => {
   const TUE = Date.parse('2026-11-24T08:00:00Z'); // Tue 24 Nov, 15:00 Bangkok
+  it('national holidays are known without the HOLIDAYS variable', () => {
+    const jan4 = Date.parse('2027-01-04T08:00:00Z');
+    expect(missingWorkdays('2026-12-30', jan4).n).toBe(0);
+    expect(missingWorkdays('2026-12-29', jan4)).toEqual({ n: 1, first: '2026-12-30', last: '2026-12-30' });
+    expect(needsReminder({ txs: [], now: Date.parse('2027-01-01T08:00:00Z') })).toEqual({ remind: false, reason: 'holiday' });
+  });
   it('nothing outstanding when yesterday is covered', () => { expect(missingWorkdays('2026-11-23', TUE).n).toBe(0); });
   it('Friday\'s file then Tuesday afternoon: Mon (and Tue\'s own file is for yesterday = Mon) → 1 working day', () => {
     expect(missingWorkdays('2026-11-20', TUE)).toEqual({ n: 1, first: '2026-11-23', last: '2026-11-23' });

@@ -12,7 +12,7 @@ const STATUS_STYLE: Record<ReconcileMonthStatus, { bg: string; color: string; bo
   attached: { bg: 'var(--green-tint)', color: 'var(--green)', border: 'var(--green)', label: 'แนบแล้ว' },
   partial: { bg: 'var(--amber-bg)', color: 'var(--amber-ink)', border: 'var(--amber)', label: 'แนบแล้วแต่ตัดไม่ครบ' },
   missing: { bg: 'var(--red-bg)', color: 'var(--red)', border: 'var(--red)', label: 'ยังไม่แนบ' },
-  weekend: { bg: 'var(--bg-subtle)', color: 'var(--muted)', border: 'var(--border)', label: 'เสาร์-อาทิตย์ (ไม่ต้องแนบ)' },
+  weekend: { bg: 'var(--bg-subtle)', color: 'var(--muted)', border: 'var(--border)', label: 'วันหยุด (ไม่ต้องแนบ)' },
   today: { bg: 'var(--bg-card)', color: 'var(--ink)', border: 'var(--border)', label: 'วันนี้ (ยังไม่ถึงเวลาแนบ)' },
   future: { bg: 'transparent', color: 'var(--muted)', border: 'transparent', label: 'ยังไม่ถึงวัน' },
 };
@@ -125,7 +125,7 @@ export default function ReconcileCalendar({ onFixMed }: { onFixMed: (id: MedId) 
         })}
       </div>
       <div className="muted" style={{ fontSize: 11, marginTop: 8, lineHeight: 1.6 }}>
-        ✓ แนบแล้ว (✓* = Admin ทำเครื่องหมายว่าตัดแล้ว) · เลข! = จำนวนยาปกติจ่ายที่ไม่ถูกตัด · ✗ ยังไม่แนบ · เสาร์-อาทิตย์ที่ไม่มีไฟล์ไม่นับว่าขาด (ไฟล์วันจันทร์ที่ครอบคลุมศุกร์-อาทิตย์จะทำให้ทั้งสามวันขึ้นว่าแนบแล้ว) · แตะวันที่เพื่อดูรายละเอียด
+        ✓ แนบแล้ว (✓* = Admin ทำเครื่องหมายว่าตัดแล้ว) · เลข! = จำนวนยาปกติจ่ายที่ไม่ถูกตัด · ✗ ยังไม่แนบ · เสาร์-อาทิตย์และวันหยุดราชการที่ไม่มีไฟล์ไม่นับว่าขาด (ไฟล์ที่ครอบคลุมศุกร์-อาทิตย์จะทำให้ทั้งสามวันขึ้นว่าแนบแล้ว) · แตะวันที่เพื่อดูรายละเอียด
       </div>
 
       {selectedDay && <ReconcileDayDetail day={selectedDay} onFixMed={onFixMed} />}
@@ -150,7 +150,7 @@ export function ReconcileDayDetail({ day, onFixMed }: { day: ReconcileMonthDay; 
               ✓ ทำเครื่องหมายว่าตัดยอดวันนี้ไปแล้ว (ไฟล์ถูกบันทึกเป็นวันอื่น)
             </button>
           )}
-          {day.status === 'weekend' && <div className="muted" style={{ fontSize: 12.5 }}>วันหยุดสุดสัปดาห์ — ไม่ต้องแนบไฟล์แยก (ไฟล์วันจันทร์ครอบคลุมศุกร์-อาทิตย์ได้)</div>}
+          {day.status === 'weekend' && <div className="muted" style={{ fontSize: 12.5 }}>วันหยุด — ไม่ต้องแนบไฟล์แยก ไฟล์ของวันทำการก่อนหยุดรวมวันหยุดไว้ให้ได้ (เช่น ศุกร์–อาทิตย์)</div>}
           {day.acknowledged && (
             <div data-testid="ack-note" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
               <div style={{ color: 'var(--green)', fontWeight: 600 }}>ทำเครื่องหมายว่าตัดยอดแล้ว — ไม่มีไฟล์ที่บันทึกวันที่ตรงกับวันนี้</div>

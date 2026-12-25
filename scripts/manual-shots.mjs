@@ -108,9 +108,9 @@ await nav('นำเข้า HOSxP');
 await shot('04-hosxp-empty');
 // --- HOSxP: แนบไฟล์ตัวอย่าง (สร้างจากยาตัวอย่างในแอป — ชื่อเรียงต่างกันเพื่อโชว์การจับคู่อัจฉริยะ)
 const XLSX = createRequire(import.meta.url)('xlsx');
-const d = new Date(Date.now() - 86400000);
+const d = new Date(Date.now() - 86400000 + 7 * 3600000); // yesterday in Bangkok, read with the UTC getters: the machine's own day is behind after midnight there
 const thMonths = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
-const dateTxt = `${d.getDate()} ${thMonths[d.getMonth()]} ${d.getFullYear() + 543}`;
+const dateTxt = `${d.getUTCDate()} ${thMonths[d.getUTCMonth()]} ${d.getUTCFullYear() + 543}`;
 const HDR = ['No.', 'รายการยา', 'ความแรง', 'หน่วย', 'รายการ', 'จำนวน', 'มูลค่า', 'ต้นทุน'];
 const wb = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([

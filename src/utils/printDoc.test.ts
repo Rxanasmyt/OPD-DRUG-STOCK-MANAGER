@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { docHtml, printDoc } from './printDoc';
-import { printExecutiveSummarySheet } from './print';
+import { printExecutiveSummarySheet, printKpiReportSheet, printPickListSheet } from './print';
+import type { DailyMetrics } from '../types';
 afterEach(() => vi.restoreAllMocks());
 
 describe('เอกสารที่พิมพ์จากแอป — หัว/ท้ายแบบเดียวกัน', () => {
@@ -49,5 +50,23 @@ describe('พิมพ์แดชบอร์ดคืนยา', () => {
   });
   it('leaves the offset and rotation of the ring’s slices alone — they are the data', () => {
     for (const m of css.matchAll(/([^{}]*\.dash-donut-seg[^{}]*)\{([^}]*)\}/g)) { expect(m[2]).not.toContain('stroke-dashoffset'); expect(m[2]).not.toContain('transform:'); }
+  });
+});
+
+describe('ลำดับและตัวเลขบนกระดาษ', () => {
+  const capture = () => { const o = { html: '' }; vi.spyOn(window, 'open').mockReturnValue({ document: { open() {}, write: (h: string) => { o.html = h; }, close() {} } } as unknown as Window); return o; };
+  it('the refill list follows the shelves as they are walked, a drug without a shelf last', () => {
+    const o = capture();
+    printPickListSheet(['M10', '', 'M6', 'M9'].map((bin) => ({ bin, name: 'drug' + bin + '.', qty: 1, unit: 'เม็ด' })), 'h', 's');
+    const at = ['>drugM6.', '>drugM9.', '>drugM10.', '>drug.'].map((x) => o.html.indexOf(x));
+    expect(at.every((x) => x > 0)).toBe(true);
+    expect(at).toEqual(at.slice().sort((a, b) => a - b));
+  });
+  it('a chart of small counts has whole-number gridlines, each once', () => {
+    const o = capture();
+    const row = (date: string, n: number) => ({ date, totalStockValue: 1000, receivedQty: 0, receivedCount: 0, dispensedQty: 0, parErrorCount: n, stockoutCount: 0, usedMedCount: 10, activeUserCount: 1, receiveApprovedCount: 0 }) as unknown as DailyMetrics;
+    printKpiReportSheet([row('2026-12-01', 0), row('2026-12-02', 2)], { fromDate: '2026-12-01', toDate: '2026-12-02' });
+    const svg = o.html.slice(o.html.indexOf('par ผิดพลาด (รายการ)')).split('</svg>')[0]!;
+    expect([...svg.matchAll(/text-anchor="end"[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(['0', '1', '2']);
   });
 });

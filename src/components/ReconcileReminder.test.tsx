@@ -29,6 +29,12 @@ describe('reconcileReminder (pure)', () => {
     expect(reconcileReminder('2026-11-13', at('2026-11-21T10:00:00')).level).toBe('ok');
     expect(reconcileReminder(null, at('2026-11-18T10:00:00')).level).toBe('ok');
   });
+  it('a national holiday is never a day somebody forgot, and nobody is nagged on one', () => {
+    expect(reconcileReminder('2026-12-30', at('2027-01-04T10:00:00')).level).toBe('ok');   // 31 Dec + 1 Jan closed, then the weekend
+    expect(reconcileReminder('2026-12-29', at('2027-01-04T10:00:00'))).toMatchObject({ level: 'due', missingWeekdays: 1, lastMissingIso: '2026-12-30' });
+    expect(reconcileReminder('2026-12-20', at('2026-12-31T10:00:00')).level).toBe('ok');
+    expect(reconcileReminder('2026-12-28', at('2027-01-05T10:00:00'))).toMatchObject({ level: 'overdue', missingWeekdays: 3, firstMissingIso: '2026-12-29', lastMissingIso: '2027-01-04' });
+  });
 });
 
 function GoProbe() { const { state } = useApp(); return <div data-testid="screen">{state.screen}</div>; }

@@ -272,7 +272,7 @@ export default function HomeScreen() {
           />
           {preGapCount > 0 && (
             <ChecklistRow
-              icon="🗓" label="วันศุกร์ — เติมก่อนหยุดสุดสัปดาห์ (ชั้นต่ำกว่า 85% ของ Max)" value={preGapCount + ' รายการ'}
+              icon="🗓" label="พรุ่งนี้หยุด — เติมก่อนหยุด (ชั้นต่ำกว่า 85% ของ Max)" value={preGapCount + ' รายการ'}
               tone="var(--amber)" onClick={() => { setFilter('pregap'); go('transfer'); }}
             />
           )}

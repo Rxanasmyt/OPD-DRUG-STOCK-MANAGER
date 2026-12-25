@@ -1,6 +1,7 @@
 import { CountWalk } from '../components/CountWalk';
 import { LotExpiryRow } from '../components/ExpiryFill';
 import { expiryMatters } from '../store/selectors';
+import { binCompare } from '../utils/binRange';
 import { hasRealExp } from '../utils/format';
 import { COUNT_GOAL, countTodoIds, shelfAccuracy, subToPairCount } from '../store/selectors';
 import { cancelledMoveIds } from '../utils/moveUndo';
@@ -196,10 +197,7 @@ export default function CountScreen() {
           // Blank shelf codes sort last, same convention as TransferScreen's own bin sort —
           // an unassigned bin isn't "shelf A", it's "nobody's told the app where this lives
           // yet", and floating those to the top of a walking route would be actively wrong.
-          const ab = binOf(a);
-          const bb = binOf(b);
-          if (!ab !== !bb) return ab ? -1 : 1;
-          return ab.localeCompare(bb, 'en') || a.name.localeCompare(b.name, 'th');
+          return binCompare(binOf(a), binOf(b)) || a.name.localeCompare(b.name, 'th');
         }
         if (scope === 'first') return (firstRank.get(a.id) ?? 0) - (firstRank.get(b.id) ?? 0); // worst first, whatever was counted when
         // Never-counted first (MAX_SAFE_INTEGER staleness), then oldest count first; ties
@@ -218,7 +216,7 @@ export default function CountScreen() {
   const nextBatch = () => {
     const n = countedToday < COUNT_GOAL ? COUNT_GOAL - countedToday : COUNT_GOAL;
     const byId = new Map(state.meds.map((m) => [m.id as string, m]));
-    return [...firstRank.keys()].slice(0, n).map((id) => byId.get(id)!).sort((a, b) => { const x = binDisplayAll(a), y = binDisplayAll(b); return !x !== !y ? (x ? -1 : 1) : x.localeCompare(y, 'th', { numeric: true }) || a.name.localeCompare(b.name, 'th'); }).map((m) => m.id as string);
+    return [...firstRank.keys()].slice(0, n).map((id) => byId.get(id)!).sort((a, b) => binCompare(binDisplayAll(a), binDisplayAll(b)) || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string);
   };
   const printList = (n: number) => {
     const rows = meds.slice(0, n).map((m) => { const sh = shortages.get(m.id); return { bin: binOf(m), name: m.name, unit: m.unit, packSize: m.packSize, note: sh ? 'จ่ายเกินยอดบนชั้น ' + sh.days + ' วัน' : undefined }; });

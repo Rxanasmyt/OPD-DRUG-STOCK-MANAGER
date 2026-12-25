@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { thaiFixedHolidays, isWorkingDay } from './thaiHolidays';
+import { thaiFixedHolidays, isWorkingDay, nextWorkingIso } from './thaiHolidays';
 import { requisitionDueDates } from './requisitionRounds';
 
 describe('Thai fixed-date holidays and requisition rounds', () => {
@@ -9,6 +9,10 @@ describe('Thai fixed-date holidays and requisition rounds', () => {
     expect(h.has('2026-12-07')).toBe(true); // its substitution Monday (the real 2026 one)
     expect(isWorkingDay('2026-12-08')).toBe(true);
     expect(isWorkingDay('2026-12-10')).toBe(false); // วันรัฐธรรมนูญ (Thu)
+  });
+  it('the next working day skips weekends and holidays', () => {
+    expect(nextWorkingIso('2026-12-30')).toBe('2027-01-04');
+    expect(nextWorkingIso('2026-12-22')).toBe('2026-12-23');
   });
   it('a round on a holiday moves to the next working day; ordinary months unchanged', () => {
     expect(requisitionDueDates(2027, 1).map((d) => d.iso)).toEqual(['2027-01-04', '2027-01-11']); // Fri 1 Jan (New Year) → Mon 4 Jan; week 3 starts Mon 11 Jan

@@ -3,6 +3,7 @@ import { useApp } from '../store/AppContext';
 import type { Lot, Med } from '../types';
 import { ExpiryPicker } from './ExpiryPicker';
 import { dailyUsageRate, expiryMatters } from '../store/selectors';
+import { binCompare } from '../utils/binRange';
 import { daysUntil, digitsOnly, expLabel, hasRealExp, lotLabel, nf, parseIntSafe, thDate } from '../utils/format';
 import { drugSearch } from '../utils/drugSearch';
 import { Glyph } from './Glyph';
@@ -27,7 +28,7 @@ export function ExpiryFill() {
   const slow = unknown.filter((r) => expiryMatters(r.m, r.m.floor + sub(r.m.id)));
   const list = (tab === 'known' ? known : tab === 'slow' ? slow : unknown).filter((r) => search.has(r.m)).sort((a, b) => (tab === 'known' ? (a.l.exp ?? 0) - (b.l.exp ?? 0) : 0)
     || (sort === 'value' ? b.l.qty * b.m.price - a.l.qty * a.m.price : 0)
-    || (!a.m.binSub !== !b.m.binSub ? (a.m.binSub ? -1 : 1) : (a.m.binSub ?? '').localeCompare(b.m.binSub ?? '', 'en', { numeric: true })) || a.m.name.localeCompare(b.m.name, 'th'));
+    || binCompare(a.m.binSub ?? '', b.m.binSub ?? '') || a.m.name.localeCompare(b.m.name, 'th'));
   const pct = Math.round((1 - slow.length / rows.length) * 100);
   return (
     <section className="card xf" data-testid="expiry-fill">

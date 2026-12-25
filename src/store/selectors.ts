@@ -1,6 +1,7 @@
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { SHEET_MAX, SHEET_ONLY } from '../data/sheetMax';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
+import { isWorkingDay } from '../utils/thaiHolidays';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
 /** The history-based shelf Min never goes above this share of Max (see parBreakdown). */
 export const HISTORY_MIN_CAP = 0.7;
@@ -9,7 +10,7 @@ export const P90_HISTORY_CAP = 1.25;
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
 import type { AppState, User, FileCompleteness, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
-import { hasRealExp, DAY, daysUntil, isoDate, nf, bangkokWeekday } from '../utils/format';
+import { hasRealExp, DAY, daysUntil, isoDate, nf } from '../utils/format';
 import { UNCATEGORIZED, DRUG_CATEGORIES, categoryLabel } from '../data/categories';
 import { suggestRoute } from '../data/routeSuggest';
 import type { RouteType } from '../data/routes';
@@ -271,9 +272,10 @@ export function preGapLevelOf(m: Med): number {
 export function needsPreGapTopUp(m: Med): boolean {
   return usesSubstock(m) && !isOnStockHold(m) && m.parFloor > 0 && m.floor < preGapLevelOf(m);
 }
-/** Friday (Bangkok) — the last working day before the weekend. Holidays are not auto-detected; the chip is available every day for those. */
+/** The last working day before a gap: Friday, or the eve of a fixed-date national holiday. Lunar and special holidays are not known; the chip is available
+ * every day for those. */
 export function isPreGapDay(now: number): boolean {
-  return bangkokWeekday(now) === 5;
+  return isWorkingDay(isoDate(now)) && !isWorkingDay(isoDate(now + DAY));
 }
 
 /** A shelf already at/below half of its own reorder point (Min) — not just "below Min" in
@@ -1646,7 +1648,7 @@ export function assessFileCompleteness(args: {
 /** Builds every calendar day of `monthIso` ('YYYY-MM') for ReconcileScreen's attach calendar:
  * which days a HOSxP file covers, which have none, and — for days where a regularly-dispensed med
  * got no deduction — WHY (from the persisted per-run reports; 'unknown' when none explains it).
- * Weekends with no coverage are 'weekend' (this hospital never reconciles them); a weekend a
+ * Weekends and national holidays with no coverage are 'weekend' (this hospital never reconciles them); a weekend a
  * Monday catch-up file DID cover shows as attached like any other day. `deductedByDay` maps a
  * calendar day to the med ids deducted for it (every day a tx's coveredFrom..coveredTo spans). */
 export function buildReconcileMonth(args: {
@@ -1669,13 +1671,14 @@ export function buildReconcileMonth(args: {
   for (let d = 1; d <= daysInMonth; d++) {
     const dateIso = monthIso + '-' + String(d).padStart(2, '0');
     const wd = new Date(dateIso + 'T12:00:00+07:00').getUTCDay();
-    const isWeekend = wd === 0 || wd === 6;
+    const isWeekend = !isWorkingDay(dateIso);
     if (dateIso > todayIso) { out.push({ dateIso, status: 'future', deductedCount: 0, missing: [], unmatchedNames: [] }); continue; }
     const deducted = deductedByDay.get(dateIso);
     if (dateIso === todayIso && !deducted) { out.push({ dateIso, status: 'today', deductedCount: 0, missing: [], unmatchedNames: [] }); continue; }
     if (!deducted) {
       const ack = ackByDay.get(dateIso);
-      if (ack && !isWeekend) { out.push({ dateIso, status: 'attached', deductedCount: 0, missing: [], unmatchedNames: [], acknowledged: ack }); continue; }
+      if (ack && wd !== 0 && wd !== 6) { // a holiday marked before the app knew holidays keeps its mark
+        out.push({ dateIso, status: 'attached', deductedCount: 0, missing: [], unmatchedNames: [], acknowledged: ack }); continue; }
       out.push({ dateIso, status: isWeekend ? 'weekend' : 'missing', deductedCount: 0, missing: [], unmatchedNames: [] });
       continue;
     }
@@ -2303,33 +2306,32 @@ export function diagnoseMiss(med: Med, fileNames: readonly string[], meds: Med[]
 export interface ReconcileReminder {
   /** 'ok' = nothing to do; 'due' = yesterday's file not attached yet; 'overdue' = 2+ working days behind */
   level: 'ok' | 'due' | 'overdue';
-  /** working days (Mon–Fri) after the last covered day, up to yesterday, that no file has covered */
+  /** working days (Mon–Fri, national holidays left out) after the last covered day, up to yesterday, that no file has covered */
   missingWeekdays: number;
   /** first / last missing working day (ISO) */
   firstMissingIso: string | null;
   lastMissingIso: string | null;
 }
 
-/** "Has the daily HOSxP file been attached?" — pure. This hospital never reconciles on Sat/Sun (a Monday file covers Fri–Sun), so
- * weekends never nag and weekend days are never counted as missing. One missing day = 'due' (shown from 08:00 Bangkok, when
+/** The working days that wait for a file: after the last covered day, up to yesterday. A national holiday is like a Saturday: its dispensing comes with the
+ * file of the working day before it, so it is not a day somebody forgot (31 Dec and 1 Jan used to be counted, and the red banner greeted 4 January). */
+export function missingReconcileDays(lastCoveredTo: string, nowTs: number): string[] {
+  const out: string[] = [];
+  const yesterdayIso = isoDate(nowTs - DAY);
+  for (let ts = new Date(lastCoveredTo + 'T12:00:00+07:00').getTime() + DAY; isoDate(ts) <= yesterdayIso; ts += DAY) if (isWorkingDay(isoDate(ts))) out.push(isoDate(ts));
+  return out;
+}
+
+/** "Has the daily HOSxP file been attached?" — pure. This hospital never reconciles on Sat/Sun or a holiday (a Monday file covers Fri–Sun), so
+ * those days never nag and are never counted as missing. One missing day = 'due' (shown from 08:00 Bangkok, when
  * yesterday's file exists); two or more = 'overdue' (shown any time). `lastCoveredTo` null = never reconciled / unknown → 'ok'
  * (never claim a delay we cannot prove). */
 export function reconcileReminder(lastCoveredTo: string | null, nowTs: number): ReconcileReminder {
   const none: ReconcileReminder = { level: 'ok', missingWeekdays: 0, firstMissingIso: null, lastMissingIso: null };
   if (!lastCoveredTo) return none;
-  const todayWd = bangkokWeekday(nowTs);
-  if (todayWd === 0 || todayWd === 6) return none;
-  const yesterdayIso = isoDate(nowTs - DAY);
-  if (lastCoveredTo >= yesterdayIso) return none;
-  let first: string | null = null; let last: string | null = null; let n = 0;
-  const startTs = new Date(lastCoveredTo + 'T00:00:00+07:00').getTime() + DAY;
-  const endTs = new Date(yesterdayIso + 'T00:00:00+07:00').getTime();
-  for (let ts = startTs; ts <= endTs; ts += DAY) {
-    const wd = bangkokWeekday(ts + 12 * 3600000);
-    if (wd === 0 || wd === 6) continue;
-    const iso = isoDate(ts + 12 * 3600000);
-    n++; first = first ?? iso; last = iso;
-  }
+  if (!isWorkingDay(isoDate(nowTs))) return none;
+  const days = missingReconcileDays(lastCoveredTo, nowTs);
+  const n = days.length, first = days[0] ?? null, last = days[n - 1] ?? null;
   if (n === 0) return none;
   if (n === 1) {
     const hour = Number(new Date(nowTs).toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }));

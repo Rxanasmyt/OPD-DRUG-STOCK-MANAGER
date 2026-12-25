@@ -30,3 +30,10 @@ export function isWorkingDay(iso: string): boolean {
   const t = Date.parse(iso + 'T12:00:00Z'); const w = new Date(t).getUTCDay();
   return w !== 0 && w !== 6 && !thaiFixedHolidays(Number(iso.slice(0, 4))).has(iso);
 }
+
+/** The first working day after `iso`. */
+export function nextWorkingIso(iso: string): string {
+  let t = Date.parse(iso + 'T12:00:00Z');
+  do t += 86400000; while (!isWorkingDay(isoOf(t)));
+  return isoOf(t);
+}

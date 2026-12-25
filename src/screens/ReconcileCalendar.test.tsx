@@ -42,7 +42,7 @@ describe('ReconcileCalendar', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /^7 มกราคม — แนบแล้ว$/ })).toHaveAttribute('data-status', 'attached'), { timeout: 4000 });
     expect(screen.getByRole('button', { name: /^6 มกราคม — แนบแล้วแต่ตัดไม่ครบ$/ })).toHaveAttribute('data-status', 'partial');
     expect(screen.getByRole('button', { name: /^5 มกราคม — ยังไม่แนบ$/ })).toHaveAttribute('data-status', 'missing');
-    expect(screen.getByRole('button', { name: /^4 มกราคม — เสาร์-อาทิตย์/ })).toHaveAttribute('data-status', 'weekend');
+    expect(screen.getByRole('button', { name: /^4 มกราคม — วันหยุด/ })).toHaveAttribute('data-status', 'weekend');
     expect(screen.getByRole('button', { name: /^8 มกราคม — วันนี้/ })).toHaveAttribute('data-status', 'today');
   });
 
