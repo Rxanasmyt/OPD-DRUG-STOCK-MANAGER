@@ -2351,3 +2351,9 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 
 .ws-note button { display: block; min-height: 40px; margin-top: 8px; padding: 0 14px; border: 1px solid var(--red); border-radius: 11px; background: var(--bg-card); color: var(--red); font-size: 13px; font-weight: 700; }
 .rcv-stick { position: sticky; bottom: 10px; z-index: 6; box-shadow: 0 12px 30px -10px rgba(var(--green-rgb), .7); }
+
+/* goods received before their real slip */
+.ws-note[data-tone='amber'] { background: var(--amber-bg); color: var(--amber); } .ws-note[data-tone='amber'] button { border-color: var(--amber); color: var(--amber); } .ws-todo[data-tone='amber'] { box-shadow: inset 4px 0 0 var(--amber); }
+.adv { margin-top: 10px; } .adv .ws-h span { display: inline-flex; align-items: center; gap: 8px; } .adv .ws-row > button { flex: none; width: auto; min-height: 44px; border: 1px solid var(--border); color: var(--ink); font-weight: 700; padding: 0 14px; font-size: 13px; }
+.adv-tag { margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: var(--amber-bg); color: var(--amber); font-size: 11px; }
+.adv-check { margin: 0 0 12px; padding: 11px 13px; display: flex; gap: 11px; align-items: flex-start; border: 1px solid var(--border); border-radius: 13px; background: var(--bg-card); cursor: pointer; } .adv-check input { width: 22px; height: 22px; flex: none; accent-color: var(--amber); } .adv-check b { display: block; font-size: 14px; } .adv-check small { font-size: 12px; color: var(--muted); }

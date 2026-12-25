@@ -55,6 +55,19 @@ describe('reverseMove — transfer', () => {
     expect(rows.map((r) => [r.loc, r.qty]).sort()).toEqual([['floor', -60], ['substock', 60]]);
     expect(rows.every((r) => r.reason === REVERSAL_PREFIX + 'เติมหน้างาน' && r.note.startsWith('#tr1'))).toBe(true);
   });
+  it('undoing goods received before their slip also stops waiting for that slip — unless a real slip was already set against them', async () => {
+    const ADV = { ...RECEIVE, note: RECEIVE.note + ' · รับล่วงหน้า รอใบจริง' };
+    const rec = { medId: 'm1', name: MED.name, unit: 'เม็ด', qty: 500, settled: 0, open: true, slip: 'OOC-1', lotNo: 'A1', txId: 'rc1', ts: now, by: 'x' };
+    const user = userEvent.setup();
+    await boot('rc1', [ADV], { floor: 100, subLotQty: 700 });
+    seedCollection('advances', [{ id: 'a1', ...rec }]); seedDoc('advances/a1', { ...rec, settled: 200 });
+    await user.click(screen.getByRole('button', { name: 'undo' })); await confirm(user);
+    await screen.findByText(/ถูกหักกับใบจริงแล้ว/);
+    seedDoc('advances/a1', rec);
+    await user.click(screen.getByRole('button', { name: 'undo' })); await confirm(user);
+    await waitFor(() => expect(getLastTransactionWrites().find((x) => x.path === 'advances/a1')?.data).toMatchObject({ open: false }));
+    expect(getLastTransactionWrites().find((x) => x.path === 'lots/lotA')!.data).toMatchObject({ qty: 200 });
+  });
   it('refuses (writes nothing) when the shelf already used the stock', async () => {
     const user = userEvent.setup();
     await boot('tr1', [TRANSFER], { floor: 100, floorLotQty: 25, subLotQty: 10 });

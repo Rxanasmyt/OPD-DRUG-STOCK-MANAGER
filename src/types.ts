@@ -579,6 +579,18 @@ export interface RecvItem {
   qty: number;
   /** From an attached warehouse slip: maker and what the warehouse has left, kept in the transaction's note. */
   src?: string | undefined;
+  /** Units of this line that came in earlier as an advance: `qty` is only what is new, this much closes the advance instead of adding stock. */
+  settle?: number | undefined;
+  /** Received before the real slip exists: the number of the advance slip ('' when there is none). Kept on the line itself so a restored receipt still knows. */
+  advance?: string | undefined;
+}
+
+/** Goods received before the warehouse's own acceptance ("จ่ายก่อนตรวจรับ"): in stock already, the real slip still to come. Collection `advances`. */
+export interface Advance {
+  id: string; medId: string; name: string; unit: string; qty: number; settled: number; open: boolean; slip: string;
+  /** the lot the units were booked under until their real lot is known */ lotNo: string;
+  txId: string; ts: number; by: string;
+  /** numbers of the real slips set against it so far */ real?: string[] | undefined;
 }
 
 /** One queued line in the "ตะกร้าคืนยา" (return cart) — real-world request: "ผู้ป่วย HN 1 คน
@@ -973,6 +985,8 @@ export interface AppState {
   recvExp: string;
   recvQty: string;
   recvItems: RecvItem[];
+  /** open advances, null until first read */
+  advances: Advance[] | null;
   pendingReceives: PendingReceive[];
 
   adjType: AdjType | null;

@@ -565,6 +565,35 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ---- advances: goods the warehouse handed over before its own acceptance ("จ่ายก่อนตรวจรับ"), waiting for the real slip. Written in the same transaction as
+    // the stock they brought in; afterwards only the settled amount moves, up and never past the quantity, until the line is closed. ----
+    match /advances/{id} {
+      allow read: if isActive();
+      allow create: if isActive()
+                    && request.resource.data.keys().hasOnly(['medId', 'name', 'unit', 'qty', 'settled', 'open', 'slip', 'lotNo', 'txId', 'ts', 'by'])
+                    && request.resource.data.medId is string
+                    && request.resource.data.name is string
+                    && request.resource.data.unit is string
+                    && isNonNegNum(request.resource.data.qty)
+                    && request.resource.data.settled == 0
+                    && request.resource.data.open == true
+                    && request.resource.data.slip is string
+                    && request.resource.data.lotNo is string
+                    && request.resource.data.txId is string
+                    && request.resource.data.ts is number
+                    && request.resource.data.by == myProfile().name;
+      allow update: if isActive()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['settled', 'open', 'real', 'closedBy', 'closedTs', 'closedNote'])
+                    && resource.data.open == true
+                    && isNonNegNum(request.resource.data.settled)
+                    && request.resource.data.settled >= resource.data.settled
+                    && request.resource.data.settled <= resource.data.qty
+                    && request.resource.data.open is bool
+                    && (!('real' in request.resource.data) || request.resource.data.real is list)
+                    && (request.resource.data.open == true || request.resource.data.closedBy == myProfile().name);
+      allow delete: if isAdmin();
+    }
+
     // ---- daily KPI snapshots (scripts/collect-daily-metrics.mjs, see types.ts:DailyMetrics)
     // ---- written once/day by a GitHub Actions cron job using the service-account credentials
     // (which bypass these rules entirely, same as backup-firestore.mjs/notify-low-stock.mjs) —

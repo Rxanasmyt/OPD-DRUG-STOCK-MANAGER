@@ -8,7 +8,9 @@ export interface SlipRow {
   /** packs of this same lot still at the warehouse (the slip's own footnote says so) */ left: number | null;
   /** packs × price does not give the value printed beside it: the row was probably read wrong */ odd?: boolean;
 }
-export interface SlipDoc { rows: SlipRow[]; recvNo: string; date: string; /** the slip's own totals, to prove every line was read */ count: number | null; total: number | null }
+export interface SlipDoc { rows: SlipRow[]; recvNo: string; date: string; /** the slip's own totals, to prove every line was read */ count: number | null; total: number | null;
+  /** "เบิกนอกรอบ / จ่ายก่อนตรวจรับ (ไม่ตัดสต็อก)": goods handed over before the warehouse has accepted them itself. No lot or expiry yet; the real slip follows. */
+  advance?: boolean }
 
 const num = (s: string | undefined): number => (s && /^-?\d[\d,]*(?:\.\d+)?$/.test(s) ? Number(s.replace(/,/g, '')) : NaN);
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -29,13 +31,21 @@ export function slipDate(s: string, now = Date.now()): string {
   return y + '-' + pad(m) + '-' + pad(d);
 }
 
-/** Thai without tone marks and the like: PDFs drop them ("มูลค่ารวม" comes out as "มูลคารวม"), so words are compared without. */
-const bare = (s: string) => s.normalize('NFC').replace(/\u0e33/g, '\u0e32').replace(/[\u0e47-\u0e4e]/g, '');
+/** Fonts store shifted Thai marks at private code points, and a PDF printed from a browser hands those out: ไ ม \uf70a → ไม่. */
+const PUA: Record<number, number> = { 0xf700: 0xe10, 0xf701: 0xe34, 0xf702: 0xe35, 0xf703: 0xe36, 0xf704: 0xe37, 0xf70f: 0xe0d, 0xf710: 0xe31, 0xf711: 0xe4d, 0xf712: 0xe47, 0xf718: 0xe38, 0xf719: 0xe39, 0xf71a: 0xe3a };
+const plainThai = (s: string) => s.replace(/[\uf700-\uf71a]/g, (c) => { const n = c.charCodeAt(0); const t = PUA[n] ?? 0xe48 + ((n - 0xf705) % 5 + (n >= 0xf713 ? 1 : 0)) % 5; return String.fromCharCode(t); }).replace(/\u0000\s?/g, '');
+/** Thai reduced to its letters: no tone marks and no vowels above or below. The real files lose them in different places ("ที่" → "ที", "ปิด" → "ป ด"), so
+ * words are only ever compared in this form. */
+const bare = (s: string) => s.normalize('NFC').replace(/\u0e33/g, '\u0e32').replace(/[\u0000\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, '');
 
 const PACK = /(\d[\d,]*)\s*[xX×*]\s*(\d[\d,]*)(?![\d.]*[A-Za-z])/g;
 const MONTHS_BARE = THAI_MONTHS.map(bare);
 const FOOT = /หมายเหตุ|page\s*\d|รายการรวม|รายการที่มี|มูลค่ารวม|ลงชื่อ|ตำแหน่ง|เวชภัณฑ์|LotNo/i;
 const FOOT_BARE = new RegExp(bare(FOOT.source), 'i');
+const SLIP_NO = new RegExp(bare('เลขที่ใบเบิก') + '\\W{0,12}([A-Za-z]{0,6}-?\\d[\\dA-Za-z-]{3,})');
+const TOTAL = new RegExp(bare('(?:มูลค่า\\s*รวม|รวม\\s*ทั้\\s*ง\\s*สิ้\\s*น)') + '\\D*(\\d[\\d,]*(?:\\.\\d+)?)');
+const ADVANCE = new RegExp(bare('ไม่\\s*ตัดสต็อก|จ่ายก่อน\\s*ตรวจรับ|เบิกนอกรอบ'));
+const TAG = new RegExp(bare('ป\\s*ดไม่\\s*ตัดสต็อก'), 'g');
 const COMPANY = /^[A-Z]{2,5}\d{0,4}$/;
 
 /** What follows the quantity: price, value, expiry, company, lot, what is left. Read by what each piece looks like, since a blank one leaves no trace in a PDF. */
@@ -56,10 +66,12 @@ export function parseSlipLines(lines: readonly (readonly unknown[])[]): SlipDoc 
   const doc: SlipDoc = { rows: [], recvNo: '', date: '', count: null, total: null };
   let wrap = 0, code = '', name = '';
   for (const raw of lines) {
-    const cells = raw.map((c) => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? '')).replace(/\u00a0/g, ' ').trim());
+    const cells = raw.map((c) => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? '')).replace(/\u00a0/g, ' ').trim()).map((c) => plainThai(c));
     const text = cells.filter(Boolean).join('\t');
     if (!text) continue;
     const flat = text.replace(/\s+/g, ' '), plain = bare(flat);
+    if (ADVANCE.test(plain)) doc.advance = true;
+    if (!plain.replace(TAG, '').trim()) continue; // the stamp under every drug name on an advance slip
     let hit: { row: SlipRow; at: number; code: string; label: string } | null = null;
     PACK.lastIndex = 0;
     for (let m = PACK.exec(text); m; m = PACK.exec(text)) {
@@ -78,10 +90,10 @@ export function parseSlipLines(lines: readonly (readonly unknown[])[]): SlipDoc 
       if (hit.row.packs > 0 && hit.row.pack > 0) doc.rows.push({ ...hit.row, code, name });
       continue;
     }
-    if (!doc.recvNo) { const r = /เลขที่ใบเบิก\D{0,12}(\d{4,})/.exec(plain) ?? (!doc.rows.length ? /(?:^|\D)(\d{7})(?:\D|$)/.exec(flat) : null); if (r) doc.recvNo = r[1]!; }
+    if (!doc.recvNo) { const r = SLIP_NO.exec(plain) ?? (!doc.rows.length ? /(?:^|\D)(\d{7})(?:\D|$)/.exec(flat) : null); if (r) doc.recvNo = r[1]!; }
     if (!doc.date) { const d = new RegExp('(\\d{1,2})\\s*(' + MONTHS_BARE.join('|') + ')\\s*(\\d{4})').exec(plain); if (d) doc.date = slipDate(d[1] + '/' + (MONTHS_BARE.indexOf(d[2]!) + 1) + '/' + d[3]); }
     if (doc.rows.length) {
-      const c = /รายการ\s*รวม\D*(\d+)/.exec(plain), t = /มูลคา\s*รวม\D*(\d[\d,]*(?:\.\d+)?)/.exec(plain), both = /(?:^|\D)(\d{1,3})\D+(\d[\d,]*\.\d{2})(?:\D|$)/.exec(flat);
+      const c = /รายการ\s*รวม\D*(\d+)/.exec(plain), t = TOTAL.exec(plain), both = /(?:^|[^\d,.])(\d{1,3})(?![\d,.])\D+(\d[\d,]*\.\d{2})(?:\D|$)/.exec(flat);
       if (c) doc.count = num(c[1]); if (t) doc.total = num(t[1]);
       if (!c && !t && both && doc.count === null && !/\/\d{4}/.test(flat)) { doc.count = num(both[1]); doc.total = num(both[2]); }
       // A long name runs on to the next line of the paper; it belongs to the row above.
@@ -101,8 +113,9 @@ export function slipComplete(d: SlipDoc): boolean | null {
   return (d.count === null || d.count === d.rows.length) && (d.total === null || Math.abs(sum - d.total) < 0.06);
 }
 
-const STOP = new Set(['tab', 'tabs', 'cap', 'caps', 'capsule', 'tablet', 'inj', 'injection', 'syrup', 'susp', 'cream', 'mg', 'mcg', 'ml', 'gm', 'vial', 'amp', 'hcl', 'maleate', 'mesilate', 'mesylate', 'sodium', 'มิลลิกรัม', 'แคปซูล', 'แคบซูล', 'เมด', 'ขวด', 'หลอด', 'ซอง']);
-const words = (s: string, all = false) => (bare(s).toLowerCase().match(/[a-z]{3,}|[ก-๙]{3,}/g) ?? []).map((w) => w.replace(/^ยา(?=.{3})/, '').replace(/แคปซูล|แคบซูล|มิลลิกรัม/g, '')).filter((w) => w.length > 2 && (all || !STOP.has(w)));
+const STOP = new Set(['tab', 'tabs', 'cap', 'caps', 'capsule', 'tablet', 'inj', 'injection', 'syrup', 'susp', 'cream', 'mg', 'mcg', 'ml', 'gm', 'vial', 'amp', 'hcl', 'maleate', 'mesilate', 'mesylate', 'sodium', 'มิลลิกรัม', 'แคปซูล', 'แค็บซูล', 'เม็ด', 'ขวด', 'หลอด', 'ซอง'].map(bare));
+const FORM_WORDS = new RegExp(['แคปซูล', 'แค็บซูล', 'มิลลิกรัม'].map(bare).join('|'), 'g');
+const words = (s: string, all = false) => (bare(s).toLowerCase().match(/[a-z]{3,}|[ก-๙]{3,}/g) ?? []).map((w) => w.replace(/^ยา(?=.{3})/, '').replace(FORM_WORDS, '')).filter((w) => w.length > 2 && (all || !STOP.has(w)));
 function dice(a: string, b: string): number {
   if (a === b) return 1;
   const g = (s: string) => { const o: string[] = []; for (let i = 0; i < s.length - 1; i++) o.push(s.slice(i, i + 2)); return o; };
@@ -124,6 +137,10 @@ export function sameStrength(slip: string, app: string): boolean {
   const a = figures(slip), b = figures(app);
   return !a.length || !b.length || b.includes(a[0]!);
 }
+
+/** Provisional lot of goods that came before their slip, so they can be found again when the real lot number arrives. */
+export const ADVANCE_LOT = 'รอใบ';
+export const advanceLot = (slip: string): string => (ADVANCE_LOT + ' ' + slip.trim()).trim();
 
 export type SlipState = 'ok' | 'check' | 'pick' | 'off';
 export interface SlipMatch { state: SlipState; med: Med | null; why: string; ideas: Med[] }
