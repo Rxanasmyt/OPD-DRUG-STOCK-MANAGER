@@ -65,7 +65,7 @@ export function ContextBar({ screen, wardFilter, adjType, doneKind }: {
           style={{
             marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 20,
             fontSize: 11, fontWeight: 800, letterSpacing: '.03em', flex: 'none',
-            background: wardTone ? wardTone.bg : 'rgba(0,0,0,.06)', color: wardTone ? wardTone.color : zone.color,
+            background: wardTone ? wardTone.bg : 'rgba(0,0,0,.035)', color: wardTone ? wardTone.color : zone.color,
           }}
         >
           <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', animation: 'pulse 2.4s infinite' }} />

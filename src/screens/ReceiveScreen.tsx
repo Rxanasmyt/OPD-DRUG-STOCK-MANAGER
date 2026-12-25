@@ -480,7 +480,7 @@ export default function ReceiveScreen() {
                 <div key={i} className="row-interactive rcv-line" {...rowToCard(asMedId(it.medId))}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(it.medId))}>{it.name}</RowName> {itMed && <WardBadge med={itMed} />}</div>
-                    <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)} · {it.settle ? 'หักรับล่วงหน้า ' + nf(it.settle) + ' · เข้าเพิ่ม ' + nf(it.qty) : nf(it.qty)} {it.unit}{it.advance !== undefined && <b className="adv-tag">รอใบจริง</b>}</div>
+                    <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)} · {it.settle ? 'หักรับล่วงหน้า ' + nf(it.settle) + ' · เข้าเพิ่ม ' + nf(it.qty) : nf(it.qty)} {it.unit}{it.no ? ' · ใบ ' + it.no : ''}{it.advance !== undefined && <b className="adv-tag">รอใบจริง</b>}</div>
                     {/* What the stock becomes once this med's lots in the list are received — shown once per med, on its first line, counting every lot of it. */}
                     {itMed && !longList && it.qty > 0 && state.recvItems.findIndex((x) => x.medId === it.medId) === i && (
                       <div style={{ marginTop: 7 }}><StockSnapshot compact med={itMed} mode="receive" qty={state.recvItems.reduce((a, x) => a + (x.medId === it.medId ? x.qty : 0), 0)} /></div>
