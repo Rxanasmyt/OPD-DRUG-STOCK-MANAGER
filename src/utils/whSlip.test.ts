@@ -1,0 +1,105 @@
+// The warehouse slip ("ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง"): layout copied from a real one, every drug, lot and figure invented.
+import { describe, it, expect } from 'vitest';
+import * as XLSX from 'xlsx';
+import { matchSlipRow, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
+import type { Med } from '../types';
+
+const HEAD = [['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง'], ['หน่วยงาน', 'ห้องจ่ายยา', 'เลขที่ใบเบิก', '7099001'], ['วันที่ใบเบิก', '5 มกราคม 2570'], ['รหัสเวชภัณฑ์', 'ชื่อเวชภัณฑ์', 'จำนวนจ่าย', 'ราคา', 'มูลค่า', 'วันหมดอายุ', 'บริษัท', 'LotNo', 'คงเหลือ']];
+const BODY = [
+  ['9100001', 'Testazole 400mg tab 400mg', '5 X 70', '140.00', '700.00', '25/5/2571', 'ADV', '26139999', '6'],
+  ['9100002', 'Demopril maleate 20 mg tab', '2 X 500', '535.00', '1,070.00', '29/5/2572', 'ANB001', 'AE1', '0'],
+  ['20g'],
+  ['', '', '1 X 500', '535.00', '535.00', '14/8/2572', 'ANB001', 'AE 2', '9'],
+  ['**9100003', 'Samplol 10 mg tab 10mg', '1 X 500', '125.00', '125.00', '9/6/2570', 'GPO001', '0889-68-10', '0'],
+];
+const FOOT = [['รายการที่มี ** นำหน้า หมายถึงยาที่จ่ายมีอายุน้อยกว่า 180 วัน'], ['รายการรวม', '4', 'รายการ', 'มูลค่ารวม', '2,430.00', 'บาท'], ['ลงชื่อ', 'ผู้เบิก'], ['หมายเหตุ : ยอดคงเหลือ', 'Page 1 of 1']];
+const ALL = [...HEAD, ...BODY, ...FOOT];
+const med = (id: string, name: string, o = {}) => ({ id, name, unit: 'เม็ด', active: true, price: 3, floor: 0, parSub: 0, parFloor: 0, ...o }) as unknown as Med;
+
+describe('parseSlipLines', () => {
+  const d = parseSlipLines(ALL);
+  it('reads every lot, packs and pack size, and gives a line without a code the drug above it', () => {
+    expect(d.rows.map((r) => [r.code, r.packs, r.pack, r.price, r.value, r.exp, r.company, r.lot, r.left])).toEqual([
+      ['9100001', 5, 70, 140, 700, '2028-05-25', 'ADV', '26139999', 6],
+      ['9100002', 2, 500, 535, 1070, '2029-05-29', 'ANB001', 'AE1', 0],
+      ['9100002', 1, 500, 535, 535, '2029-08-14', 'ANB001', 'AE 2', 9],
+      ['9100003', 1, 500, 125, 125, '2027-06-09', 'GPO001', '0889-68-10', 0],
+    ]);
+  });
+  it('joins a name that runs on to the next line, and reads the slip number, date and totals', () => {
+    expect(d.rows[1]!.name).toBe('Demopril maleate 20 mg tab 20g');
+    expect(d.rows[3]!.name).toBe('Samplol 10 mg tab 10mg');
+    expect(d).toMatchObject({ recvNo: '7099001', date: '2027-01-05', count: 4, total: 2430 });
+  });
+  it('proves the slip was read whole, and says so when a line is missing', () => {
+    expect(slipComplete(d)).toBe(true);
+    expect(slipComplete(parseSlipLines([...HEAD, ...BODY.slice(1), ...FOOT]))).toBe(false);
+    expect(slipComplete(parseSlipLines([...HEAD, ...BODY]))).toBeNull();
+  });
+  it('flags a line whose figures do not agree', () => {
+    expect(parseSlipLines([['9100001', 'X 5mg', '5 X 70', '140.00', '900.00', '25/5/2571', 'ADV', 'L1', '6']]).rows[0]!.odd).toBe(true);
+  });
+  it('copes with a blank expiry, lot or company, and with a PDF that dropped the tone marks', () => {
+    const p = (r: string[]) => parseSlipLines([['9100001', 'X 5mg', '2 X 10', '5.00', '10.00', ...r]]).rows[0]!;
+    expect(p(['ADV001', 'L1', '3'])).toMatchObject({ exp: '', company: 'ADV001', lot: 'L1', left: 3 });
+    expect(p(['1/2/2571', 'ADV001', '3'])).toMatchObject({ exp: '2028-02-01', company: 'ADV001', left: 3 });
+    expect(parseSlipLines([...BODY, ['รายการรวม 4 รายการ', 'มูลคารวม 2,430.00 บาท']])).toMatchObject({ count: 4, total: 2430 });
+  });
+});
+
+describe('readSlipFile', () => {
+  const file = (name: string, u: Uint8Array) => ({ name, arrayBuffer: async () => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer });
+  it('reads a workbook that splits "5 X 70" over cells and keeps numbers and dates as numbers', async () => {
+    const rows = [...HEAD, [9100001, 'Testazole 400mg', '', 5, 'X', 70, 140, 700, 46898, 'ADV', 26139999, 6], ['', '', '', 1, 'X', 70, 140, 140, 46898, 'ADV', 'B2', 0]];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'a');
+    const d = await readSlipFile(file('a.xlsx', new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer)));
+    expect(d.rows.map((r) => [r.code, r.packs, r.pack, r.exp, r.lot, r.left])).toEqual([['9100001', 5, 70, '2028-05-25', '26139999', 6], ['9100001', 1, 70, '2028-05-25', 'B2', 0]]);
+  });
+  it('explains itself when the file is a photo or holds no slip', async () => {
+    await expect(readSlipFile(file('IMG_1.jpeg', new Uint8Array([1, 2, 3])))).rejects.toThrow(SlipError);
+    await expect(readSlipFile(file('x.csv', new TextEncoder().encode('ชื่อยา,จำนวน\nA,5')))).rejects.toThrow('ไม่พบรายการยา');
+  });
+});
+
+it('slipDate: Thai and western years, two digits, Excel numbers, and nonsense', () => {
+  const now = Date.parse('2026-12-25');
+  expect(['25/5/2571', '25/5/2028', '25/5/71', '25/5/28', '2028-05-25', '46898', '31/2/2571', 'AE260121', '13'].map((s) => slipDate(s, now))).toEqual(['2028-05-25', '2028-05-25', '2028-05-25', '2028-05-25', '2028-05-25', '2028-05-25', '', '', '']);
+});
+
+it('pdfItemsToLines: one baseline is one line; a wide gap starts a new cell', () => {
+  const i = (str: string, x: number, y: number, width: number) => ({ str, transform: [10, 0, 0, 10, x, y], width });
+  expect(pdfItemsToLines([i('5', 100, 50, 5), i('X', 108, 50.4, 6), i('70', 118, 50, 10), i('140.00', 200, 50, 30), i('ลงชื่อ', 10, 20, 30)])).toEqual([['5 X 70', '140.00'], ['ลงชื่อ']]);
+});
+
+describe('matchSlipRow', () => {
+  const meds = [med('a10', 'Amitriptyline 10 mg. เม็ด', { whCode: '14' }), med('a25', 'AMITRIPTYLINE 25 mg. เม็ด', { whCode: '9100013' }), med('cpm', 'CPM -(PL) 4 mg. เม็ด', { whCode: '9100059' }), med('off', 'Morphine 10 mg', { whCode: '9100164', active: false }), med('nacl', 'NaCl tab 300 mg', { whCode: '9100244' }), med('bic', 'SODIUM BICARBONATE 300 mg', { whCode: '9100244' }), med('kh', 'ขมิ้นชัน 500 mg. แค็บซูล', { whCode: '77' })];
+  const m = (code: string, name: string, known = {}) => matchSlipRow({ code, name }, meds, known);
+  it('never accepts a code that points at another strength; the right one is the first suggestion', () => {
+    const r = m('9100013', 'Amitriptyline 10mg tab 10mg');
+    expect(r).toMatchObject({ state: 'pick', med: null });
+    expect(r.ideas[0]!.id).toBe('a10');
+    expect(m('9100013', 'Amitriptyline 25mg tab 25mg')).toMatchObject({ state: 'ok', med: { id: 'a25' } });
+  });
+  it('asks once when the code fits but the name does not, then remembers', () => {
+    expect(m('9100059', 'Chlorpheniramine maleate 4mg')).toMatchObject({ state: 'check', med: { id: 'cpm' } });
+    expect(m('9100059', 'Chlorpheniramine maleate 4mg', { 9100059: 'cpm' }).state).toBe('ok');
+    expect(m('9100013', 'Amitriptyline 10mg', { 9100013: 'a25' }).state).toBe('pick'); // a remembered pair is still checked for strength
+  });
+  it('picks by name when two drugs share a code; reports a switched-off drug; suggests by name when the code is unknown', () => {
+    expect(m('9100244', 'Sodium Bicarbonate 300mg tab').med!.id).toBe('bic');
+    expect(m('9100164', 'Morphine IR 10mg').state).toBe('off');
+    expect(m('9999999', 'ขมิ้นชัน 500 มิลลิกรัม').ideas[0]!.id).toBe('kh');
+  });
+  it('helpers', () => {
+    expect(nameLikeness('Amoxycillin 500mg', 'AMOXICILlin 500 mg')).toBeGreaterThan(0.6);
+    expect(sameStrength('Ergotamine 1 mg + Caffeine', 'Cafergot 1/100 mg')).toBe(true);
+    expect(sameStrength('Drug 5 mg', 'Drug 0.5 mg')).toBe(false);
+  });
+});
+
+it('packMeaning: tablets are packs × pack; a tube priced like one tube is asked about', () => {
+  expect(packMeaning({ packs: 5, pack: 500, price: 95 }, med('x', 'x', { price: 0.5 }))).toBe('units');
+  expect(packMeaning({ packs: 1, pack: 100, price: 200 }, med('x', 'x', { price: 0.5 }))).toBe('units');
+  expect(packMeaning({ packs: 12, pack: 60, price: 14 }, med('x', 'x', { price: 25 }))).toBe('ask');
+  expect(packMeaning({ packs: 12, pack: 1, price: 14 }, med('x', 'x', { price: 25 }))).toBe('units');
+});

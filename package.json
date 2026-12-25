@@ -1,7 +1,7 @@
 {
   "name": "kpnhos-drug-substock-opd-ipd-management",
   "private": true,
-  "version": "3.400.0",
+  "version": "3.401.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -23,6 +23,7 @@
     "@tesseract.js-data/eng": "^1.0.0",
     "firebase": "^12.19.0",
     "jsqr": "^1.4.0",
+    "pdfjs-dist": "4.10.38",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

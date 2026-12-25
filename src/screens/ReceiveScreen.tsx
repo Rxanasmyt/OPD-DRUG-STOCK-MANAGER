@@ -1,4 +1,5 @@
 import { RequisitionTracker } from './RequisitionTracker';
+import { WarehouseSlip } from './WarehouseSlip';
 import { PickerNotes, isNearOnly } from '../components/SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
@@ -132,6 +133,8 @@ export default function ReceiveScreen() {
   const [needsOpen, setNeedsOpen] = useState(false);
   const needsFolded = state.recvItems.length > 0 && !needsOpen;
   const needsReceive = needsReceiveAll.slice(0, needsMax);
+  /** A whole slip in the receipt: one short line per lot, and the save button stays in reach. */
+  const longList = state.recvItems.length > 12;
   // "ล่าสุด" quick-pick chips — same idea as TransferScreen's (see its own doc comment): the
   // handful of drugs actually received most delivery days shouldn't need typing their name
   // every time. Still can't skip the lot/exp/qty entry itself (nothing on a shelf label can
@@ -194,6 +197,7 @@ export default function ReceiveScreen() {
   return (
     <div style={{ animation: 'fade .18s' }}>
       <StepIndicator steps={RECEIVE_STEPS} current={0} />
+      <div style={{ padding: '10px 14px 0' }}><WarehouseSlip /></div>
       <StockHoldBanner />
       <div style={{ padding: '10px 14px 24px' }}>
       {/* Real-world request: "เดิมการปริ้นใบเบิก จะปริ้นจาก gg sheet...อยากให้แอพสามารถปริ้นออกมา
@@ -468,7 +472,7 @@ export default function ReceiveScreen() {
 
       {state.recvItems.length > 0 && (
         <>
-          <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 12 }}>
+          <div className="card stagger" data-testid="recv-cart" style={{ overflow: 'hidden', marginBottom: 12 }}>
             {state.recvItems.map((it, i) => {
               const itMed = state.meds.find((m) => m.id === it.medId);
               return (
@@ -477,7 +481,7 @@ export default function ReceiveScreen() {
                     <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(it.medId))}>{it.name}</RowName> {itMed && <WardBadge med={itMed} />}</div>
                     <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)} · {nf(it.qty)} {it.unit}</div>
                     {/* What the stock becomes once this med's lots in the list are received — shown once per med, on its first line, counting every lot of it. */}
-                    {itMed && state.recvItems.findIndex((x) => x.medId === it.medId) === i && (
+                    {itMed && !longList && state.recvItems.findIndex((x) => x.medId === it.medId) === i && (
                       <div style={{ marginTop: 7 }}><StockSnapshot compact med={itMed} mode="receive" qty={state.recvItems.reduce((a, x) => a + (x.medId === it.medId ? x.qty : 0), 0)} /></div>
                     )}
                   </div>
@@ -495,8 +499,8 @@ export default function ReceiveScreen() {
               "ส่งให้เภสัชกรอนุมัติ" branch this used to have is gone; canApprove above still
               gates the "รออนุมัติ" list further up this screen, for any request left over from
               before this change. */}
-          <button onClick={commitReceive} disabled={!!state.busy['receive']} className="btn-primary" style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['receive'] ? 0.7 : 1 }}>
-            {state.busy['receive'] ? 'กำลังบันทึก…' : 'รับเข้า substock'}
+          <button onClick={commitReceive} disabled={!!state.busy['receive']} className={'btn-primary' + (longList ? ' rcv-stick' : '')} style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['receive'] ? 0.7 : 1 }}>
+            {state.busy['receive'] ? 'กำลังบันทึก…' : longList ? 'รับเข้า substock ' + nf(state.recvItems.length) + ' รายการ' : 'รับเข้า substock'}
           </button>
         </>
       )}

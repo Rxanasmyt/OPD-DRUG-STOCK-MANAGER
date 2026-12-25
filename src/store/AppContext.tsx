@@ -566,7 +566,8 @@ export interface AppCtx {
   refreshWhRequested: (force?: boolean) => Promise<void>;
   setLotExpiry: (lotId: LotId, v: { exp: number; qty: number; lotNo?: string | undefined }) => Promise<boolean | undefined>;
   goReceiveTracker: (which: 'overdue' | null) => void;
-  addRecvMany: (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined }[]) => Promise<boolean>;
+  addRecvMany: (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined; src?: string | undefined }[], title?: string) => Promise<boolean>;
+  slipReceivedBefore: (recvNo: string, names: readonly string[]) => Promise<number>;
   addToReturnCart: () => Promise<void>;
   removeReturnCartItem: (i: number) => void;
   /** Loads cart line `i` back into the return form to edit it (qty / reason / note / drug); saved with addToReturnCart (replaces the line in place). */
@@ -3022,29 +3023,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state, patch, toast, confirmAsync]);
 
   /** Several lines at once, from the requisition tracker: the same checks as one-by-one adding, asked as a single question. */
-  const addRecvMany = useCallback(async (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined }[]): Promise<boolean> => {
+  const addRecvMany = useCallback(async (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined; src?: string | undefined }[], title = 'รับตามใบเบิก'): Promise<boolean> => {
     const items: RecvItem[] = [];
     const flagged: { name: string; f: Finding[] }[] = [];
     for (const l of lines) {
       const m = state.meds.find((x) => x.id === l.medId && x.active);
       if (!m || !(l.qty > 0)) continue;
       const exp = l.exp != null && Number.isFinite(l.exp) ? l.exp : undefined;
-      items.push({ medId: m.id, name: m.name, unit: m.unit, lotNo: l.lotNo, exp, qty: l.qty });
+      items.push({ medId: m.id, name: m.name, unit: m.unit, lotNo: l.lotNo, exp, qty: l.qty, ...(l.src ? { src: l.src } : {}) });
       const f: Finding[] = [];
       const par = usesSubstock(m) ? m.parSub : m.parFloor;
       if (exp != null && daysUntil(exp) < 0) f.push({ code: 'exp_past', severity: 'stop', message: 'วันหมดอายุ ' + thDate(exp) + ' ผ่านไปแล้ว' });
       if (exp != null && daysUntil(exp) > 3650) f.push({ code: 'exp_far', severity: 'stop', message: 'วันหมดอายุ ' + thDate(exp) + ' อีกเกิน 10 ปี' });
       if (l.qty > Math.max(par, 20) * 8) f.push({ code: 'huge', severity: 'stop', message: nf(l.qty) + ' ' + m.unit + ' มากผิดปกติเมื่อเทียบกับ par ' + nf(par) });
       if (state.recvItems.some((it) => it.medId === m.id && (it.lotNo ?? '') === (l.lotNo ?? '') && (it.exp ?? null) === (exp ?? null))) f.push({ code: 'dup', severity: 'warn', message: 'อยู่ในใบรับนี้แล้ว จะรวมเป็นสองบรรทัด' });
-      f.push(...assessReceive({ name: m.name, unit: m.unit, qty: l.qty, sub: subQty(state, m.id), parSub: usesSubstock(m) ? m.parSub : 0, packSize: m.packSize }));
+      f.push(...assessReceive({ name: m.name, unit: m.unit, qty: l.qty, sub: subQty(state, m.id), parSub: usesSubstock(m) ? m.parSub : 0, ...(l.src ? {} : { packSize: m.packSize }) })); // a slip states its own pack size, so "not a full box" says nothing
       if (f.length) flagged.push({ name: m.name, f });
     }
     if (!items.length) { toast('ยังไม่ได้ใส่จำนวนที่ได้รับ'); return false; }
-    if (flagged.length && !(await confirmAsync(summarizeFlagged('รับตามใบเบิก', items.length, flagged)))) return false;
+    if (flagged.length && !(await confirmAsync(summarizeFlagged(title, items.length, flagged)))) return false;
     patch((st) => ({ recvItems: [...st.recvItems, ...items] }));
     toast('เพิ่มลงใบรับแล้ว ' + nf(items.length) + ' ตัว — ตรวจแล้วกด “รับเข้า substock” ด้านล่าง');
     return true;
   }, [state, patch, toast, confirmAsync]);
+
+  /** How many of these drugs were already received under this slip number in the last 90 days, on any device. A few drugs are enough to tell. */
+  const slipReceivedBefore = useCallback(async (recvNo: string, names: readonly string[]): Promise<number> => {
+    const no = recvNo.trim(); if (!no) return 0;
+    const label = recvNoLabel(no) + ' ·';
+    const rows = (await Promise.all(names.slice(0, 4).map((n) => withTimeout(fetchTxsByNameSince(n, Date.now() - 90 * 86400000))))).map((x) => x.docs.map((d) => ({ id: d.id, ...(d.data() as { type: string; reason?: string; note?: string }) })));
+    return rows.filter((t) => { const gone = cancelledMoveIds(t, isReversalReason); return t.some((x) => x.type === 'receive_from_central' && !!x.note?.startsWith(label) && !gone.has(x.id)); }).length;
+  }, []);
 
   const cancelReceivePick = useCallback(() => {
     patch({ recvMed: null, recvSearch: '', recvLot: '', recvExp: '', recvQty: '' });
@@ -3249,7 +3258,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const noSubBoxLabel = m?.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
           b.set(newTxRef(), {
             type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: 'floor',
-            note: recvNoLabel(state.recvNo) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (noSubBoxLabel ? ' · ' + noSubBoxLabel : '') + ' — ไม่มี substock ขึ้นหน้างานทันที', by: userName(), ts: Date.now(),
+            note: recvNoLabel(state.recvNo) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (noSubBoxLabel ? ' · ' + noSubBoxLabel : '') + (it.src ? ' · ' + it.src : '') + ' — ไม่มี substock ขึ้นหน้างานทันที', by: userName(), ts: Date.now(),
           });
         }
         await withTimeout(b.commit());
@@ -3295,7 +3304,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 const boxLabel = m?.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
                 trx.set(newTxRef(), {
                   type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: 'substock',
-                  note: recvNoLabel(state.recvNo) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (boxLabel ? ' · ' + boxLabel : ''), by: userName(), ts: Date.now(),
+                  note: recvNoLabel(state.recvNo) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (boxLabel ? ' · ' + boxLabel : '') + (it.src ? ' · ' + it.src : ''), by: userName(), ts: Date.now(),
                 });
               }
             });
@@ -8517,7 +8526,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    addRecvMany, setLotExpiry, goReceiveTracker,
+    slipReceivedBefore, addRecvMany, setLotExpiry, goReceiveTracker,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
