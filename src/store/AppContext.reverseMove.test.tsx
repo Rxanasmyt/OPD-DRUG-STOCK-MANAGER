@@ -68,6 +68,14 @@ describe('reverseMove — transfer', () => {
     await waitFor(() => expect(getLastTransactionWrites().find((x) => x.path === 'advances/a1')?.data).toMatchObject({ open: false }));
     expect(getLastTransactionWrites().find((x) => x.path === 'lots/lotA')!.data).toMatchObject({ qty: 200 });
   });
+  it('undoing a receipt that went straight to the shelf takes the quantity out of its shelf lot too', async () => {
+    const user = userEvent.setup();
+    await boot('rc1', [{ ...RECEIVE, to: 'floor', note: RECEIVE.note + ' — ไม่มี substock ขึ้นหน้างานทันที' }], { floor: 700, floorLotQty: 620, subLotQty: 0 });
+    seedCollection('floorLots', [{ id: 'm1__A1__' + EXP, medId: 'm1', lotNo: 'A1', exp: EXP, qty: 620 }]);
+    await user.click(screen.getByRole('button', { name: 'undo' })); await confirm(user);
+    await waitFor(() => expect(getLastTransactionWrites().find((x) => x.path === 'meds/m1')?.data).toMatchObject({ floor: 200 }));
+    expect(getLastTransactionWrites().find((x) => x.path === 'floorLots/m1__A1__' + EXP)!.data).toMatchObject({ qty: 120 });
+  });
   it('refuses (writes nothing) when the shelf already used the stock', async () => {
     const user = userEvent.setup();
     await boot('tr1', [TRANSFER], { floor: 100, floorLotQty: 25, subLotQty: 10 });

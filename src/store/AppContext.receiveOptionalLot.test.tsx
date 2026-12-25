@@ -14,7 +14,7 @@ import { useApp } from './AppContext';
 import { asMedId } from '../types';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import {
-  signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites,
+  signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites, getLastBatchWrites,
 } from '../test-utils/firebaseTestDouble';
 
 const MED = {
@@ -81,5 +81,24 @@ describe('addRecv — optional lot/exp regression', () => {
     expect('lotNo' in (lotWrite?.data ?? {})).toBe(false);
     expect('exp' in (lotWrite?.data ?? {})).toBe(false);
     expect(lotWrite?.data.qty).toBe(10);
+  });
+
+  it('a drug without substock: the shelf keeps the lot when an expiry is given, and nothing is invented when it is not', async () => {
+    const EXP = Date.UTC(2028, 4, 31);
+    function Shelf() {
+      const { state, addRecvMany, commitReceive } = useApp();
+      return <><button onClick={() => void addRecvMany([{ medId: 'm1', qty: 30, lotNo: 'B7', exp: EXP }, { medId: 'm1', qty: 5 }])}>add</button><button disabled={!state.recvItems.length} onClick={commitReceive}>commit-receive</button></>;
+    }
+    const user = userEvent.setup();
+    renderWithApp(<Shelf />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [{ ...MED, noSubstock: true }]); seedDoc('meds/m1', { noSubstock: true });
+    await user.click(screen.getByRole('button', { name: 'add' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: 'commit-receive' }));
+    await waitFor(() => expect(getLastBatchWrites().some((w) => w.path === 'meds/m1')).toBe(true));
+    const shelf = getLastBatchWrites().filter((w) => w.path.startsWith('floorLots/'));
+    expect(shelf.map((w) => [w.path, w.data?.lotNo, w.data?.exp])).toEqual([['floorLots/m1__B7__' + EXP, 'B7', EXP]]);
   });
 });

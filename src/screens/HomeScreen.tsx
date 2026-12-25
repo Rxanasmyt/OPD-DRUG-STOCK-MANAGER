@@ -124,16 +124,18 @@ export default function HomeScreen() {
   // A lot received without an expiry (real-world request: "...ไม่ต้องบังคับให้ใส่ Lot และวัน
   // หมดอายุ...") can't be judged near-expiry at all — excluded here, same reasoning as
   // AdjustScreen's own scrapRows/categoryStats (selectors.ts).
-  const expLots = useMemo(() => wardLots
+  // A drug without substock keeps its lots on the shelf itself (recorded when a receipt carries an expiry).
+  const shelfLots = useMemo(() => { const own = new Set(meds.filter((m) => !usesSubstock(m)).map((m) => m.id)); return state.floorLots.filter((l) => own.has(l.medId)); }, [state.floorLots, meds]);
+  const expLots = useMemo(() => [...wardLots.map((l) => ({ ...l, shelf: false })), ...shelfLots.map((l) => ({ ...l, shelf: true }))]
     .filter((l) => l.qty > 0 && l.exp != null && daysUntil(l.exp) < W)
-    .sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity)), [wardLots, W]);
+    .sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity)), [wardLots, shelfLots, W]);
   // Bug fix (consistency): a lot expiring TODAY (daysUntil===0) is already unsafe to dispense —
   // the aging/turnover report's "หมดอายุแล้ว" bucket already counts it as expired (its `<= hi`
   // bound with hi=0) — but this tile used `< 0`, so the SAME lot read as "already expired" on
   // the Report screen and merely "near expiry, not yet due" here, and the quick-scrap shortcut
   // below funneled it into the wrong flow (ordinary transfer instead of expired write-off).
   const unknownExp = useMemo(() => unknownExpiry(meds, state.lots), [meds, state.lots]);
-  const expiredCount = useMemo(() => wardLots.filter((l) => l.qty > 0 && l.exp != null && daysUntil(l.exp) <= 0).length, [wardLots]);
+  const expiredCount = useMemo(() => expLots.filter((l) => daysUntil(l.exp ?? Infinity) <= 0).length, [expLots]);
   // Bug fix: daysUntil() computes days remaining until a *future* timestamp (right for
   // expiry dates) — for a tx.ts, which is always in the past, it was always negative, so
   // this tile silently showed 0 for every transaction ever logged. Compare calendar dates.
@@ -420,15 +422,15 @@ export default function HomeScreen() {
                   <MedDot code={m.code} />
                   <RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(m.id)}>{m.name}</RowName>
                 </div>
-                <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(l.lotNo)} · exp {expLabel(l.exp)} · เหลือ {nf(l.qty)} {m.unit}</div>
+                <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>{l.shelf ? 'บนชั้น · ' : ''}lot {lotLabel(l.lotNo)} · exp {expLabel(l.exp)} · เหลือ {nf(l.qty)} {m.unit}</div>
               </div>
-              <button
+              {(d <= 0 || !l.shelf) && <button
                 onClick={stopRowNav(() => { if (d <= 0) { pickAdjType('expired'); go('adjust'); } else { bump(m.id, 1); go('transfer'); } })}
                 className="press-spring"
                 style={{ border: '1px solid var(--border)', background: 'var(--bg-subtle)', color: 'var(--ink)', padding: '8px 11px', borderRadius: 10, fontSize: 12.5, fontWeight: 600, flex: 'none', minHeight: 44 }}
               >
                 {d <= 0 ? 'ตัดออก' : 'ใช้ก่อน'}
-              </button>
+              </button>}
             </div>
           );
         })}

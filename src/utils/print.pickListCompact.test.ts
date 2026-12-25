@@ -125,7 +125,7 @@ describe('printPickListSheet — critical-note regression', () => {
       'ใบเติมหน้างานประจำวัน', 'ทดสอบ',
     );
     const html = getHtml();
-    expect(html).toContain('<div class="note">หมายเหตุ: หยิบ 1x30</div>');
+    expect(html).toContain('<div class="note">หยิบ 1x30</div>');
     // The .notecrit CSS rule is always present in the stylesheet (static, not row-dependent) —
     // what must NOT appear is any row actually wearing that class.
     expect(html).not.toContain('class="note notecrit"');

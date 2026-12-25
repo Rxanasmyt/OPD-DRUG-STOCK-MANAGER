@@ -1859,7 +1859,7 @@ const REPL_BOXED_MED = {
 };
 
 describe('printTodayReplenishList — box-breakdown note format regression', () => {
-  it('writes the pick-list note in "NxSIZE" notation for a box-only med', async () => {
+  it.each([[500, undefined], [70, 'หยิบ 1x60 + 10 เม็ด · substock ไม่พอ ขาดอีก 50 เม็ด']])('says nothing extra about whole boxes (the quantity column does); with %i in substock the odd tablets and the shortfall are spelled out', async (subQty, note) => {
     const user = userEvent.setup();
     renderWithApp(<PrintTodayReplenishHarness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -1867,14 +1867,14 @@ describe('printTodayReplenishList — box-breakdown note format regression', () 
     fireCollection('meds', [REPL_BOXED_MED]);
     await waitFor(() => expect(hasListener('lots')).toBe(true));
     // Deficit 120 (parFloor 130 - floor 10), packSize 60 → rounds to nearest box (2x60=120).
-    fireCollection('lots', [{ id: 'lot-replbox-1', medId: REPL_BOXED_MED.id, qty: 500, lotNo: 'RB1', exp: Date.now() + 300 * 86400000 }]);
+    fireCollection('lots', [{ id: 'lot-replbox-1', medId: REPL_BOXED_MED.id, qty: subQty, lotNo: 'RB1', exp: Date.now() + 300 * 86400000 }]);
 
     const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-today-replenish' }));
     await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
     const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
     const row = rows.find((r) => r.name === REPL_BOXED_MED.name);
-    expect(row?.note).toContain('หยิบ 2x60');
+    expect(row?.note).toBe(note);
   });
 });
 

@@ -26,6 +26,13 @@ describe('เอกสารที่พิมพ์จากแอป — ห�
     expect(docHtml({ title: 't', body: '', signers: [{ role: 'ผู้นับ' }] })).toContain('วันที่ ....');
     expect(docHtml({ title: 't', body: '' })).not.toContain('<div class="sg"');
   });
+  it('puts the places to sign in the last table, so that they never end up on a sheet of their own; without a table they simply follow', () => {
+    const sign = [{ role: 'ผู้นับ' }];
+    const h = docHtml({ title: 't', signers: sign, body: '<table><thead><tr><th>a</th><th class="x">b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody>\n    </table>\n' });
+    expect(h).toMatch(/<td>2<\/td><\/tr><tr class="sgr"><td colspan="2"><div class="sg"/);
+    expect(docHtml({ title: 't', signers: sign, body: '<div>x</div>' })).toMatch(/<div>x<\/div><div class="sg"/);
+    expect(h).toContain('.sgr { break-before: avoid; }');
+  });
   it('reports a blocked pop-up', () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     expect(printDoc({ title: 't', body: '' })).toBe(false);

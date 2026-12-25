@@ -86,7 +86,9 @@ export function parseSlipLines(lines: readonly (readonly unknown[])[]): SlipDoc 
       if (fits) break;
     }
     if (hit) {
-      if (hit.code) { code = hit.code; name = hit.label; wrap = 2; } else if (hit.label && !doc.rows.length) { code = ''; name = hit.label; } else { wrap = 0; }
+      // A further lot of the same drug prints nothing in front of its quantity. A name without a code is therefore another drug: it used to be booked to the
+      // drug above it without a word.
+      if (hit.code) { code = hit.code; name = hit.label; wrap = 2; } else { wrap = 0; if (/[A-Za-z\u0e01-\u0e2e]{3}/.test(bare(hit.label))) { code = ''; name = hit.label; } }
       if (hit.row.packs > 0 && hit.row.pack > 0) doc.rows.push({ ...hit.row, code, name });
       continue;
     }
@@ -124,18 +126,39 @@ function dice(a: string, b: string): number {
   for (const p of x) { const i = left.indexOf(p); if (i >= 0) { hit++; left.splice(i, 1); } }
   return (2 * hit) / (x.length + y.length);
 }
+/** The warehouse writes the generic name where the app keeps the short one everybody says. */
+const ALIASES: readonly (readonly [RegExp, string])[] = [[/chlorpheniramine/gi, 'cpm'], [/potassium\s+chloride/gi, 'kcl'], [/glucose/gi, 'dextrose'], [/polystyrene/gi, 'kalimate']];
+const spoken = (s: string) => ALIASES.reduce((t, [re, to]) => t.replace(re, to), s);
+/** The name before its first figure, letters only: "ขิงแคปซูล 500 มก." and "ขิงแคปซูล 500 mg. แค็บซูล" are one name although "ขิง" alone is too short to compare. */
+const stem = (s: string) => bare(s.split(/\d/)[0]!).toLowerCase().replace(/[^a-z\u0e01-\u0e59]/g, '');
 /** How alike two drug names are, 0–1, by their leading words ("Amoxycillin" ~ "AMOXicillin"). */
-export function nameLikeness(slip: string, app: string): number {
+export function nameLikeness(slipName: string, appName: string): number {
+  const slip = spoken(slipName), app = spoken(appName);
+  const s = stem(slip); if (s.length > 3 && s === stem(app)) return 1;
   let a = words(slip); if (!a.length) a = words(slip, true);
   const b = words(app, true); if (!a.length || !b.length) return 0;
   const best = [...new Set(a)].slice(0, 2).map((w) => Math.max(...b.map((v) => dice(w, v))));
   return best.reduce((p, q) => p + q, 0) / best.length;
 }
-const figures = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
-/** Same strength: the slip's first figure ("10mg tab 10mg" → 10) appears in the app's name. true when either has no figure to compare. */
+/** Figures of a name, leaving out the ones that belong to a word ("SO4", "B12"). */
+const figures = (s: string) => (s.replace(/[A-Za-z]\d+(?![\d.]*\s*(?:mc?g|[\u00b5\u03bcu]g|g|ml|%|iu|u)\b)(?![\d.])/gi, ' ').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+interface Dose { kind: string; per: number; /** ml it is dissolved in; 0 = a plain amount */ ml: number }
+const SCALE: Record<string, readonly [string, number]> = { mcg: ['mg', 0.001], ug: ['mg', 0.001], mg: ['mg', 1], g: ['mg', 1000], gm: ['mg', 1000], iu: ['u', 1], u: ['u', 1], unit: ['u', 1], units: ['u', 1], meq: ['q', 1] };
+const doses = (s: string): Dose[] => Array.from(s.replace(/[\u00b5\u03bc\u039c]/g, 'u').replace(/(\d),(?=\d{3})/g, '$1').matchAll(/(\d+(?:\.\d+)?)\s*(mcg|ug|mg|gm|g|iu|units?|u|meq)(?![a-z])\.?(?:\s*\/\s*(\d+(?:\.\d+)?)?\s*(ml))?/gi), (m) => {
+  const [kind, k] = SCALE[m[2]!.toLowerCase()]!, ml = m[4] ? Number(m[3] ?? 1) : 0;
+  return { kind, per: (Number(m[1]) * k) / (ml || 1), ml };
+});
+/** "6 mg/2 ml" is "3 mg/ml" and "0.4 mg" is "400 mcg". A container of another size ("20 mg/2 ml" against a 1 ml ampoule) is another item. */
+function sameDose(slip: string, app: string): boolean {
+  const a = doses(slip)[0]; if (!a || !(a.per > 0)) return false;
+  const sizes = Array.from(app.matchAll(/(\d+(?:\.\d+)?)\s*ml/gi), (m) => Number(m[1]));
+  return doses(app).some((b) => b.kind === a.kind && !b.ml === !a.ml && Math.abs(b.per - a.per) <= a.per * 1e-6) && (a.ml <= 1 || !sizes.length || sizes.includes(a.ml));
+}
+/** Same strength: the slip's first figure ("10mg tab 10mg" → 10) appears in the app's name, or both say the same dose in other units. true when either has no
+ * figure to compare. */
 export function sameStrength(slip: string, app: string): boolean {
   const a = figures(slip), b = figures(app);
-  return !a.length || !b.length || b.includes(a[0]!);
+  return !a.length || !b.length || b.includes(a[0]!) || sameDose(slip, app);
 }
 
 /** Provisional lot of goods that came before their slip, so they can be found again when the real lot number arrives. */
@@ -154,7 +177,7 @@ export function matchSlipRow(row: Pick<SlipRow, 'code' | 'name'>, meds: readonly
   const ideas = () => meds.filter((m) => m.active).map((m) => ({ m, s: like(m) + (sameStrength(row.name, m.name) ? 0.35 : 0), l: like(m) })).filter((x) => x.l >= 0.5).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.m);
   const coded = row.code ? meds.filter((m) => requisitionCodeOf(m) === row.code) : [];
   const live = coded.filter((m) => m.active).sort((a, b) => like(b) - like(a));
-  if (!live.length) return coded.length ? { state: 'off', med: null, why: 'ยานี้ปิดใช้งานในแอป', ideas: ideas() } : { state: 'pick', med: null, why: 'ไม่มีรหัส ' + (row.code || 'นี้') + ' ในแอป', ideas: ideas() };
+  if (!live.length) return coded.length ? { state: 'off', med: null, why: 'ยานี้ปิดใช้งานในแอป', ideas: ideas() } : { state: 'pick', med: null, why: row.code ? 'ไม่มีรหัส ' + row.code + ' ในแอป' : 'บรรทัดนี้ในใบไม่มีรหัสยา — เลือกยาที่ตรงกัน', ideas: ideas() };
   const m = live[0]!;
   if (!sameStrength(row.name, m.name)) return { state: 'pick', med: null, why: 'ความแรงไม่ตรง — รหัสนี้ในแอปคือ ' + m.name, ideas: [...ideas().filter((x) => x.id !== m.id), m].slice(0, 3) };
   if (like(m) < 0.45) return { state: 'check', med: m, why: 'รหัสตรง แต่ชื่อไม่เหมือน — ใช่ยาตัวเดียวกันไหม', ideas: [] };

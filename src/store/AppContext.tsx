@@ -214,6 +214,9 @@ const signersFor = (names: ReqSigners) => REQ_SIGNERS.map(({ id, role }) => ({ r
 /** The requisition as the warehouse gets it: the old sheet's four signatures and an empty column for what is approved. */
 const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickListSheet(b.rows, b.heading, b.sub, { bin: '', qty: 'จำนวนขอเบิก' }, { printedBy: by }, ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], b.held, { approveCol: true, signers: b.signers ?? signersFor({}), ...(b.banner ? { banner: b.banner } : {}) });
 
+/** The shelf's record of a batch that goes straight there (a drug with no substock), so that its expiry is watched like any other. Kept only when the date is known. */
+const shelfLot = (medId: string, lotNo: string | undefined, exp: number, qty: number) => ({ medId, ...(lotNo ? { lotNo } : {}), exp, qty: increment(qty) });
+
 /** Marks the transaction of goods received before their real slip; reverseMove looks for it. */
 const ADVANCE_NOTE = 'รับล่วงหน้า รอใบจริง';
 const recvNoLabel = (no: string) => 'ใบเบิก ' + (no.trim() || 'ไม่ระบุเลขที่');
@@ -2437,12 +2440,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // note takes priority over the plain partial-shortfall note since "nothing to pick" is the
         // more severe case of the same underlying problem. noteCritical marks it for a stronger
         // (red, not amber) look on the printed sheet — see print.ts.
-        const zeroSubNote = subBalance <= 0 ? 'substock เป็น 0 — ไม่มีให้หยิบวันนี้ ต้องเบิกจากคลังใหญ่ด่วน' : undefined;
+        const zeroSubNote = subBalance <= 0 ? 'substock เป็น 0 — ต้องเบิกคลังใหญ่' : undefined;
         // suggestTransferQty caps at what's actually in substock — flag it on the sheet
         // itself when that cap bit, so picking every row here still won't quietly leave the
         // shelf under par; the person carrying this sheet should know to also flag it for
         // the next "เบิกจากคลังใหญ่" run instead of assuming the job's done.
-        const shortNote = !zeroSubNote && qty < need ? 'substock เหลือไม่พอเติมเต็ม par (ขาดอีก ' + nf(need - qty) + ' ' + m.unit + ')' : undefined;
+        const shortNote = !zeroSubNote && qty < need ? 'substock ไม่พอ ขาดอีก ' + nf(need - qty) + ' ' + reqUnit(m.unit).replace(/\s*\(.*$/, '') : undefined;
         // Bug fix: qty here is suggestTransferQty()'s result — capped at whatever substock
         // actually has, which is NOT guaranteed to be a whole number of boxes (unlike
         // printWarehouseRequestList, which rounds its own qty up to a packStep multiple first).
@@ -2450,7 +2453,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // 30-unit box) instead of ever rounding it away into a misleading whole-box count. Returns
         // undefined when qty is 0 (the zero-substock case above), so boxNote naturally drops out.
         const boxLabel = boxBreakdownLabel(m, qty);
-        const boxNote = boxLabel ? 'หยิบ ' + boxLabel : undefined;
+        const boxNote = boxLabel && m.packSize && qty % m.packSize ? 'หยิบ ' + boxLabel : undefined; // whole boxes are already said in the quantity column
         const note = [boxNote, zeroSubNote || shortNote].filter(Boolean).join(' · ') || undefined;
         const noteCritical = zeroSubNote != null;
         // Real-world request: this sheet already says where the qty is headed (bin, the floor
@@ -3148,6 +3151,9 @@ Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit
       const moved = plan.reduce((a, p) => a + (p.from?.move ?? 0), 0);
       const same = lots.find((l) => (l.lotNo ?? '') === (it.lotNo ?? '') && (l.exp ?? null) === (it.exp ?? null) && !plan.some((p) => p.from?.id === l.id));
       const sameQty = moved > 0 && same ? ((await trx.get(lotRef(same.id))).data() as { qty?: number } | undefined)?.qty ?? 0 : 0;
+      // gone straight to the shelf: now that the real expiry is known, watch what is still there
+      const onShelf = m && !usesSubstock(m) && it.exp != null ? Math.min(n, ((await trx.get(medRef(asMedId(it.medId)))).data() as { floor?: number } | undefined)?.floor ?? 0) : 0;
+      if (onShelf > 0) trx.set(floorLotRef(floorLotDocId(asMedId(it.medId), it.lotNo, it.exp)), shelfLot(it.medId, it.lotNo, it.exp!, onShelf), { merge: true });
       for (const p of plan) {
         trx.update(advanceRef(p.id), { settled: p.to, open: !p.full, real: p.real, ...(p.full ? { closedBy: userName(), closedTs: Date.now(), closedNote: recvNoLabel(slipNo) } : {}) });
         if (p.from) trx.update(lotRef(p.from.id), { qty: p.from.have - p.from.move });
@@ -3408,21 +3414,25 @@ Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit
       // way (see `committed` and the catch block below).
       const noSubItems = items.filter((it) => liveMeds.get(it.medId)?.noSubstock);
       if (noSubItems.length) {
-        const b = writeBatch(db);
-        for (const it of noSubItems) {
-          const m = liveMeds.get(it.medId);
-          b.update(medRef(it.medId), { floor: increment(it.qty) });
-          const noSubBoxLabel = m?.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
-          const txr = newTxRef();
-          if (it.advance !== undefined) b.set(newAdvanceRef(), newAdvance(it, txr.id));
-          b.set(txr, {
-            type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: 'floor',
-            note: recvNoLabel(it.no ?? state.recvNo) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (noSubBoxLabel ? ' · ' + noSubBoxLabel : '') + (it.src ? ' · ' + it.src : '') + (it.advance !== undefined ? ' · ' + ADVANCE_NOTE : '') + ' — ไม่มี substock ขึ้นหน้างานทันที', by: userName(), ts: Date.now(),
-          });
+        for (let from = 0; from < noSubItems.length; from += 100) { // 4 writes a line; a batch holds 500
+          const part = noSubItems.slice(from, from + 100);
+          const b = writeBatch(db);
+          for (const it of part) {
+            const m = liveMeds.get(it.medId);
+            b.update(medRef(it.medId), { floor: increment(it.qty) });
+            if (it.exp != null) b.set(floorLotRef(floorLotDocId(asMedId(it.medId), it.lotNo, it.exp)), shelfLot(it.medId, it.lotNo, it.exp, it.qty), { merge: true });
+            const noSubBoxLabel = m?.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
+            const txr = newTxRef();
+            if (it.advance !== undefined) b.set(newAdvanceRef(), newAdvance(it, txr.id));
+            b.set(txr, {
+              type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: 'floor',
+              note: recvNoLabel(it.no ?? state.recvNo) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (noSubBoxLabel ? ' · ' + noSubBoxLabel : '') + (it.src ? ' · ' + it.src : '') + (it.advance !== undefined ? ' · ' + ADVANCE_NOTE : '') + ' — ไม่มี substock ขึ้นหน้างานทันที', by: userName(), ts: Date.now(),
+            });
+          }
+          await withTimeout(b.commit());
+          committed += part.length;
+          committedItems.push(...part);
         }
-        await withTimeout(b.commit());
-        committed += noSubItems.length;
-        committedItems.push(...noSubItems);
       }
       const substockGroups = new Map<string, { medId: string; lotNo: string | undefined; exp: number | undefined; items: typeof items }>();
       for (const it of items) {
@@ -3526,6 +3536,7 @@ Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit
         const boxLabel = m.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: pr.unit }, pr.qty) : undefined;
         if (m.noSubstock) {
           trx.update(medRef(pr.medId), { floor: increment(pr.qty) });
+          if (pr.exp != null) trx.set(floorLotRef(floorLotDocId(asMedId(pr.medId), pr.lotNo, pr.exp)), shelfLot(pr.medId, pr.lotNo, pr.exp, pr.qty), { merge: true });
           trx.set(newTxRef(), {
             type: 'receive_from_central' as TxType, name: pr.name, medId: pr.medId, qty: pr.qty, unit: pr.unit, from: 'คลังยาใหญ่', to: 'floor',
             note: recvNoLabel(pr.recvNo) + ' · lot ' + lotLabel(pr.lotNo) + ' exp ' + expLabel(pr.exp) + (boxLabel ? ' · ' + boxLabel : '') + ' — ไม่มี substock ขึ้นหน้างานทันที — อนุมัติคำขอของ ' + pr.requestedBy, by: userName(), ts: Date.now(),
@@ -3851,6 +3862,7 @@ Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit
       const adv = isReceive && tx.note?.includes(ADVANCE_NOTE) ? (await fetchAdvancesByTx(tx.id))[0] : undefined;
       const allLots = await fetchLotsByMedId(medId);
       const lotsInfo = allLots.docs.map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number; qty?: number }) }));
+      const shelfLots = toFloorReceive ? (await fetchFloorLotsByMedId(asMedId(medId))).docs.map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number }) })) : [];
       const matchLots = (label: string, expText: string) => lotsInfo.filter((l) => lotLabel(l.lotNo) === label && expLabel(l.exp) === expText).sort((a, b) => (b.qty ?? 0) - (a.qty ?? 0));
       await runTx(async (trx) => {
         const medSnap = await trx.get(medRef(asMedId(medId)));
@@ -3884,6 +3896,9 @@ Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit
           trx.set(newTxRef(), mk('substock', qty, 'ยกเลิกเติมหน้างาน คืน substock ' + nf(qty) + ' ' + tx.unit));
         } else if (toFloorReceive) {
           if (floor < qty) throw new Error('moved-on:หน้างานเหลือ ' + nf(floor) + ' น้อยกว่าที่รับเข้า ' + nf(qty));
+          const fl = shelfLots.find((l) => lotLabel(l.lotNo) === rlot!.lotLabel && expLabel(l.exp) === rlot!.expText);
+          const flQty = fl ? ((await trx.get(floorLotRef(fl.id))).data() as { qty?: number } | undefined)?.qty ?? 0 : 0;
+          if (fl && flQty > 0) trx.update(floorLotRef(fl.id), { qty: Math.max(0, flQty - qty) });
           trx.update(medRef(asMedId(medId)), { floor: floor - qty });
           dropAdvance();
           trx.set(newTxRef(), mk('floor', -qty, 'ยกเลิกรับเข้า หักหน้างาน ' + nf(qty) + ' ' + tx.unit));

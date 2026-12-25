@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField, increment, query, limit, runTransaction } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField, increment, query, limit, runTransaction, writeBatch } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -364,4 +364,28 @@ test('whRequests: an issued requisition is never edited; it is closed once, unde
   await assertFails(updateDoc(doc(as('tech1'), 'whRequests/tab-1'), { closedAt: 3, closedBy: 'Tech' }));
   await assertFails(deleteDoc(doc(as('tech1'), 'whRequests/tab-1')));
   await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { printedAt: 1, printedBy: 'Tech', lines: {}, sheetId: 'tab-1' }));
+});
+
+test('receiving a whole slip of shelf-only drugs: 100 lines in one batch, shelf lots created, then topped up; another med or expiry is refused', async () => {
+  const ids = Array.from({ length: 100 }, (_, i) => 'n' + i);
+  await env.withSecurityRulesDisabled(async (ctx) => { const b = writeBatch(ctx.firestore()); for (const id of ids) b.set(doc(ctx.firestore(), 'meds/' + id), { ...MED, noSubstock: true }); await b.commit(); });
+  const receive = (db) => { const b = writeBatch(db); for (const id of ids) {
+    b.update(doc(db, 'meds/' + id), { floor: increment(10) });
+    b.set(doc(db, 'floorLots/' + id + '__L1__1900000000000'), { medId: id, lotNo: 'L1', exp: 1900000000000, qty: increment(10) }, { merge: true });
+    b.set(doc(collection(db, 'txs')), { type: 'receive_from_central', name: 'x', medId: id, qty: 10, unit: 'u', from: 'w', to: 'floor', note: 'lot L1', by: 'Pharm', ts: 1 });
+  } return b.commit(); };
+  await assertSucceeds(receive(as('pharm1')));
+  await assertSucceeds(receive(as('pharm1')));
+  await env.withSecurityRulesDisabled(async (ctx) => { const l = (await getDoc(doc(ctx.firestore(), 'floorLots/n7__L1__1900000000000'))).data(); if (l.qty !== 20) throw new Error('qty ' + l.qty); });
+  await assertFails(setDoc(doc(as('pharm1'), 'floorLots/n7__L1__1900000000000'), { medId: 'n7', lotNo: 'L1', exp: 5, qty: increment(1) }, { merge: true }));
+});
+
+test('meds: a drug that carries EVERY field can still be edited, counted, received and recomputed (the rules stay under Firestore\'s 1000-expression limit)', async () => {
+  const full = { ...MED, fridge: true, subMin: 2, shared: false, binIpd: 'I1', binSub: 'S1', category: 'c', packSize: 100, route: 'oral', outOfStockSince: 1, outOfStockReason: 'r', outOfStockExpectedReturn: 2, weekdayPeakFactor: 1, weekdayPeakDay: 1, weekdayPeakOccurrences: 1, weekdayPattern: [1], peakDayQty: 1, peakDayDate: 'd', peakDayP90Qty: 1, hosxpAliases: ['a'], dispenseDays30: 1, usageCv: 1, demandP95ByWindow: [1], recentDailyRate: 1, demandDayP90: 1, demandP95Long: [1], whCode: '1', reqCategory: 'tab', mergedInto: 'x', lastSubCountTs: 1 };
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'meds/full'), full));
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/full'), { parFloor: 9, parSub: 99, name: 'n', reqCategory: 'liquid', subMin: 3 }));
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/full'), { floor: increment(5), lastCountTs: 9 }));
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/full'), { floor: increment(5) }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'meds/full'), { floor: 3, lastSubCountTs: 9 }));
+  await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/full'), { used30: 3, usedPrev30: 1, recentDailyRate: 2, demandP95Long: [1, 2] }));
 });
