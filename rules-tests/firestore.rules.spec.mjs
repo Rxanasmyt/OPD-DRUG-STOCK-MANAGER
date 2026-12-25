@@ -331,3 +331,23 @@ test('meds: demandDayP90 / demandP95Long — admin and pharm may write or delete
   await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { demandP95Long: 5 }));
   await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { demandDayP90: 3 }));
 });
+
+test('advances: opened by whoever receives, settled upwards only, closed under the own name, never reopened', async () => {
+  const me = (await getDoc(doc(as('tech1'), 'users/tech1'))).data().name;
+  const row = { medId: 'm1', name: 'x', unit: 'เม็ด', qty: 100, settled: 0, open: true, slip: 'OOC-1', lotNo: 'รอใบ OOC-1', txId: 't', ts: 1, by: me };
+  await assertFails(setDoc(doc(as('pending1'), 'advances/a1'), row));
+  await assertFails(setDoc(doc(as('tech1'), 'advances/a1'), { ...row, by: 'Someone Else' }));
+  await assertFails(setDoc(doc(as('tech1'), 'advances/a1'), { ...row, settled: 5 }));
+  await assertFails(setDoc(doc(as('tech1'), 'advances/a1'), { ...row, extra: 1 }));
+  await assertSucceeds(setDoc(doc(as('tech1'), 'advances/a1'), row));
+  await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { qty: 500 }));
+  await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 101 }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 40, open: true, real: ['7'] }));
+  await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 30 }));
+  await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 100, open: false, closedBy: 'Someone Else', closedTs: 2, closedNote: 'n' }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 100, open: false, real: ['7', '8'], closedBy: me, closedTs: 2, closedNote: 'n' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { open: true }));
+  await assertFails(deleteDoc(doc(as('tech1'), 'advances/a1')));
+  await assertFails(getDoc(doc(as('pending1'), 'advances/a1')));
+  await assertSucceeds(getDoc(doc(as('tech1'), 'advances/a1')));
+});

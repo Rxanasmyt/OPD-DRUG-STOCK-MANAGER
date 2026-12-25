@@ -36,6 +36,12 @@ describe('parseSlipLines', () => {
     expect(slipComplete(parseSlipLines([...HEAD, ...BODY.slice(1), ...FOOT]))).toBe(false);
     expect(slipComplete(parseSlipLines([...HEAD, ...BODY]))).toBeNull();
   });
+  it('knows the form for goods handed over before acceptance: its own number, no lot or expiry, letters the font dropped', () => {
+    const a = parseSlipLines([['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง'], ['เบิกนอกรอบ · จ่ายก่อนตรวจรับ (ไม่ตัดสต็อกทันที)'], ['เลขที่ใบเบิก', 'OOC-20990101-001'], ['9100001', 'Testazole 400mg tab 400mg', '2 X 70', '140.00', '280.00'], ['9100002', 'Demopril 20 mg tab', '1 X 500', '535.00', '535.00'], ['รายการรวม', '2', 'รายการ', 'รวมทั\u0000งสิ\u0000น', '815.00', 'บาท']]);
+    expect(a).toMatchObject({ advance: true, recvNo: 'OOC-20990101-001', count: 2, total: 815 });
+    expect(a.rows.map((r) => [r.code, r.packs, r.pack, r.lot, r.exp])).toEqual([['9100001', 2, 70, '', ''], ['9100002', 1, 500, '', '']]);
+    expect(slipComplete(a)).toBe(true); expect(d.advance).toBeFalsy();
+  });
   it('flags a line whose figures do not agree', () => {
     expect(parseSlipLines([['9100001', 'X 5mg', '5 X 70', '140.00', '900.00', '25/5/2571', 'ADV', 'L1', '6']]).rows[0]!.odd).toBe(true);
   });

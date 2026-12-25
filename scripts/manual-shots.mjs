@@ -183,7 +183,14 @@ await nav('รับเข้า'); await scrollMain(0); await shot('08-receive'
 await page.evaluate(() => { const code = { m1: '9100001', m2: '9100002', m4: '9100004', m5: '9100005', m6: '9100006' }; window.__demo.fireCollection('meds', window.__demo.dump('meds').map((m) => (code[m.id] ? { ...m, whCode: code[m.id] } : m))); });
 await page.setInputFiles('[data-testid=slip-file]', { name: 'slip.csv', mimeType: 'text/csv', buffer: Buffer.from(['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง,,เลขที่ใบเบิก,7099001', 'วันที่ใบเบิก,5 มกราคม 2570', '9100001,Amlodipine 10mg tab 10mg,20 X 100,32.00,640.00,15/7/2572,ABC001,A72071,160', '9100002,Paracetamol 500mg tab 500mg,4 X 500,95.00,380.00,24/3/2573,ABC002,P73032,12', '9100004,Simvastatin 40mg tab 40mg,6 X 100,71.00,426.00,15/8/2573,ABC003,S73081,20', '9100005,Omeprazole 20mg tab 20mg,10 X 100,50.00,500.00,1/6/2571,ABC001,O71061,0', ',,5 X 100,50.00,250.00,26/10/2571,ABC001,O71102,74', '9100006,Amoxycillin 500mg tab 500mg,2 X 500,535.00,"1,070.00",29/5/2572,ABC004,X72051,3', 'รายการรวม,6,รายการ,มูลค่ารวม,"3,266.00"'].join('\n')) });
 await page.waitForSelector('[data-testid=wh-slip]'); await page.waitForTimeout(1200); await shot('08h-receive-slip');
+// --- ใบจริงของยาที่รับล่วงหน้าไว้: the same slip again, with one drug already received ahead of it
+await page.locator('[data-testid=wh-slip] button:has-text("เอาไฟล์ออก")').click();
+await page.evaluate(() => { const D = window.__demo, m = D.dump('meds').find((x) => /amlodipine/i.test(x.name) && /10/.test(x.name)); D.seedCollection('advances', [{ id: 'adv1', medId: m.id, name: m.name, unit: m.unit, qty: 500, settled: 0, open: true, slip: 'OOC-20990101-001', lotNo: 'รอใบ OOC-20990101-001', txId: 't', ts: Date.now() - 3 * 864e5, by: 'ภก.ตัวอย่าง' }]); });
+await page.setInputFiles('[data-testid=slip-file]', { name: 'slip.csv', mimeType: 'text/csv', buffer: Buffer.from(['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง,,เลขที่ใบเบิก,7099002', 'วันที่ใบเบิก,8 มกราคม 2570', '9100001,Amlodipine 10mg tab 10mg,20 X 100,32.00,640.00,15/7/2572,ABC001,A72071,160', '9100005,Omeprazole 20mg tab 20mg,10 X 100,50.00,500.00,1/6/2571,ABC001,O71061,0', 'รายการรวม,2,รายการ,มูลค่ารวม,"1,140.00"'].join('\n')) });
+await page.waitForSelector('[data-testid=slip-overlap]'); await page.waitForTimeout(1200); await shot('08i-receive-advance');
+await page.evaluate(() => window.__demo.seedCollection('advances', []));
 await page.locator('[data-testid=wh-slip] button:has-text("เอาไฟล์ออก")').click(); await page.waitForTimeout(300); await page.getByLabel('เลขที่ใบเบิก').fill(''); await scrollMain(0);
+await nav('หน้าหลัก'); await nav('รับเข้า'); // the screen reads the emptied list again
 // --- ติดตามใบเบิก: open, type what arrived for two drugs
 await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(500);
 await page.getByLabel('ได้ครบ SIMVASTATIN 20 mg เม็ด').click(); await page.getByLabel('จำนวนที่ได้รับ METFORMIN 500 mg เม็ด').fill('1000'); await page.waitForTimeout(400);

@@ -1,4 +1,5 @@
 import { RequisitionTracker } from './RequisitionTracker';
+import { AdvanceList } from './AdvanceList';
 import { WarehouseSlip } from './WarehouseSlip';
 import { PickerNotes, isNearOnly } from '../components/SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
@@ -58,7 +59,7 @@ let needsShown = 6;
 export default function ReceiveScreen() {
   const {
     state, sub, setRecvNo, setRecvSearch, pickRecvMed,
-    removeRecvItem, commitReceive, approvePendingReceive, rejectPendingReceive, openScanSearch,
+    removeRecvItem, setRecvAdvance, commitReceive, approvePendingReceive, rejectPendingReceive, openScanSearch,
     printWarehouseRequestList, printWarehouseRequestByCategory, promptAsync, goSubstockCardFor, refreshWhRequested, goCountFor,
   } = useApp();
   // Which drugs are already on the last printed requisition (so a below-Min drug awaiting delivery is not shown as an emergency).
@@ -197,7 +198,7 @@ export default function ReceiveScreen() {
   return (
     <div style={{ animation: 'fade .18s' }}>
       <StepIndicator steps={RECEIVE_STEPS} current={0} />
-      <div style={{ padding: '10px 14px 0' }}><WarehouseSlip /></div>
+      <div style={{ padding: '10px 14px 0' }}><WarehouseSlip /><AdvanceList /></div>
       <StockHoldBanner />
       <div style={{ padding: '10px 14px 24px' }}>
       {/* Real-world request: "เดิมการปริ้นใบเบิก จะปริ้นจาก gg sheet...อยากให้แอพสามารถปริ้นออกมา
@@ -479,9 +480,9 @@ export default function ReceiveScreen() {
                 <div key={i} className="row-interactive rcv-line" {...rowToCard(asMedId(it.medId))}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(it.medId))}>{it.name}</RowName> {itMed && <WardBadge med={itMed} />}</div>
-                    <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)} · {nf(it.qty)} {it.unit}</div>
+                    <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)} · {it.settle ? 'หักรับล่วงหน้า ' + nf(it.settle) + ' · เข้าเพิ่ม ' + nf(it.qty) : nf(it.qty)} {it.unit}{it.advance !== undefined && <b className="adv-tag">รอใบจริง</b>}</div>
                     {/* What the stock becomes once this med's lots in the list are received — shown once per med, on its first line, counting every lot of it. */}
-                    {itMed && !longList && state.recvItems.findIndex((x) => x.medId === it.medId) === i && (
+                    {itMed && !longList && it.qty > 0 && state.recvItems.findIndex((x) => x.medId === it.medId) === i && (
                       <div style={{ marginTop: 7 }}><StockSnapshot compact med={itMed} mode="receive" qty={state.recvItems.reduce((a, x) => a + (x.medId === it.medId ? x.qty : 0), 0)} /></div>
                     )}
                   </div>
@@ -499,6 +500,9 @@ export default function ReceiveScreen() {
               "ส่งให้เภสัชกรอนุมัติ" branch this used to have is gone; canApprove above still
               gates the "รออนุมัติ" list further up this screen, for any request left over from
               before this change. */}
+          {state.recvItems.some((it) => !it.settle && !it.src) && (
+            <label className="adv-check"><input type="checkbox" data-testid="recv-advance" checked={state.recvItems.some((it) => it.advance !== undefined)} onChange={(e) => setRecvAdvance(e.target.checked)} /><span><b>รับล่วงหน้า — ยังไม่มีใบจริง</b><small>ยาที่ยืมมาหรือคลังยังไม่ตรวจรับ แอปจดไว้ให้หักตอนใบจริงมา</small></span></label>
+          )}
           <button onClick={commitReceive} disabled={!!state.busy['receive']} className={'btn-primary' + (longList ? ' rcv-stick' : '')} style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['receive'] ? 0.7 : 1 }}>
             {state.busy['receive'] ? 'กำลังบันทึก…' : longList ? 'รับเข้า substock ' + nf(state.recvItems.length) + ' รายการ' : 'รับเข้า substock'}
           </button>

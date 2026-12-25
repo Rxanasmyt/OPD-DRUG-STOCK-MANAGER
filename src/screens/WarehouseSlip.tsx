@@ -5,19 +5,19 @@ import { drugSearch } from '../utils/drugSearch';
 import { readDraft, writeDraft } from '../utils/draft';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
 import { usesSubstock, whOutstanding } from '../store/selectors';
-import { matchSlipRow, packMeaning, readSlipFile, sameStrength, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
+import { advanceLot, matchSlipRow, packMeaning, readSlipFile, sameStrength, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import type { Med } from '../types';
 
 /** Decisions made on one line. `as`: which reading of "12 X 5" is right when the price does not fit. */
 interface Choice { med?: string; skip?: boolean; qty?: string; as?: 'units' | 'packs' }
-interface Kept { doc: SlipDoc; file: string; choice: Record<number, Choice> }
+interface Kept { doc: SlipDoc; file: string; choice: Record<number, Choice>; /** per drug: these are the goods received before the slip (true), or a new delivery (false) */ same?: Record<string, boolean> }
 const KNOWN = 'opd-wh-known';
 const readKnown = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(KNOWN) ?? '{}') as Record<string, string>; } catch { return {}; } };
 
 /** "แนบไฟล์ใบเบิกจากคลัง": the slip that comes with a delivery, read into the receipt in one go. Nothing is saved here — it fills the same receipt that is
  * otherwise typed by hand, which is checked and confirmed as before. */
 export function WarehouseSlip() {
-  const { state, addRecvMany, slipReceivedBefore, setRecvNo, toast } = useApp();
+  const { state, addRecvMany, refreshAdvances, slipReceivedBefore, setRecvNo, toast } = useApp();
   const [kept, setKept] = useState<Kept | null>(() => readDraft<Kept>('whslip', state.myUid));
   const [reading, setReading] = useState(false);
   const [over, setOver] = useState(false);
@@ -46,7 +46,7 @@ export function WarehouseSlip() {
     setReading(true); setAgain(0); setSure(false); setErr('');
     try {
       const doc = await readSlipFile(f);
-      setKept({ doc, file: f.name, choice: {} }); setOpenOk(false);
+      setKept({ doc, file: f.name, choice: {}, same: {} }); setOpenOk(false); void refreshAdvances();
       if (doc.recvNo) setRecvNo(doc.recvNo);
       const names = [...new Set(doc.rows.flatMap((r) => { const m = matchSlipRow(r, state.meds, known); return m.state === 'ok' ? [m.med!.name] : []; }))];
       if (doc.recvNo && names.length) slipReceivedBefore(doc.recvNo, names).then(setAgain, () => undefined);
@@ -83,14 +83,26 @@ export function WarehouseSlip() {
   );
 
   const { doc } = kept;
-  const todo = rows.filter((r) => r.todo), skipped = rows.filter((r) => r.c.skip), ready = rows.filter((r) => !r.todo && !r.c.skip && r.qty > 0);
+  const advance = !!doc.advance;
+  const skipped = rows.filter((r) => r.c.skip), sound = rows.filter((r) => !r.todo && !r.c.skip && r.qty > 0);
+  // Drugs on this slip that were already received ahead of it. Asked, never assumed: the warehouse can send a separate lot of the same drug on the same day.
+  const waiting = new Map<string, { left: number; slips: string[] }>();
+  if (!advance) for (const a of state.advances ?? []) { const w = waiting.get(a.medId) ?? { left: 0, slips: [] }; w.left += a.qty - a.settled; if (a.slip && !w.slips.includes(a.slip)) w.slips.push(a.slip); waiting.set(a.medId, w); }
+  for (const it of state.recvItems) { const w = it.settle ? waiting.get(it.medId) : undefined; if (w) w.left -= it.settle!; }
+  const overlap = [...new Set(sound.map((r) => r.med!.id))].flatMap((id) => { const w = waiting.get(id); return w && w.left > 0 ? [{ id, med: state.meds.find((m) => m.id === id)!, ...w, here: sound.reduce((a, r) => a + (r.med!.id === id ? r.qty : 0), 0) }] : []; });
+  const undecided = overlap.filter((o) => kept.same?.[o.id] === undefined);
+  const budget = new Map(overlap.filter((o) => kept.same?.[o.id]).map((o) => [o.id, o.left]));
+  const ready = sound.filter((r) => !undecided.some((o) => o.id === r.med!.id)).map((r) => { const settle = Math.min(r.qty, budget.get(r.med!.id) ?? 0); if (settle) budget.set(r.med!.id, budget.get(r.med!.id)! - settle); return { ...r, settle, net: r.qty - settle }; });
+  const settled = ready.filter((r) => r.settle > 0);
+  const setSame = (ids: string[], v: boolean | undefined) => setKept((k) => { if (!k) return k; const same = { ...(k.same ?? {}) }; for (const id of ids) { if (v === undefined) delete same[id]; else same[id] = v; } return { ...k, same }; });
+  const todo = rows.filter((r) => r.todo), left = todo.length + undecided.length;
   const whole = slipComplete(doc);
   const sum = doc.rows.reduce((a, r) => a + (r.value ?? 0), 0);
-  const perMed = new Map<string, number>(); for (const r of ready) perMed.set(r.med!.id, (perMed.get(r.med!.id) ?? 0) + r.qty);
+  const perMed = new Map<string, number>(); for (const r of ready) if (r.net > 0) perMed.set(r.med!.id, (perMed.get(r.med!.id) ?? 0) + r.net);
   const shorts = [...perMed].filter(([id, q]) => { const owed = whOutstanding(state.whRequested[id]); return owed > 0 && q < owed; }).length;
   const blocked = again > 0 && !sure;
   const add = async () => {
-    const ok = await addRecvMany(ready.map(({ row, med, qty }) => ({ medId: med!.id, qty, lotNo: row.lot || undefined, exp: row.exp ? new Date(row.exp).getTime() : undefined, src: ['ใบคลัง ' + nf(row.packs) + 'x' + nf(row.pack), row.company, row.left !== null ? 'คลังเหลือ lot นี้ ' + nf(row.left) + ' แพ็ค' : ''].filter(Boolean).join(' · ') })), 'รับตามไฟล์ใบเบิก');
+    const ok = await addRecvMany(ready.map(({ row, med, net, settle }) => ({ medId: med!.id, qty: net, ...(settle ? { settle } : {}), ...(advance ? { advance: doc.recvNo } : {}), lotNo: row.lot || (advance ? advanceLot(doc.recvNo) : undefined), exp: row.exp ? new Date(row.exp).getTime() : undefined, src: ['ใบคลัง ' + nf(row.packs) + 'x' + nf(row.pack), row.company, row.left !== null ? 'คลังเหลือ lot นี้ ' + nf(row.left) + ' แพ็ค' : '', settle ? 'หักรับล่วงหน้า ' + nf(settle) : ''].filter(Boolean).join(' · ') })), 'รับตามไฟล์ใบเบิก');
     if (!ok) return;
     setKept(null);
     window.setTimeout(() => document.querySelector('[data-testid=recv-cart]')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 150);
@@ -118,7 +130,22 @@ export function WarehouseSlip() {
       {whole === false && <p className="ws-note" data-tone="red" role="alert"><Glyph e="⚠️" size={18} /> <span>อ่านได้ {nf(doc.rows.length)} รายการ แต่ท้ายใบบอก {doc.count !== null ? nf(doc.count) + ' รายการ' : ''}{doc.total !== null ? ' ' + nf(doc.total) + ' บาท' : ''} — เทียบกับใบกระดาษก่อนรับ</span></p>}
       {whole === null && <p className="ws-note"><Glyph e="ℹ️" size={18} /> <span>ไฟล์นี้ไม่มียอดรวมให้เทียบ — นับจำนวนรายการเทียบกับใบกระดาษด้วย</span></p>}
 
-      {todo.length > 0 && <p className="ws-h" data-tone="red">ต้องตัดสินใจ {nf(todo.length)} รายการ</p>}
+      {advance && <p className="ws-note" data-tone="amber" data-testid="slip-advance"><Glyph e="⏳" size={18} /> <span><b>ใบนี้จ่ายก่อนตรวจรับ</b> — รับเข้า substock ได้เลย แอปจดไว้ว่ารอใบจริง พอแนบใบจริงทีหลัง แอปจะถามแล้วหักส่วนที่รับไปแล้วให้ ยอดไม่ซ้ำ</span></p>}
+      {!advance && state.advances === null && <p className="ws-note" data-tone="amber"><Glyph e="⚠️" size={18} /> <span>ยังตรวจไม่ได้ว่ามียาตัวไหนรับล่วงหน้าไว้แล้ว (เน็ตไม่ถึง) <button type="button" onClick={() => void refreshAdvances()}>ตรวจอีกครั้ง</button></span></p>}
+
+      {left > 0 && <p className="ws-h" data-tone="red">ต้องตัดสินใจ {nf(left)} รายการ</p>}
+      {undecided.length > 1 && <div className="ws-ideas"><button type="button" data-testid="slip-same-all" onClick={() => setSame(undecided.map((o) => o.id), true)}>ยาที่รับล่วงหน้าไว้ {nf(undecided.length)} ตัว เป็นของชุดเดิมทั้งหมด</button></div>}
+      {undecided.map((o) => { const cut = Math.min(o.left, o.here); return (
+        <div key={'adv' + o.id} className="ws-todo" data-tone="amber" data-testid="slip-overlap">
+          <b>{o.med.name}</b>
+          <small>รับล่วงหน้าไว้ {nf(o.left)} {o.med.unit}{o.slips.length ? ' · ' + o.slips.join(', ') : ''} · ใบนี้ {nf(o.here)} {o.med.unit}</small>
+          <p>ใบนี้คือใบจริงของชุดที่รับไปแล้วใช่ไหม</p>
+          <div className="ws-ideas">
+            <button type="button" onClick={() => setSame([o.id], true)}>ใช่ — {o.here > cut ? 'รับเพิ่มอีก ' + nf(o.here - cut) : 'ไม่ต้องรับเพิ่ม'}</button>
+            <button type="button" data-k="alt" onClick={() => setSame([o.id], false)}>ไม่ใช่ ของใหม่ — รับเต็ม {nf(o.here)}</button>
+          </div>
+        </div>
+      ); })}
       {todo.map((r) => (
         <div key={r.i} className="ws-todo" data-testid="slip-todo">
           <b>{r.row.name || 'ไม่มีชื่อในไฟล์'}</b>
@@ -161,7 +188,7 @@ export function WarehouseSlip() {
           <button type="button" className="ws-h ws-fold" aria-expanded={openOk} data-testid="slip-ready" onClick={() => setOpenOk((o) => !o)}><span>พร้อมรับ {nf(ready.length)} รายการ</span><small>{openOk ? 'ย่อ' : 'ดูและแก้จำนวน'}</small></button>
           {openOk && ready.map((r) => (
             <div key={r.i} className="ws-row" data-testid="slip-row">
-              <div><b>{r.med!.name}</b><small>{lotLine(r.row)}</small><span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[r.row.code]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>จับคู่เอง · เปลี่ยนยา</button>}{r.qty !== r.full && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}</span></div>
+              <div><b>{r.med!.name}</b><small>{lotLine(r.row)}</small><span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[r.row.code]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>จับคู่เอง · เปลี่ยนยา</button>}{r.qty !== r.full && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}</span></div>
               <label><input value={r.c.qty ?? String(r.full)} inputMode="numeric" aria-label={'จำนวนรับ ' + r.med!.name + ' lot ' + r.row.lot} onFocus={(e) => e.currentTarget.select()} onChange={(e) => set(r.i, { qty: digitsOnly(e.target.value) })} /><small className="clip1">{r.med!.unit}</small></label>
               <button type="button" aria-label={'ไม่รับ ' + r.med!.name + ' lot ' + r.row.lot} onClick={() => set(r.i, { skip: true })}>✕</button>
             </div>
@@ -170,9 +197,10 @@ export function WarehouseSlip() {
         </>
       )}
       {skipped.length > 0 && <details className="ws-skip"><summary>ไม่รับ {nf(skipped.length)} รายการ</summary>{skipped.map((r) => <div key={r.i}><span>{r.row.name}{r.off ? ' — ปิดใช้งานในแอป' : ''}</span><button type="button" onClick={() => set(r.i, { skip: false })}>รับด้วย</button></div>)}</details>}
+      {settled.length > 0 && <p className="ws-sub" data-testid="slip-settled">หักของที่รับล่วงหน้าแล้ว {nf(new Set(settled.map((r) => r.med!.id)).size)} ตัว — ยอดที่เข้าเพิ่มคือส่วนที่เหลือ</p>}
       {shorts > 0 && <p className="ws-sub">คลังจ่ายน้อยกว่าที่ค้างส่ง {nf(shorts)} ตัว — ส่วนที่เหลือยังอยู่ใน “ติดตามใบเบิก”</p>}
-      <button type="button" className="btn-primary ws-go" data-testid="slip-add" disabled={!ready.length || blocked} onClick={() => { if (todo.length) toast('ยังเหลือ ' + nf(todo.length) + ' รายการที่ต้องตัดสินใจก่อน'); else void add(); }} data-wait={todo.length ? '1' : undefined}>
-        {blocked ? 'ใบนี้เคยรับแล้ว' : todo.length ? 'ตัดสินใจอีก ' + nf(todo.length) + ' รายการก่อน' : 'เพิ่มลงใบรับ ' + nf(ready.length) + ' รายการ'}
+      <button type="button" className="btn-primary ws-go" data-testid="slip-add" disabled={!ready.length || blocked} onClick={() => { if (left) toast('ยังเหลือ ' + nf(left) + ' รายการที่ต้องตัดสินใจก่อน'); else void add(); }} data-wait={left ? '1' : undefined}>
+        {blocked ? 'ใบนี้เคยรับแล้ว' : left ? 'ตัดสินใจอีก ' + nf(left) + ' รายการก่อน' : 'เพิ่มลงใบรับ ' + nf(ready.length) + ' รายการ'}
       </button>
     </section>
   );
