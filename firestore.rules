@@ -195,7 +195,7 @@ service cloud.firestore {
                               'outOfStockSince', 'outOfStockReason', 'outOfStockExpectedReturn',
                               'weekdayPeakFactor', 'weekdayPeakDay', 'weekdayPeakOccurrences',
                               'weekdayPattern', 'peakDayQty', 'peakDayDate', 'peakDayP90Qty',
-                              'hosxpAliases', 'dispenseDays30', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long', 'outflow', 'whCode', 'reqCategory',
+                              'hosxpAliases', 'dispenseDays30', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long', 'outflow', 'parLocked', 'whCode', 'reqCategory',
                               // resetAllQuantities (admin-only bulk wipe) writes
                               // {floor: 0, lastCountTs: deleteField(), lastSubCountTs: deleteField()} —
                               // deleted keys count as affected, so they must be listed here or the whole
@@ -247,6 +247,7 @@ service cloud.firestore {
                          && isNonNegNum(request.resource.data.get('demandDayP90', 0))
                          && request.resource.data.get('demandP95Long', []) is list
                          && request.resource.data.get('outflow', {}) is map
+                         && request.resource.data.get('parLocked', false) is bool
                          && request.resource.data.get('whCode', '') is string
                          && request.resource.data.get('reqCategory', '') is string)
                     || (isActive() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['floor', 'lastCountTs', 'lastSubCountTs'])

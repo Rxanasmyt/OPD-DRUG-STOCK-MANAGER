@@ -32,6 +32,7 @@
 // Run automatically every day by .github/workflows/recompute-usage-stats.yml. To run locally:
 //   FIREBASE_SERVICE_ACCOUNT_KEY="$(cat serviceAccountKey.json)" node scripts/recompute-usage-stats.mjs
 
+import { runAutoPar } from './auto-par.mjs';
 import { withLegacyReported } from './legacy-reported.mjs';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -589,6 +590,10 @@ async function main() {
   console.log(`✓ Recomputed used30/usedPrev30 for ${written} active med(s) from ${reconcileRowCount} reconcile_hosxp tx row(s).`);
   console.log(`✓ Weekday-pattern/peak-day analysis: ${analyzed} med(s) had enough history to analyze, ${patterned} with a meaningful weekday pattern, ${peaksFound} with a new single-day peak.`);
   console.log(`✓ Ground-truth feedback: ${stockoutWrites} med(s) had a recentStockoutDays30 change from ${dailyMetricsSnap.size} dailyMetrics row(s); effectiveLeadTimeDays = ${effectiveLeadTimeDays ?? '(no sample)'}.`);
+
+  // Last, and on its own: whatever goes wrong here, the usage figures above are already saved. The job still ends red so it gets noticed.
+  try { console.log(await runAutoPar(db, calendar, effectiveLeadTimeDays, now)); }
+  catch (err) { console.error('Automatic Min/Max FAILED (usage figures are saved):', err); process.exitCode = 1; }
 }
 
 main().catch((err) => {

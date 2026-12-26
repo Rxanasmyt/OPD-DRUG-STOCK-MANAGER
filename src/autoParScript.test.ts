@@ -1,0 +1,64 @@
+// @vitest-environment node
+// scripts/auto-par.mjs against an in-memory Firestore: the nightly job writes to live drugs with nobody watching.
+import { describe, it, expect } from 'vitest';
+import { existsSync } from 'node:fs';
+
+// the shared test setup clears browser storage after every test; esbuild only runs outside jsdom
+for (const k of ['localStorage', 'sessionStorage']) if (!(k in globalThis)) (globalThis as unknown as Record<string, unknown>)[k] = { clear: () => undefined };
+
+type Doc = Record<string, unknown>;
+function fakeDb(meds: Record<string, Doc>, settings: Doc) {
+  const store: Record<string, Record<string, Doc>> = { meds: structuredClone(meds), meta: { settings: { ...settings } }, parAdjustments: {}, auditLog: {} };
+  let n = 0;
+  const ref = (c: string, id: string) => ({
+    c, id,
+    get: async () => ({ exists: !!store[c]![id], data: () => store[c]![id] }),
+    set: async (d: Doc) => { store[c]![id] = { ...store[c]![id], ...d }; },
+  });
+  const db = {
+    collection: (c: string) => ({ doc: (id = 'auto' + n++) => ref(c, id), get: async () => ({ docs: Object.entries(store[c]!).map(([id, d]) => ({ id, data: () => d })) }), add: async (d: Doc) => { store[c]!['auto' + n++] = d; } }),
+    batch: () => {
+      const ops: (() => void)[] = [];
+      return { update: (r: { c: string; id: string }, d: Doc) => ops.push(() => { store[r.c]![r.id] = { ...store[r.c]![r.id], ...d }; }), set: (r: { c: string; id: string }, d: Doc) => ops.push(() => { store[r.c]![r.id] = d; }), commit: async () => ops.forEach((f) => f()) };
+    },
+  };
+  return { db, store };
+}
+const NOW = Date.parse('2026-12-28T00:30:00+07:00');
+const DAYS = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'];
+const used = { name: 'A', active: true, floor: 0, volatility: 1, used30: 240, usedPrev30: 240, dispenseDays30: 20, demandP95ByWindow: Array.from({ length: 20 }, (_, i) => 12 * (i + 1)) };
+const meds = { a: { ...used, parFloor: 20, floorMin: 10, parSub: 150, category: 'c' }, locked: { ...used, name: 'B', parFloor: 20, floorMin: 10, parSub: 150, parLocked: true }, idle: { ...used, name: 'C', used30: 0, parFloor: 5, parSub: 9 } };
+const settings = { parFloorCoverDays: 3, parSubCoverDays: 24 };
+const load = async () => (await import(/* @vite-ignore */ process.cwd() + '/scripts/auto-par.mjs')) as { runAutoPar: (db: unknown, days: string[], lead: number | null, now: number) => Promise<string> };
+
+describe('scripts/auto-par.mjs', () => {
+  it('is what the nightly job calls', () => { expect(existsSync('scripts/auto-par.mjs')).toBe(true); });
+  it('raises what is short, leaves locked and unused drugs, records before/after, then rests until next week', async () => {
+    const { runAutoPar } = await load(); const { db, store } = fakeDb(meds, settings);
+    const line = await runAutoPar(db, DAYS, null, NOW);
+    const a = store.meds!.a as { parFloor: number; floorMin: number; parSub: number };
+    expect(a.parFloor).toBeGreaterThan(30); expect(a.parSub).toBeGreaterThan(200); expect(a.floorMin).toBeLessThan(a.parFloor);
+    expect(store.meds!.locked).toEqual(meds.locked); expect(store.meds!.idle).toEqual(meds.idle);
+    const recs = Object.values(store.parAdjustments!);
+    expect(recs).toHaveLength(1);
+    expect(recs[0]).toMatchObject({ medId: 'a', beforeFloor: 20, beforeMin: 10, beforeSub: 150, afterFloor: a.parFloor, afterMin: a.floorMin, afterSub: a.parSub, adjustedAt: NOW, adjustedBy: 'ระบบอัตโนมัติ' });
+    expect(store.meta!.settings).toMatchObject({ autoParAt: NOW, autoParLast: { at: NOW, changed: 1, up: 1, down: 0 }, parFloorCoverDays: 3 });
+    expect(Object.values(store.auditLog!)).toHaveLength(1);
+    expect(line).not.toMatch(/\bA\b|[ก-๙]/); // the job's log is public: counts only
+    const before = structuredClone(store);
+    expect(await runAutoPar(db, DAYS, null, NOW + 86400000)).toContain('already done');
+    expect(store).toEqual(before);
+  }, 30000);
+  it('changes nothing when switched off, or when HOSxP days are missing (and says why, and tries again)', async () => {
+    const { runAutoPar } = await load();
+    const off = fakeDb(meds, { ...settings, autoPar: false });
+    await runAutoPar(off.db, DAYS, null, NOW); expect(off.store.meds).toEqual(meds); expect(off.store.meta!.settings).toEqual({ ...settings, autoPar: false });
+    const gap = fakeDb(meds, settings);
+    await runAutoPar(gap.db, DAYS.slice(0, 5), null, NOW);
+    expect(gap.store.meds).toEqual(meds);
+    expect((gap.store.meta!.settings!.autoParLast as { problem: string }).problem).toContain('5 จาก 10');
+    expect(gap.store.meta!.settings!.autoParAt).toBeUndefined();
+    await runAutoPar(gap.db, DAYS, null, NOW + 86400000);
+    expect((gap.store.meta!.settings!.autoParLast as { changed: number }).changed).toBe(1);
+  }, 30000);
+});

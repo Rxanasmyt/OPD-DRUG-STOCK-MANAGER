@@ -6,6 +6,7 @@ import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, parAnomalies, us
 import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
+import { AutoParCard } from '../components/AutoParCard';
 import { WEEKDAY_NAME, WEEKDAY_CLINICS } from '../data/clinics';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 
@@ -67,6 +68,7 @@ export default function SettingsScreen() {
   const effSubCoverDays = effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays);
 
   const suggestDiff = useMemo(() => meds.filter((m) => {
+    if (m.parLocked) return false;
     const s = suggestPar(m, state.parFloorCoverDays, effSubCoverDays);
     return !!s && ((usesSubstock(m) && s.sub !== m.parSub) || s.floor !== m.parFloor); // a shelf-only med has no substock Max to differ in
   }), [meds, state.parFloorCoverDays, effSubCoverDays]);
@@ -82,11 +84,12 @@ export default function SettingsScreen() {
     const suggestDiffIds = new Set(suggestDiff.map((m) => m.id));
     return usageAnomalies(meds).filter((a) => suggestDiffIds.has(a.med.id));
   }, [meds, suggestDiff]);
-  const minHalfDiffCount = useMemo(() => meds.filter((m) => defaultFloorMin(m.parFloor) !== floorMinOf(m)).length, [meds]);
+  const minHalfDiffCount = useMemo(() => meds.filter((m) => !m.parLocked && defaultFloorMin(m.parFloor) !== floorMinOf(m)).length, [meds]);
   // Real-world request: "วิเคราะห์ Min Max...ให้เหมาะกับการใช้งานหน้างานจริง" — same diff-count
   // pattern as minHalfDiffCount above, but against suggestPar()'s own data-driven Min (real usage
   // rate × half the cover-days Max represents) instead of a flat 50%-of-Max ratio.
   const minSuggestedDiffCount = useMemo(() => meds.filter((m) => {
+    if (m.parLocked) return false;
     const s = suggestPar(m, state.parFloorCoverDays, effSubCoverDays);
     return !!s && s.min !== floorMinOf(m);
   }).length, [meds, state.parFloorCoverDays, effSubCoverDays]);
@@ -319,6 +322,7 @@ export default function SettingsScreen() {
         )}
       </div>
 
+      <AutoParCard />
       <div style={{ background: 'var(--green-tint)', borderRadius: 12, padding: '12px 13px', marginBottom: 13 }}>
         <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>par อัตโนมัติจากสถิติการใช้</div>
         {/* keep in step with selectors.ts parBreakdown() — every rule that can set a number is listed here */}
@@ -431,7 +435,7 @@ export default function SettingsScreen() {
         {canEdit && (
           <div className="act-list" data-testid="par-actions">
             {([
-              { key: 'applyAllSuggested', run: applyAllSuggested, icon: '✅', title: 'ใช้ค่าแนะนำทั้งหมด', sub: 'เขียนทับ Max และ par ตามการใช้จริง', n: suggestDiffCount, busy: 'กำลังบันทึก…', main: true, show: true },
+              { key: 'applyAllSuggested', run: applyAllSuggested, icon: '✅', title: 'ใช้ค่าแนะนำทั้งหมด', sub: state.autoPar ? 'ไม่ต้องรอรอบวันจันทร์ ปรับ Max และ par ทุกตัวที่ต่างทันที' : 'เขียนทับ Max และ par ตามการใช้จริง', n: suggestDiffCount, busy: 'กำลังบันทึก…', main: true, show: true },
               { key: 'setAllMinSuggested', run: setAllMinSuggested, icon: '📉', title: 'ตั้ง Min ตามอัตราการใช้จริงทั้งหมด', sub: 'ยาที่มีสถิติการใช้ รวมตัวที่เคยตั้งเองไว้', n: minSuggestedDiffCount, busy: 'กำลังบันทึก…', show: minSuggestedDiffCount > 0 },
               { key: 'setAllMinHalfOfMax', run: setAllMinHalfOfMax, icon: '📐', title: 'ตั้ง Min ที่เหลือ = 50% ของ Max', sub: 'เขียนทับ Min ของยาทุกตัว — สำหรับยาที่ยังไม่มีสถิติพอ', n: minHalfDiffCount, busy: 'กำลังบันทึก…', show: minHalfDiffCount > 0, warn: true },
               { key: 'recomputeUsageStats', run: recomputeUsageStats, icon: '🔄', title: 'คำนวณสถิติการใช้ใหม่จากประวัติ HOSxP', sub: 'ปกติทำเองทุกคืน กดเมื่อต้องการตัวเลขล่าสุดทันที', busy: 'กำลังคำนวณ…', show: true },

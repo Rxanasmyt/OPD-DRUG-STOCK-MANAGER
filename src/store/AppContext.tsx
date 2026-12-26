@@ -58,6 +58,7 @@ import type { RouteType } from '../data/routes';
 import { REQ_SIGNERS, type ReqSigners, type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
 import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, type WhRequestRound, type WhRequestRoundLine, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
+import { autoParRunOf } from '../utils/autoPar';
 import { substockOutflow, OUTFLOW_LOOKBACK_DAYS, type OutflowRow } from '../utils/substockOutflow';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
@@ -428,7 +429,7 @@ function freshState(): AppState {
     // always managing every single weekday top-up (see the "เร่งด่วนวันนี้" fill mode above —
     // deferring a merely-below-Min item a day or two is the whole point of that feature, so Max
     // needs enough room to absorb that without the shelf actually running dry).
-    expiryWarnDays: 90, parFloorCoverDays: 4, parSubCoverDays: 28, usageStatsRecomputedAt: null, effectiveLeadTimeDays: null,
+    expiryWarnDays: 90, parFloorCoverDays: 4, parSubCoverDays: 28, usageStatsRecomputedAt: null, autoPar: true, autoParLast: null, effectiveLeadTimeDays: null,
     idleLogoutMinutes: 30,
     // Real-world request: "ยา HAD ไม่ต้องยืนยันสแกนก่อนครับ ตอนนี้ป้ายชั้นวางยายังไม่ได้ทำ" —
     // TConfirmScreen's high-alert re-scan step (hadPending/startHadScan) needs a physical QR
@@ -680,7 +681,7 @@ export interface AppCtx {
   ackReconcileDay: (iso: string, ack: boolean, note?: string) => Promise<void>;
   /** Admin: edit another account's display name / department (names must stay unique). */
   editUserProfile: (id: string, input: { name: string; dept: string }) => Promise<boolean>;
-  updateGlobalSettings: (patch: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: string[] | null }>) => void;
+  updateGlobalSettings: (patch: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; autoPar: boolean; lineNotifyCategories: string[] | null }>) => void;
 
   // meds (formulary) management
   // Bug fix (flow friction): returns whether the add actually succeeded — MedsScreen's "add
@@ -696,7 +697,7 @@ export interface AppCtx {
   // catch). Pass null when there's no meaningful baseline to compare against (there shouldn't
   // be a legitimate caller of updateMedFull without one, but it's optional rather than required
   // so a future caller can't be forced to fabricate one).
-  updateMedFull: (medId: MedId, input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; ward: Ward; noSubstock: boolean; volatility: number; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }, baseline: Med | null) => Promise<boolean | undefined>;
+  updateMedFull: (medId: MedId, input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; parLocked?: boolean | undefined; ward: Ward; noSubstock: boolean; volatility: number; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }, baseline: Med | null) => Promise<boolean | undefined>;
   /** Merges an existing OPD/IPD ward-pair (same name, one 'opd' one 'ipd' record) into a
    * single pooled record — see Med.binIpd. Survives as the OPD-ward record with the IPD
    * record's bin code carried over as `binIpd`; floor/used30/usedPrev30 are summed (not
@@ -1719,6 +1720,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           parSubCoverDays: typeof d.parSubCoverDays === 'number' ? d.parSubCoverDays : st.parSubCoverDays,
           idleLogoutMinutes: typeof d.idleLogoutMinutes === 'number' ? d.idleLogoutMinutes : st.idleLogoutMinutes,
           requireHadScan: typeof d.requireHadScan === 'boolean' ? d.requireHadScan : st.requireHadScan,
+          autoPar: (snap.data() as { autoPar?: unknown }).autoPar !== false,
+          autoParLast: autoParRunOf((snap.data() as { autoParLast?: unknown }).autoParLast),
           lineNotifyCategories: d.lineNotifyCategories === null ? null : Array.isArray(d.lineNotifyCategories) ? d.lineNotifyCategories.filter((x): x is string => typeof x === 'string') : st.lineNotifyCategories,
           reqSigners: cleanSigners((snap.data() as { reqSigners?: unknown }).reqSigners),
           hosxpIgnoredNames: Array.isArray(d.hosxpIgnoredNames) ? d.hosxpIgnoredNames.filter((x): x is string => typeof x === 'string') : st.hosxpIgnoredNames,
@@ -4694,7 +4697,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!canEditMeds) return;
     const effSub = effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays);
     const targets = state.meds.filter((m) => {
-      if (!m.active) return false;
+      if (!m.active || m.parLocked) return false;
       const s = suggestPar(m, state.parFloorCoverDays, effSub);
       return !!s && ((usesSubstock(m) && s.sub !== m.parSub) || s.floor !== m.parFloor); // a shelf-only med has no substock Max to differ in
     });
@@ -4748,7 +4751,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // own explicit, confirmed action rather than happening silently as a side effect.
   const setAllMinHalfOfMax = useCallback(guardOnce('setAllMinHalfOfMax', async () => {
     if (!canEditMeds) return;
-    const targets = state.meds.filter((m) => m.active && defaultFloorMin(m.parFloor) !== floorMinOf(m));
+    const targets = state.meds.filter((m) => m.active && !m.parLocked && defaultFloorMin(m.parFloor) !== floorMinOf(m));
     if (!targets.length) { toast('ยาทุกตัวมี Min = 50% ของ Max อยู่แล้ว ไม่มีอะไรต้องเปลี่ยน'); return; }
     if (!(await confirmAsync(
       'ตั้งค่า Min ของยาทุกตัวเป็น 50% ของ Max?\n\n'
@@ -4785,7 +4788,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!canEditMeds) return;
     const effSub = effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays);
     const targets = state.meds
-      .map((m) => ({ m, sug: m.active ? suggestPar(m, state.parFloorCoverDays, effSub) : null }))
+      .map((m) => ({ m, sug: m.active && !m.parLocked ? suggestPar(m, state.parFloorCoverDays, effSub) : null }))
       .filter((x): x is { m: Med; sug: NonNullable<ReturnType<typeof suggestPar>> } => !!x.sug && minFromSuggestion(x.m, x.sug.min) !== floorMinOf(x.m));
     if (!targets.length) { toast('ยาทุกตัวที่มีสถิติการใช้ มี Min ตรงกับค่าแนะนำจากอัตราการใช้จริงอยู่แล้ว'); return; }
     if (!(await confirmAsync(
@@ -5477,7 +5480,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }, [state.role, state.reconcileAcks, toast, toastErr, logAudit, userName]);
 
-  const updateGlobalSettings = useCallback(async (patchFields: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; lineNotifyCategories: string[] | null }>) => {
+  const updateGlobalSettings = useCallback(async (patchFields: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; autoPar: boolean; lineNotifyCategories: string[] | null }>) => {
     if (!canEditMeds) return;
     // Bug fix (data integrity): parFloorCoverDays/parSubCoverDays feed suggestPar()'s
     // `roundStep(daily * coverDays * volatility)` for the WHOLE shared formulary (this is
@@ -5634,11 +5637,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const MED_FIELD_LABEL: Record<string, string> = {
     name: 'ชื่อยา', unit: 'หน่วย', dosageForm: 'รูปแบบยา', price: 'ราคา', had: 'HAD', fridge: 'เก็บตู้เย็น',
     bin: 'ชั้นวาง', binSub: 'ชั้นวาง substock', parSub: 'par substock', parFloor: 'par หน้างาน',
-    floorMin: 'Min หน้างาน', subMin: 'Min substock', ward: 'ward', noSubstock: 'ไม่มี substock', volatility: 'volatility',
+    floorMin: 'Min หน้างาน', subMin: 'Min substock', parLocked: 'ล็อก Min/Max', ward: 'ward', noSubstock: 'ไม่มี substock', volatility: 'volatility',
     shared: 'ใช้ยอดร่วมกัน', binIpd: 'ชั้นวาง IPD', category: 'หมวดยา', packSize: 'ขนาดแพ็ค',
     route: 'ประเภทการให้ยา', hosxpAliases: 'ชื่อ HOSxP ที่รู้จัก', whCode: 'รหัสยาคลัง', reqCategory: 'หมวดใบเบิกจากคลัง',
   };
-  const updateMedFull = useCallback(guardOnce('updateMedFull', async (medId: MedId, input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; ward: Ward; noSubstock: boolean; volatility: number; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }, baseline: Med | null): Promise<boolean> => {
+  const updateMedFull = useCallback(guardOnce('updateMedFull', async (medId: MedId, input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; parLocked?: boolean | undefined; ward: Ward; noSubstock: boolean; volatility: number; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }, baseline: Med | null): Promise<boolean> => {
     // Data-entry safety: a blank unit used to be saved silently as the placeholder "หน่วย" — which then
     // makes unrelated meds compare as the same unit (ward-move equality guard) and prints a meaningless
     // label. Require a real unit.
@@ -5729,6 +5732,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       parSub: Math.max(0, input.parSub || 0), parFloor: Math.max(0, input.parFloor || 0),
       floorMin: input.floorMin !== undefined ? Math.max(0, input.floorMin || 0) : deleteField(),
       subMin: input.subMin !== undefined ? Math.max(0, input.subMin || 0) : deleteField(),
+      parLocked: input.parLocked ? true : deleteField(),
       ward: input.ward, noSubstock: input.noSubstock,
       volatility: clampVolatility(input.volatility),
       // Toggling the form's "ใช้ยอดร่วมกัน" checkbox off un-shares a med with no separate-stock
