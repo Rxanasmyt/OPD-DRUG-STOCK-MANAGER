@@ -1,6 +1,6 @@
 import { isRealUnit } from '../utils/format';
 import { useGrowing } from '../utils/useGrowing';
-import { hosxpNameKey } from '../store/selectors';
+import { hosxpNameKey, TYPED_BUFFER_FROM } from '../store/selectors';
 import { NearSpelling } from '../components/SearchNotes';
 import { drugSearch } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
@@ -1268,7 +1268,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       {explainMed && <ParExplain med={explainMed} />}
       <FormSec s={sections[3]!} />
       <label style={{ display: 'block', marginBottom: 9 }}>
-        <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>ตัวคูณกันชน (volatility) — ใช้ตอนคำนวณ "ค่าแนะนำ"</span>
+        <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>ตัวคูณเผื่อที่ทีมตั้งเอง (volatility) — ปกติไม่ต้องแก้</span>
         <input
           value={v.volatility}
           onChange={(e) => set('volatility', e.target.value.replace(/[^0-9.]/g, ''))}
@@ -1276,7 +1276,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           style={inputStyle}
         />
         <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>
-          เวลากด "ใช้ค่าแนะนำ" ระบบคำนวณ Max = (การใช้เฉลี่ยต่อวัน) × (จำนวนวันสำรอง) × <b>ตัวเลขนี้</b> — ยิ่งสูง ยิ่งเผื่อของมากขึ้นสำหรับยาที่การใช้ไม่แน่นอน (ปกติ 1.00–1.40, ต่ำสุด 1.00 = ไม่เผื่อเลย)
+          ระบบคิดส่วนเผื่อจากการใช้จริงให้แล้ว ใส่<b>มากกว่า {TYPED_BUFFER_FROM}</b> (สูงสุด 3) เฉพาะเมื่ออยากให้ Max ไม่ต่ำกว่า อัตราใช้ × จำนวนวันสำรอง × ตัวเลขนี้ เช่น รู้ว่ายากำลังจะใช้เพิ่ม · ค่า {TYPED_BUFFER_FROM} ลงมาใช้เฉพาะยาใหม่ที่ประวัติยังไม่ถึง 20 วันทำการ
         </div>
       </label>
       <label style={{ display: 'block', marginBottom: 9 }}>
