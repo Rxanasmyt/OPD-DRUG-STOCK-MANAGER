@@ -11,7 +11,7 @@ import CountScreen from './CountScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
 
-// floor 10, used30 300 → dailyUsageRate ≈ 14/day → daysOfStockLeft(untyped) = round(10/14) = 1.
+// floor 10, used30 300 = 10 a calendar day → daysOfStockLeft(untyped) = 1.
 const FAST_MOVING_MED = {
   id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 10, bin: 'A1',
@@ -31,10 +31,10 @@ describe('CountScreen — days-left badge reflects the just-typed count regressi
     await screen.findByText(/รวมพอใช้ ~1 วัน/);
 
     // Physically counted 100 on the shelf — far more real runway than the live floor implies.
-    // 100 / 14 ≈ 7 วัน.
+    // 100 / 10 = 10 วัน (calendar days, as the tooltip says).
     await user.type(screen.getByLabelText('จำนวนที่นับได้ ' + FAST_MOVING_MED.name), '100');
 
-    await screen.findByText(/รวมพอใช้ ~7 วัน/);
+    await screen.findByText(/รวมพอใช้ ~10 วัน/);
     expect(screen.queryByText(/รวมพอใช้ ~1 วัน/)).not.toBeInTheDocument();
   });
 });

@@ -85,19 +85,25 @@ const DEMAND_WINDOW_MAX = 20;
 const DEMAND_MIN_HISTORY = 20;
 const DEMAND_LOOKBACK_BDAYS = 40;
 const DATA_GAP_MIN_BDAYS = 5;
-function dropDataGaps(series) {
+function missingDays(series) {
+  const none = series.map(() => false);
   const nz = series.filter((v) => v > 0).sort((a, b) => a - b);
-  if (nz.length < 5) return series.slice();
+  if (nz.length < 5) return none;
   const tiny = nz[Math.floor(nz.length / 2)] * 0.1;
   const runs = [];
   for (let i = 0; i < series.length;) {
     if (series[i] <= tiny) { let j = i; while (j < series.length && series[j] <= tiny) j++; if (j - i >= DATA_GAP_MIN_BDAYS) runs.push([i, j]); i = j; } else i++;
   }
-  if (!runs.length) return series.slice();
-  const inRun = (i) => runs.some(([a, b]) => i >= a && i < b);
-  const rest = series.filter((_, i) => !inRun(i));
-  if (rest.length < 5 || rest.filter((v) => v > tiny).length / rest.length < 0.6) return series.slice();
-  return rest;
+  if (!runs.length || runs.length > Math.max(1, Math.floor(series.length / 40))) return none;
+  const rest = series.filter((_, i) => !runs.some(([a, b]) => i >= a && i < b));
+  const used = rest.filter((v) => v > tiny).length / Math.max(1, rest.length);
+  if (rest.length < 5 || used < 0.6) return none;
+  const gaps = runs.filter(([a, b]) => rest.length * Math.pow(1 - used, b - a) < 0.005);
+  return none.map((_, i) => gaps.some(([a, b]) => i >= a && i < b));
+}
+function dropDataGaps(series) {
+  const gone = missingDays(series);
+  return series.filter((_, i) => !gone[i]);
 }
 function quantileLinear(values, q) {
   const s = [...values].sort((a, b) => a - b);
@@ -139,10 +145,10 @@ function demandP95Long(series) {
 
 const RECENT_RATE_BDAYS = 10;
 function recentDailyMean(series, n = RECENT_RATE_BDAYS) {
-  const clean = dropDataGaps(series.map((v) => Math.max(0, v)));
+  const v = series.map((x) => Math.max(0, x)), gone = missingDays(v), clean = v.filter((_, i) => !gone[i]);
   if (clean.length < n) return null;
-  const tail = clean.slice(-n);
-  return Math.round((tail.reduce((a, b) => a + Math.max(0, b), 0) / n) * 100) / 100;
+  const now = v.filter((_, i) => i >= v.length - n && !gone[i]), tail = now.length >= n / 2 ? now : clean.slice(-n);
+  return Math.round((tail.reduce((x, y) => x + y, 0) / tail.length) * 100) / 100;
 }
 function usableCalendar(days, drugsPerDay) {
   const counts = days.map((d) => drugsPerDay.get(d) ?? 0).sort((a, b) => a - b);

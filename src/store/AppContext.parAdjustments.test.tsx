@@ -90,6 +90,20 @@ describe('applyAllSuggested — a med with no substock', () => {
     await waitFor(() => expect(getLastBatchWrites().some((w) => w.path === 'meds/m3')).toBe(true));
     expect(getLastBatchWrites().some((w) => w.path === 'meds/m2')).toBe(false);
   });
+  it('leaves alone what the weekly update leaves alone (locked, on supplier hold), and applies a Min that differs on its own', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<ApplyAllSuggestedHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    const s = suggestPar(MED as unknown as Med, 4, 28)!;
+    fireCollection('meds', [{ ...MED, id: 'held', outOfStockSince: 1 }, { ...MED, id: 'locked', parLocked: true }, { ...MED, id: 'min', parFloor: s.floor, parSub: s.sub, floorMin: s.min + 1 }, { ...MED, id: 'same', parFloor: s.floor, parSub: s.sub, floorMin: s.min }]);
+    await user.click(await screen.findByText('apply-all'));
+    await waitFor(() => expect(getLastBatchWrites().some((w) => w.path === 'meds/min')).toBe(true));
+    const w = getLastBatchWrites();
+    expect(w.filter((x) => x.path.startsWith('meds/')).map((x) => x.path)).toEqual(['meds/min']);
+    expect(w.find((x) => x.path === 'meds/min')).toMatchObject({ data: { floorMin: s.min, parFloor: s.floor, parSub: s.sub } });
+    expect(w.find((x) => x.path.startsWith('parAdjustments/'))).toMatchObject({ data: { beforeMin: s.min + 1, afterMin: s.min } });
+  });
 });
 
 describe('applyAllSuggested — Min goes with Max', () => {

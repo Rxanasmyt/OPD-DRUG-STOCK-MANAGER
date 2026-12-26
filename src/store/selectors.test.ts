@@ -5,7 +5,7 @@ import { asMedId } from '../types';
 import {
   wardOf, matchesWard, binFor, binDisplayAll, floorMinOf, isUrgentLow, missedReconcileDays, needsWarehouseRequest,
   lastReconcileDateIso, subQty, usageAnomalies, dailyUsageRate,
-  daysOfStockLeft, fefoLot, toneFor, subTone, roundStep, suggestTransferQty, matchHosxpMed, suggestPar, parBreakdown,
+  daysOfStockLeft, assessEmergency, fefoLot, toneFor, subTone, roundStep, suggestTransferQty, matchHosxpMed, suggestPar, parBreakdown,
   categoryOf, categoryStats, parAnomaliesFor, packStep, isOnStockHold, routeOf, effectiveRouteOf,
   leadTimeTrend, recurringStockouts, parAdjustmentOutcomes,
   discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed,
@@ -632,12 +632,15 @@ describe('daysOfStockLeft', () => {
     expect(daysOfStockLeft(state(), med({ used30: 0 }))).toBeNull();
   });
 
-  it('projects days remaining from combined floor + substock at the current weekday-adjusted daily rate', () => {
-    const st = { lots: [{ id: 'l1', code: 'L1', medId: 'm1', lotNo: '1', exp: 0, qty: 30, loc: 'x' }] } as unknown as AppState;
-    // floor 30 + substock 30 = 60 on hand; used30=30 -> daily = 30 / WEEKDAYS_PER_30_DAYS ≈
-    // 1.5/day -> round(60 / 1.5) = 40 days — NOT the naive used30/30 = 1/day -> 60 days (see
-    // dailyUsageRate()'s doc comment for why the divisor isn't a flat 30).
-    expect(daysOfStockLeft(st, med({ id: 'm1', floor: 30, used30: 30 }))).toBe(40);
+  const st = { lots: [{ id: 'l1', code: 'L1', medId: 'm1', lotNo: '1', exp: 0, qty: 30, loc: 'x' }] } as unknown as AppState;
+  it('answers in calendar days: 60 on hand of a drug that used 30 in the last 30 days lasts 60 days', () => {
+    expect(daysOfStockLeft(st, med({ id: 'm1', floor: 30, used30: 30 }))).toBe(60); // 40 = the same stock in working days, which is what it used to say
+  });
+  it('says the same as the emergency check on the same row, also when use has just picked up', () => {
+    for (const over of [{ used30: 30 }, { used30: 240, usedPrev30: 90 }, { used30: 100, recentDailyRate: 11 }]) {
+      const m = med({ id: 'm1', floor: 30, parFloor: 40, parSub: 100, ...over });
+      expect(daysOfStockLeft(st, m)).toBe(assessEmergency(m, 30, { now: Date.parse('2026-12-28T09:00:00+07:00') }).daysLeft);
+    }
   });
 });
 

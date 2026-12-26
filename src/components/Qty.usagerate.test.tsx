@@ -34,13 +34,13 @@ describe('UsageRateBadge', () => {
     const naiveRate = oneDecimal(1000 / (30 * (5 / 7)));
     expect(expectedRate).not.toBe(naiveRate);
     render(<UsageRateBadge m={m} />);
-    expect(screen.getByText('~' + expectedRate + ' เม็ด/วัน')).toBeInTheDocument();
+    expect(screen.getByText('~' + expectedRate + ' เม็ด/วันทำการ')).toBeInTheDocument();
   });
 
   it('falls back to the plain single-month rate when there is no prior-month baseline', () => {
     const m = med({ used30: 60, usedPrev30: 0 });
     const expectedRate = oneDecimal(parSuggestionDailyRate(m));
     render(<UsageRateBadge m={m} />);
-    expect(screen.getByText('~' + expectedRate + ' เม็ด/วัน')).toBeInTheDocument();
+    expect(screen.getByText('~' + expectedRate + ' เม็ด/วันทำการ')).toBeInTheDocument();
   });
 });

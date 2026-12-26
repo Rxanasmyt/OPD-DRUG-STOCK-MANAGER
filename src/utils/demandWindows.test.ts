@@ -51,6 +51,22 @@ describe('dropDataGaps — a normally-used drug vanishing for days is missing da
     const s = [0, 0, 10, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 9, 0, 0, 11, 0, 8];
     expect(dropDataGaps(s)).toEqual(s);
   });
+  // shapes seen in the live history: with the quiet stretches taken out, what was left of these always looked like daily use
+  const clinic = [0, 0, 40, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 5, 40, ...Array(22).fill(0), 10, 10, 4, 10, 10, 20, 10, 0, 10, 10, 0, 0, 0, 10, 30, 0, 0, 0, 10];
+  const monthly = Array.from({ length: 58 }, (_, i) => (i > 8 && i < 13 ? 60 : i % 12 === 9 ? 90 : 0));
+  it('a drug used in bursts or once a fortnight keeps every quiet day, so its rate is the real one', () => {
+    for (const s of [clinic, monthly]) expect(dropDataGaps(s)).toEqual(s);
+    const real = clinic.slice(-10).reduce((a, b) => a + b, 0) / 10;
+    expect(recentDailyMean(clinic)).toBe(real);
+  });
+  it('one quiet week of a drug dispensed on two days out of three is luck, not missing data; three weeks are not', () => {
+    const often = (gap: number) => [...Array.from({ length: 26 }, (_, i) => (i % 3 ? 7 : 0)), 7, ...Array(gap).fill(0), 7, ...Array.from({ length: 24 }, (_, i) => (i % 3 ? 7 : 0))];
+    expect(dropDataGaps(often(5))).toHaveLength(often(5).length); expect(dropDataGaps(often(15))).toHaveLength(often(15).length - 15);
+  });
+  it('"the last 10 days" are the last 10 by the calendar once enough is known since a gap; before that the days ahead of it stand in', () => {
+    const s = (after: number) => [...Array(40).fill(100), ...Array(9).fill(0), ...Array(after).fill(20)];
+    expect(recentDailyMean(s(6))).toBe(20); expect(recentDailyMean(s(2))).toBe(84);
+  });
   it('a short dip (< 5 days) is real and stays', () => {
     const s = [60, 80, 0, 0, 0, 0, 70, 90, 75, 65];
     expect(dropDataGaps(s)).toEqual(s);

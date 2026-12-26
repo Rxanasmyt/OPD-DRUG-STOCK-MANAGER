@@ -54,15 +54,21 @@ function whLeadDaysFromSamples(samples) {
 }
 // Same as selectors.ts subMinOf(): the substock "Min" (Med.subMin, else 10 days of busy use, else 40% of parSub, never 0 for a par >= 1) — below it an EMERGENCY requisition
 // should be prepared. Marked 🚨 inside the "ต่ำกว่า par" section of the LINE report.
+const BDAYS_IN_30 = 30 * (5 / 7) * (1 - 18 / (365 * (5 / 7))); // working days in 30 days (selectors.ts WEEKDAYS_PER_30_DAYS)
+// Same as selectors.ts parSuggestionDailyRate(): the nightly model's rate, or the higher of the month and the last 10 working days while there is none.
+function workingDailyUse(m) {
+  const f = m.parForecast;
+  if (m.used30 > 0 && f && Array.isArray(f.max) && f.max.length > 0 && [f.min, f.rate, f.sd, f.z, f.cycle?.w, f.cycle?.need, ...f.max].every((v) => typeof v === 'number' && Number.isFinite(v))) return f.rate;
+  const cur = m.used30 || 0, prev = m.usedPrev30 || 0;
+  return Math.max((prev > 0 ? Math.max(cur * 0.7 + prev * 0.3, (cur + prev) / 2) : cur) / BDAYS_IN_30, cur > 0 && Number.isFinite(m.recentDailyRate) ? m.recentDailyRate : 0);
+}
 function subMinOf(m) {
   if (typeof m.subMin === 'number' && m.subMin <= m.parSub) return m.subMin;
   const busy = m.demandP95ByWindow?.[6];
   if (usesSubstock(m) && m.parSub > 0 && m.used30 > 0 && busy != null) {
     const step = (v) => { const st = v >= 500 ? 100 : v >= 100 ? 10 : 1; return Math.max(st, Math.ceil(v / st) * st); };
-    const perMonth = m.usedPrev30 > 0 ? Math.max(m.used30 * 0.7 + m.usedPrev30 * 0.3, (m.used30 + m.usedPrev30) / 2) : m.used30;
-    const bdays = 30 * (5 / 7) * (1 - 18 / (365 * (5 / 7))); // working days in 30 days (selectors.ts WEEKDAYS_PER_30_DAYS)
-    const rate = Math.min(Math.max(perMonth / bdays, Number.isFinite(m.recentDailyRate) ? m.recentDailyRate : 0), m.peakDayP90Qty ?? Infinity);
-    const use = Math.min(step(Math.max(busy, rate * (bdays / 30) * 10)), Math.floor(m.parSub * 0.6));
+    const rate = Math.min(workingDailyUse(m), m.peakDayP90Qty ?? Infinity);
+    const use = Math.min(step(Math.max(busy, rate * (BDAYS_IN_30 / 30) * 10)), Math.floor(m.parSub * 0.6));
     return Math.max(1, Math.min(m.parSub - 1, Math.max(use, (m.parFloor || 0) > 0 ? floorMinOf(m) : 0)));
   }
   const raw = (m.parSub || 0) * 0.4;
@@ -165,11 +171,8 @@ const COUNT_GOAL = 10; // selectors.ts COUNT_GOAL
 // `horizonDays` = days until the next regular delivery lands — by default worked out from the requisition schedule (1st working day of week 1/3 +
 // the measured warehouse lead time, see daysToNextRegularDelivery); REQ_HORIZON_DAYS or NEXT_DELIVERY_DATE still override it. A drug is flagged when
 // its stock on hand lasts less than that (EMERGENCY_SAFETY 1.0) — or less than the days until ITS own already-ordered delivery.
-// Daily use is the calendar-day average of the same blended monthly figure the app's par suggestion uses.
-function monthlyUse(m) {
-  const cur = m.used30 || 0; const prev = m.usedPrev30 || 0;
-  return prev > 0 ? Math.max(cur * 0.7 + prev * 0.3, (cur + prev) / 2) : cur;
-}
+// Daily use is the app's own rate (workingDailyUse) spread over calendar days — it used to be the month's average here, so a drug whose use had just picked up
+// was an emergency on screen and missing from the message.
 
 // Same rule as src/utils/requisitionRounds.ts (keep in sync): regular requisitions go out on the first working day of week 1 and week 3 of every
 // month (Monday-based weeks that have a working day inside the month). Returns the calendar days from `now` until the next regular delivery lands
@@ -283,12 +286,13 @@ export function buildReport({ meds, lots, floorLots = [], expiryWarnDays = 30, n
     .map((m) => usesSubstock(m)
       ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: supplyOf(m), ref: m.parSub || 0, urgent: supplyOf(m) < subMinOf(m) && !isAwaitingDelivery(requestedAt[m.id], now, leadDays) }
       : { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: m.parFloor || 0 });
+  const wholeBoxes = (m, q) => (m.packSize > 1 && q > 0 ? Math.ceil(q / m.packSize) * m.packSize : Math.ceil(q));
   const followDays = Math.max(horizonDays + 7, daysToFollowingDelivery(now, leadDays));
   const emergencyAll = active
-    .filter((m) => !isOnStockHold(m) && monthlyUse(m) > 0)
+    .filter((m) => !isOnStockHold(m) && m.used30 > 0)
     .map((m) => {
-      const daily = monthlyUse(m) / 30;
-      const onHand = (m.floor || 0) + subQty(m.id);
+      const daily = workingDailyUse(m) * (BDAYS_IN_30 / 30);
+      const onHand = (m.floor || 0) + (usesSubstock(m) ? subQty(m.id) : 0);
       return { m, daily, onHand, cover: onHand / daily };
     })
     // a drug already on the last requisition waits only for THAT delivery (printedAt + lead), not for the next regular round
@@ -297,7 +301,7 @@ export function buildReport({ meds, lots, floorLots = [], expiryWarnDays = 30, n
     .map((x) => ({
       id: x.m.id, name: x.m.name, unit: x.m.unit, bin: binOf(x.m), onHand: x.onHand, cover: Math.max(0, Math.floor(x.cover)), level: urgencyLevel(Math.max(0, Math.floor(x.cover))),
       // enough to reach the regular delivery AFTER the one this emergency bridges to (same as the app's assessEmergency emergencyQty), never less than topping substock up to par
-      needQty: Math.max(0, Math.ceil(x.daily * followDays - x.onHand), (usesSubstock(x.m) ? (x.m.parSub || 0) - supplyOf(x.m) : 0)),
+      needQty: wholeBoxes(x.m, Math.max(0, Math.ceil(x.daily * followDays) - x.onHand, usesSubstock(x.m) ? (x.m.parSub || 0) - supplyOf(x.m) : (x.m.parFloor || 0) - (x.m.floor || 0))),
     }));
   const zeroFloorAll = todoIds.map((id) => byId.get(id)).map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, why: countWhy(m) }));
 
