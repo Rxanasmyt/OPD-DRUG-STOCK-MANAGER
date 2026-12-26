@@ -92,7 +92,7 @@ describe('fetchReconcileGaps — missed-day and per-day leak detection regressio
     // Yesterday (i=1, Wed) fully covered; the day before (i=2, Tue) has no reconcile_hosxp tx
     // whatsoever.
     seedCollection('txs', [
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 1 * DAY },
     ]);
 
     await user.click(screen.getByRole('button', { name: 'run' }));
@@ -104,7 +104,7 @@ describe('fetchReconcileGaps — missed-day and per-day leak detection regressio
     const user = userEvent.setup();
     renderWithApp(<GapsHarness days={2} />);
     await setup([MED_A]);
-    seedCollection('txs', [{ type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 1 * DAY }]);
+    seedCollection('txs', [{ type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 1 * DAY }]);
     fireDoc('meta/settings', { reconcileAcks: [{ iso: isoDay(2), by: 'admin', ts: NOW, note: 'x' }] });
     await user.click(screen.getByRole('button', { name: 'run' }));
     await waitFor(() => expect(screen.getByTestId('gap-count')).toHaveTextContent('0'));
@@ -132,7 +132,7 @@ describe('fetchReconcileGaps — missed-day and per-day leak detection regressio
     // Yesterday (Wed): only MED_A got a reconcile_hosxp tx — MED_B (also regularly dispensed)
     // did not.
     seedCollection('txs', [
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 1 * DAY },
     ]);
 
     await user.click(screen.getByRole('button', { name: 'run' }));
@@ -170,7 +170,7 @@ describe('fetchReconcileGaps — missed-day and per-day leak detection regressio
     // Yesterday: only MED_A got a reconcile_hosxp tx — the emergency drug did not, same as most
     // days of the month for a real sporadic-use drug.
     seedCollection('txs', [
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 1 * DAY },
     ]);
 
     await user.click(screen.getByRole('button', { name: 'run' }));
@@ -184,7 +184,7 @@ describe('fetchReconcileGaps — missed-day and per-day leak detection regressio
     await setup([MED_A]);
     // Yesterday (Wed) fully covered; today has nothing yet (still in progress) — must not appear.
     seedCollection('txs', [
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 1 * DAY },
     ]);
 
     await user.click(screen.getByRole('button', { name: 'run' }));
@@ -210,7 +210,7 @@ describe('fetchReconcileGaps — weekend skip regression', () => {
     // Only Wed (i=1) reconciled — Tue (i=2) and Mon (i=3) are real weekday gaps; Sun (i=4) and
     // Sat (i=5) must be silently skipped, not reported, despite also having zero tx.
     seedCollection('txs', [
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 1 * DAY },
     ]);
 
     await user.click(screen.getByRole('button', { name: 'run' }));
@@ -231,13 +231,13 @@ describe('fetchReconcileGaps — weekend skip regression', () => {
     // if this day were evaluated at all. It never is (weekend days are skipped outright), so it
     // must not surface either way.
     seedCollection('txs', [
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 1 * DAY },
-      { type: 'reconcile_hosxp', medId: MED_B.id, ts: NOW - 1 * DAY },
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 2 * DAY },
-      { type: 'reconcile_hosxp', medId: MED_B.id, ts: NOW - 2 * DAY },
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 3 * DAY },
-      { type: 'reconcile_hosxp', medId: MED_B.id, ts: NOW - 3 * DAY },
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 5 * DAY }, // Sat — MED_B missing
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_B.id, ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 2 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_B.id, ts: NOW - 2 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 3 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_B.id, ts: NOW - 3 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 5 * DAY }, // Sat — MED_B missing
     ]);
 
     await user.click(screen.getByRole('button', { name: 'run' }));
@@ -260,7 +260,7 @@ describe('fetchReconcileGaps — Monday multi-day catch-up regression', () => {
     // The ONLY tx in the whole window: dated Monday (ts = NOW - 3*DAY), but covering last
     // Friday through Sunday combined — exactly the real Fri-Sat-Sun catch-up pattern.
     seedCollection('txs', [
-      { type: 'reconcile_hosxp', medId: MED_A.id, ts: NOW - 3 * DAY, coveredFrom: isoDay(6), coveredTo: isoDay(4) },
+      { type: 'reconcile_hosxp', qty: -1, medId: MED_A.id, ts: NOW - 3 * DAY, coveredFrom: isoDay(6), coveredTo: isoDay(4) },
     ]);
 
     await user.click(screen.getByRole('button', { name: 'run' }));

@@ -34,9 +34,9 @@ describe('ReconcileScreen — gap list per-med reasons', () => {
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     seedCollection('txs', [
-      { type: 'reconcile_hosxp', medId: '1', ts: NOW - 1 * DAY },
-      { type: 'reconcile_hosxp', medId: '2', ts: NOW - 1 * DAY },
-      { type: 'reconcile_hosxp', medId: '1', ts: NOW - 2 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: '1', ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: '2', ts: NOW - 1 * DAY },
+      { type: 'reconcile_hosxp', qty: -1, medId: '1', ts: NOW - 2 * DAY },
     ]);
 
     fireCollection('meds', [MED('1', 'Paracetamol 500mg'), MED('2', 'Amlodipine 5mg')]);

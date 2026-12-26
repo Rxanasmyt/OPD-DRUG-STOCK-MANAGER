@@ -92,6 +92,20 @@ describe('applyAllSuggested — a med with no substock', () => {
   });
 });
 
+describe('applyAllSuggested — Min goes with Max', () => {
+  it('a new, lower Max does not keep an old Min that nearly touches it', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<ApplyAllSuggestedHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    const sug = suggestPar(MED as unknown as Med, 4, 28)!;
+    fireCollection('meds', [{ ...MED, parFloor: sug.floor * 3, floorMin: sug.floor - 1 }]);
+    await user.click(await screen.findByText('apply-all'));
+    await waitFor(() => expect(getLastBatchWrites().some((w) => w.path === 'meds/m1')).toBe(true));
+    expect(getLastBatchWrites().find((w) => w.path === 'meds/m1')!.data).toMatchObject({ parFloor: sug.floor, floorMin: sug.min });
+  });
+});
+
 describe('applyAllSuggested — durable parAdjustments regression', () => {
   it('writes one parAdjustments record per med it actually changes, in the same batch as the par update', async () => {
     const user = userEvent.setup();

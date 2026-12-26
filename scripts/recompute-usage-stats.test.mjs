@@ -32,6 +32,7 @@ async function run(setup) {
   const calls = mockFirebase(setup);
   calls.autoPar = vi.fn(setup.autoPar ?? (async () => '')); // tested on its own: src/autoParScript.test.ts
   vi.doMock('./auto-par.mjs', () => ({ runAutoPar: calls.autoPar }));
+  vi.doMock('./tx-archive.mjs', () => ({ loadTxRows: async () => setup.txs })); // src/txArchiveScript.test.ts
   await import('./recompute-usage-stats.mjs');
   await vi.waitFor(() => expect(calls.settings).not.toBeNull(), { timeout: 3000 });
   return calls;
@@ -69,6 +70,11 @@ describe('recompute-usage-stats.mjs — what gets written to each med', () => {
     expect(calls.settings).toMatchObject({ usageStatsRecomputedAt: NOW });
     expect(calls.updates.some((u) => u.path === 'meds/a' && u.data.used30 === 10)).toBe(true);
     expect(calls.autoPar.mock.calls[0][1]).toEqual([bkk(NOW - DAY)]);
+  });
+
+  it('a renamed drug keeps its history', async () => {
+    const calls = await run({ meds: [{ ...med, name: 'Paracetamol 500 mg (ชื่อใหม่)' }], txs: [fwd(-10, 1), fwd(-20, 2)] });
+    expect(calls.updates.find((u) => u.path === 'meds/a').data).toMatchObject({ used30: 30, dispenseDays30: 2 });
   });
 
   it('prefers reportedQty (the real HOSxP amount) over the floor-clamped qty', async () => {

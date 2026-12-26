@@ -435,7 +435,7 @@ export default function SettingsScreen() {
         {canEdit && (
           <div className="act-list" data-testid="par-actions">
             {([
-              { key: 'applyAllSuggested', run: applyAllSuggested, icon: '✅', title: 'ใช้ค่าแนะนำทั้งหมด', sub: state.autoPar ? 'ไม่ต้องรอรอบวันจันทร์ ปรับ Max และ par ทุกตัวที่ต่างทันที' : 'เขียนทับ Max และ par ตามการใช้จริง', n: suggestDiffCount, busy: 'กำลังบันทึก…', main: true, show: true },
+              { key: 'applyAllSuggested', run: applyAllSuggested, icon: '✅', title: 'ใช้ค่าแนะนำทั้งหมด', sub: state.autoPar ? 'ไม่ต้องรอรอบวันจันทร์ ปรับ Min/Max และ par ทุกตัวที่ต่างทันที' : 'เขียนทับ Min/Max และ par ตามการใช้จริง', n: suggestDiffCount, busy: 'กำลังบันทึก…', main: true, show: true },
               { key: 'setAllMinSuggested', run: setAllMinSuggested, icon: '📉', title: 'ตั้ง Min ตามอัตราการใช้จริงทั้งหมด', sub: 'ยาที่มีสถิติการใช้ รวมตัวที่เคยตั้งเองไว้', n: minSuggestedDiffCount, busy: 'กำลังบันทึก…', show: minSuggestedDiffCount > 0 },
               { key: 'setAllMinHalfOfMax', run: setAllMinHalfOfMax, icon: '📐', title: 'ตั้ง Min ที่เหลือ = 50% ของ Max', sub: 'เขียนทับ Min ของยาทุกตัว — สำหรับยาที่ยังไม่มีสถิติพอ', n: minHalfDiffCount, busy: 'กำลังบันทึก…', show: minHalfDiffCount > 0, warn: true },
               { key: 'recomputeUsageStats', run: recomputeUsageStats, icon: '🔄', title: 'คำนวณสถิติการใช้ใหม่จากประวัติ HOSxP', sub: 'ปกติทำเองทุกคืน กดเมื่อต้องการตัวเลขล่าสุดทันที', busy: 'กำลังคำนวณ…', show: true },

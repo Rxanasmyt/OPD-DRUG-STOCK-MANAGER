@@ -33,6 +33,7 @@
 //   FIREBASE_SERVICE_ACCOUNT_KEY="$(cat serviceAccountKey.json)" node scripts/recompute-usage-stats.mjs
 
 import { runAutoPar } from './auto-par.mjs';
+import { loadTxRows } from './tx-archive.mjs';
 import { withLegacyReported } from './legacy-reported.mjs';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -215,11 +216,14 @@ async function main() {
   // analyzeWeekdayUsage() (src/store/AppContext.tsx) — kept in sync per this file's own header
   // comment's convention.
   const PEAK_LOOKBACK_DAYS_FOR_QUERY = 181; // the longer of Part 2's two windows (180) + 1-day pad
-  const [medsSnap, txSnap] = await Promise.all([
+  const [medsSnap, txRows] = await Promise.all([
     db.collection('meds').get(),
-    db.collection('txs').where('ts', '>=', now - PEAK_LOOKBACK_DAYS_FOR_QUERY * DAY).get(),
+    loadTxRows(db, now - PEAK_LOOKBACK_DAYS_FOR_QUERY * DAY, now), // from the packed history (scripts/tx-archive.mjs): a few hundred reads instead of one per row
   ]);
   const meds = medsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  // A row carries the name its drug had that day; the sums below go by name, so a renamed drug would lose its history (withCurrentNames in src/utils/txArchive.ts).
+  const nameNow = new Map(meds.map((m) => [m.id, m.name]));
+  const txSnap = { docs: txRows.map((r) => ({ data: () => (r.medId && nameNow.has(r.medId) ? { ...r, name: nameNow.get(r.medId) } : r) })) };
 
   // Same OPD/IPD name-twin hazard both halves below share — aggregating by name alone would sum
   // both wards' dispensing into one number and write that same (wrong) total onto both copies.

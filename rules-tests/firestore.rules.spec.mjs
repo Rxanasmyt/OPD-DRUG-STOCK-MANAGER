@@ -322,6 +322,16 @@ test('meds: recentDailyRate — admin and pharm may write a non-negative number 
   await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { recentDailyRate: 3 }));
 });
 
+test('txArchive: active staff read it; nobody writes it from the app; only an admin deletes it', async () => {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'txArchive/2026-12-a'), { from: 1, to: 2, n: 0, builtAt: 1, rows: '{}' }));
+  await assertSucceeds(getDoc(doc(as('tech1'), 'txArchive/2026-12-a')));
+  await assertFails(getDoc(doc(as('pending1'), 'txArchive/2026-12-a')));
+  await assertFails(setDoc(doc(as('admin1'), 'txArchive/2026-12-b'), { from: 1, to: 2, n: 0, builtAt: 1, rows: '{}' }));
+  await assertFails(updateDoc(doc(as('admin1'), 'txArchive/2026-12-a'), { n: 5 }));
+  await assertFails(deleteDoc(doc(as('pharm1'), 'txArchive/2026-12-a')));
+  await assertSucceeds(deleteDoc(doc(as('admin1'), 'txArchive/2026-12-a')));
+});
+
 test('meds: demandDayP90 / demandP95Long — admin and pharm may write or delete them; tech and bad values are refused', async () => {
   const long = Array.from({ length: 30 }, (_, i) => (i + 1) * 10);
   await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), { demandDayP90: 120, demandP95Long: long }));

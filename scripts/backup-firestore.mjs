@@ -61,7 +61,7 @@ import { readFile, writeFile, mkdir, appendFile } from 'node:fs/promises';
 //   - 'whRequestRounds' — one doc PER CATEGORY (เม็ด/น้ำ/ฉีด/ภายนอก — see Med.reqCategory),
 //     updated in place each time that category's warehouse request round is (re)printed.
 //     Mutable and tiny (a handful of docs total) — full read, same as `meta`.
-const FULL_COLLECTIONS = ['meds', 'lots', 'floorLots', 'users', 'usernames', 'pendingReceives', 'meta', 'dailyMetrics', '_preResetSnapshots', 'parAdjustments', 'usageHistory', 'whRequestRounds', 'advances', 'whRequests'];
+const FULL_COLLECTIONS = ['meds', 'lots', 'floorLots', 'users', 'usernames', 'pendingReceives', 'meta', 'dailyMetrics', '_preResetSnapshots', 'usageHistory', 'whRequestRounds', 'advances', 'whRequests'];
 
 // Bug fix (Firestore quota incident, real-world report: "วันนี้ก็ถึง limit firestore...แก้ยังไงดี
 // ครับปัญหาซ้ำซาก" — follow-up after the intraday-metrics.yml cadence fix): Google Cloud's own
@@ -87,7 +87,9 @@ const FULL_COLLECTIONS = ['meds', 'lots', 'floorLots', 'users', 'usernames', 'pe
 // infrequent, human-initiated parAdjustments/usageHistory) that this collection can plausibly
 // keep growing for this hospital's whole lifetime the same way txs/auditLog do — worth the
 // incremental treatment from day one instead of waiting for its own future quota incident.
-const INCREMENTAL_COLLECTIONS = ['txs', 'auditLog', 'returns'];
+// parAdjustments joined them on 26 Dec 2026: 7,900 rows, read in full every night, and the weekly automatic Min/Max now adds to it by itself. It keeps its time in
+// `adjustedAt`. Not backed up on purpose: txArchive — a packed copy of txs, rebuilt from it (src/utils/txArchive.ts).
+const INCREMENTAL_COLLECTIONS = { txs: 'ts', auditLog: 'ts', returns: 'ts', parAdjustments: 'adjustedAt' };
 
 // A deliberately generous overlap re-read window, not a tight cutoff: `ts` is a CLIENT-set
 // timestamp (Date.now() at write time — see firestore.rules' txs/auditLog create rules), not a
@@ -150,7 +152,7 @@ async function main() {
   initializeApp({ credential: cert(serviceAccount) });
   const db = getFirestore();
 
-  const allNames = [...FULL_COLLECTIONS, ...INCREMENTAL_COLLECTIONS];
+  const allNames = [...FULL_COLLECTIONS, ...Object.keys(INCREMENTAL_COLLECTIONS)];
   console.log(`Backing up ${allNames.length} collections from project "${serviceAccount.project_id}"${stateDir ? ' (incremental state: ' + stateDir + ')' : ' (no --state-dir — every run will be a full read)'}...`);
 
   const out = {};
@@ -162,11 +164,11 @@ async function main() {
     console.log(`  ${name}: ${out[name].length} docs (full read)`);
   }
 
-  for (const name of INCREMENTAL_COLLECTIONS) {
+  for (const [name, at] of Object.entries(INCREMENTAL_COLLECTIONS)) {
     const existing = await loadIncrementalState(stateDir, name);
-    const lastTs = existing.reduce((max, row) => (typeof row.ts === 'number' && row.ts > max ? row.ts : max), 0);
+    const lastTs = existing.reduce((max, row) => (typeof row[at] === 'number' && row[at] > max ? row[at] : max), 0);
     const cutoff = Math.max(0, lastTs - INCREMENTAL_OVERLAP_MS);
-    const snap = await db.collection(name).where('ts', '>=', cutoff).get();
+    const snap = await db.collection(name).where(at, '>=', cutoff).get();
     const byId = new Map(existing.map((row) => [row.id, row]));
     for (const d of snap.docs) byId.set(d.id, { id: d.id, ...serialize(d.data()) });
     const merged = Array.from(byId.values());

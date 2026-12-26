@@ -623,6 +623,14 @@ service cloud.firestore {
     // (which bypass these rules entirely, same as backup-firestore.mjs/notify-low-stock.mjs) —
     // never by the app itself, so client writes are denied outright rather than scoped to a
     // role. Any active user can read it (report/KPI screen). ----
+    // ---- txArchive: the transaction history packed into half-month documents (src/utils/txArchive.ts), so that the usage figures do not read `txs` row by row.
+    // Written by the nightly job (admin SDK) only; an admin may delete it — it is rebuilt from `txs`. ----
+    match /txArchive/{id} {
+      allow read: if isActive();
+      allow create, update: if false;
+      allow delete: if isAdmin();
+    }
+
     match /dailyMetrics/{date} {
       allow read: if isActive();
       allow write: if false;

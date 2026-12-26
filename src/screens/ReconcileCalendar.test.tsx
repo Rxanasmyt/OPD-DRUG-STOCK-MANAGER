@@ -28,9 +28,9 @@ async function setup(role: 'admin' | 'pharm' = 'admin') {
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', [MED_A, MED_B]);
   seedCollection('txs', [
-    { type: 'reconcile_hosxp', medId: '1', ts: NOW - 1 * DAY },  // Wed 7 Jan: both meds -> attached
-    { type: 'reconcile_hosxp', medId: '2', ts: NOW - 1 * DAY },
-    { type: 'reconcile_hosxp', medId: '1', ts: NOW - 2 * DAY },  // Tue 6 Jan: only A -> partial
+    { type: 'reconcile_hosxp', qty: -1, medId: '1', ts: NOW - 1 * DAY },  // Wed 7 Jan: both meds -> attached
+    { type: 'reconcile_hosxp', qty: -1, medId: '2', ts: NOW - 1 * DAY },
+    { type: 'reconcile_hosxp', qty: -1, medId: '1', ts: NOW - 2 * DAY },  // Tue 6 Jan: only A -> partial
   ]);
   return user;
 }
