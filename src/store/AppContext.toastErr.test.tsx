@@ -37,6 +37,10 @@ function ScrapLotHarness() {
   return <button onClick={() => scrapLot(asLotId('lot1'))}>scrap-lot</button>;
 }
 
+/** What goes through utils/sendOnce is sent again by itself: failing it for good takes every try. */
+const failEvery = (err: Error, tries: number) => { for (let i = 0; i < tries; i++) vi.mocked(runTransaction).mockRejectedValueOnce(err); };
+const LOST = 3, REFUSED = 2;
+
 describe('toggleMedActive — toastErr regression (plain updateDoc write)', () => {
   it('shows the connection-specific message on a timeout, not a flat generic failure', async () => {
     const user = userEvent.setup();
@@ -88,11 +92,11 @@ describe('scrapLot — toastErr regression (transaction-based write)', () => {
     fireCollection('meds', [MED]);
     fireCollection('lots', [LOT]);
 
-    vi.mocked(runTransaction).mockRejectedValueOnce(new TimeoutError());
+    failEvery(new TimeoutError(), LOST);
     await user.click(await screen.findByText('scrap-lot'));
     await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
 
-    await screen.findByText(/การเชื่อมต่อช้าเกินไปหรือขาดหาย/);
+    await screen.findByText(/เน็ตยังไม่กลับมา .*ไม่ลงซ้ำ/);
     expect(screen.queryByText('ตัด lot ไม่สำเร็จ ลองใหม่อีกครั้ง')).not.toBeInTheDocument();
   });
 });
@@ -113,7 +117,7 @@ describe('toastErr — unrecognized Firestore error code regression', () => {
     fireCollection('lots', [{ id: 'lot1', medId: MED.id, lotNo: 'L1', qty: 10, exp: Date.now() + 86400000 }]);
 
     const err = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
-    vi.mocked(runTransaction).mockRejectedValueOnce(err);
+    failEvery(err, REFUSED);
     await user.click(await screen.findByText('scrap-lot'));
     await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
 
@@ -129,11 +133,11 @@ describe('toastErr — unrecognized Firestore error code regression', () => {
     fireCollection('lots', [{ id: 'lot1', medId: MED.id, lotNo: 'L1', qty: 10, exp: Date.now() + 86400000 }]);
 
     const err = Object.assign(new Error('offline'), { code: 'unavailable' });
-    vi.mocked(runTransaction).mockRejectedValueOnce(err);
+    failEvery(err, LOST);
     await user.click(await screen.findByText('scrap-lot'));
     await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
 
-    await screen.findByText('ไม่มีสัญญาณอินเทอร์เน็ต — ยังไม่ได้บันทึก ลองใหม่อีกครั้งเมื่อเชื่อมต่อได้');
+    await screen.findByText(/^เน็ตยังไม่กลับมา[^()]*$/);
   });
 });
 
@@ -152,7 +156,7 @@ describe('toastErr — resource-exhausted regression', () => {
     fireCollection('lots', [{ id: 'lot1', medId: MED.id, lotNo: 'L1', qty: 10, exp: Date.now() + 86400000 }]);
 
     const err = Object.assign(new Error('Resource exhausted'), { code: 'resource-exhausted' });
-    vi.mocked(runTransaction).mockRejectedValueOnce(err);
+    failEvery(err, REFUSED);
     await user.click(await screen.findByText('scrap-lot'));
     await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
 

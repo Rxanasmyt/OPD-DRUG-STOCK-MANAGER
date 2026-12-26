@@ -21,8 +21,7 @@ export async function fetchDrugReturnsByHn(hn: string): Promise<DrugReturnRecord
   return snap.docs.map((d) => ({ ...(d.data() as DrugReturnRecord), id: d.id }));
 }
 
-/** A fresh auto-id ref for one new returns doc — writeReturnBatch() trx.set()s one of these per
- * returned item, inside the same transaction as its matching `txs`/`meds` writes. */
-export function newDrugReturnRef(): DocumentReference {
-  return doc(collection(db, 'returns'));
+/** One returns doc by id. It carries the id of its own ledger row (`txs`), written in the same transaction: see bookOnce()/cancelOnce() in AppContext. */
+export function drugReturnRef(id: string): DocumentReference {
+  return doc(db, 'returns', id);
 }

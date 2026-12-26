@@ -69,6 +69,14 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
   // After a drug is added to the return list / committed, the cursor returns to this search box for the next drug (see useRefocusSearch).
   const adjSearchRef = useRef<HTMLDivElement>(null);
   useRefocusSearch(adjSearchRef, !!state.adjMed);
+  // The cursor walks through the form by itself: HN → drug → number → reasons. `pickedNow`: the drug was picked here and now, not brought back by a reload,
+  // which must not open the keypad of a phone.
+  const pickedNow = useRef(false), hnRef = useRef<HTMLInputElement>(null), reasonsRef = useRef<HTMLDivElement>(null);
+  const pick = (id: MedId) => { pickedNow.current = true; pickAdjMed(id); };
+  const toReasons = () => { (document.activeElement as HTMLElement | null)?.blur(); reasonsRef.current?.focus({ preventScroll: true }); reasonsRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); };
+  const saved = state.lastReturnSaved?.ts;
+  // At a desk the next patient's HN can be typed at once. Not on a phone: there it would open the keypad over what was just saved.
+  useEffect(() => { if (only === 'return' && window.matchMedia?.('(pointer: fine)').matches && (!document.activeElement || document.activeElement === document.body)) hnRef.current?.focus({ preventScroll: true }); }, [only, saved]);
   // each screen opens on its own kind of entry (the two used to share one screen and one type picker)
   useEffect(() => {
     if (only === 'return' && state.adjType !== 'return') pickAdjType('return');
@@ -275,13 +283,15 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   <Glyph e="👤" size={16} /> HN ผู้ป่วย (บังคับ — กรอกครั้งเดียวต่อผู้ป่วย 1 คน)
                 </span>
                 <input
+                  ref={hnRef}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); adjSearchRef.current?.querySelector('input')?.focus(); } }}
                   value={state.adjHn}
                   onChange={(e) => setAdjHn(e.target.value)}
                   onBlur={() => { if (state.adjHn.trim()) setHnEditing(false); }}
                   placeholder="เช่น 1234567"
                   inputMode="numeric"
                   autoComplete="off"
-                  enterKeyHint="done"
+                  enterKeyHint="next"
                   className="rt-hn-input"
                   style={{ width: '100%' }}
                 />
@@ -368,10 +378,10 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             onChange={setAdjSearch}
             placeholder="ค้นหาชื่อยา"
             style={{ marginBottom: 9 }}
-            onEnter={options.length === 1 && !isNearOnly(state.meds, state.adjMed ? '' : state.adjSearch) ? () => pickAdjMed(options[0].id) : undefined}
+            onEnter={options.length === 1 && !isNearOnly(state.meds, state.adjMed ? '' : state.adjSearch) ? () => pick(options[0].id) : undefined}
           />
           </div>
-          {viewType === 'return' && !adjMed && !state.adjSearch.trim() && state.returnCartEdit == null && <FrequentReturnPicks onPick={pickAdjMed} />}
+          {viewType === 'return' && !adjMed && !state.adjSearch.trim() && state.returnCartEdit == null && <FrequentReturnPicks onPick={pick} />}
 
           <PickerNotes meds={state.meds} q={state.adjMed ? '' : state.adjSearch} found={options.length} />
           {options.length > 0 && (
@@ -381,9 +391,9 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 // results already have — a plain <div role="button"> (not a real <button>) since
                 // picking this med to adjust is still this row's own primary action, and a real
                 // <button> can't contain the nested CardPeekButton <button>.
-                <div key={m.id} className="row-interactive" onClick={() => pickAdjMed(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
+                <div key={m.id} className="row-interactive" onClick={() => pick(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <span style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={m.code} /> <RowName onOpen={() => pickAdjMed(m.id)}>{m.name}</RowName> <WardBadge med={m} /></span>
+                    <span style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={m.code} /> <RowName onOpen={() => pick(m.id)}>{m.name}</RowName> <WardBadge med={m} /></span>
                     <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>หน้างาน <Qty value={m.floor} tone={toneFor(m)} size={11.5} /> · substock <Qty value={subQty(state, m.id)} tone={subTone(subQty(state, m.id), m.parSub)} unit={m.unit} size={11.5} /></span>
                   </div>
                   <CardPeekButton medId={m.id} name={m.name} onOpen={goSubstockCardFor} />
@@ -424,7 +434,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 {/* คืนยา/ปรับยอด deliberately keep plain tablet-count entry (no packSize prop) —
                     "ยาคืนส่วนใหญ่ไม่ได้คืนเป็นกล่อง" — unlike every other qty field in the app,
                     which now defaults to box-primary entry (see NumberStepper's packSize prop). */}
-                <NumberStepper value={state.adjQty} onChange={setAdjQty} unit={adjMed.unit} />
+                <NumberStepper value={state.adjQty} onChange={setAdjQty} unit={adjMed.unit} autoFocus={pickedNow.current} onEnter={toReasons} />
               </label>
               {(() => {
                 // Live result of what is typed: the quantity field is a DELTA, so show the shelf number before → after (ปรับยอด/ยาเสีย remove, คืนยา adds)
@@ -441,7 +451,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   </div>
                 );
               })()}
-              <div className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+              <div ref={reasonsRef} tabIndex={-1} className="muted" style={{ fontSize: 12, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5, outline: 'none' }}>
                 {viewType === 'return' && <Glyph e="📝" size={16} />} เหตุผล (บังคับ)
               </div>
               {viewType === 'return' && quickReasons.length > 0 && (
@@ -540,11 +550,14 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             const single = returnMode === 'single' && !editing;
             const canAdd = !!adjMed && !!state.adjReason && !!state.adjQty;
             const pendingValue = adjMed && state.adjQty ? (parseInt(state.adjQty, 10) || 0) * adjMed.price : 0;
+            // What the words beside it say: the basket as it will be saved (the line being edited with its new number, not both), or this one return.
+            const line = editing ? state.returnCart[state.returnCartEdit!] : undefined;
+            const barValue = state.returnCart.length === 0 ? pendingValue : cartTotalValue + (line && pendingValue ? pendingValue - line.qty * line.unitPrice : 0);
             return (
               <div className="rt-bar" data-testid="return-bar">
                 <div className="rt-bar-sum">
                   <span>{iconText(state.returnCart.length > 0 ? '🧺 ตะกร้า ' + state.returnCart.length + ' รายการ' : '↩️ รับคืนครั้งนี้', 15)}</span>
-                  <b>{nf(cartTotalValue + (single ? 0 : pendingValue) + (single && state.returnCart.length === 0 ? pendingValue : 0))} บาท</b>
+                  <b>{nf(barValue)} บาท</b>
                 </div>
                 <div className="rt-bar-btns">
                   {adjMed && (

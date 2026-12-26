@@ -109,7 +109,7 @@ describe('commitReturnCart — unexpected-failure toast names the cart\'s meds',
     await waitFor(() => expect(screen.getByRole('button', { name: 'add-to-cart' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'add-to-cart' }));
 
-    failNextTransactionCommitWritingPathPrefix('meds/');
+    failNextTransactionCommitWritingPathPrefix('meds/', 2);
 
     await user.click(screen.getByRole('button', { name: 'commit-return-cart' }));
 

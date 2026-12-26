@@ -1,6 +1,6 @@
 // Bugs found by reading the whole working flow end to end (26 Dec 2026).
 import { describe, it, expect, vi } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { updateDoc } from 'firebase/firestore';
 import { useApp } from './AppContext';
@@ -73,15 +73,57 @@ describe('saved, but the answer never came back', () => {
   const landed = () => { for (const w of rows()) seedDoc(w.path, w.data); }; // the server has them after all
   const quiet = async (k: string) => waitFor(() => expect(app.state.busy[k]).toBeFalsy());
 
-  it('HOSxP: the line is found under its own id, deducted once, and still in the list that undo gives back', async () => {
-    await boot([med('a', { floor: 100, name: 'Amoxicillin 500mg' }), med('b', { floor: 100, name: 'Paracetamol 500mg' })], [], [], 'pharm');
+  const twoDrugs = async (txs: object[] = []) => {
+    await boot([med('a', { floor: 100, name: 'Amoxicillin 500mg' }), med('b', { floor: 100, name: 'Paracetamol 500mg' })], [], txs, 'pharm');
     act(() => { app.setHosxpText('Amoxicillin 500mg,10\nParacetamol 500mg,8'); });
     await act(async () => { await app.processHosxp(); });
-    seedDoc('txs/' + app.state.hosxpKey + 'r1', { type: 'reconcile_hosxp', medId: 'b', qty: -8 });
+    const span = (app.state.hosxpCoveredFrom + app.state.hosxpCoveredTo).replace(/-/g, '');
+    return (id: string, n = 0) => 'txs/h' + span + id + 'n' + n;
+  };
+  it('HOSxP: a line saved without an answer is not deducted again, and is still in the list that undo gives back', async () => {
+    await twoDrugs();
+    failNextTransactionCommitWritingPathPrefix('meds/b', 2);
+    act(() => { void app.commitReconcile(); });
+    await waitFor(() => expect(app.state.reconcileResult?.todo).toEqual({ rows: 1, units: 8 }));
+    await quiet('reconcile');
+    landed(); const n = rows().length;
     act(() => { void app.commitReconcile(); });
     await waitFor(() => expect(app.state.hosxpRows).toBeNull());
-    expect(rows().map((w) => w.data.medId)).toEqual(['a']);
+    expect(rows()).toHaveLength(n);
     expect(app.state.reconcileResult!.entries.map((e) => [e.medId, e.deducted])).toEqual([['a', 10], ['b', 8]]);
+  });
+  it('HOSxP: the app closed halfway and opened again: undo gives back the whole file, not only what came after', async () => {
+    const id = await twoDrugs();
+    failNextTransactionCommitWritingPathPrefix('meds/b', 2);
+    act(() => { void app.commitReconcile(); });
+    await waitFor(() => expect(app.state.reconcileResult?.todo).toEqual({ rows: 1, units: 8 }));
+    await quiet('reconcile');
+    localStorage.removeItem('opd-hosxp-result-u1'); // a page that is closed in the middle never gets to write its result
+    cleanup();
+    await boot([med('a', { floor: 90, name: 'Amoxicillin 500mg' }), med('b', { floor: 100, name: 'Paracetamol 500mg' })], [], [], 'pharm');
+    expect(app.state.hosxpAppliedRowIndexes).toEqual([0]);
+    act(() => { void app.commitReconcile(); });
+    await waitFor(() => expect(app.state.hosxpRows).toBeNull());
+    expect(app.state.reconcileResult!.entries.map((e) => [e.medId, e.deducted, 'txs/' + e.txId])).toEqual([['a', 10, id('a')], ['b', 8, id('b')]]);
+    expect(localStorage.getItem('opd-hosxp-sent-u1')).toBeNull();
+  });
+  it('HOSxP: two devices deducting the same day at the same moment take every drug once', async () => {
+    const id = await twoDrugs();
+    seedDoc(id('a'), { type: 'reconcile_hosxp', medId: 'a', name: 'Amoxicillin 500mg', unit: 'เม็ด', qty: -10, by: 'อีกคน', ts: 5 }); // got there a second earlier
+    act(() => { void app.commitReconcile(); });
+    await waitFor(() => expect(app.state.hosxpRows).toBeNull());
+    expect(rows().map((w) => [w.path, w.data.medId])).toEqual([[id('b'), 'b']]);
+    expect(app.state.reconcileResult).toMatchObject({ applied: 1, alreadyDone: 1, units: { already: 10, cut: 8 } });
+    expect(app.state.reconcileResult!.entries.map((e) => e.medId)).toEqual(['b']); // undo gives back what THIS run took
+  });
+  it('HOSxP: the other device deducted less than this file says: stop, and look again before taking the difference', async () => {
+    const id = await twoDrugs();
+    seedDoc(id('a'), { type: 'reconcile_hosxp', medId: 'a', name: 'Amoxicillin 500mg', unit: 'เม็ด', qty: -4, by: 'อีกคน', ts: 5 });
+    act(() => { void app.commitReconcile(); });
+    expect(await screen.findByText(/อีกเครื่องกำลังตัดยอดของวันเดียวกัน/)).toBeInTheDocument();
+    await quiet('reconcile');
+    expect(rows().filter((w) => w.data.medId === 'a')).toEqual([]);
+    expect(app.state.hosxpRows).toHaveLength(2);
   });
   it('HOSxP: a run that stops says how much is left, and the finished one can be undone from the first line on', async () => {
     await boot([med('a', { floor: 100, name: 'Amoxicillin 500mg' }), med('b', { floor: 100, name: 'Paracetamol 500mg' })], [], [], 'pharm');
@@ -118,6 +160,112 @@ describe('saved, but the answer never came back', () => {
     await act(async () => { await app.commitReceive(); });
     expect(getAllTransactionLogs().flatMap((t) => t.writes)).toHaveLength(before);
     expect(app.state.screen).toBe('done'); expect(app.state.recvItems).toEqual([]);
+  });
+  const writes = () => getAllTransactionLogs().flatMap((t) => t.writes);
+  const fillReturn = (qty: string) => { act(() => { app.setAdjHn('1234567'); app.pickAdjMed(asMedId('a')); app.setAdjQty(qty); app.setAdjReason('แพ้ยา/ผลข้างเคียงการรักษา'); }); };
+  it('return: pressing again after a lost answer keeps one return; other numbers are only sent once the first is known about', async () => {
+    await boot([med('a', { floor: 50 })]);
+    fillReturn('7');
+    failNextTransactionCommitWritingPathPrefix('returns/', 2);
+    await act(async () => { await app.commitSingleReturn(); });
+    expect(app.state.adjQty).toBe('7'); // nothing typed is lost
+    landed(); const n = writes().length;
+    act(() => { app.setAdjQty('9'); });
+    await act(async () => { await app.commitSingleReturn(); });
+    expect(writes()).toHaveLength(n); expect(screen.getByRole('status').textContent).toContain('ครั้งก่อนบันทึกสำเร็จไปแล้ว');
+    act(() => { app.setAdjQty('7'); }); // looked it up: this is indeed another patient visit, so it is a new return
+    await act(async () => { await app.commitSingleReturn(); });
+    expect(writes().length).toBeGreaterThan(n);
+  });
+  it('return: the same press again changes nothing and reports it as saved', async () => {
+    await boot([med('a', { floor: 50 })]);
+    fillReturn('7');
+    failNextTransactionCommitWritingPathPrefix('returns/', 2);
+    await act(async () => { await app.commitSingleReturn(); });
+    landed(); const n = writes().length;
+    await act(async () => { await app.commitSingleReturn(); });
+    expect(writes()).toHaveLength(n); expect(app.state.lastReturnSaved).toMatchObject({ items: 1 }); expect(app.state.adjQty).toBe('');
+  });
+  it('refill: reloading the page that hangs brings the basket back, and confirming it again does not move the drugs twice', async () => {
+    const lots = [lot('1', 'a', 500)];
+    await boot([med('a')], lots);
+    seedCollection('lots', lots); seedDoc('lots/1', lots[0]!);
+    act(() => { app.setCartQty(asMedId('a'), '40'); });
+    failNextTransactionCommitWritingPathPrefix('meds/a', 2);
+    await act(async () => { await app.commitTransfer(); });
+    landed(); const n = writes().length;
+    cleanup();
+    await boot([med('a')], lots); seedCollection('lots', lots);
+    expect(app.state.cart).toEqual({ a: 40 });
+    await act(async () => { await app.commitTransfer(); });
+    expect(writes()).toHaveLength(n); expect(app.state.screen).toBe('done');
+  });
+  it('return: the same after a reload, and the HN is not kept on the device', async () => {
+    await boot([med('a', { floor: 50 })]);
+    fillReturn('7');
+    act(() => { void app.addToReturnCart(); });
+    await waitFor(() => expect(app.state.returnCart).toHaveLength(1));
+    failNextTransactionCommitWritingPathPrefix('returns/', 2);
+    await act(async () => { await app.commitReturnCart(); });
+    expect(JSON.stringify({ ...localStorage })).not.toContain('1234567');
+    landed(); const n = writes().length;
+    cleanup();
+    const user = userEvent.setup();
+    await boot([med('a', { floor: 50 })]);
+    act(() => { app.setAdjHn('1234567'); });
+    act(() => { void app.commitReturnCart(); });
+    await user.click(await screen.findByRole('button', { name: 'ยืนยัน' })); // "is this restored basket this patient's?"
+    await waitFor(() => expect(app.state.returnCart).toEqual([]));
+    expect(writes()).toHaveLength(n);
+  });
+  it('borrowed goods matched with the real slip: settled once, and the audit line is written together with it', async () => {
+    await boot([med('a')]);
+    const adv = { medId: 'a', name: 'ยา a', unit: 'เม็ด', qty: 50, settled: 0, open: true, slip: 'OOC-1', lotNo: '', txId: 't', ts: 1, by: 'x' };
+    seedCollection('advances', [{ id: 'v1', ...adv }]); seedDoc('advances/v1', adv);
+    await act(async () => { await app.addRecvMany([{ medId: asMedId('a'), qty: 0, settle: 20, no: '7099001' }]); });
+    failNextTransactionCommitWritingPathPrefix('advances/', 2);
+    await act(async () => { await app.commitReceive(); });
+    expect(app.state.recvItems).toHaveLength(1);
+    for (const w of writes().filter((x) => x.path.startsWith('auditLog/'))) seedDoc(w.path, w.data);
+    const n = writes().length;
+    await act(async () => { await app.commitReceive(); });
+    expect(writes()).toHaveLength(n); expect(app.state.screen).toBe('done');
+  });
+  it('write-off: the shelf goes down once', async () => {
+    await boot([med('a', { floor: 50 })]);
+    act(() => { app.pickAdjType('damaged'); app.pickAdjMed(asMedId('a')); app.setAdjQty('5'); app.setAdjReason('ยาเสีย/ชำรุด'); });
+    failNextTransactionCommitWritingPathPrefix('meds/a', 2);
+    await act(async () => { await app.commitAdjust(); });
+    landed(); const n = writes().length;
+    await act(async () => { await app.commitAdjust(); });
+    expect(writes()).toHaveLength(n); expect(app.state.adjQty).toBe('');
+  });
+  it('a return cancelled on two devices at the same moment comes off the shelf once', async () => {
+    const user = userEvent.setup();
+    await boot([med('a', { floor: 50 })]);
+    seedDoc('txs/R1x', { type: 'return', medId: 'a', qty: -7, note: '#R1 · …' }); // the other device was a second faster; this one has not heard
+    act(() => { void app.reverseReturn({ id: 'R1', medId: 'a', medName: 'ยา a', medCode: 'MED-a', unit: 'เม็ด', category: 'x', hn: '1', qty: 7, unitPrice: 1, value: 7, reason: 'x', note: '—', date: isoDate(Date.now()), ts: Date.now(), by: 'ทดสอบ' } as never); });
+    await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
+    expect(await screen.findByText('รายการนี้ถูกยกเลิกไปแล้ว')).toBeInTheDocument();
+    expect(writes()).toEqual([]);
+  });
+  it('counting a whole shelf goes several drugs at a time, one ledger row each', async () => {
+    const all = Array.from({ length: 23 }, (_, i) => med('m' + i, { floor: 10 }));
+    await boot(all);
+    act(() => { all.forEach((m, i) => app.setCountInput(asMedId(m.id), String(10 + (i % 2)))); });
+    await act(async () => { await app.commitAllCounts(); });
+    expect(rows()).toHaveLength(23); expect(new Set(rows().map((w) => w.path)).size).toBe(23);
+    expect(app.state.countInputs).toEqual({});
+  });
+  it('receipt: a slip that a colleague booked while this one was still counting asks before it is received twice', async () => {
+    const user = userEvent.setup();
+    await boot([med('a')]);
+    await act(async () => { await app.addRecvMany([{ medId: asMedId('a'), qty: 30, lotNo: 'L1', no: '7099001' }]); });
+    seedCollection('txs', [{ id: 'other', type: 'receive_from_central', medId: 'a', name: 'ยา a', qty: 30, by: 'อีกคน', ts: Date.now() - 86400000, note: 'ใบเบิก 7099001 · lot L1' }]);
+    act(() => { void app.commitReceive(); });
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('ใบเบิก 7099001 ถูกรับเข้าไปแล้ว');
+    await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    expect(writes()).toEqual([]); expect(app.state.recvItems).toHaveLength(1);
   });
 });
 
