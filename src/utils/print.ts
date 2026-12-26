@@ -573,6 +573,31 @@ export function printPickListSheet(
   });
 }
 
+export interface ReplenishRow { bin: string; from: string; /** in substock before picking */ fromQty: number; name: string; unit: string; packSize?: number | undefined; min: number; max: number; have: number; qty: number; /** still missing on the shelf after this pick */ short: number; route: RouteType }
+/** ใบเติมหน้างานประจำวัน: what can be picked now, one line per drug, and apart from it the drugs whose substock is empty — nothing to pick there, so they are a
+ * list to order from the warehouse instead of lines of 0 between the ones to carry. */
+export function printReplenishSheet(rows: ReplenishRow[], held: HeldRow[], printedBy: string): boolean {
+  const e = escapeHtml, u = (x: string) => unitOf(x).replace(/\s*\(.*$/, '');
+  const byBin = (a: ReplenishRow, b: ReplenishRow) => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th');
+  const pick = rows.filter((r) => r.qty > 0), none = rows.filter((r) => r.qty <= 0).sort(byBin);
+  const amount = (r: ReplenishRow) => { const p = r.packSize && r.packSize > 1 ? r.packSize : 0, b = p ? Math.floor(r.qty / p) : 0, rest = p ? r.qty % p : 0; return b ? `${num(b)} กล่อง${rest ? ' + ' + num(rest) : ''} <span class="s">(${num(r.qty)} ${u(r.unit)})</span>` : `${num(r.qty)} <span class="s">${u(r.unit)}</span>`; };
+  const bin = (x: string) => `<td class="c b${x.length > 7 ? ' long' : ''}">${e(x || '—')}</td>`;
+  let n = 0;
+  const line = (r: ReplenishRow) => `<tr><td class="no">${++n}</td><td class="c from${r.from.length > 7 ? ' long' : ''}"><b>${e(r.from || '—')}</b> <span class="s">(${num(r.fromQty)})</span></td>${bin(r.bin)}<td class="nm">${drug(r.name, r.unit)}${r.short > 0 ? ` <span class="s">ยังขาด ${num(r.short)}</span>` : ''}</td><td class="c nw">${num(r.min)} / ${num(r.max)}</td><td class="r">${num(r.have)}</td><td class="r b nw">${amount(r)}</td><td class="c">☐</td></tr>`;
+  const groups = ROUTES.map((g) => ({ label: plainLabel(routeGroupLabel(g.id)), rows: pick.filter((r) => r.route === g.id).sort(byBin) })).filter((g) => g.rows.length > 0);
+  const table = pick.length ? `<table class="rp"><thead><tr><th class="no">ที่</th><th style="width:25mm">หยิบจาก substock</th><th style="width:20mm">เติมที่ชั้น</th><th>รายการยา</th><th style="width:24mm">Min / Max</th><th style="width:13mm">คงเหลือ</th><th style="width:38mm">จำนวนที่ต้องหยิบ</th><th style="width:6mm">✓</th></tr></thead><tbody>${groups.map((g) => (groups.length > 1 ? `<tr class="grp"><td colspan="8">${g.label} (${g.rows.length} รายการ)</td></tr>` : '') + g.rows.map(line).join('')).join('')}</tbody></table>` : '';
+  const empty = none.length ? `<h2 class="red">⚠ substock เป็น 0 — ต้องเบิกคลังใหญ่ ${none.length} รายการ</h2><div class="nil">${none.map((r) => `<div><b>${e(r.bin || '—')}</b><span>${drug(r.name, r.unit)}</span><i>เหลือ ${num(r.have)}</i></div>`).join('')}</div>` : '';
+  const heldHtml = held.length ? `<h2>ยาขาดชั่วคราว ${held.length} รายการ <span class="s">(ไม่ต้องเบิกหรือเติมจนกว่าจะมีของ)</span></h2><div class="nil">${held.map((h) => `<div><span>${e(h.name)}</span><i>${e(h.reason)}</i></div>`).join('')}</div>` : '';
+  return printDoc({
+    title: 'ใบเติมหน้างานประจำวัน', sub: 'ยาที่บนชั้นต่ำกว่า Min · หยิบจาก substock ตามจำนวน แล้วเติมที่ชั้น', printedBy, facts: ['หยิบ ' + num(pick.length) + ' · ต้องเบิกคลัง ' + num(none.length) + ' รายการ'],
+    css: `
+  .rp td { height: 5.8mm; padding: 0.2mm 1mm; line-height: 1.2; } .rp th { padding: 1mm 0.4mm; } .rp .nm { font-size: 10pt; line-height: 1.15; } .long { font-size: 8.5pt; padding-left: 0; padding-right: 0; }
+  h2.red { color: #a01818; } .nil { columns: 2; column-gap: 6mm; margin-top: 1mm; font-size: 9.5pt; line-height: 1.3; } .nil div { display: flex; gap: 2mm; padding: 0.7mm 0; border-bottom: 0.5pt solid #bbb; break-inside: avoid; } .nil b { flex: none; width: 17mm; } .nil span { flex: 1; font-weight: 600; } .nil i { flex: none; font-style: normal; color: #333; font-size: 8.5pt; }
+  .sg { margin-top: 8mm; line-height: 1.35; }`,
+    body: table + empty + heldHtml, signers: [{ role: 'ผู้หยิบยา' }, { role: 'ผู้เติมชั้น / ตรวจสอบ' }],
+  });
+}
+
 export interface SubstockCardRow {
   ts: number;
   received: number; // 0 when this row is a dispense/scrap line (negative = a cancelled receipt)
