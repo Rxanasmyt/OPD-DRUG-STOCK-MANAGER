@@ -24,10 +24,16 @@ export const isReversalReason = (reason: string | undefined): boolean => !!reaso
 /** How a tx's reason reads on screen. Every undo (a cancelled count, refill, receive or return) is stored with REVERSAL_PREFIX —
  * the one marker all the netting code keys on — but "ยกเลิกรายการคืน" is only right for a cancelled RETURN; on a cancelled
  * count/refill/receive it read as if a return had been cancelled. Display only: the stored reason never changes. */
+/** Borrowed goods handed back (RETURN_LOAN). Stored as a count-type row like every undo, WITH the undo marker, so nothing that looks at counts — recount lists,
+ * "counted just now", discrepancy totals, the substock outflow behind par — takes it for somebody having counted the drug. Its note never starts with "#": it cancels no row. */
+export const RETURN_LOAN = 'คืนของที่ยืม';
+export const RETURN_LOAN_REASON = REVERSAL_PREFIX + RETURN_LOAN + ' (ยังไม่ผ่านตรวจรับ)';
+export const isLoanReturn = (t: { type?: string | undefined; note?: string | undefined }): boolean => t.type === 'count' && !!t.note?.startsWith(RETURN_LOAN);
 export function txReasonLabel(t: { type?: string; reason?: string }): string {
   const r = t.reason ?? '';
   if (!isReversalReason(r) || t.type === 'return') return r;
   const rest = r.slice(REVERSAL_PREFIX.length).trim();
+  if (rest.startsWith(RETURN_LOAN)) return rest;
   return '↩ ยกเลิกรายการ' + (rest ? ' · ' + rest : '');
 }
 export const reversalNote = (origId: string, removed: number, unit: string): string => '#' + origId + ' · หักยอดหน้างานจริง ' + removed + ' ' + unit;

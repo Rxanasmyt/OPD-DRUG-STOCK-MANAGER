@@ -21,6 +21,8 @@ describe('ReportScreen — kpi tab fetch failure regression', () => {
     fireCollection('meds', []);
     fireCollection('lots', []);
 
+    // the goods waiting for acceptance are read once at sign-in; let that read pass before the next one is made to fail
+    await waitFor(() => expect(getDocs).toHaveBeenCalled());
     vi.mocked(getDocs).mockRejectedValueOnce(new Error('เชื่อมต่อไม่สำเร็จ'));
     await user.click(await screen.findByRole('button', { name: '📅 ตัวชี้วัดย้อนหลัง' }));
 

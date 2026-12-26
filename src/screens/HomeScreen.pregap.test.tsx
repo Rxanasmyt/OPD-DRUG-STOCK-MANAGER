@@ -22,12 +22,11 @@ afterEach(() => vi.restoreAllMocks());
 describe('HomeScreen — เติมก่อนหยุด row', () => {
   it('appears on Friday with the count', async () => {
     await open(FRIDAY);
-    const label = await screen.findByText(/พรุ่งนี้หยุด — เติมก่อนหยุด/);
-    expect(label.closest('button, [role="button"], div')?.parentElement ?? label).toHaveTextContent('1 รายการ');
+    expect(await screen.findByTestId('plan-pregap')).toHaveTextContent(/เติมก่อนหยุดสุดสัปดาห์.*1 ตัว/);
   });
   it('does not appear on other days', async () => {
     await open(WEDNESDAY);
-    await screen.findByText(/ตัดยอด HOSxP วันนี้/);
-    expect(screen.queryByText(/เติมก่อนหยุดสุดสัปดาห์/)).not.toBeInTheDocument();
+    await screen.findByTestId('today-plan');
+    expect(screen.queryByTestId('plan-pregap')).not.toBeInTheDocument();
   });
 });

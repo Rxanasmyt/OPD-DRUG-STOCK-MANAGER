@@ -17,7 +17,6 @@ import { boxBreakdown, DeficitBadge, PackSizeBadge, StockInfoLine, shortUnit } f
 import { HadTag } from '../components/Badge';
 import { MedMiniCard } from '../components/MedMiniCard';
 import { EmptyState } from '../components/EmptyState';
-import { StepIndicator, TRANSFER_STEPS } from '../components/StepIndicator';
 import { SearchInput } from '../components/SearchInput';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { FilterRow } from '../components/FilterRow';
@@ -114,7 +113,7 @@ function longestWord(name: string): number {
 }
 
 export default function TransferScreen() {
-  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor, goCountList } = useApp();
+  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor, goCountList, setRecvTab } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // already had an indirect path (tap "ดูภาพรวม" to expand MedMiniCard, which has its own "ดู
   // บัตรสต็อกเต็ม →" link at the bottom), but that's an extra tap before the extra tap. Making
@@ -206,14 +205,16 @@ export default function TransferScreen() {
   const split = useMemo(() => refillSplit(shown, new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs))), (id) => sub(id)), [shown, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const readyIds = useMemo(() => new Set<string>(split.ready.map((m) => m.id)), [split]);
   const readyToFill = split.ready.filter((m) => !state.cart[m.id] && suggestTransferQty(state, m) > 0).map((m) => m.id);
-  const inFilter = (m: Med) => state.filter === 'ready' ? readyIds.has(m.id) : state.filter === 'low' ? m.floor < floorMinOf(m) : state.filter === 'urgent' ? isUrgentLow(m) : state.filter === 'pregap' ? needsPreGapTopUp(m)
-    : state.filter === 'had' ? m.had : state.filter === 'fridge' ? !!m.fridge : true;
+  // Nobody has chosen a filter yet: open on what can be done now. The list used to open on every drug below Min, whose first rows had nothing in substock to take.
+  const filter = state.filter === 'auto' ? (split.ready.length ? 'ready' : 'low') : state.filter;
+  const inFilter = (m: Med) => filter === 'ready' ? readyIds.has(m.id) : filter === 'low' ? m.floor < floorMinOf(m) : filter === 'urgent' ? isUrgentLow(m) : filter === 'pregap' ? needsPreGapTopUp(m)
+    : filter === 'had' ? m.had : filter === 'fridge' ? !!m.fridge : true;
   // The screen opens on "ต่ำกว่า Min", so searching a well-stocked drug used to answer "ไม่พบ" as if it were not in the app. Nothing in the filter → show it from all drugs.
   const searchHits = useMemo(() => (search.active ? shown.filter(search.has) : []), [shown, search]);
   const hitsInFilter = searchHits.filter((m) => inFilter(m) && (catTab === 'all' || categoryOf(m) === catTab)).length;
   const widened = searchHits.length > 0 && hitsInFilter === 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const filteredByStatus = useMemo(() => shown.filter((m) => search.has(m) && (widened || inFilter(m))), [shown, search, state.filter, widened, readyIds]);
+  const filteredByStatus = useMemo(() => shown.filter((m) => search.has(m) && (widened || inFilter(m))), [shown, search, filter, widened, readyIds]);
   // Counts per category under the low/all/had + search filter above but BEFORE the category
   // tab itself narrows anything — same reasoning as MedsScreen's catCounts: seeing "ยาแก้ปวด…
   // (18)" next to "ยาฉุกเฉิน… (2)" is what makes a high-volume vs. low-volume group visible at
@@ -274,14 +275,13 @@ export default function TransferScreen() {
 
   return (
     <div className="work-screen" style={{ animation: 'fade .18s' }}>
-      <StepIndicator steps={TRANSFER_STEPS} current={0} />
       <StockHoldBanner />
       {/* เตือนเฉยๆ ไม่กรอง/ไม่ซ่อนอะไร — คลินิกวันนี้อาจทำให้ยากลุ่มนี้ใช้เร็วกว่าปกติ เผื่อดูก่อน
           รายการอื่นที่เหลือ ("ตรวจทั่วไป" ใช้ยาแทบทุกหมวดอยู่แล้วทุกวัน ไม่ต้องระบุแยก) */}
       {todayClinics && showClinicInfo && (
-        <div style={{ margin: '10px 14px 0', padding: '9px 12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-soft)', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
+        <div style={{ margin: '10px 14px 0', padding: '4px 12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-soft)', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
           <Glyph e="📅" size={20} />
-          <span className="muted" style={{ flex: 1, lineHeight: 1.4 }}>คลินิกวันนี้ — {todayClinics} · ยากลุ่มนี้อาจใช้เร็วกว่าปกติ</span>
+          <span className="muted clip1" style={{ flex: 1 }} title="ยากลุ่มนี้อาจใช้เร็วกว่าปกติ">คลินิกวันนี้ — {todayClinics}</span>
           <button onClick={() => { dismissToday('opd-clinic-banner-dismissed'); setShowClinicInfo(false); }} aria-label="ปิดข้อความนี้" style={{ flex: 'none', border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 15, padding: '10px 12px', margin: '-8px -8px -8px 0', lineHeight: 1 }}>✕</button>
         </div>
       )}
@@ -302,6 +302,7 @@ export default function TransferScreen() {
           extra={<button onClick={() => openScanSearch('transfer')} title="สแกน QR เติมหน้างาน" aria-label="สแกน QR เติมหน้างาน" className="frow-scan"><Glyph e="scan" size={22} /></button>}
           active={[
             ...(sort !== 'need' ? [{ label: 'เรียง' + SORT_LABEL[sort], clear: () => reorder(() => setSort('need')) }] : []),
+            ...(filter === 'had' || filter === 'fridge' ? [{ label: filter === 'had' ? 'High alert' : 'ตู้เย็น', clear: () => reorder(() => setFilter('auto')) }] : []),
             ...(catTab !== 'all' ? [{ label: categoryLabel(catTab), clear: () => reorder(() => setCatTab('all')) }] : []),
           ]}
         >
@@ -315,50 +316,31 @@ export default function TransferScreen() {
               >{SORT_LABEL[k]}</button>
             ))}
           </div>
+          <div className="frow-grp" role="group" aria-label="แสดงเฉพาะ">
+            <span className="frow-h">เฉพาะ</span>
+            <button className="chip" style={chip(filter === 'had')} onClick={() => reorder(() => setFilter('had'))}>High alert</button>
+            <button className="chip" style={{ ...chip(filter === 'fridge'), ...(filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)', color: 'var(--ink-soft)' } : {}) }} onClick={() => reorder(() => setFilter('fridge'))}>{iconText('🧊 ตู้เย็น')}</button>
+          </div>
           {/* หมวดกลุ่มยา — คนละมิติกับตัวกรอง low/all/had ด้านล่าง ใช้ร่วมกันได้ */}
           <CategoryPicker value={catTab} onChange={(v) => reorder(() => setCatTab(v))} counts={catCounts} total={Object.values(catCounts).reduce((a, b) => a + b, 0)} />
         </FilterRow>
         <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginTop: 9, overflowX: 'auto', paddingBottom: 2 }}>
-          {/* "เร่งด่วนวันนี้" — ต่ำกว่าครึ่งหนึ่งของ Min เท่านั้น (isUrgentLow) — วันที่กำลังคนน้อย
-              กดดูแค่กลุ่มนี้ก่อนได้ ไม่ต้องเติมทุกอย่างที่ต่ำกว่า Min ในครั้งเดียว */}
-          <button className="chip" style={{ ...chip(state.filter === 'urgent'), ...(state.filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => reorder(() => setFilter('urgent'))}>{iconText('🔴 เร่งด่วนวันนี้ (')}{urgentShown.length})</button>
-          <button className="chip" data-testid="ready-chip" style={chip(state.filter === 'ready')} onClick={() => reorder(() => setFilter('ready'))}>เติมได้เลย ({split.ready.length})</button>
-          <button className="chip" style={chip(state.filter === 'low')} onClick={() => reorder(() => setFilter('low'))}>ต่ำกว่า Min ({lowShown.length})</button>
+          {/* Which list to look at, the doable one first; what to do with it is the panel under this bar, not more chips scrolled out of sight. */}
+          <button className="chip" data-testid="ready-chip" style={chip(filter === 'ready')} onClick={() => reorder(() => setFilter('ready'))}>เติมได้เลย ({split.ready.length})</button>
+          <button className="chip" style={{ ...chip(filter === 'urgent'), ...(filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => reorder(() => setFilter('urgent'))}>{iconText('🔴 เร่งด่วนวันนี้ (')}{urgentShown.length})</button>
+          <button className="chip" style={chip(filter === 'low')} onClick={() => reorder(() => setFilter('low'))}>ต่ำกว่า Min ({lowShown.length})</button>
           {/* เติมก่อนหยุด — น้อยกว่า 85% ของ Max (ศุกร์/ก่อนวันหยุด): กันชั้นว่างช่วงที่ไม่มีการเติม */}
           <button
             className="chip" data-testid="pregap-chip"
-            style={{ ...chip(state.filter === 'pregap'), ...(preGapDay && state.filter !== 'pregap' && preGapShown.length ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)', fontWeight: 700 } : {}) }}
+            style={{ ...chip(filter === 'pregap'), ...(preGapDay && filter !== 'pregap' && preGapShown.length ? { borderColor: 'var(--amber)', color: 'var(--amber-ink)', fontWeight: 700 } : {}) }}
             onClick={() => reorder(() => setFilter('pregap'))}
             title="ชั้นวางที่ต่ำกว่า 85% ของ Max — เติมก่อนวันหยุด (เสาร์–อาทิตย์/นักขัตฤกษ์) เพื่อไม่ให้ชั้นว่างช่วงที่ไม่มีการเติม"
           >{iconText('🗓 เติมก่อนหยุด (')}{preGapShown.length})</button>
-          <button className="chip" style={chip(state.filter === 'all')} onClick={() => reorder(() => setFilter('all'))}>ทั้งหมด</button>
-          <button className="chip" style={chip(state.filter === 'had')} onClick={() => reorder(() => setFilter('had'))}>High alert</button>
-          <button className="chip" style={{ ...chip(state.filter === 'fridge'), ...(state.filter === 'fridge' ? { background: 'var(--fridge)', borderColor: 'var(--fridge)', color: 'var(--ink-soft)' } : {}) }} onClick={() => reorder(() => setFilter('fridge'))}>{iconText('🧊 ตู้เย็น')}</button>
-          {(state.filter === 'pregap' || preGapDay) && preGapShown.length > 0 && (
-            <button className="chip" data-testid="pregap-fill" style={{ border: '1px dashed var(--amber)', background: 'transparent', color: 'var(--amber-ink)' }} onClick={fillPreGap} title="ใส่จำนวนเติมให้ถึง par ทุกรายการที่ชั้นต่ำกว่า 85% ของ Max">เติมก่อนหยุดทั้งหมด</button>
-          )}
-          {urgent.length > 0 && (
-            <button className="chip" style={{ border: '1px dashed var(--red)', background: 'transparent', color: 'var(--red)' }} onClick={fillUrgent} title="เติมเฉพาะรายการที่ต่ำกว่าครึ่งหนึ่งของ Min — ที่เหลือรอได้ ไม่ต้องเติมทีละเยอะๆ">เติมเฉพาะเร่งด่วนวันนี้</button>
-          )}
-          {/* Bug fix (audit finding — feedback): neither button below had a disabled state when
-              there's genuinely nothing to fill/print (low.length === 0, shelf already fully
-              stocked) — tapping either silently did nothing useful (filled nothing / printed an
-              empty list) with no feedback at all, unlike "เติมเฉพาะเร่งด่วนวันนี้" right above,
-              which is simply not rendered in that case. */}
-          <button className="chip" style={{ border: '1px dashed var(--green)', background: 'transparent', color: 'var(--green)' }} onClick={fillAll} disabled={low.length === 0}>เติมตาม par ทั้งหมด</button>
-          <button
-            className="chip"
-            style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 5 }}
-            onClick={printTodayReplenishList}
-            disabled={low.length === 0}
-            title="พิมพ์รายการที่ต้องเติมวันนี้ให้ถึง par — ไม่กระทบตะกร้า"
-          >
-            {iconText('🖨 พิมพ์ใบเติมหน้างานวันนี้')}{low.length > 0 ? ' (' + low.length + ')' : ''}
-          </button>
+          <button className="chip" style={chip(filter === 'all')} onClick={() => reorder(() => setFilter('all'))}>ทั้งหมด</button>
         </div>
       </div>
       <div ref={listRef} style={{ padding: '10px 14px 96px' }}>
-        {shortfalls.length > 0 && state.filter !== 'ready' && (
+        {shortfalls.length > 0 && filter !== 'ready' && (
           <div data-testid="shortfall-note" style={{ marginBottom: 10, border: '1px solid var(--amber)', background: 'var(--amber-bg)', borderRadius: 11, padding: '8px 11px' }}>
             <button type="button" aria-expanded={showShort} onClick={() => setShowShort((v) => !v)} style={{ border: 0, background: 'transparent', width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 12.5, fontWeight: 800, color: 'var(--amber-ink)', minHeight: 32, padding: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ flex: 1 }}>{iconText('⚠ substock ไม่พอสำหรับ ')}{nf(shortfalls.length)} รายการที่ต่ำกว่า Min — เติมได้ไม่ครบ{shortfalls.some((x) => x.avail <= 0) ? ' (บางตัวไม่มีเลย)' : ''}</span>
@@ -371,19 +353,29 @@ export default function TransferScreen() {
                 </div>
               ))}
               {shortfalls.length > 8 && <div className="muted" style={{ fontSize: 11.5 }}>และอีก {nf(shortfalls.length - 8)} รายการ</div>}
-              <button type="button" onClick={() => go('receive')} style={{ alignSelf: 'flex-start', border: '1px solid var(--amber)', background: 'var(--bg-card)', color: 'var(--amber-ink)', fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: 9, minHeight: 40 }}>ไปรับเข้า substock / เบิกจากคลังใหญ่ →</button>
+              <button type="button" onClick={() => { setRecvTab('order'); go('receive'); }} style={{ alignSelf: 'flex-start', border: '1px solid var(--amber)', background: 'var(--bg-card)', color: 'var(--amber-ink)', fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: 9, minHeight: 40 }}>ไปขอเบิกจากคลังใหญ่ →</button>
             </div>}
           </div>
         )}
-        {state.filter === 'ready' && !q && (
-          <div className="ready-note" role="status" data-testid="ready-note">
-            <b>เฉพาะตัวที่เติมได้จริงตอนนี้</b> — ต่ำกว่า Min, substock มีของ และยอดชั้นเชื่อถือได้
-            {readyToFill.length > 0
-              ? <button type="button" className="btn-primary ready-fill" data-testid="ready-fill" onClick={() => fillThese(readyToFill)}><Glyph e="🚚" size={18} /> ใส่จำนวนให้{readyToFill.length === split.ready.length ? 'ทั้ง' : 'อีก'} {nf(readyToFill.length)} ตัว</button>
-              : split.ready.length > 0 && <span className="ready-done"><Glyph e="ok" size={17} /> ใส่จำนวนครบแล้ว กด “ตรวจสอบ” ด้านล่าง</span>}
-            {(split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <> · substock หมด <button type="button" onClick={() => go('receive')}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
-          </div>
-        )}
+        {!q && (filter === 'ready' || filter === 'urgent' || filter === 'low' || filter === 'pregap') && (() => {
+          // One panel says what this list is and holds the one thing to do with it.
+          const bulk = filter === 'ready' ? (readyToFill.length ? { text: 'ใส่จำนวนให้' + (readyToFill.length === split.ready.length ? 'ทั้ง ' : 'อีก ') + nf(readyToFill.length) + ' ตัว', run: () => fillThese(readyToFill), id: 'ready-fill', hint: undefined } : null)
+            : filter === 'urgent' ? (urgent.length ? { text: 'เติมเฉพาะเร่งด่วนวันนี้', run: fillUrgent, id: 'urgent-fill', hint: 'เติมเฉพาะรายการที่ต่ำกว่าครึ่งหนึ่งของ Min — ที่เหลือรอได้' } : null)
+              : filter === 'pregap' ? (preGapShown.length ? { text: 'เติมก่อนหยุดทั้งหมด', run: fillPreGap, id: 'pregap-fill', hint: 'ใส่จำนวนเติมให้ถึง Max ทุกรายการที่ชั้นต่ำกว่า 85% ของ Max' } : null)
+                : low.length ? { text: 'เติมตาม par ทั้งหมด', run: fillAll, id: 'low-fill', hint: 'ใส่จำนวนให้ทุกตัวที่ต่ำกว่า Min เท่าที่ substock มี' } : null;
+          return (
+            <div className="ready-note" role="status" data-testid="ready-note">
+              {filter === 'ready' && split.ready.length > 0 && readyToFill.length === 0
+                ? <span className="ready-done"><Glyph e="ok" size={17} /> ใส่จำนวนครบแล้ว กด “ตรวจสอบ” ด้านล่าง</span>
+                : <b>{filter === 'ready' ? (split.ready.length ? 'ต่ำกว่า Min และ substock มีให้เติม' : 'ไม่มีตัวที่เติมได้ตอนนี้') : filter === 'urgent' ? 'ต่ำกว่าครึ่งหนึ่งของ Min — เติมก่อน' : filter === 'pregap' ? 'ชั้นที่ต่ำกว่า 85% ของ Max — เติมให้พอถึงวันทำการหน้า' : 'ทุกตัวที่ต่ำกว่า Min (บางตัว substock ไม่มี)'}</b>}
+              <div className="ready-acts">
+                {bulk && <button type="button" className="btn-primary ready-fill" data-testid={bulk.id} title={bulk.hint} onClick={bulk.run}><Glyph e="🚚" size={18} /> {bulk.text}</button>}
+                <button type="button" className="btn-outline ready-print" onClick={printTodayReplenishList} disabled={low.length === 0} aria-label="พิมพ์ใบเติมหน้างานวันนี้" title="พิมพ์รายการที่ต้องเติมวันนี้ — ไม่กระทบตะกร้า"><Glyph e="🖨" size={18} /> พิมพ์ใบเติม</button>
+              </div>
+              {filter === 'ready' && (split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <> · substock หมด <button type="button" onClick={() => { setRecvTab('order'); go('receive'); }}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
+            </div>
+          );
+        })()}
         <NearSpelling show={search.fuzzy && searchHits.length > 0} q={q} />
         <FilterNote widened={widened} outside={searchHits.length - hitsInFilter} onShowAll={() => { setFilter('all'); setCatTab('all'); }} />
         {routeGroups.map((group) => {
@@ -442,6 +434,8 @@ export default function TransferScreen() {
                             which already used 44px+. */}
                         {!usesSubstock(m) ? (
                           <button onClick={() => goReceiveFor(m.id)} className="btn-outline press-spring" title="ยานี้ไม่มี substock — รับเข้าแล้วขึ้นหน้างานทันที" aria-label={'รับเข้า ' + m.name} style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, minHeight: 44, border: '1px solid var(--amber)', color: 'var(--amber-ink)' }}>รับเข้า</button>
+                        ) : sub(m.id) <= 0 && !inCart ? (
+                          <span className="tf-none" data-testid="no-substock" title="ในแอปไม่มีของใน substock ให้หยิบ — ถ้าของจริงมี กด “นับ substock”">substock หมด</span>
                         ) : (<>
                         <button onClick={() => bump(m.id, -1)} aria-label={'ลดจำนวน ' + m.name} className="press-spring" style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', width: 44, height: 44, borderRadius: 10, fontSize: 19, lineHeight: 1 }}>−</button>
                         <CartQtyInput med={m} value={state.cart[m.id] || 0} onChange={(v) => setCartQty(m.id, v)} />
@@ -474,19 +468,20 @@ export default function TransferScreen() {
                             moment before that write actually happens to flag it. expTone() already
                             existed in selectors.ts for exactly this color scale but had no call site
                             anywhere in the app until now. */}
-                        {usesSubstock(m) && (() => {
+                        {usesSubstock(m) && f && (() => {
                           // Bug fix (type-safety audit): a lot doc missing `exp` (a real past
                           // bug per this codebase's own comments elsewhere) used to make
                           // daysUntil()/thDate() render "Invalid Date"/NaN-driven styling here —
                           // treat a missing exp the same as "no lot data" for the days-based
                           // warning, same as the floor-lot block below already does by hiding
                           // entirely when there's nothing reliable to show.
-                          const fefoDays = f && f.exp != null ? daysUntil(f.exp) : null;
+                          const fefoDays = f.exp != null ? daysUntil(f.exp) : null;
+                          if (!(inCart || expandedId === m.id || (fefoDays !== null && fefoDays < state.expiryWarnDays))) return null; // which lot to take matters once something is taken, or when it is about to expire
                           const tone = fefoDays !== null ? expTone(fefoDays, state.expiryWarnDays) : 'var(--green)';
                           return (
                             <div style={{ fontSize: 11.5, color: tone, marginTop: 5, fontWeight: fefoDays !== null && fefoDays < 30 ? 700 : undefined }}>
-                              FEFO: lot {f ? lotLabel(f.lotNo) : '—'} · exp {f ? expLabel(f.exp) : 'ไม่มีของใน substock'}
-                              {f && <span className="muted" style={{ color: 'inherit', opacity: fefoDays !== null && fefoDays < 30 ? 1 : undefined }}> (เหลือ {nf(f.qty)})</span>}
+                              หยิบ lot {lotLabel(f.lotNo)} · exp {expLabel(f.exp)}
+                              <span className="muted" style={{ color: 'inherit', opacity: fefoDays !== null && fefoDays < 30 ? 1 : undefined }}> (เหลือ {nf(f.qty)})</span>
                               {fefoDays !== null && fefoDays < 0 && <span> — ⚠ หมดอายุแล้ว ควรตัดออกก่อนเติม</span>}
                               {fefoDays !== null && fefoDays >= 0 && fefoDays < 30 && <span> — ⚠ ใกล้หมดอายุมาก</span>}
                             </div>
@@ -521,7 +516,7 @@ export default function TransferScreen() {
                             </div>
                           );
                         })()}
-                        {/* Card hierarchy: what needs doing now first — the shortfall and the "ยอด 0 — นับ" check; the reference numbers on ONE quiet line under it.
+                        {/* Card hierarchy: what needs doing now — the shortfall and the "ยอด 0 — นับ" check. Reference numbers (rate, box size, days left, lot) wait behind "รายละเอียด".
                             Real request: no one-tap "fill the whole shortfall" and no pre-filled hint in the qty field ("กลัวทุกคนจะใส่จำนวนผิด — ให้กดเพิ่มทีละกล่อง"):
                             the quantity is still built with + one box at a time, and a live guide next to the chip says how many more presses reach Max,
                             when it is reached, and when the cart has gone past it. */}
@@ -546,7 +541,6 @@ export default function TransferScreen() {
                             </div>
                           ) : null;
                         })()}
-                        <StockInfoLine m={m} days={daysOfStockLeft(state, m)} />
                         {/* Secondary actions as ONE quiet line of text buttons (they were two outlined buttons + a link, a second row of visual weight under every drug). Tap targets stay 36px+. */}
                         <div style={{ marginTop: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                           <button
@@ -569,12 +563,12 @@ export default function TransferScreen() {
                           </button>
                           <button
                             onClick={stopRowNav(() => setExpandedId(expandedId === m.id ? null : m.id))}
-                            className="tf-quiet tf-quiet--muted"
+                            className="tf-quiet tf-quiet--muted tf-quiet--end" aria-expanded={expandedId === m.id}
                           >
-                            {expandedId === m.id ? 'ซ่อนภาพรวม ▲' : 'ดูภาพรวม ▾'}
+                            {expandedId === m.id ? 'ซ่อน ▲' : 'รายละเอียด ▾'}
                           </button>
                         </div>
-                        {expandedId === m.id && <MedMiniCard medId={m.id} unit={m.unit} />}
+                        {expandedId === m.id && <><StockInfoLine m={m} days={daysOfStockLeft(state, m)} /><MedMiniCard medId={m.id} unit={m.unit} /></>}
                     </div>
                     )}
                   </div>

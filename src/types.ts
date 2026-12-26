@@ -613,6 +613,7 @@ export interface Advance {
   /** the lot the units were booked under until their real lot is known */ lotNo: string;
   txId: string; ts: number; by: string;
   /** numbers of the real slips set against it so far */ real?: string[] | undefined;
+  /** how it ended, once nothing of it is waiting any more */ closedBy?: string; closedTs?: number; closedNote?: string;
 }
 
 /** One queued line in the "ตะกร้าคืนยา" (return cart) — real-world request: "ผู้ป่วย HN 1 คน
@@ -968,7 +969,8 @@ export interface MedCountTsIssue {
 
 export type AdminTab = 'users' | 'audit';
 export type AuditFilter = 'all' | 'users' | 'stock';
-export type TransferFilter = 'ready' | 'low' | 'all' | 'had' | 'urgent' | 'fridge' | 'pregap';
+/** 'auto' (nobody has chosen yet) shows what can be refilled now, or everything below Min when nothing can */
+export type TransferFilter = 'auto' | 'ready' | 'low' | 'all' | 'had' | 'urgent' | 'fridge' | 'pregap';
 
 export interface AppState {
   meds: Med[];
@@ -1177,6 +1179,8 @@ export interface AppState {
   /** which list หน้านับสต็อก opens on when reached from a summary row on หน้าหลัก; cleared on arrival */
   countStartScope: 'first' | 'zero' | null;
   recvTrackerStart: 'overdue' | null;
+  /** รับเข้า holds two jobs: goods coming in, and asking the central warehouse for more */
+  recvTab: 'in' | 'wait' | 'order';
   /** which tab goCountFor() opens: the shelf (floor) or the substock room */
   countFocusLoc: 'floor' | 'sub';
 

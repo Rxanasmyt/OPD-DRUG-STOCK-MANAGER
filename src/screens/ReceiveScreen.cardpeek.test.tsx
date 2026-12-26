@@ -4,7 +4,7 @@
 // screen, and the row it sits inside, is 44px+), a real mis-tap risk on a tablet used one-handed
 // in a hurry. See ReceiveScreen.tsx's own "Bug fix (usability)" comment on CardPeekButton.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
@@ -21,6 +21,7 @@ describe('ReceiveScreen — CardPeekButton tap-target-size regression', () => {
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [NEEDS_RECEIVE_MED]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []);
     fireCollection('pendingReceives', []);
 

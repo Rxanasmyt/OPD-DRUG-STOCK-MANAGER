@@ -30,8 +30,7 @@ describe('Receive — fast entry', () => {
     await waitFor(() => expect(document.activeElement).toBe(qty));
     await user.keyboard('300{Enter}');
     await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('1:'));
-    expect(document.querySelector('.recv-list--needs')).toBeNull(); // folded, so the receipt and its button stay close
-    expect(screen.getByTestId('needs-unfold')).toBeInTheDocument();
+    expect(document.querySelector('.recv-list--needs')).toBeNull(); // what to ask for has a tab of its own, so the receipt and its button stay close
     await waitFor(() => expect(document.activeElement).toBe(screen.getByPlaceholderText('ค้นหา / สแกนชื่อยา')));
   });
 });

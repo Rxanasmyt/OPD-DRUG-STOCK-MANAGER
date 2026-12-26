@@ -5,6 +5,7 @@
 // runway left while a slow-moving one below Min can have weeks; Min/Max alone can't tell those
 // apart. See Qty.tsx's DaysLeftBadge and TransferScreen.tsx's own comment.
 import { describe, it, expect } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/react';
 import TransferScreen from './TransferScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -29,13 +30,15 @@ const NO_USAGE_MED = {
 
 describe('TransferScreen — days-of-stock-left badge regression', () => {
   it('shows the real-usage-based days-left badge for a fast-moving drug, and nothing for one with no usage data', async () => {
+    const user = userEvent.setup();
     renderWithApp(<TransferScreen />);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [FAST_MOVING_MED, NO_USAGE_MED]);
     fireCollection('lots', []);
 
-    await screen.findByText(/รวมพอใช้ ~1 วัน/);
+    for (const b of await screen.findAllByRole('button', { name: /รายละเอียด/ })) { await user.click(b); if (screen.queryByText(/รวมพอใช้ ~1 วัน/)) break; }
+    expect(screen.getByText(/รวมพอใช้ ~1 วัน/)).toBeInTheDocument();
     // NO_USAGE_MED's row must not show any days-left badge at all — daysOfStockLeft() returns
     // null for it, and DaysLeftBadge renders nothing for null (not "~0 วัน" or similar). Exactly
     // one badge on the whole screen (FAST_MOVING_MED's) proves NO_USAGE_MED's row has none.

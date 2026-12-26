@@ -1,7 +1,7 @@
 // Requisition ↔ receipt on the Receive screen: per-drug "ขอ / รับแล้ว / ค้างส่ง", an overdue-delivery panel, and a hint while typing the
 // received quantity (exact / short / over against what is still owed).
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReceiveScreen from './ReceiveScreen';
 import ReceiveConfirmSheet from '../components/ReceiveConfirmSheet';
@@ -18,6 +18,7 @@ async function open(r: Record<string, unknown>) {
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', [MED]); fireCollection('lots', [lot]); fireCollection('pendingReceives', []);
+  fireEvent.click(await screen.findByTestId('recv-tab-order'));
 }
 
 describe('Receive — requisition vs receipt', () => {
@@ -50,8 +51,8 @@ describe('Receive — requisition vs receipt', () => {
     await user.click(within(panel).getByRole('button', { name: 'ได้ครบ Amoxicillin 500mg' }));
     expect(qty.value).toBe('250');
     await user.click(within(panel).getByRole('button', { name: 'เพิ่มลงใบรับ' }));
-    await waitFor(() => expect(panel).toHaveTextContent('อยู่ในใบรับแล้ว 250'));
-    expect(within(panel).queryByLabelText(/จำนวนที่ได้รับ/)).toBeNull(); // back to reading
+    // straight to the receipt: nothing is booked until its button is pressed
+    await waitFor(() => expect(screen.getByTestId('recv-cart')).toHaveTextContent('250 เม็ด'));
     expect(screen.getByRole('button', { name: /^รับเข้า/ })).toBeInTheDocument(); // nothing is booked until this is pressed
   });
   it('no overdue panel when the request is recent', async () => {

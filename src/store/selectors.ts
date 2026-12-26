@@ -1460,6 +1460,8 @@ function medNameCandidates(m: Med): string[] {
 interface MatchIndex {
   exact: Map<string, Med[]>;
   sig: Map<string, Med[]>;
+  /** name + the drug's own unit ("Bemiparin 5,000 IU" + "Syringe"): HOSxP exports the unit in its own column, and it is joined onto the name. */
+  unit: Map<string, Med[]>;
   cands: Array<{ m: Med; norms: string[] }>;
   results: Map<string, HosxpMatch>;
 }
@@ -1467,7 +1469,7 @@ const matchIndexCache = new WeakMap<Med[], MatchIndex>();
 function matchIndexOf(meds: Med[]): MatchIndex {
   let idx = matchIndexCache.get(meds);
   if (idx) return idx;
-  idx = { exact: new Map(), sig: new Map(), cands: [], results: new Map() };
+  idx = { exact: new Map(), sig: new Map(), unit: new Map(), cands: [], results: new Map() };
   const push = (map: Map<string, Med[]>, key: string, m: Med) => {
     const arr = map.get(key);
     if (!arr) map.set(key, [m]); else if (!arr.includes(m)) arr.push(m);
@@ -1479,6 +1481,7 @@ function matchIndexOf(meds: Med[]): MatchIndex {
       const nc = normalizeMedName(c);
       norms.push(nc);
       push(idx.exact, nc, m);
+      if (m.unit) push(idx.unit, normalizeMedName(c + ' ' + m.unit), m);
       const sg = strictSignature(c);
       if (sg) push(idx.sig, sg, m);
     }
@@ -1571,6 +1574,11 @@ function matchHosxpMedUncached(idx: MatchIndex, rawName: string): HosxpMatch {
     if (sigMatches.length === 1) return { kind: 'exact', medId: sigMatches[0].id };
     if (sigMatches.length > 1) return { kind: 'ambiguous', candidateIds: sigMatches.map((m) => m.id) };
   }
+
+  // Exactly the app's name with exactly that drug's own unit behind it is the same drug — combination products ("0.1+3.0 %") have no strict
+  // signature, so without this they were asked about although nothing differs.
+  const unitMatches = idx.unit.get(n) || [];
+  if (unitMatches.length === 1) return { kind: 'exact', medId: unitMatches[0].id };
 
   const candidates = idx.cands.filter(({ norms }) => norms.some((cn) => cn.indexOf(n) >= 0 || n.indexOf(cn) >= 0)).map((c) => c.m);
   // One tick confirms every fuzzy row at once, so a fuzzy row must already look like the same product: "Vitamin B 1" sits inside "Vitamin B 12", and

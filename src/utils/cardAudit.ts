@@ -1,6 +1,7 @@
 // Pure helpers behind the stock card's "ตรวจสอบยอดย้อนหลัง": the card is the paper card's replacement, so its whole history must be checkable —
 // per fiscal year (opening → in → out → closing, with year-to-year continuity) and against the live stock.
 import { fiscalYear } from './format';
+import { isLoanReturn } from './returnReasons';
 
 export interface AuditRow { ts: number; type: string; qty: number; note: string; balance: number }
 
@@ -14,6 +15,7 @@ export function classifyRow(r: Pick<AuditRow, 'type' | 'qty' | 'note'>, hasSub =
     if (/ยกเลิกเติมหน้างาน/.test(r.note)) return hasSub ? 'out' : 'in';
     return 'adjust';                                          // a cancelled COUNT: stays an adjustment
   }
+  if (isLoanReturn(r)) return 'out'; // borrowed goods handed back really left
   if (r.type === 'count' || r.type === 'adjust') return 'adjust'; // a recount / manual correction is neither a receipt nor an issue
   if (r.type === 'expired') return 'expired';
   return r.qty > 0 ? 'in' : 'out';

@@ -70,17 +70,15 @@ describe('TransferScreen — bump() silent-no-op / pre-pack-override regression'
     await waitFor(() => expect(screen.getByLabelText('จำนวน ' + OVERFULL_MED.name)).toHaveValue('10'));
   });
 
-  it('toasts why + does nothing when substock is genuinely empty — never asks to confirm an impossible add', async () => {
-    const user = userEvent.setup();
+  it('substock genuinely empty: says so instead of offering a + that cannot do anything', async () => {
     renderWithApp(<><TransferScreen /><Toast /><ConfirmDialog /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [EMPTY_SUBSTOCK_MED]);
     fireCollection('lots', []);
 
-    await user.click(await screen.findByLabelText('เพิ่มจำนวน ' + EMPTY_SUBSTOCK_MED.name));
-
-    await screen.findByText(/substock ไม่มี.*เหลือให้เติม/);
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('no-substock')).toHaveTextContent('substock หมด');
+    expect(screen.queryByLabelText('เพิ่มจำนวน ' + EMPTY_SUBSTOCK_MED.name)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'นับ substock ' + EMPTY_SUBSTOCK_MED.name })).toBeInTheDocument(); // the shelf in the store room may say otherwise
   });
 });

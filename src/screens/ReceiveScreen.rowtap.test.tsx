@@ -8,7 +8,7 @@
 //   buttons do), so the whole row is wired directly, same rowToCard/stopRowNav pattern as
 //   HomeScreen's own rows.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReceiveScreen from './ReceiveScreen';
 import { useApp } from '../store/AppContext';
@@ -17,7 +17,7 @@ import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTes
 
 function ScreenProbe() {
   const { state } = useApp();
-  return <div data-testid="probe">{state.screen}:{state.substockFocusId ?? ''}</div>;
+  return <div data-testid="probe">{state.screen}:{state.substockFocusId ?? ''}<i data-testid="picked">{state.recvMed ?? ''}</i></div>;
 }
 
 // usesSubstock (noSubstock unset) with sub qty (0, no lots) well under parSub 500 → lands in
@@ -40,6 +40,7 @@ describe('ReceiveScreen — row-tap-to-substock-card regression', () => {
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [NEEDS_RECEIVE_MED]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []);
     fireCollection('pendingReceives', []);
 
@@ -56,13 +57,12 @@ describe('ReceiveScreen — row-tap-to-substock-card regression', () => {
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [NEEDS_RECEIVE_MED]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []);
     fireCollection('pendingReceives', []);
 
     await user.click(await screen.findByText(NEEDS_RECEIVE_MED.name));
-    // pickRecvMed sets recvSearch to the med's name and clears the "ควรเบิกจากคลังใหญ่" list
-    // (it only shows while nothing is picked) — its disappearance proves the pick went through.
-    await waitFor(() => expect(screen.queryByText('ควรเบิกจากคลังใหญ่ (1)')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('picked')).toHaveTextContent(NEEDS_RECEIVE_MED.id)); // the receive sheet opens on it
     expect(screen.getByTestId('probe')).not.toHaveTextContent('substockcard');
   });
 

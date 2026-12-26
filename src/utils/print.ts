@@ -914,6 +914,17 @@ export function printDeliveryChase(rows: ChaseRow[], meta: { printedBy: string }
   });
 }
 
+export interface UnacceptedRow { code?: string | undefined; name: string; unit: string; got: number; left: number; stock: number; slip: string; date: string; days: number }
+/** Drugs in use that have not passed the warehouse's acceptance, for the warehouse to work through: which slip, how many, how long. */
+export function printUnaccepted(rows: UnacceptedRow[], meta: { printedBy: string }): boolean {
+  const e = escapeHtml, drugs = new Set(rows.map((r) => r.name)).size;
+  return printDoc({
+    title: 'รายการยารอตรวจรับ', sub: 'ยาที่รับเข้าคลังย่อยแล้วแต่ยังไม่ผ่านการตรวจรับ (ยืม หรือจ่ายก่อนตรวจรับ) — ขอให้คลังออกใบเบิก หรือแจ้งสถานะการตรวจรับ', printedBy: meta.printedBy, facts: [drugs + ' ตัว · ' + rows.length + ' รายการ', 'รอนานสุด ' + num(Math.max(0, ...rows.map((r) => r.days))) + ' วัน'],
+    body: `<table><thead><tr><th class="no">ที่</th><th style="width:16mm">รหัสยา</th><th>รายการยา</th><th style="width:33mm">เลขที่ใบ</th><th style="width:17mm">วันที่รับ</th><th style="width:9mm">รอ (วัน)</th><th style="width:26mm">ยังไม่ตรวจรับ</th><th style="width:27mm">คลังตอบ / เลขที่ใบจริง</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}</td><td class="c nw">${e(r.code ?? '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="c s${r.slip ? ' nw' : ''}">${e(r.slip || 'ยืม ไม่มีใบ')}</td><td class="c nw s">${e(r.date)}</td><td class="c">${num(r.days)}</td><td class="r nw"><b>${num(r.left)}</b> <span class="s">${unitOf(r.unit).replace(/\s*\(.*$/, '')}</span>${r.got > r.left ? `<div class="s">จากที่รับ ${num(r.got)}</div>` : ''}</td><td></td></tr>`).join('')}</tbody></table>`,
+    signers: [{ role: 'ผู้รับยา (ห้องยา)' }, { role: 'เจ้าหน้าที่คลังยา' }],
+  });
+}
+
 export interface CountSheetRow { bin: string; name: string; unit: string; packSize?: number | undefined; note?: string | undefined }
 /** ใบเดินนับ: the drugs to count, in shelf order, with empty boxes to write in. The app's own number is left out on purpose — someone who sees "30" tends
  * to find 30 — and the sheet says so. */

@@ -6,6 +6,7 @@ import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, minFromSuggestio
 import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
+import { Fold } from '../components/Fold';
 import { AutoParCard } from '../components/AutoParCard';
 import { WEEKDAY_NAME, WEEKDAY_CLINICS } from '../data/clinics';
 import { REQ_CATEGORIES } from '../data/reqCategories';
@@ -133,198 +134,8 @@ export default function SettingsScreen() {
 
   return (
     <div className="settings-screen" style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
-      <div className="card" style={{ padding: 13, marginBottom: 13 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>เกณฑ์แจ้งเตือนวันหมดอายุ</div>
-        <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>แจ้งเตือนเมื่อ lot เหลืออายุน้อยกว่าจำนวนวันนี้</div>
-        {canEdit ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <input
-              value={warnDraft}
-              aria-label="เกณฑ์แจ้งเตือนวันหมดอายุ (วัน)"
-              onChange={(e) => setWarnDraft(digitsOnly(e.target.value))}
-              inputMode="numeric"
-              style={{ width: 84, border: '1px solid var(--border)', borderRadius: 10, padding: '9px 10px', fontSize: 20, fontWeight: 700, textAlign: 'center' }}
-            />
-            <span className="muted" style={{ fontSize: 14 }}>วัน</span>
-            {warnDirty && (
-              <button
-                onClick={() => updateGlobalSettings({ expiryWarnDays: parseIntSafe(warnDraft, state.expiryWarnDays) })}
-                className="btn-primary"
-                style={{ marginLeft: 'auto', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}
-              >
-                บันทึก
-              </button>
-            )}
-          </div>
-        ) : (
-          <div style={{ fontSize: 24, fontWeight: 700 }}>{warn()} <span className="muted" style={{ fontSize: 14, fontWeight: 400 }}>วัน</span></div>
-        )}
-      </div>
-
-      {!canEdit && (
-        <div style={{ fontSize: 12, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>ดูค่าได้แต่แก้ไม่ได้ — การแก้ par level, ชั้นวาง และค่าตั้งค่าระบบสงวนไว้สำหรับ Admin เท่านั้น</div>
-      )}
-
-      {/* Real-world request: "ตอนนี้ถ้า login นานทิ้งไว้ จะไม่ logout ออกให้อัตโนมัติเลย ซึ่ง
-          อันตรายสำหรับข้อมูลยา" — see the idle-tracking effect in AppContext.tsx and
-          IdleLogoutWarning.tsx for the actual countdown/warning; this is just where that
-          threshold gets set, same shape as เกณฑ์แจ้งเตือนวันหมดอายุ above. Shared hospital-wide
-          like every other setting on this screen, not per-device. */}
-      <div className="card" style={{ padding: 13, marginBottom: 13 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>ออกจากระบบอัตโนมัติเมื่อไม่มีการใช้งาน</div>
-        <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>เพื่อความปลอดภัยของข้อมูลยา — จะแจ้งเตือนล่วงหน้า 1 นาทีก่อนออกจากระบบจริง</div>
-        {canEdit ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <input
-              value={idleDraft}
-              aria-label="ออกจากระบบอัตโนมัติเมื่อไม่ได้ใช้งาน (นาที)"
-              onChange={(e) => setIdleDraft(digitsOnly(e.target.value))}
-              inputMode="numeric"
-              style={{ width: 84, border: '1px solid var(--border)', borderRadius: 10, padding: '9px 10px', fontSize: 20, fontWeight: 700, textAlign: 'center' }}
-            />
-            <span className="muted" style={{ fontSize: 14 }}>นาที (ต่ำสุด 5)</span>
-            {idleDirty && (
-              <button
-                onClick={() => {
-                  // updateGlobalSettings clamps to ≥5 — mirror it in the box so what you see is what was saved (typing 2 used to leave "2" + a Save button that "saved" 5).
-                  const v = Math.max(5, parseIntSafe(idleDraft, state.idleLogoutMinutes));
-                  setIdleDraft(String(v));
-                  updateGlobalSettings({ idleLogoutMinutes: v });
-                }}
-                className="btn-primary"
-                style={{ marginLeft: 'auto', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}
-              >
-                บันทึก
-              </button>
-            )}
-          </div>
-        ) : (
-          <div style={{ fontSize: 24, fontWeight: 700 }}>{state.idleLogoutMinutes} <span className="muted" style={{ fontSize: 14, fontWeight: 400 }}>นาที</span></div>
-        )}
-      </div>
-
-      {/* Real-world request: "ยา HAD ไม่ต้องยืนยันสแกนก่อนครับ ตอนนี้ป้ายชั้นวางยายังไม่ได้ทำ" —
-          TConfirmScreen's high-alert re-scan step needs a physical QR shelf label to scan; a
-          hospital still mid-rollout of its labeling has nothing to scan yet. Shared hospital-wide
-          like every other setting on this screen, not per-device — see state.requireHadScan's own
-          doc comment (AppContext.tsx). Defaults to เปิดอยู่ (the safety gate stays on) until an
-          admin explicitly turns it off here, and back on once labels are ready. */}
-      <div className="card" style={{ padding: 13, marginBottom: 13 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>ต้องสแกน QR ยืนยันยา High Alert ก่อนเติมหน้างาน</div>
-        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
-          ก่อนยืนยันเติมหน้างานยา High Alert (⚠ HAD) ต้องสแกน QR ฉลากที่ชั้นวางยืนยันก่อนทุกครั้ง — ปิดชั่วคราวได้ถ้ายังไม่ได้ติดป้าย QR ที่ชั้นวางยาครบ แล้วเปิดกลับมาเมื่อติดป้ายพร้อมแล้ว
-        </div>
-        {canEdit ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <StatusDot color={state.requireHadScan ? 'var(--green)' : 'var(--muted)'}>{state.requireHadScan ? 'เปิดอยู่' : 'ปิดอยู่'}</StatusDot>
-            {/* an on/off switch instead of a "ปิด"/"เปิด" text button — the button used to name the action, not the state, which reads backwards */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={state.requireHadScan}
-              aria-label="ต้องสแกน QR ยืนยันยา High Alert ก่อนเติมหน้างาน"
-              className="ui-switch"
-              style={{ marginLeft: 'auto' }}
-              onClick={() => updateGlobalSettings({ requireHadScan: !state.requireHadScan })}
-            >
-              <span className="ui-switch-knob" />
-            </button>
-          </div>
-        ) : (
-          <StatusDot color={state.requireHadScan ? 'var(--green)' : 'var(--muted)'}>{state.requireHadScan ? 'เปิดอยู่' : 'ปิดอยู่'}</StatusDot>
-        )}
-      </div>
-
-      {/* Real-world request: "การแจ้งเตือนสต็อกยา อยากให้เลือกเป็นหมวดหมู่ได้ เช่น ยากิน ยาฉีด" — which drug categories the scheduled LINE stock
-          alert (scripts/notify-low-stock.mjs) covers. Shared hospital-wide (meta/settings.lineNotifyCategories), admin-edited; all selected = no filter. */}
-      <div className="card" style={{ padding: 13, marginBottom: 13 }} data-testid="notify-categories-card">
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>หมวดยาที่แจ้งเตือนสต็อกทาง LINE</div>
-        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
-          เลือกหมวดที่ต้องการให้ข้อความแจ้งเตือนสต็อกประจำวัน (เข้ากลุ่ม LINE) รวมไว้ — เลือกทุกหมวดเพื่อแจ้งทั้งหมด หมวดที่ไม่เลือกจะไม่ถูกนับในข้อความเลย (ทั้งยาต่ำกว่า Min/par, ยอด 0, เบิกฉุกเฉิน และใกล้หมดอายุ) ใช้ตั้งแต่รอบแจ้งเตือนถัดไป
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-          {NOTIFY_CAT_OPTIONS.map((o) => {
-            const on = notifyDraft.includes(o.id);
-            return (
-              <button
-                key={o.id}
-                type="button"
-                aria-pressed={on}
-                disabled={!canEdit}
-                onClick={() => setNotifyDraft((d) => (d.includes(o.id) ? d.filter((x) => x !== o.id) : [...d, o.id]))}
-                style={{ border: '1px solid ' + (on ? 'var(--green)' : 'var(--border)'), background: on ? 'var(--green-soft, var(--bg-card))' : 'var(--bg-card)', color: 'var(--ink)', padding: '9px 13px', borderRadius: 20, fontSize: 13, fontWeight: on ? 700 : 500, minHeight: 44, whiteSpace: 'nowrap' }}
-              >
-                {on ? '✓ ' : ''}{iconText(o.label, 17)}
-              </button>
-            );
-          })}
-        </div>
-        {canEdit ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="muted" style={{ fontSize: 12 }}>{notifyDraft.length === 0 ? 'ต้องเลือกอย่างน้อย 1 หมวด' : notifyDraft.length === allNotifyIds.length ? 'แจ้งทุกหมวด' : 'แจ้งเฉพาะ ' + notifyDraft.length + ' หมวดที่เลือก'}</span>
-            <button
-              onClick={() => updateGlobalSettings({ lineNotifyCategories: notifyDraft.length === allNotifyIds.length ? null : notifyDraft })}
-              disabled={!notifyDirty || notifyDraft.length === 0}
-              style={{ marginLeft: 'auto', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44, opacity: !notifyDirty || notifyDraft.length === 0 ? 0.5 : 1 }}
-            >
-              บันทึก
-            </button>
-          </div>
-        ) : (
-          <div className="muted" style={{ fontSize: 12 }}>แก้ไขได้เฉพาะแอดมิน</div>
-        )}
-      </div>
-
-      {/* Per-device opt-in, not a par setting — visible/settable to every role since it's just
-          "แจ้งฉันตอนเปิดแอพ" on whatever phone/tablet this is, not something that affects anyone
-          else's view. See utils/notify.ts for why this can only ever fire while the app is
-          actually opened — a real background push needs a server this static site doesn't have. */}
-      <div className="card" style={{ padding: 13, marginBottom: 13 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>แจ้งเตือนยาใกล้หมดอายุ</div>
-        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
-          แจ้งเตือนระดับเครื่อง (OS notification) ตอนเปิดแอพ ถ้ามียาใกล้หมดอายุหรือหมดอายุแล้ว — สูงสุดวันละ 1 ครั้ง ใช้เกณฑ์วันเดียวกับ "เกณฑ์แจ้งเตือนวันหมดอายุ" ด้านบน ต้องเปิดแอพจริงถึงจะแจ้งได้ (ไม่ใช่ push เบื้องหลังแบบแอพมือถือทั่วไป เพราะระบบนี้ไม่มีเซิร์ฟเวอร์คอยเช็คให้)
-        </div>
-        {!notificationsSupported() ? (
-          <div style={{ fontSize: 12, color: 'var(--muted)' }}>เบราว์เซอร์/อุปกรณ์นี้ไม่รองรับการแจ้งเตือนแบบนี้</div>
-        ) : notifyEnabled ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <StatusDot color="var(--green)">เปิดอยู่</StatusDot>
-            <button onClick={disableExpiryNotify} style={{ marginLeft: 'auto', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}>ปิด</button>
-          </div>
-        ) : notifyPermission === 'denied' ? (
-          <div style={{ fontSize: 12, color: 'var(--red)' }}>เบราว์เซอร์บล็อกการแจ้งเตือนไว้ — ไปเปิดสิทธิ์แจ้งเตือนให้เว็บนี้ในตั้งค่าเบราว์เซอร์/ระบบก่อน แล้วลองใหม่</div>
-        ) : (
-          <button onClick={enableExpiryNotify} className="btn-primary" style={{ padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40 }}>เปิดแจ้งเตือน</button>
-        )}
-      </div>
-
-      {/* Same shape/reasoning as ยาใกล้หมดอายุ above — independent topic/opt-in so someone can
-          turn this on without the expiry one or vice versa (see utils/notify.ts). Uses "Min"
-          per drug (floorMinOf — see หน้าจัดการรายการยา to set it per item) and the same
-          isUrgentLow() split TransferScreen's "เร่งด่วนวันนี้" filter uses, so the notification
-          body always agrees with what that screen would actually show if opened right now. */}
-      <div className="card" style={{ padding: 13, marginBottom: 13 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>แจ้งเตือนยาต่ำกว่า Min (ควรเติมหน้างาน)</div>
-        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
-          แจ้งเตือนระดับเครื่อง (OS notification) ตอนเปิดแอพ ถ้ามียาถึงจุดต้องเติม (Min) แล้ว — สูงสุดวันละ 1 ครั้ง เกณฑ์ "Min" ตั้งได้แยกทีละยาที่หน้าจัดการรายการยา (ยาที่ใช้บ่อยตั้ง Min สูงขึ้นจะเติมบ่อย/ครั้งละน้อย ยาที่ใช้นาน ๆ ครั้งตั้ง Min ต่ำจะเติมนาน ๆ ครั้ง) ต้องเปิดแอพจริงถึงจะแจ้งได้เหมือนแจ้งเตือนวันหมดอายุด้านบน
-        </div>
-        {!notificationsSupported() ? (
-          <div style={{ fontSize: 12, color: 'var(--muted)' }}>เบราว์เซอร์/อุปกรณ์นี้ไม่รองรับการแจ้งเตือนแบบนี้</div>
-        ) : lowStockNotifyEnabled ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <StatusDot color="var(--green)">เปิดอยู่</StatusDot>
-            <button onClick={disableLowStockNotify} style={{ marginLeft: 'auto', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}>ปิด</button>
-          </div>
-        ) : notifyPermission === 'denied' ? (
-          <div style={{ fontSize: 12, color: 'var(--red)' }}>เบราว์เซอร์บล็อกการแจ้งเตือนไว้ — ไปเปิดสิทธิ์แจ้งเตือนให้เว็บนี้ในตั้งค่าเบราว์เซอร์/ระบบก่อน แล้วลองใหม่</div>
-        ) : (
-          <button onClick={enableLowStockNotify} className="btn-primary" style={{ padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40 }}>เปิดแจ้งเตือน</button>
-        )}
-      </div>
-
       <AutoParCard />
-      <div style={{ background: 'var(--green-tint)', borderRadius: 12, padding: '12px 13px', marginBottom: 13 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>par อัตโนมัติจากสถิติการใช้</div>
+      <Fold title="วันสำรอง และปรับเองทันที" value={'ชั้น ' + nf(state.parFloorCoverDays) + ' วัน · substock ' + nf(state.parSubCoverDays) + ' วัน'} testid="par-manual">
         {/* keep in step with selectors.ts parBreakdown() — every rule that can set a number is listed here */}
         <details className="par-rules">
           <summary>{iconText('ℹ วิธีคำนวณ Min / Max / par (แตะเพื่ออ่าน)')}</summary>
@@ -476,13 +287,10 @@ export default function SettingsScreen() {
           );
         })()}
         <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>"วิเคราะห์รูปแบบการใช้ยารายวัน" ตรวจแยกแต่ละวันจันทร์-ศุกร์จากประวัติ HOSxP 91 วันล่าสุด (ต้องมีข้อมูลอย่างน้อย 4 ครั้งต่อวันถึงจะนับ) — ยาที่พบวันใช้มากผิดปกติชัดเจนจะได้ par หน้างานที่แนะนำสูงขึ้นเฉพาะให้พอรองรับวันนั้น โดยไม่กระทบ par substock (รอบเบิกคลังใหญ่ยาวพอที่จะเกลี่ยยอดในแต่ละวันออกไปเองอยู่แล้ว) — พร้อมกันนี้จะตรวจหาวันที่จ่ายยาสูงสุดในวันเดียวจากประวัติ 180 วันล่าสุดด้วย (เช่น เคสสั่งยา 3 เดือนครั้งเดียว) แล้วทำให้ par หน้างาน/substock ไม่ต่ำกว่าวันที่จ่ายสูงสุดนั้น ป้องกันไม่ให้ต้องเบิกฉุกเฉินซ้ำเมื่อเคสแบบเดียวกันเกิดขึ้นอีก — ตอนนี้ระบบรันวิเคราะห์นี้ให้อัตโนมัติทุกวันแล้วเช่นกัน ปุ่มด้านบนมีไว้สำหรับสั่งวิเคราะห์ทันทีเท่านั้น</div>
-      </div>
+      </Fold>
 
       {weekdayPatternMeds.length > 0 && (
-        <div className="card" style={{ padding: 13, marginBottom: 13, border: '1px solid var(--ipd)', background: 'var(--ipd-bg)' }}>
-          <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 4, color: 'var(--ipd)' }}>
-            📅 ยาที่มีรูปแบบการใช้รายวันชัดเจน ({weekdayPatternMeds.length} รายการ)
-          </div>
+        <Fold title="ยาที่ใช้มากเฉพาะบางวัน" value={nf(weekdayPatternMeds.length) + ' ตัว'}>
           <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 10 }}>
             จากการวิเคราะห์ประวัติ HOSxP ล่าสุด — par หน้างานที่แนะนำของรายการเหล่านี้คิดรวมวันที่ใช้มากที่สุดของแต่ละตัวไว้แล้ว (ไม่ใช่แค่ค่าเฉลี่ยทั้งสัปดาห์)
           </div>
@@ -531,7 +339,7 @@ export default function SettingsScreen() {
             })}
             {weekdayPatternMeds.length > 30 && <div className="muted" style={{ fontSize: 11 }}>และอีก {weekdayPatternMeds.length - 30} รายการ</div>}
           </div>
-        </div>
+        </Fold>
       )}
 
       {/* Real-world request: "ยาบางตัว min max par ไม่เหมาะสม...จำนวนยาในการใช้ 1 ครั้ง เยอะกว่า
@@ -541,10 +349,7 @@ export default function SettingsScreen() {
           whose peak already exceeds its current Max is an active, unresolved risk right now —
           not just an interesting pattern to know about. */}
       {peakDayMeds.length > 0 && (
-        <div className="card" style={{ padding: 13, marginBottom: 13, border: '1px solid ' + (peakDayExceedsMaxCount > 0 ? 'var(--red)' : 'var(--amber)'), background: peakDayExceedsMaxCount > 0 ? 'var(--red-bg, #fbeceb)' : 'var(--amber-bg)' }}>
-          <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 4, color: peakDayExceedsMaxCount > 0 ? 'var(--red)' : 'var(--amber-ink)' }}>
-            🚨 ยาที่มีวันจ่ายยาสูงสุดในวันเดียวสูงผิดปกติ ({peakDayMeds.length} รายการ{peakDayExceedsMaxCount > 0 ? `, ${peakDayExceedsMaxCount} รายการเกิน Max ปัจจุบัน` : ''})
-          </div>
+        <Fold title="ยาที่บางวันจ่ายมากผิดปกติ" value={nf(peakDayMeds.length) + ' ตัว' + (peakDayExceedsMaxCount > 0 ? ' · เกิน Max ' + nf(peakDayExceedsMaxCount) : '')}>
           <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 10 }}>
             จากการวิเคราะห์ประวัติ HOSxP 180 วันล่าสุด — "จ่ายสูงสุด 1 วัน" ด้านล่างคือวันที่มีการจ่ายยาตัวนี้มากที่สุดในวันเดียว (เช่น เคสสั่งยาคราวละมากๆ) นับตามรอบเติมชั้นยา — วันศุกร์รวมยอดเสาร์-อาทิตย์ที่ต่อท้ายเข้าไปด้วย เพราะชั้นยาเติมเฉพาะวันทำการ แสดงไว้เพื่อให้ทราบ แต่ค่าแนะนำ Max (par) ไม่ได้ใช้ตัวเลขนี้ตรงๆอีกต่อไป — ใช้ "เปอร์เซ็นไทล์ 90" แทน (ตัวเลขที่สูงแต่ยังเกิดขึ้นจริงบ่อยพอจะนับเป็นรูปแบบ ไม่ใช่วันผิดปกติเพียงวันเดียว) เพื่อไม่ให้วันจ่ายสูงผิดปกติเพียงวันเดียวดึง Max ขึ้นสูงเกินจริง ถ้าเภสัชกรเห็นว่าความเสี่ยงแบบนี้จะเกิดขึ้นอีก ควรปรับ Max เองเพิ่มเติม
           </div>
@@ -578,7 +383,7 @@ export default function SettingsScreen() {
             })}
             {peakDayMeds.length > 30 && <div className="muted" style={{ fontSize: 11 }}>และอีก {peakDayMeds.length - 30} รายการ</div>}
           </div>
-        </div>
+        </Fold>
       )}
 
       {anomalies.length > 0 && (
@@ -612,9 +417,205 @@ export default function SettingsScreen() {
         </div>
       )}
 
+      <button
+        onClick={() => go('meds')}
+        className="row-interactive"
+        style={{ width: '100%', textAlign: 'left', border: '1px solid var(--border)', background: 'var(--bg-card)', borderRadius: 12, padding: '13px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 56 }}
+      >
+        <span>
+          <span style={{ fontSize: 13.5, fontWeight: 600 }}>แก้ par substock / par หน้างาน / ชั้นวาง รายตัว</span>
+          <span className="muted" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>ไปที่ "จัดการรายการยา" — แก้ได้ทุกฟิลด์ของยาแต่ละตัวในที่เดียว ({meds.length} รายการ)</span>
+        </span>
+        <span className="row-arrow" style={{ color: 'var(--green)', fontSize: 16, flex: 'none' }}>→</span>
+      </button>
+
+      <h2 className="fold-h">การแจ้งเตือนและความปลอดภัย</h2>
+      <Fold title="เตือนยาใกล้หมดอายุ" value={'ล่วงหน้า ' + nf(state.expiryWarnDays) + ' วัน'}>
+        <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>แจ้งเตือนเมื่อ lot เหลืออายุน้อยกว่าจำนวนวันนี้</div>
+        {canEdit ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input
+              value={warnDraft}
+              aria-label="เกณฑ์แจ้งเตือนวันหมดอายุ (วัน)"
+              onChange={(e) => setWarnDraft(digitsOnly(e.target.value))}
+              inputMode="numeric"
+              style={{ width: 84, border: '1px solid var(--border)', borderRadius: 10, padding: '9px 10px', fontSize: 20, fontWeight: 700, textAlign: 'center' }}
+            />
+            <span className="muted" style={{ fontSize: 14 }}>วัน</span>
+            {warnDirty && (
+              <button
+                onClick={() => updateGlobalSettings({ expiryWarnDays: parseIntSafe(warnDraft, state.expiryWarnDays) })}
+                className="btn-primary"
+                style={{ marginLeft: 'auto', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}
+              >
+                บันทึก
+              </button>
+            )}
+          </div>
+        ) : (
+          <div style={{ fontSize: 24, fontWeight: 700 }}>{warn()} <span className="muted" style={{ fontSize: 14, fontWeight: 400 }}>วัน</span></div>
+        )}
+      </Fold>
+
+      {!canEdit && (
+        <div style={{ fontSize: 12, color: 'var(--amber-ink)', background: 'var(--amber-bg)', borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>ดูค่าได้แต่แก้ไม่ได้ — การแก้ par level, ชั้นวาง และค่าตั้งค่าระบบสงวนไว้สำหรับ Admin เท่านั้น</div>
+      )}
+
+      {/* Real-world request: "ตอนนี้ถ้า login นานทิ้งไว้ จะไม่ logout ออกให้อัตโนมัติเลย ซึ่ง
+          อันตรายสำหรับข้อมูลยา" — see the idle-tracking effect in AppContext.tsx and
+          IdleLogoutWarning.tsx for the actual countdown/warning; this is just where that
+          threshold gets set, same shape as เกณฑ์แจ้งเตือนวันหมดอายุ above. Shared hospital-wide
+          like every other setting on this screen, not per-device. */}
+      <Fold title="ออกจากระบบอัตโนมัติ" value={'ไม่ใช้งาน ' + nf(state.idleLogoutMinutes) + ' นาที'}>
+        <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>เพื่อความปลอดภัยของข้อมูลยา — จะแจ้งเตือนล่วงหน้า 1 นาทีก่อนออกจากระบบจริง</div>
+        {canEdit ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input
+              value={idleDraft}
+              aria-label="ออกจากระบบอัตโนมัติเมื่อไม่ได้ใช้งาน (นาที)"
+              onChange={(e) => setIdleDraft(digitsOnly(e.target.value))}
+              inputMode="numeric"
+              style={{ width: 84, border: '1px solid var(--border)', borderRadius: 10, padding: '9px 10px', fontSize: 20, fontWeight: 700, textAlign: 'center' }}
+            />
+            <span className="muted" style={{ fontSize: 14 }}>นาที (ต่ำสุด 5)</span>
+            {idleDirty && (
+              <button
+                onClick={() => {
+                  // updateGlobalSettings clamps to ≥5 — mirror it in the box so what you see is what was saved (typing 2 used to leave "2" + a Save button that "saved" 5).
+                  const v = Math.max(5, parseIntSafe(idleDraft, state.idleLogoutMinutes));
+                  setIdleDraft(String(v));
+                  updateGlobalSettings({ idleLogoutMinutes: v });
+                }}
+                className="btn-primary"
+                style={{ marginLeft: 'auto', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}
+              >
+                บันทึก
+              </button>
+            )}
+          </div>
+        ) : (
+          <div style={{ fontSize: 24, fontWeight: 700 }}>{state.idleLogoutMinutes} <span className="muted" style={{ fontSize: 14, fontWeight: 400 }}>นาที</span></div>
+        )}
+      </Fold>
+
+      {/* Real-world request: "ยา HAD ไม่ต้องยืนยันสแกนก่อนครับ ตอนนี้ป้ายชั้นวางยายังไม่ได้ทำ" —
+          TConfirmScreen's high-alert re-scan step needs a physical QR shelf label to scan; a
+          hospital still mid-rollout of its labeling has nothing to scan yet. Shared hospital-wide
+          like every other setting on this screen, not per-device — see state.requireHadScan's own
+          doc comment (AppContext.tsx). Defaults to เปิดอยู่ (the safety gate stays on) until an
+          admin explicitly turns it off here, and back on once labels are ready. */}
+      <Fold title="สแกน QR ยา High Alert ก่อนเติม" value={state.requireHadScan ? 'เปิดอยู่' : 'ปิดอยู่'}>
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
+          ก่อนยืนยันเติมหน้างานยา High Alert (⚠ HAD) ต้องสแกน QR ฉลากที่ชั้นวางยืนยันก่อนทุกครั้ง — ปิดชั่วคราวได้ถ้ายังไม่ได้ติดป้าย QR ที่ชั้นวางยาครบ แล้วเปิดกลับมาเมื่อติดป้ายพร้อมแล้ว
+        </div>
+        {canEdit ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <StatusDot color={state.requireHadScan ? 'var(--green)' : 'var(--muted)'}>{state.requireHadScan ? 'เปิดอยู่' : 'ปิดอยู่'}</StatusDot>
+            {/* an on/off switch instead of a "ปิด"/"เปิด" text button — the button used to name the action, not the state, which reads backwards */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={state.requireHadScan}
+              aria-label="ต้องสแกน QR ยืนยันยา High Alert ก่อนเติมหน้างาน"
+              className="ui-switch"
+              style={{ marginLeft: 'auto' }}
+              onClick={() => updateGlobalSettings({ requireHadScan: !state.requireHadScan })}
+            >
+              <span className="ui-switch-knob" />
+            </button>
+          </div>
+        ) : (
+          <StatusDot color={state.requireHadScan ? 'var(--green)' : 'var(--muted)'}>{state.requireHadScan ? 'เปิดอยู่' : 'ปิดอยู่'}</StatusDot>
+        )}
+      </Fold>
+
+      {/* Real-world request: "การแจ้งเตือนสต็อกยา อยากให้เลือกเป็นหมวดหมู่ได้ เช่น ยากิน ยาฉีด" — which drug categories the scheduled LINE stock
+          alert (scripts/notify-low-stock.mjs) covers. Shared hospital-wide (meta/settings.lineNotifyCategories), admin-edited; all selected = no filter. */}
+      <Fold title="หมวดยาที่แจ้งทาง LINE" value={notifyDraft.length === allNotifyIds.length ? 'ทุกหมวด' : nf(notifyDraft.length) + ' หมวด'} testid="notify-categories-card">
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
+          เลือกหมวดที่ต้องการให้ข้อความแจ้งเตือนสต็อกประจำวัน (เข้ากลุ่ม LINE) รวมไว้ — เลือกทุกหมวดเพื่อแจ้งทั้งหมด หมวดที่ไม่เลือกจะไม่ถูกนับในข้อความเลย (ทั้งยาต่ำกว่า Min/par, ยอด 0, เบิกฉุกเฉิน และใกล้หมดอายุ) ใช้ตั้งแต่รอบแจ้งเตือนถัดไป
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          {NOTIFY_CAT_OPTIONS.map((o) => {
+            const on = notifyDraft.includes(o.id);
+            return (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={on}
+                disabled={!canEdit}
+                onClick={() => setNotifyDraft((d) => (d.includes(o.id) ? d.filter((x) => x !== o.id) : [...d, o.id]))}
+                style={{ border: '1px solid ' + (on ? 'var(--green)' : 'var(--border)'), background: on ? 'var(--green-soft, var(--bg-card))' : 'var(--bg-card)', color: 'var(--ink)', padding: '9px 13px', borderRadius: 20, fontSize: 13, fontWeight: on ? 700 : 500, minHeight: 44, whiteSpace: 'nowrap' }}
+              >
+                {on ? '✓ ' : ''}{iconText(o.label, 17)}
+              </button>
+            );
+          })}
+        </div>
+        {canEdit ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="muted" style={{ fontSize: 12 }}>{notifyDraft.length === 0 ? 'ต้องเลือกอย่างน้อย 1 หมวด' : notifyDraft.length === allNotifyIds.length ? 'แจ้งทุกหมวด' : 'แจ้งเฉพาะ ' + notifyDraft.length + ' หมวดที่เลือก'}</span>
+            <button
+              onClick={() => updateGlobalSettings({ lineNotifyCategories: notifyDraft.length === allNotifyIds.length ? null : notifyDraft })}
+              disabled={!notifyDirty || notifyDraft.length === 0}
+              style={{ marginLeft: 'auto', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44, opacity: !notifyDirty || notifyDraft.length === 0 ? 0.5 : 1 }}
+            >
+              บันทึก
+            </button>
+          </div>
+        ) : (
+          <div className="muted" style={{ fontSize: 12 }}>แก้ไขได้เฉพาะแอดมิน</div>
+        )}
+      </Fold>
+
+      {/* Per-device opt-in, not a par setting — visible/settable to every role since it's just
+          "แจ้งฉันตอนเปิดแอพ" on whatever phone/tablet this is, not something that affects anyone
+          else's view. See utils/notify.ts for why this can only ever fire while the app is
+          actually opened — a real background push needs a server this static site doesn't have. */}
+      <Fold title="เตือนบนเครื่องนี้: ยาใกล้หมดอายุ" value={notifyEnabled ? 'เปิดอยู่' : 'ปิดอยู่'}>
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
+          แจ้งเตือนระดับเครื่อง (OS notification) ตอนเปิดแอพ ถ้ามียาใกล้หมดอายุหรือหมดอายุแล้ว — สูงสุดวันละ 1 ครั้ง ใช้เกณฑ์วันเดียวกับ "เกณฑ์แจ้งเตือนวันหมดอายุ" ด้านบน ต้องเปิดแอพจริงถึงจะแจ้งได้ (ไม่ใช่ push เบื้องหลังแบบแอพมือถือทั่วไป เพราะระบบนี้ไม่มีเซิร์ฟเวอร์คอยเช็คให้)
+        </div>
+        {!notificationsSupported() ? (
+          <div style={{ fontSize: 12, color: 'var(--muted)' }}>เบราว์เซอร์/อุปกรณ์นี้ไม่รองรับการแจ้งเตือนแบบนี้</div>
+        ) : notifyEnabled ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <StatusDot color="var(--green)">เปิดอยู่</StatusDot>
+            <button onClick={disableExpiryNotify} style={{ marginLeft: 'auto', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}>ปิด</button>
+          </div>
+        ) : notifyPermission === 'denied' ? (
+          <div style={{ fontSize: 12, color: 'var(--red)' }}>เบราว์เซอร์บล็อกการแจ้งเตือนไว้ — ไปเปิดสิทธิ์แจ้งเตือนให้เว็บนี้ในตั้งค่าเบราว์เซอร์/ระบบก่อน แล้วลองใหม่</div>
+        ) : (
+          <button onClick={enableExpiryNotify} className="btn-primary" style={{ padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40 }}>เปิดแจ้งเตือน</button>
+        )}
+      </Fold>
+
+      {/* Same shape/reasoning as ยาใกล้หมดอายุ above — independent topic/opt-in so someone can
+          turn this on without the expiry one or vice versa (see utils/notify.ts). Uses "Min"
+          per drug (floorMinOf — see หน้าจัดการรายการยา to set it per item) and the same
+          isUrgentLow() split TransferScreen's "เร่งด่วนวันนี้" filter uses, so the notification
+          body always agrees with what that screen would actually show if opened right now. */}
+      <Fold title="เตือนบนเครื่องนี้: ยาต่ำกว่า Min" value={lowStockNotifyEnabled ? 'เปิดอยู่' : 'ปิดอยู่'}>
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
+          แจ้งเตือนระดับเครื่อง (OS notification) ตอนเปิดแอพ ถ้ามียาถึงจุดต้องเติม (Min) แล้ว — สูงสุดวันละ 1 ครั้ง เกณฑ์ "Min" ตั้งได้แยกทีละยาที่หน้าจัดการรายการยา (ยาที่ใช้บ่อยตั้ง Min สูงขึ้นจะเติมบ่อย/ครั้งละน้อย ยาที่ใช้นาน ๆ ครั้งตั้ง Min ต่ำจะเติมนาน ๆ ครั้ง) ต้องเปิดแอพจริงถึงจะแจ้งได้เหมือนแจ้งเตือนวันหมดอายุด้านบน
+        </div>
+        {!notificationsSupported() ? (
+          <div style={{ fontSize: 12, color: 'var(--muted)' }}>เบราว์เซอร์/อุปกรณ์นี้ไม่รองรับการแจ้งเตือนแบบนี้</div>
+        ) : lowStockNotifyEnabled ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <StatusDot color="var(--green)">เปิดอยู่</StatusDot>
+            <button onClick={disableLowStockNotify} style={{ marginLeft: 'auto', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: '9px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 44 }}>ปิด</button>
+          </div>
+        ) : notifyPermission === 'denied' ? (
+          <div style={{ fontSize: 12, color: 'var(--red)' }}>เบราว์เซอร์บล็อกการแจ้งเตือนไว้ — ไปเปิดสิทธิ์แจ้งเตือนให้เว็บนี้ในตั้งค่าเบราว์เซอร์/ระบบก่อน แล้วลองใหม่</div>
+        ) : (
+          <button onClick={enableLowStockNotify} className="btn-primary" style={{ padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40 }}>เปิดแจ้งเตือน</button>
+        )}
+      </Fold>
+
+      <h2 className="fold-h">เครื่องมือที่นาน ๆ ใช้</h2>
       {canEdit && (
-        <div className="card" style={{ padding: 13, marginBottom: 13 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 4 }}>นำเข้าอัตราการใช้จากไฟล์</div>
+        <Fold title="นำเข้าอัตราการใช้จากไฟล์" value={'ปกติไม่ต้องใช้'}>
           <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
             สำหรับยาที่ยังไม่มีประวัติ "นำเข้าจาก HOSxP" ในแอปพอ (60 วัน) — แนบไฟล์รายงานการใช้ยาจาก HOSxP (.xls/.xlsx) หรือ CSV รูปแบบ "ชื่อยา,จำนวนที่ใช้" ตามช่วงวันที่ที่ห้องยามีข้อมูลจริง (เช่น ปีงบประมาณปัจจุบันที่ยังไม่ครบปี) ระบบจะคำนวณอัตราเฉลี่ย/วันจากจำนวนวันในช่วงนั้นให้เอง — ปรับแค่ตัวเลขอัตราการใช้ที่ใช้แนะนำ par เท่านั้น ไม่กระทบยอดคงคลังจริง
           </div>
@@ -682,20 +683,8 @@ export default function SettingsScreen() {
               </button>
             </>
           )}
-        </div>
+      </Fold>
       )}
-
-      <button
-        onClick={() => go('meds')}
-        className="row-interactive"
-        style={{ width: '100%', textAlign: 'left', border: '1px solid var(--border)', background: 'var(--bg-card)', borderRadius: 12, padding: '13px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 56 }}
-      >
-        <span>
-          <span style={{ fontSize: 13.5, fontWeight: 600 }}>แก้ par substock / par หน้างาน / ชั้นวาง รายตัว</span>
-          <span className="muted" style={{ display: 'block', fontSize: 11.5, marginTop: 2 }}>ไปที่ "จัดการรายการยา" — แก้ได้ทุกฟิลด์ของยาแต่ละตัวในที่เดียว ({meds.length} รายการ)</span>
-        </span>
-        <span className="row-arrow" style={{ color: 'var(--green)', fontSize: 16, flex: 'none' }}>→</span>
-      </button>
     </div>
   );
 }

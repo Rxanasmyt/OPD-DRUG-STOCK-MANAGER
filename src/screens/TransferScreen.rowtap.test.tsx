@@ -43,7 +43,7 @@ describe('TransferScreen — row-tap-to-substock-card regression', () => {
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
-    fireCollection('lots', []);
+    fireCollection('lots', [{ id: 'l1', medId: 'm1', lotNo: 'L1', qty: 200, exp: Date.now() + 300 * 86400000 }]);
 
     await user.click(await screen.findByLabelText('เพิ่มจำนวน ' + MED.name));
     // Rendering TransferScreen standalone (not through App's router) never sets state.screen to

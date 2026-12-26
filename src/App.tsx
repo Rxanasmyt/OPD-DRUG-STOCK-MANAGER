@@ -1,7 +1,5 @@
 import { MENU, TAB } from './navLabels';
 import ReconcileReminder from './components/ReconcileReminder';
-import BackupReminder from './components/BackupReminder';
-import NotifyHealthBanner from './components/NotifyHealthBanner';
 import LoginArt from './components/LoginArt';
 import { Glyph } from './components/Glyph';
 import { revealTheme } from './utils/revealTheme';
@@ -319,10 +317,8 @@ export default function App() {
         </div>
       </header>
 
-      <BackupReminder />
-      <ReconcileReminder />
-      <NotifyHealthBanner />
-      <ContextBar screen={state.screen} wardFilter={state.wardFilter} adjType={state.adjType} doneKind={state.doneKind} />
+      {state.screen !== 'home' && <ReconcileReminder />}
+      <ContextBar screen={state.screen} adjType={state.adjType} doneKind={state.doneKind} />
 
       {!state.online && (
         <div style={{ flex: 'none', background: 'var(--amber-bg)', borderBottom: '1px solid var(--amber-border)', color: 'var(--amber-ink)', padding: '8px 16px', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8, animation: 'fade .22s var(--ease-out)' }}>

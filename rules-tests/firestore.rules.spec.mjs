@@ -1,6 +1,7 @@
 // Verifies firestore.rules against the real Firestore emulator (not a mock).
 // Run:  npm run test:rules   (needs Java; downloads the emulator on first run)
 import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, deleteField, increment, query, limit, runTransaction, writeBatch } from 'firebase/firestore';
@@ -428,4 +429,55 @@ test('meds: an admin adds a drug with Min left blank (the app then uses half of 
   await assertSucceeds(setDoc(doc(as('admin1'), 'meds/new1'), { ...blank, reqCategory: 'tab', category: 'c', route: 'oral' }));
   await assertFails(setDoc(doc(as('admin1'), 'meds/new2'), { ...blank, floorMin: -1 }));
   await assertFails(setDoc(doc(as('pharm1'), 'meds/new3'), blank));
+});
+
+test('a HOSxP file is deducted eight drugs at a time: every transaction passes the rules, nothing is lost and nothing is taken twice', async () => {
+  const N = 160, LANES = 8;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    for (let i = 0; i < N; i += 100) {
+      const b = writeBatch(d);
+      for (let k = i; k < Math.min(N, i + 100); k++) {
+        b.set(doc(d, 'meds', 'lane' + k), { code: 'L' + k, name: 'Lane ' + k, unit: 'เม็ด', floor: 100, active: true });
+        b.set(doc(d, 'floorLots', 'lane' + k + '_A'), { medId: 'lane' + k, lotNo: 'A', exp: 1893456000000, qty: 100 });
+      }
+      await b.commit();
+    }
+  });
+  const d = as('pharm1');
+  // two lines for each of the first ten drugs: the second must see what the first one left
+  const jobs = Array.from({ length: N }, (_, i) => ({ id: 'lane' + i, qtys: i < 10 ? [30, 20] : [7] }));
+  let next = 0;
+  await Promise.all(Array.from({ length: LANES }, async () => {
+    while (next < jobs.length) {
+      const j = jobs[next++];
+      for (const q of j.qtys) {
+        await runTransaction(d, async (t) => {
+          const ref = doc(d, 'meds', j.id), before = (await t.get(ref)).data().floor;
+          t.update(ref, { floor: before - q });
+          t.set(doc(collection(d, 'txs')), { type: 'reconcile_hosxp', name: 'Lane', medId: j.id, qty: -q, unit: 'เม็ด', reason: 'นำเข้าจากไฟล์ HOSxP', note: 'x', loc: 'floor', by: 'Pharm', ts: Date.now(), coveredFrom: '2026-12-24', coveredTo: '2026-12-24' });
+        });
+        await runTransaction(d, async (t) => { const l = doc(d, 'floorLots', j.id + '_A'); const have = (await t.get(l)).data().qty; t.update(l, { qty: have - q }); });
+      }
+    }
+  }));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const s = await getDocs(collection(ctx.firestore(), 'meds')), l = await getDocs(collection(ctx.firestore(), 'floorLots'));
+    for (const x of [...s.docs.filter((m) => m.id.startsWith('lane')).map((m) => [m.id, m.data().floor]), ...l.docs.filter((m) => m.id.startsWith('lane')).map((m) => [m.id.replace('_A', ''), m.data().qty])]) assert.equal(x[1], Number(x[0].slice(4)) < 10 ? 50 : 93);
+  });
+});
+test('advances: handing borrowed goods back — lot, waiting line and ledger row — passes in one transaction for a technician', async () => {
+  const d = as('tech1'), me = (await getDoc(doc(d, 'users/tech1'))).data().name;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const x = ctx.firestore();
+    await setDoc(doc(x, 'lots/loan'), { medId: 'm1', lotNo: 'รอใบ OOC-1', qty: 90, loc: 'ชั้น bulk', code: 'c' });
+    await setDoc(doc(x, 'advances/loan'), { medId: 'm1', name: 'x', unit: 'เม็ด', qty: 60, settled: 0, open: true, slip: 'OOC-1', lotNo: 'รอใบ OOC-1', txId: 't', ts: 1, by: me });
+  });
+  await assertSucceeds(runTransaction(d, async (t) => {
+    const lot = (await t.get(doc(d, 'lots/loan'))).data();
+    t.update(doc(d, 'lots/loan'), { qty: lot.qty - 60 });
+    t.update(doc(d, 'advances/loan'), { settled: 60, open: false, closedBy: me, closedTs: Date.now(), closedNote: 'คืนของแล้ว 60' });
+    t.set(doc(collection(d, 'txs')), { type: 'count', name: 'x', medId: 'm1', qty: -60, unit: 'เม็ด', reason: '↩ ยกเลิกรายการคืน · คืนของที่ยืม (ยังไม่ผ่านตรวจรับ)', note: 'คืนของที่ยืม · OOC-1', loc: 'substock', by: me, ts: Date.now() });
+  }));
+  assert.equal((await getDoc(doc(d, 'lots/loan'))).data().qty, 30);
 });

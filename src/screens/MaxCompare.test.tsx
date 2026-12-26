@@ -1,7 +1,7 @@
 // "ใช้ข้อมูล max จากชีท และ max จากการคำนวณในการใช้จริงในแอป มาเปรียบเทียบกัน" — the sheet's Max next to the Max the
 // app derives from real usage, on the Receive screen.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -43,6 +43,7 @@ describe('Receive — เทียบ Max ชีต', () => {
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', MEDS); fireCollection('lots', []); fireCollection('pendingReceives', []);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     await user.click(await screen.findByTestId('open-max-compare'));
     const panel = await screen.findByTestId('max-compare');
     expect(within(panel).getAllByTestId('mc-row')).toHaveLength(3);

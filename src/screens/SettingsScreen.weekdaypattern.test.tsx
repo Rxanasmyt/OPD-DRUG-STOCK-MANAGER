@@ -34,7 +34,7 @@ describe('SettingsScreen — weekday-usage-pattern insight regression', () => {
     fireCollection('meds', [PATTERNED_MED, PLAIN_MED]);
     fireCollection('lots', []);
 
-    await screen.findByText(/ยาที่มีรูปแบบการใช้รายวันชัดเจน \(1 รายการ\)/);
+    await screen.findByText(/ยาที่ใช้มากเฉพาะบางวัน/);
     expect(screen.getByText(PATTERNED_MED.name)).toBeInTheDocument();
     expect(screen.getByText('×2.50')).toBeInTheDocument();
     expect(screen.getByText(/ใช้มากสุดวันอังคาร/)).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe('SettingsScreen — weekday-usage-pattern insight regression', () => {
     fireCollection('meds', [PATTERNED_MED]);
     fireCollection('lots', []);
 
-    await screen.findByText(/ยาที่มีรูปแบบการใช้รายวันชัดเจน \(1 รายการ\)/);
+    await screen.findByText(/ยาที่ใช้มากเฉพาะบางวัน/);
     await user.click(screen.getByRole('button', { name: '✕ ล้างรูปแบบนี้' }));
 
     await waitFor(() => expect(vi.mocked(updateDoc).mock.calls.length).toBeGreaterThan(0));
@@ -72,7 +72,7 @@ describe('SettingsScreen — weekday-usage-pattern insight regression', () => {
     fireCollection('lots', []);
 
     await screen.findByRole('button', { name: /ใช้ค่าแนะนำทั้งหมด/ });
-    expect(screen.queryByText(/ยาที่มีรูปแบบการใช้รายวันชัดเจน/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ยาที่ใช้มากเฉพาะบางวัน/)).not.toBeInTheDocument();
   });
 
   it('runs analyzeWeekdayUsage when the button is tapped', async () => {

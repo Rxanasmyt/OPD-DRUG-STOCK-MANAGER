@@ -28,7 +28,7 @@ describe('Thai marks are not cut off', () => {
 
   it('every ellipsis rule in styles.css that can hold Thai text is on that list', () => {
     const list = css.split('\n').find((l) => l.startsWith('.clip1, ') && l.includes('padding-block'))!;
-    const own = ['.clip1', '.hold-chip', '.brand-mark-name', '.brand-mark-tag']; // hold-chip has its own padding; the brand marks are Latin
+    const own = ['.clip1', '.hold-line', '.brand-mark-name', '.brand-mark-tag']; // hold-line has its own padding; the brand marks are Latin
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*text-overflow: ellipsis[^{}]*)\}/g)].map((m) => m[1]!.replace(/\/\*[\s\S]*?\*\//g, '').trim());
     expect(rules.length).toBeGreaterThan(5);
     expect(rules.filter((r) => !own.includes(r) && !list.includes(r))).toEqual([]);

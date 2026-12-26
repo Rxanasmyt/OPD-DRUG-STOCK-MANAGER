@@ -5,7 +5,7 @@
 // still appears on the legacy combined sheet, but that's not what staff actually carry to the
 // warehouse day to day — so this med was never requested via the normal path, with zero warning.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
@@ -27,6 +27,7 @@ describe('ReceiveScreen — missing reqCategory warning regression', () => {
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED_NO_CATEGORY]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
 
     await screen.findByText(/มียา 1 รายการที่ยังไม่ได้ตั้งหมวดใบเบิก/);
   });
@@ -36,6 +37,7 @@ describe('ReceiveScreen — missing reqCategory warning regression', () => {
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED_WITH_CATEGORY]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
 
     await waitFor(() => expect(screen.getByText(/ใบขอเบิกจากคลังใหญ่ \(แยกตามหมวด\)/)).toBeInTheDocument());
     expect(screen.queryByText(/ยังไม่ได้ตั้งหมวดใบเบิก/)).not.toBeInTheDocument();

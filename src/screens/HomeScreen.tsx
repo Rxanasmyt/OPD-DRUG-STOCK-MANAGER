@@ -1,4 +1,4 @@
-import { COUNT_GOAL, countTodoIds, refillSplit, unknownExpiry } from '../store/selectors';
+import { COUNT_GOAL, countTodoIds, effectiveLastCoveredTo, missingReconcileDays, refillSplit, unknownExpiry } from '../store/selectors';
 import { TodayPlan, type PlanStep } from '../components/TodayPlan';
 import ReturnsReportBanner from '../components/ReturnsReportBanner';
 import { Glyph, iconText } from '../components/Glyph';
@@ -9,8 +9,9 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { shelfShortages, toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, needsWarehouseRequest, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
-import { nf, lotLabel, expLabel, isoDate, bangkokHour } from '../utils/format';
+import { shelfShortages, toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { nf, lotLabel, expLabel, isoDate, bangkokHour, thDate } from '../utils/format';
+import { LATE_DAYS, unacceptedByMed, waitedDays } from '../utils/unaccepted';
 import { MedDot } from '../components/MedDot';
 import { DeficitBadge, UsageRateBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
@@ -18,6 +19,11 @@ import HospitalCrest from '../components/HospitalCrest';
 import { DrugFinder } from '../components/DrugFinder';
 import { MENU, MENU_SHORT } from '../navLabels';
 import StockHoldBanner from '../components/StockHoldBanner';
+import BackupReminder from '../components/BackupReminder';
+import NotifyHealthBanner from '../components/NotifyHealthBanner';
+import { REQ_CATEGORIES } from '../data/reqCategories';
+import { requisitionRoundFor } from '../utils/requisitionRounds';
+import { isWorkingDay } from '../utils/thaiHolidays';
 
 const GREETING_DATE_FMT: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' };
 
@@ -52,7 +58,7 @@ function toneGradient(tone?: string): string {
 const surface: React.CSSProperties = { background: 'var(--bg-card)', borderRadius: 18, boxShadow: 'var(--shadow-xs)' };
 
 export default function HomeScreen() {
-  const { state, goReceiveTracker, goCountList, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested, setFilter } = useApp();
+  const { state, goReceiveTracker, goCountList, myProfile, toast, sub, bump, goReceiveFor, go, warn, pickAdjType, seedDatabase, roleLabel, goSubstockCardFor, refreshWhRequested, setFilter, setRecvTab } = useApp();
   // Bug fix (flow clarity): every med row in the three lists below (ต้องเติมหน้างาน/ควรเบิกจาก
   // คลังยาใหญ่/ใกล้หมดอายุ) already carries the "row-interactive" class — the same hover-
   // highlight + press-scale styling ReportScreen's own goSubstockCardFor() rows use to signal
@@ -111,7 +117,6 @@ export default function HomeScreen() {
   // Friday = last working day before the weekend: shelves under 85% of Max should be topped up now, not only those below Min (see needsPreGapTopUp()).
   const preGapDay = isPreGapDay(Date.now());
   const preGapCount = useMemo(() => (preGapDay ? meds.filter((m) => m.active && needsPreGapTopUp(m)).length : 0), [meds, preGapDay]);
-  const needsWarehouse = useMemo(() => meds.filter((m) => needsWarehouseRequest(m, sub(m.id))), [meds, sub]);
   // Emergency requisition: the stock on hand will not last until the next regular delivery lands (assessEmergency — not a fixed % of par,
   // which every normally-used drug crosses a few days before each round).
   const belowSubMin = useMemo(() => meds.filter((m) => m.active && assessEmergency(m, sub(m.id), { now: Date.now(), request: state.whRequested[m.id], leadDays: whLeadDaysOf(state.whLeadStats) }).emergency), [meds, sub, state.whRequested, state.whLeadStats]);
@@ -147,6 +152,10 @@ export default function HomeScreen() {
   // nothing else here to catch it. lastReconcileDateIso() reads state.txs (already loaded,
   // newest-first), so this needs no extra query.
   const reconciledToday = useMemo(() => lastReconcileDateIso(state.txs) === todayIso, [state.txs, todayIso]);
+  // Working days no file covers yet. Done means none is left — a file attached today for last Tuesday does not finish the job, and a weekend asks for nothing.
+  const lastCovered = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), [state.txs, state.lastReconcileFetched]);
+  const owedDays = useMemo(() => (lastCovered ? missingReconcileDays(lastCovered, Date.parse(todayIso + 'T12:00:00+07:00')) : []), [lastCovered, todayIso]);
+  const hosxpDone = lastCovered ? owedDays.length === 0 || !isWorkingDay(todayIso) : reconciledToday;
 
   // Overview ring — same red/amber/green severity toneFor() already uses for a single med's
   // floor-vs-par row (TransferScreen etc.), rolled up across the whole active formulary into
@@ -180,21 +189,33 @@ export default function HomeScreen() {
   const countedToday = state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === todayIso).length;
   const chase = overdueDeliveries.length, urgentOrder = belowSubMin.length;
   const todoSet = new Set(countTodo), urgentUnsure = belowSubMin.filter((m) => todoSet.has(m.id)).length;
+  // Two requisition rounds a month: on the list from the round's first working day until all four sheets are out.
+  const reqRound = requisitionRoundFor(todayIso);
+  const reqDue = Date.parse(reqRound.current.iso + 'T00:00:00+07:00');
+  const reqLeft = Object.keys(state.whRoundPrintedByCat).length ? REQ_CATEGORIES.filter((c) => (state.whRoundPrintedByCat[c.id] ?? 0) < reqDue).length : 0;
+  const noon = (iso: string) => Date.parse(iso + 'T12:00:00+07:00');
+  const goOrder = () => { setRecvTab('order'); go('receive'); }, goArrive = () => { setRecvTab('in'); go('receive'); };
+  const waiting = unacceptedByMed(state.advances);
+  const waitingLate = waiting.filter((u) => waitedDays(u.since) >= LATE_DAYS).length;
   const plan: PlanStep[] = [
-    { id: 'hosxp', icon: '🧾', title: 'ตัดยอด HOSxP ของเมื่อวาน', left: null, done: reconciledToday, note: reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ทำก่อน ตัวเลขข้อถัดไปจะแม่นขึ้น', cta: 'แนบไฟล์', onGo: () => go('reconcile') },
+{
+      id: 'hosxp', icon: '🧾', left: null, late: owedDays.length > 1, done: hosxpDone, cta: 'แนบไฟล์', onGo: () => go('reconcile'),
+      title: owedDays.length > 1 ? 'ตัดยอด HOSxP ค้าง ' + nf(owedDays.length) + ' วันทำการ' : 'ตัดยอด HOSxP ของเมื่อวาน',
+      note: hosxpDone ? (reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ไม่มีวันค้างตัดยอด') : owedDays.length > 1 ? thDate(noon(owedDays[0]!)) + ' – ' + thDate(noon(owedDays[owedDays.length - 1]!)) : 'ทำก่อน ตัวเลขข้อถัดไปจะแม่นขึ้น',
+    },
     { id: 'refill', icon: '🚚', title: 'เติมหน้างาน', left: refill.ready.length, done: refill.ready.length === 0, note: (refill.ready.length ? 'เฉพาะตัวที่เติมได้เลย' : 'ไม่มีตัวที่ต้องเติมตอนนี้') + (refilledToday ? ' · วันนี้เติมแล้ว ' + nf(refilledToday) + ' ตัว' : ''), cta: 'เติม', onGo: () => { setFilter(refill.ready.length ? 'ready' : 'low'); go('transfer'); } },
     ...(countFirst > 0 || countedToday > 0 ? [{ id: 'count', icon: '🔢', title: 'นับชั้นวันละ ' + COUNT_GOAL + ' ตัว', left: Math.min(countFirst, Math.max(0, COUNT_GOAL - countedToday)), done: countFirst === 0 || countedToday >= COUNT_GOAL, progress: countedToday / COUNT_GOAL, note: 'วันนี้นับแล้ว ' + nf(countedToday) + (countFirst ? ' · ยอดที่ไม่น่าเชื่อเหลือ ' + nf(countFirst) + ' ตัว' : ' · ไม่มียอดที่น่าสงสัยแล้ว'), cta: 'นับ', onGo: () => goCountList('first') } satisfies PlanStep] : []),
+    ...(reqLeft > 0 ? [{ id: 'requisition', icon: '📝', title: 'ออกใบขอเบิกรอบที่ ' + reqRound.current.round, left: reqLeft, unit: 'หมวด', done: false, note: 'นับให้ตรงก่อน แล้วออกใบส่งคลังใหญ่', cta: 'ออกใบ', onGo: () => { setRecvTab('order'); go('receive'); } } satisfies PlanStep] : []),
     ...(preGapCount > 0 ? [{ id: 'pregap', icon: '🗓', title: 'เติมก่อนหยุดสุดสัปดาห์', left: preGapCount, done: false, note: 'ชั้นต่ำกว่า 85% ของ Max', cta: 'เติม', onGo: () => { setFilter('pregap'); go('transfer'); } } satisfies PlanStep] : []),
-    ...(myProfile?.role !== 'tech' && pendingApprovals > 0 ? [{ id: 'approve', icon: '📥', title: 'อนุมัติคำขอรับเข้า', left: pendingApprovals, unit: 'รายการ', done: false, note: 'ยอดจะเข้าเมื่ออนุมัติ', cta: 'อนุมัติ', onGo: () => go('receive') } satisfies PlanStep] : []),
-    { id: 'warehouse', icon: '📭', title: 'ตามของจากคลังใหญ่', left: chase || urgentOrder, done: chase === 0 && urgentOrder === 0, note: chase || urgentOrder ? [chase ? 'ค้างส่งเกินกำหนด ' + nf(chase) : '', urgentOrder ? 'จะหมดก่อนของรอบปกติมา ' + nf(urgentOrder) + (urgentUnsure ? ' (นับชั้นยืนยันก่อน ' + nf(urgentUnsure) + ')' : '') : ''].filter(Boolean).join(' · ') : 'ไม่มีของค้างเกินกำหนด', cta: 'ดู', onGo: () => (chase ? goReceiveTracker('overdue') : go('receive')) },
+    ...(myProfile?.role !== 'tech' && pendingApprovals > 0 ? [{ id: 'approve', icon: '📥', title: 'อนุมัติคำขอรับเข้า', left: pendingApprovals, unit: 'รายการ', done: false, note: 'ยอดจะเข้าเมื่ออนุมัติ', cta: 'อนุมัติ', onGo: () => goArrive() } satisfies PlanStep] : []),
+    ...(waitingLate > 0 ? [{ id: 'accept', icon: '⏳', title: 'ตามใบที่ยังไม่ผ่านตรวจรับ', left: waitingLate, done: false, note: 'รับมาเกิน ' + LATE_DAYS + ' วัน ใบจริงยังไม่มา', cta: 'ดูรายการ', onGo: () => { setRecvTab('wait'); go('receive'); } } satisfies PlanStep] : []),
+    { id: 'warehouse', icon: '📭', title: 'ตามของจากคลังใหญ่', left: chase || urgentOrder, done: chase === 0 && urgentOrder === 0, note: chase || urgentOrder ? [chase ? 'ค้างส่งเกินกำหนด ' + nf(chase) : '', urgentOrder ? 'จะหมดก่อนของรอบปกติมา ' + nf(urgentOrder) + (urgentUnsure ? ' (นับชั้นยืนยันก่อน ' + nf(urgentUnsure) + ')' : '') : ''].filter(Boolean).join(' · ') : 'ไม่มีของค้างเกินกำหนด', cta: 'ตามของ', onGo: () => { if (chase) goReceiveTracker('overdue'); else { setRecvTab('order'); go('receive'); } } },
   ];
 
   return (
     <div className="home-screen" style={{ padding: '16px 14px 24px', animation: 'fade .18s' }}>
-      {/* part of the page, not stuck under the header: it used to hold a tenth of a phone screen until someone opened the report */}
-      <ReturnsReportBanner />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '2px 2px 16px' }}>
-        <div style={{ width: 44, height: 44, borderRadius: 14, background: 'radial-gradient(circle at 35% 30%, #ffffff, #f4f2ec)', border: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 7, flex: 'none' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '0 2px 12px' }}>
+        <div style={{ width: 40, height: 40, borderRadius: 13, background: 'radial-gradient(circle at 35% 30%, #ffffff, #f4f2ec)', border: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 7, flex: 'none' }}>
           <HospitalCrest size={28} />
         </div>
         <div style={{ minWidth: 0 }}>
@@ -206,7 +227,10 @@ export default function HomeScreen() {
           </div>
         </div>
       </div>
-      <DrugFinder />
+      {/* phone: one column in this order, so that the plan is the first thing on the screen; from 720px: the plan on the left, the shelf picture beside it */}
+      <div className="home-top">
+      <TodayPlan steps={plan} />
+
       {/* The daily pages that are not tabs, one tap from here on a phone (the side menu already lists them on wide screens). คืนยา alone is used
           dozens of times a day and was two taps away. The two big buttons that used to close this page only repeated the tab bar. */}
       <div className="home-quick" role="group" aria-label="ทางลัด">
@@ -214,11 +238,14 @@ export default function HomeScreen() {
           <button key={sc} type="button" onClick={() => go(sc)} data-tone={sc === 'substockcard' ? 'amber' : undefined}><span aria-hidden="true"><Glyph e={icon} size={24} /></span>{label}</button>
         ))}
       </div>
-      <StockHoldBanner margin="0 0 16px" />
-
-      {/* phone: one column in this order; from 720px: health + tiles on the left, today's work on the right */}
-      <div className="home-top">
-      <TodayPlan steps={plan} />
+      <div className="home-find"><DrugFinder /></div>
+      {/* worth knowing, but not today's work: under the plan, never above it */}
+      <div className="home-notes">
+        <StockHoldBanner margin="0 0 12px" />
+        <ReturnsReportBanner />
+        <BackupReminder />
+        <NotifyHealthBanner />
+      </div>
 
       <div className="home-health" style={{ ...surface, position: 'relative', overflow: 'hidden', padding: '19px 18px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 18 }}>
         <div
@@ -242,7 +269,7 @@ export default function HomeScreen() {
           หน้างาน, ตัดยอด HOSxP แล้วหรือยัง, คำขอรับเข้าที่รออนุมัติ, ควรเบิกจากคลังใหญ่) ไว้ที่
           เดียว ให้คนเดียวที่คุมทั้งระบบเห็นภาพงานวันนี้ได้ในแวบเดียวไม่ต้องไล่แตะทีละแท็บ */}
       <details className="home-todo" style={{ ...surface, padding: '6px 15px', marginBottom: 16 }}>
-        <summary className="disclosure home-allnums">ตัวเลขทั้งหมด <small>บางตัวอยู่ในหลายรายการ</small></summary>
+        <summary className="disclosure home-allnums">ตัวเลขอื่น ๆ <small>นอกจากแผนวันนี้</small></summary>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <ChecklistRow
             icon="🔴" label="ยาเร่งด่วนวันนี้" value={urgent.length ? urgent.length + ' รายการ' : 'ไม่มี'}
@@ -258,36 +285,10 @@ export default function HomeScreen() {
               tone="var(--red)" onClick={() => goCountList('first')}
             />
           )}
-          <ChecklistRow
-            icon="🧾" label="ตัดยอด HOSxP วันนี้" value={reconciledToday ? 'ทำแล้ว ✓' : 'ยังไม่ได้ทำ'}
-            tone={reconciledToday ? 'var(--green)' : 'var(--amber)'} onClick={() => go('reconcile')}
-          />
-          {myProfile?.role !== 'tech' && (
+          {waiting.length > 0 && (
             <ChecklistRow
-              icon="📥" label="คำขอรับเข้าที่รออนุมัติ" value={pendingApprovals ? pendingApprovals + ' รายการ' : 'ไม่มี'}
-              tone={pendingApprovals ? 'var(--amber)' : 'var(--green)'} onClick={() => go('receive')}
-            />
-          )}
-          <ChecklistRow
-            icon="📦" label="ควรเบิกจากคลังใหญ่" value={needsWarehouse.length ? needsWarehouse.length + ' รายการ' : 'ไม่มี'}
-            tone={needsWarehouse.length ? 'var(--amber)' : 'var(--green)'} onClick={() => go('receive')}
-          />
-          {preGapCount > 0 && (
-            <ChecklistRow
-              icon="🗓" label="พรุ่งนี้หยุด — เติมก่อนหยุด (ชั้นต่ำกว่า 85% ของ Max)" value={preGapCount + ' รายการ'}
-              tone="var(--amber)" onClick={() => { setFilter('pregap'); go('transfer'); }}
-            />
-          )}
-          {overdueDeliveries.length > 0 && (
-            <ChecklistRow
-              icon="📭" label="ค้างส่งจากคลังเกินกำหนด (ควรตามคลัง)" value={overdueDeliveries.length + ' รายการ'}
-              tone="var(--amber)" onClick={() => goReceiveTracker('overdue')}
-            />
-          )}
-          {belowSubMin.length > 0 && (
-            <ChecklistRow
-              icon="🚨" label="เตรียมเบิกฉุกเฉิน (จะหมดก่อนของรอบปกติมา)" value={belowSubMin.length + ' รายการ'}
-              tone="var(--red)" onClick={() => go('receive')}
+              icon="⏳" label={'ยืมมา / ยังไม่ผ่านตรวจรับ' + (waitingLate ? ' — เกิน ' + LATE_DAYS + ' วัน ' + nf(waitingLate) + ' ตัว' : '')} value={waiting.length + ' ตัว'}
+              tone="var(--amber)" onClick={() => { setRecvTab('wait'); go('receive'); }}
             />
           )}
         </div>
@@ -297,7 +298,7 @@ export default function HomeScreen() {
         <StatTile icon="🔻" label="ต่ำกว่าจุดต้องเติม (Min)" value={low.length} tone={low.length ? 'var(--red)' : 'var(--green)'} note={low.length ? 'เติมได้เลย ' + nf(refill.ready.length) + ' ตัว' : 'ครบแล้ว'} onClick={low.length ? () => go('transfer') : undefined} />
         <StatTile icon="⏳" label={`ใกล้หมดอายุ < ${W} วัน`} value={expLots.length} tone={expLots.length || unknownExp.slow ? 'var(--amber)' : 'var(--green)'} note={unknownExp.slow ? `ยาใช้ช้าไม่รู้วัน ${nf(unknownExp.slow)} lot` : `รวมที่หมดแล้ว ${expiredCount}`} onClick={expLots.length || unknownExp.slow ? () => expRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined} />
         <StatTile icon="📋" label="ธุรกรรมวันนี้" value={txToday} note="audit trail ครบ" />
-        <StatTile icon="📦" label="ต่ำกว่า par substock" value={lowSub.length} tone={lowSub.length ? 'var(--red)' : 'var(--green)'} note="ควรเบิกจากคลังใหญ่" onClick={lowSub.length ? () => go('receive') : undefined} />
+        <StatTile icon="📦" label="ต่ำกว่า par substock" value={lowSub.length} tone={lowSub.length ? 'var(--red)' : 'var(--green)'} note="ควรเบิกจากคลังใหญ่" onClick={lowSub.length ? () => goOrder() : undefined} />
       </div>
       </div>
 
@@ -305,7 +306,7 @@ export default function HomeScreen() {
       <div>
       <SectionHeader title="ต้องเติมหน้างาน" actionLabel="ดูทั้งหมด" onAction={() => { setFilter(refill.ready.length ? 'ready' : 'low'); go('transfer'); }} accent="var(--red)" />
       <div className="stagger" style={{ ...surface, overflow: 'hidden', marginBottom: 22 }}>
-        {refillRows.slice(0, 5).map((m) => (
+        {refillRows.slice(0, 3).map((m) => (
           <div key={m.id} className="row-interactive" {...rowToCard(m.id)} style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -366,9 +367,9 @@ export default function HomeScreen() {
 
       </div>
       <div>
-      <SectionHeader title="ควรเบิกจากคลังยาใหญ่" actionLabel="ไปหน้ารับเข้า" onAction={() => go('receive')} accent="var(--amber)" />
+      <SectionHeader title="ควรเบิกจากคลังยาใหญ่" actionLabel="ไปหน้ารับเข้า" onAction={() => goOrder()} accent="var(--amber)" />
       <div className="stagger" style={{ ...surface, overflow: 'hidden', marginBottom: 22 }}>
-        {lowSub.slice(0, 5).map((m) => (
+        {lowSub.slice(0, 3).map((m) => (
           <div key={m.id} className="row-interactive" {...rowToCard(m.id)} style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ minWidth: 0, flex: 1 }}>

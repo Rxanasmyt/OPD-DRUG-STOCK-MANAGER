@@ -27,6 +27,7 @@ async function open(meds = [A, B], prev: Record<string, unknown> | null = PREV, 
   await signInAs('u1', { role, name: 'ทดสอบ จพ.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', meds); fireCollection('lots', lots); fireCollection('pendingReceives', []);
+  fireEvent.click(await screen.findByTestId('recv-tab-order'));
   document.querySelectorAll('details').forEach((d) => { if (d.dataset.testid === 'print-block') d.open = true; });
   await screen.findByTestId('req-liquid');
 }
@@ -123,6 +124,7 @@ describe('requisition day', () => {
     fireEvent.click(screen.getByTestId('walk-same'));
     await waitFor(() => expect(writes().find((w) => w.data.type === 'count')?.data).toMatchObject({ medId: 'qa', qty: 0, loc: 'substock' }));
     fireCollection('meds', [{ ...A, lastSubCountTs: Date.now() }, C]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     await waitFor(() => expect(screen.getByTestId('count-walk')).toHaveTextContent('Cccsyrup'));
     fireEvent.change(screen.getByLabelText('นับได้ Cccsyrup 60 ml'), { target: { value: '10' } });
     fireEvent.click(screen.getByTestId('walk-save'));
@@ -165,6 +167,7 @@ describe('requisition day', () => {
     await open([{ ...A, whCode: '9200001' } as typeof A, B, D]);
     const csv = 'ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง,,เลขที่ใบเบิก,7099009\n9200001,Aaazole 10mg,1 X 100,50.00,50.00,25/5/2572,X,L1,6\n9200004,Dddcillin 1mg,2 X 100,50.00,100.00,25/5/2572,X,L2,6\nรายการรวม,2,รายการ,มูลค่ารวม,150.00';
     const f = new File([csv], 's.csv'); Object.defineProperty(f, 'arrayBuffer', { value: async () => { const u = new TextEncoder().encode(csv); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); } });
+    fireEvent.click(screen.getByTestId('recv-tab-in'));
     fireEvent.change(screen.getByTestId('slip-file'), { target: { files: [f] } });
     await screen.findByTestId('wh-slip');
     const cmp = await screen.findByTestId('slip-compare');

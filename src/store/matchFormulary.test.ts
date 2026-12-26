@@ -75,3 +75,20 @@ describe('inactive meds (closed in the app but still in the hospital)', () => {
     expect(inactiveMatchesFor(meds, 'Amoxicillin 500 mg แคปซูล')).toEqual([]); // different strength: still needs a human
   });
 });
+
+describe("the drug's own unit behind its name (HOSxP exports the unit in its own column)", () => {
+  const med = (id: string, name: string, unit: string) => ({ id, name, unit, active: true }) as unknown as Med;
+  const meds = [med('t', 'Alphacillin + Betabactam (Brandix) 4.5 g.', 'Vial'), med('c', 'Creamix+Salix 0.1+3.0 % หลอด (5 g.)', 'หลอด (5 g.)'), med('c1', 'Creamix 0.1 % หลอด (5 g.)', 'หลอด (5 g.)')];
+  it('is an exact match, also for combination products', () => {
+    expect(matchHosxpMed(meds, 'Alphacillin + Betabactam (Brandix) 4.5 g. Vial')).toEqual({ kind: 'exact', medId: 't' });
+    expect(matchHosxpMed(meds, 'Creamix+Salix 0.1+3.0 % หลอด (5 g.) หลอด (5 g.)')).toEqual({ kind: 'exact', medId: 'c' });
+  });
+  it('another unit or another strength is still asked about', () => {
+    expect(matchHosxpMed(meds, 'Alphacillin + Betabactam (Brandix) 4.5 g. ขวด').kind).not.toBe('exact');
+    expect(matchHosxpMed(meds, 'Alphacillin + Betabactam (Brandix) 2.25 g. Vial').kind).not.toBe('exact');
+  });
+  it('two records that read the same are never picked between', () => {
+    expect(matchHosxpMed([med('a', 'Deltamin+Epsin 1+2 mg', 'เม็ด'), med('b', 'Deltamin+Epsin 1+2 mg เม็ด', 'เม็ด')], 'Deltamin+Epsin 1+2 mg เม็ด เม็ด')).toEqual({ kind: 'exact', medId: 'b' });
+    expect(matchHosxpMed([med('a', 'Deltamin+Epsin 1+2 mg', 'เม็ด'), med('b', 'Deltamin+Epsin 1+2 mg', 'เม็ด')], 'Deltamin+Epsin 1+2 mg เม็ด').kind).not.toBe('exact');
+  });
+});
