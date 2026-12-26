@@ -59,6 +59,8 @@ import { REQ_SIGNERS, type ReqSigners, type ReqCategory, reqCategoryLabel, REQ_C
 import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, type WhRequestRound, type WhRequestRoundLine, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { autoParRunOf } from '../utils/autoPar';
+import { loadTxRows, fetchTxArchiveRefs } from './repositories/txArchiveRepo';
+import { withCurrentNames } from '../utils/txArchive';
 import { substockOutflow, OUTFLOW_LOOKBACK_DAYS, type OutflowRow } from '../utils/substockOutflow';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
@@ -4706,7 +4708,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!targets.length) { toast('par ทุกตัวตรงกับค่าแนะนำอยู่แล้ว ไม่มีอะไรต้องเปลี่ยน'); return; }
     if (!(await confirmAsync(
       'ใช้ค่า par แนะนำกับยา ' + nf(targets.length) + ' รายการ?\n\n'
-      + 'จะเขียนทับ par หน้างาน (Max) และ par substock ของยาที่ค่าแนะนำต่างจากค่าปัจจุบัน — บันทึกค่าเดิมไว้ใน audit log/ติดตามผลการปรับ par '
+      + 'จะเขียนทับ Min/Max หน้างาน และ par substock ของยาที่ค่าแนะนำต่างจากค่าปัจจุบัน — บันทึกค่าเดิมไว้ใน audit log/ติดตามผลการปรับ par '
       + 'แก้กลับเป็นรายตัวได้ที่หน้าจัดการรายการยา ยืนยันหรือไม่?',
     ))) return;
     try {
@@ -4722,8 +4724,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // a bulk apply across the whole formulary is exactly where a Max shrinking below an
           // old hand-set Min is most likely to happen unnoticed (no per-med review step). Uses
           // suggestPar()'s own data-driven `min`, same reasoning as applyOnePar's own fix.
-          const floorMinFix = typeof m.floorMin === 'number' && m.floorMin > sug.floor
-            ? { floorMin: sug.min } : {};
+          const floorMinFix = sug.min !== floorMinOf(m) && (sug.floor !== m.parFloor || floorMinOf(m) > sug.floor)
+            ? { floorMin: sug.min } : {}; // Min and Max are sized as a pair, as in the weekly update (utils/autoPar.ts): next to a new, lower Max the old Min could almost touch it
           batch.update(medRef(m.id), { parSub: sug.sub, parFloor: sug.floor, ...floorMinFix });
           // Real-world request: "ติดตามผลหลังปรับ par ว่านิ่งจริงไหม" — same durable record
           // applyOnePar writes for a single-med apply, here for every med this bulk action
@@ -5006,7 +5008,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // the window, not just reconcile_hosxp — filtered back out below, same as that function's
       // own client-side `type` check would need). No change to the computed result: every row
       // this used to discard via its own 60-day bucket check is now never even fetched.
-      const snap = await withTimeout(fetchTxsAfter(now - 61 * DAY));
+      const rows = withCurrentNames(await withTimeout(loadTxRows(now - 61 * DAY), 45000), state.meds);
+      const snap = { docs: rows.map((r) => ({ id: r.id, data: () => r })) };
       // Same OPD/IPD name-twin hazard as fetchSubstockLedger/matchHosxpMed — aggregating by
       // name alone would sum both wards' dispensing into one number and then write that same
       // (wrong) total onto BOTH the OPD and IPD copy, silently poisoning "แนะนำ par" for both.
@@ -5163,7 +5166,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // same tradeoff fetchReconcileGaps already accepts (every tx type in range, filtered
       // back to reconcile_hosxp client-side below, since the query can no longer do it
       // server-side without a new composite index). No change to the computed result.
-      const snap = await withTimeout(fetchTxsAfter(peakCutoff - DAY));
+      const rows = withCurrentNames(await withTimeout(loadTxRows(peakCutoff - DAY), 45000), state.meds);
+      const snap = { docs: rows.map((r) => ({ id: r.id, data: () => r })) };
       // Same OPD/IPD name-twin hazard as recomputeUsageStats above — see its own comment.
       const dupNames = new Set<string>();
       const seenNames = new Set<string>();
@@ -6198,6 +6202,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         rows.slice(i, i + 450).forEach((r) => batch.delete(txRef(r.id)));
         await withTimeout(batch.commit());
       }
+      // the packed copy of the same history (utils/txArchive.ts), or every usage figure would go on reading what was just deleted
+      { const batch = writeBatch(db); (await withTimeout(fetchTxArchiveRefs())).forEach((r) => batch.delete(r)); await withTimeout(batch.commit()); }
       await logAudit({ type: 'stock_ledger_reset', note: 'รีเซ็ตบัตรสต็อกยาทุกตัว — ลบประวัติธุรกรรมทั้งหมด ' + nf(rows.length) + ' รายการ (สำรองไว้ล่วงหน้าใน _preResetSnapshots แล้ว) เพื่อเริ่มต้นใช้งานระบบจริง โดย ' + userName() });
       hapticSuccess();
       toast('รีเซ็ตบัตรสต็อกแล้ว — ลบประวัติธุรกรรม ' + nf(rows.length) + ' รายการ (สำรองไว้ก่อนลบแล้ว) ยอดคงเหลือปัจจุบันไม่เปลี่ยนแปลง');
@@ -6587,7 +6593,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // stock-affecting event in that window was never logged as a tx — matching this app's "never
   // silently correct, always show" convention elsewhere (parAnomalies, usageAnomalies, ...).
   const fetchStockAsOf = useCallback(async (dateMs: number): Promise<{ medId: MedId; medName: string; unit: string; category: string; floor: number; sub: number; value: number; inactive?: boolean }[]> => {
-    const snap = await withTimeout(fetchTxsAfter(dateMs));
+    const snap = { docs: (await withTimeout(loadTxRows(dateMs + 1), 45000)).map((r) => ({ data: () => r })) };
     const medById = new Map(state.meds.map((m) => [m.id, m]));
     const medsByName = new Map<string, Med[]>();
     for (const m of state.meds) {
@@ -7668,15 +7674,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 // all): 1 med-doc read isn't needed here anymore, so up to 7 reads + up to 7
                 // writes leaves plenty of margin on its own.
                 const FEFO_LOT_CAP = 7;
-                let need = r.qty;
+                const cur: { id: string; qty: number }[] = [];
+                for (const fl of ordered.slice(0, FEFO_LOT_CAP)) cur.push({ id: fl.id, qty: ((await trx.get(floorLotRef(fl.id))).data() as { qty?: number } | undefined)?.qty ?? 0 });
+                // Bug fix (live data, 26 Dec 2026: 5 drugs whose shelf lots added up to more than the shelf itself, one of them 11 on an empty shelf): this step is
+                // best-effort, so a run it missed left the lots too high for good, and with them the expiry warnings. Take what was dispensed, and whatever
+                // else stands above the shelf's own balance. A shelf counted after the file's days already had its lots trimmed by that count: only the excess.
+                const excess = cur.reduce((s, l) => s + Math.max(0, l.qty), 0) - after;
+                let need = counted ? excess : Math.max(r.qty, excess);
                 const flTakes: { id: string; qty: number; take: number }[] = [];
-                for (const fl of ordered.slice(0, FEFO_LOT_CAP)) {
+                for (const l of cur) {
                   if (need <= 0) break;
-                  const flSnap = await trx.get(floorLotRef(fl.id));
-                  const curQty = (flSnap.data() as { qty?: number } | undefined)?.qty ?? 0;
-                  if (curQty <= 0) continue;
-                  const take = Math.min(need, curQty);
-                  flTakes.push({ id: fl.id, qty: curQty, take });
+                  if (l.qty <= 0) continue;
+                  const take = Math.min(need, l.qty);
+                  flTakes.push({ id: l.id, qty: l.qty, take });
                   need -= take;
                 }
                 for (const t of flTakes) trx.update(floorLotRef(t.id), { qty: t.qty - t.take });
@@ -7805,8 +7815,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const fetchReconcileGaps = useCallback(async (days: number): Promise<ReconcileGapDay[]> => {
     const todayIso = isoDate(Date.now());
     const from = Date.now() - (days + 1) * DAY;
-    const snap = await withTimeout(getDocs(queryTxsByDateRange(from, Date.now())));
-    const deductedByDay = collectDeductedByDay(snap.docs);
+    const deductedByDay = collectDeductedByDay((await withTimeout(loadTxRows(from), 45000)).map((r) => ({ data: () => r })));
     // isRegularlyDispensed() (selectors.ts) — not the old plain `used30 > 0` — see its own doc
     // comment for why: a drug genuinely kept for rare emergency use (refer-back cases from
     // รพ.ยะลา, say) has used30 > 0 from one real dispense a month but was never actually
@@ -7847,7 +7856,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // 30 days of lead-in: the days before this month are the baseline for "is this day's file a normal size"
     const from = new Date(y, mo - 1, 1).getTime() - 30 * DAY;
     const to = Math.min(Date.now(), new Date(y, mo, 1).getTime() + DAY);
-    const snap = await withTimeout(getDocs(queryTxsByDateRange(from, to)));
+    const snap = { docs: (await withTimeout(loadTxRows(from, to), 45000)).map((r) => ({ data: () => r })) };
     const reports = state.authLog
       .filter((e) => e.type === 'hosxp_day_report')
       .map((e) => parseHosxpDayReport(e.note, e.ts))
@@ -8479,7 +8488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const fetchDemandSeries = useCallback(async (days: number) => {
     const now = Date.now();
-    const snap = await withTimeout(fetchTxsAfter(now - (days + 1) * DAY), 30000);
+    const snap = { docs: (await withTimeout(loadTxRows(now - (days + 1) * DAY), 45000)).map((r) => ({ data: () => r })) };
     const dates: string[] = [];
     const idx = new Map<string, number>();
     for (let i = days; i >= 1; i--) {

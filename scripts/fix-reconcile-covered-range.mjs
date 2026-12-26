@@ -73,6 +73,8 @@ export async function main() {
     rows.slice(i, i + 400).forEach((d) => batch.update(d.ref, { coveredFrom: inp.newFrom, coveredTo: inp.newTo }));
     await batch.commit();
   }
+  // the packed history (src/utils/txArchive.ts) still holds the old dates, and its nightly check only counts rows: drop it, it is rebuilt from txs tonight
+  for (const d of (await db.collection('txArchive').get()).docs) await d.ref.delete();
   for (const r of reports) await r.ref.update({ note: r.note });
   await db.collection('auditLog').add({
     type: 'reconcile_range_fixed',
