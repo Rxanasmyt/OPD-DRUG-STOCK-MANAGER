@@ -1,4 +1,6 @@
 import { Glyph, iconText } from '../components/Glyph';
+import { ATTACH_ACCEPT, warmReaders } from '../utils/attach';
+import { AttachQueue } from '../components/AttachQueue';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
@@ -37,7 +39,7 @@ const MISS_REASON_BADGE: Record<'not_in_file' | 'ambiguous', { label: string; co
 };
 
 export default function ReconcileScreen() {
-  const { state, userName, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, processHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, startLateTransferBulk, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
+  const { state, userName, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, attachFiles, nextHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, startLateTransferBulk, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
 
   // Real-world request: "เพื่อนำไปสู่การแก้ไขปัญหายาที่อาจจะยังมีปัญหาครับ"/"สามารถเชื่อมโยงปัญหานั่น
   // ไปแก้ปัญหาจริงได้" — a miss-reasons row used to just explain what's wrong with no way to act
@@ -151,6 +153,10 @@ export default function ReconcileScreen() {
   const pairIds = useMemo(() => new Set<string>(state.reconcileResult ? subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => sub(id)).map((x) => x.med.id) : []), [state.reconcileResult, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showAllMiss, setShowAllMiss] = useState(false);
   const appliedCount = reconcileRows.filter((r) => r.applied).length;
+  const waiting = state.attachQueue.filter((q) => q.door === 'hosxp'), readingFile = state.attachBusy === 'hosxp';
+  useEffect(() => { warmReaders('hosxp'); }, []);
+  // the next day's file opens by itself once this one is off the screen; after a deduction its result is shown first, with the button to go on
+  useEffect(() => { if (waiting.length && !state.hosxpRows?.length && !state.reconcileResult && !state.attachBusy) nextHosxpFile(); }, [waiting.length, state.hosxpRows, state.reconcileResult, state.attachBusy, nextHosxpFile]);
   // A resume (some rows done, some not) skips the same confirms commitReconcile() itself skips
   // for the identical reason — see its own isResuming doc comment (AppContext.tsx).
   const isResuming = appliedCount > 0 && appliedCount < reconcileRows.length;
@@ -188,7 +194,7 @@ export default function ReconcileScreen() {
   const dueYesterday = isoDate(Date.now() - DAY);
   const dueFrom = smartHosxpCoveredFrom(state.txs, dueYesterday);
   const dateStatus = state.hosxpFileInfo ? hosxpDateCheck(state.hosxpFileInfo.dateRange, state.hosxpCoveredFrom, state.hosxpCoveredTo, dueFrom, dueYesterday) : 'verified';
-  const dateBlocked = !!state.hosxpFileInfo && dateStatus !== 'verified' && !state.hosxpDateConfirmed;
+  const dateBlocked = !!state.hosxpFileInfo && dateStatus !== 'verified' && !state.hosxpDateConfirmed && !isResuming; // a run that stopped halfway was confirmed when it began
   const rangeSummary = coveredValid ? summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo: effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), yesterdayIso: dueYesterday }) : null;
   const dueLabel = dueFrom === dueYesterday ? thDateWithWeekday(dueYesterday) : thDateWithWeekday(dueFrom) + ' – ' + thDateWithWeekday(dueYesterday);
   // Quantities far above what the drug normally moves over this period (wrong-range file, wrong unit, typo).
@@ -489,12 +495,14 @@ export default function ReconcileScreen() {
         else if (n === 2) { setRowFilter(null); scrollToFix(); }
         else document.getElementById('reconcile-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }} />
-      {state.reconcileResult && (
-        <ReconcileResultCard result={state.reconcileResult} busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult}
+      {state.reconcileResult && !(state.reconcileResult.todo && state.busy['reconcile']) && (
+        <ReconcileResultCard result={state.reconcileResult}  busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult}
           next={(
             <div className="rc-next" data-testid="reconcile-next">
               <span>ขั้นต่อไป</span>
-              <button type="button" className="btn-primary" onClick={() => go('transfer')}>เติมหน้างาน →</button>
+              {waiting.length > 0
+                ? <button type="button" className="btn-primary" data-testid="next-file" onClick={nextHosxpFile}>ไฟล์ถัดไป{waiting.length > 1 ? ' (รอ ' + nf(waiting.length) + ')' : ''} →</button>
+                : <button type="button" className="btn-primary" onClick={() => go('transfer')}>เติมหน้างาน →</button>}
               <button type="button" onClick={() => go('home')}>กลับหน้าหลัก</button>
             </div>
           )}
@@ -510,31 +518,31 @@ export default function ReconcileScreen() {
         />
       )}
 
+      <AttachQueue door="hosxp" />
       <input
         ref={fileInputRef}
         type="file"
-        accept=".xls,.xlsx,.csv,text/csv"
+        accept={ATTACH_ACCEPT} multiple
         style={{ display: 'none' }}
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) processHosxpFile(f);
+          void attachFiles([...(e.target.files ?? [])], { replace: true });
           e.target.value = '';
         }}
       />
-      {!state.hosxpFileInfo && reconcileRows.length === 0 ? (
-        <button type="button" className="rc-drop" data-over={dragOver ? '1' : '0'} data-small={nothingDue ? '1' : '0'} data-testid="hosxp-dropzone"
+      {waiting.length > 0 && state.reconcileResult && reconcileRows.length === 0 ? null : !state.hosxpFileInfo && reconcileRows.length === 0 ? (
+        <button type="button" className="rc-drop" data-busy={readingFile ? '1' : undefined} disabled={readingFile} data-over={dragOver ? '1' : '0'} data-small={nothingDue ? '1' : '0'} data-testid="hosxp-dropzone"
           onClick={() => fileInputRef.current?.click()}
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer?.files?.[0]; if (f) processHosxpFile(f); }}>
+          onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setDragOver(false); void attachFiles([...(e.dataTransfer?.files ?? [])]); }}>
           <span className="rc-drop-icon" aria-hidden="true"><Glyph e="📎" size={30} /></span>
-          <div className="rc-drop-title">{nothingDue ? 'แนบไฟล์อื่นเพิ่ม' : 'แนบไฟล์ HOSxP ของ ' + dueLabel}</div>
-          <div className="rc-drop-hint">แตะเพื่อเลือกไฟล์ หรือวางไฟล์ที่นี่ · .xls / .xlsx / .csv<br />ระบบตรวจวันที่ ชื่อยา และตัวเลขให้ก่อนตัดยอดทุกครั้ง</div>
+          <div className="rc-drop-title">{readingFile ? 'กำลังอ่านไฟล์…' : nothingDue ? 'แนบไฟล์อื่นเพิ่ม' : 'แนบไฟล์ HOSxP ของ ' + dueLabel}</div>
+          <div className="rc-drop-hint">แตะเพื่อเลือก หรือลากมาวางตรงไหนก็ได้ · เลือกหลายวันพร้อมกันได้ · .xls / .xlsx / .csv<br />ระบบตรวจวันที่ ชื่อยา และตัวเลขให้ก่อนตัดยอดทุกครั้ง</div>
         </button>
       ) : (
         <div className="rc-attach-compact" data-testid="hosxp-attach-compact"
           onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) processHosxpFile(f); }}>
+          onDrop={(e) => { e.preventDefault(); e.stopPropagation(); void attachFiles([...(e.dataTransfer?.files ?? [])]); }}>
           <Glyph e="📎" size={22} />
           <span className="clip1" style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700 }}>{state.hosxpFileInfo?.name ?? 'ข้อมูลที่วางไว้'}</span>
           <button type="button" onClick={() => fileInputRef.current?.click()} style={{ flex: 'none', border: 0, background: 'transparent', fontSize: 12, fontWeight: 700, color: 'var(--green)', minHeight: 40, padding: '0 6px' }}>เปลี่ยนไฟล์</button>
@@ -554,7 +562,7 @@ export default function ReconcileScreen() {
           { key: 'zero', label: 'จำนวน 0', rows: reconcileRows.filter((r, i) => r.qty <= 0 && !r.applied && !autoSkip.has(i)).length, units: 0, tone: 'done' },
         ];
         return (
-          <ReconcileStatusCard needDecision={needDecision} ready={ready} onGoFix={scrollToFix} unusualPending={unusualPending} dateBlocked={dateBlocked} warnings={fi ? hosxpReadWarnings(fi) : []}
+          !isResuming && <ReconcileStatusCard needDecision={needDecision} ready={ready} onGoFix={scrollToFix} unusualPending={unusualPending} dateBlocked={dateBlocked} warnings={fi ? hosxpReadWarnings(fi) : []}
             date={(
               <span data-testid="date-line">
                 {coveredValid ? <>ยาที่จ่าย <b>{thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)}</b>{state.hosxpCoveredFrom === state.hosxpCoveredTo ? ' ' + (/\(.*\)/.exec(thDateWithWeekday(state.hosxpCoveredFrom))?.[0] ?? '') : ''}{rangeSummary && rangeSummary.days > 1 ? ' (' + rangeSummary.days + ' วัน · ' + rangeSummary.workdays + ' วันทำการ)' : ''}</> : 'ยังไม่ได้เลือกวันที่'}

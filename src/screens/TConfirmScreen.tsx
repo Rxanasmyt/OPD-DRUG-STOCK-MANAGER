@@ -1,4 +1,5 @@
 import { Glyph, iconText } from '../components/Glyph';
+import { useGrowing } from '../utils/useGrowing';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { useApp } from '../store/AppContext';
 import { nf, thTime, lotLabel, expLabel, hasRealExp, fiscalYear } from '../utils/format';
@@ -132,6 +133,7 @@ export default function TConfirmScreen() {
   // number for both wards (isSharedMed's own doc comment in selectors.ts: "IPD just pulls off
   // the OPD shelf rather than keeping its own"), so it only genuinely has two separate
   // destinations when it also has a distinct `binIpd` — a real second physical shelf spot.
+  const [shownN, moreRows] = useGrowing(rows.length, 'cart', 10);
   const cartWards = new Set(rows.flatMap((r) => (isSharedMed(r.m) && r.m.binIpd && r.m.binIpd !== r.m.bin ? ['opd', 'ipd'] : [wardOf(r.m)])));
   const destLabel = cartWards.size === 0 ? 'ชั้นจ่ายยา'
     : cartWards.size > 1 ? 'ชั้นจ่ายยา (OPD + IPD)'
@@ -155,7 +157,7 @@ export default function TConfirmScreen() {
       <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>หยิบ lot ที่หมดอายุก่อนให้อัตโนมัติ · ตัวเลขใหญ่ = ยอดหลังเติม</div>
 
       <div className="card" style={{ overflow: 'hidden', marginBottom: 14 }}>
-        {rows.map(({ id, m, used, qty, short }, i) => (
+        {rows.slice(0, shownN).map(({ id, m, used, qty, short }, i) => (
           <div key={id} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', borderLeft: '4px solid ' + medColor(m.code), display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-start', animation: 'fade .22s var(--ease-out) both', animationDelay: Math.min(i, 10) * 18 + 'ms' }}>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
@@ -188,6 +190,7 @@ export default function TConfirmScreen() {
             <div style={{ flex: '1 0 100%' }}><StockCardPeek med={m} hasSub={usesSubstock(m)} defaultOpen={rows.length <= 3} onRemove={() => removeFromCart(id)} /></div>
           </div>
         ))}
+        {moreRows}
       </div>
 
       <div style={{ background: 'var(--green-tint)', borderRadius: 12, padding: '12px 13px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 14 }}>

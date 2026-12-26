@@ -141,6 +141,7 @@ export function ShortfallList({ result, countedAt, onCount, onPrint, pairs, onCo
 }
 
 export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress, shortfall, next }: {
+
   result: ReconcileResult; onUndo: () => void; onDismiss: () => void; busy: boolean;
   /** undo in progress (one transaction per drug — 150 rows take about a minute) */
   progress?: { done: number; total: number } | null | undefined;
@@ -150,28 +151,31 @@ export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress,
   next?: ReactNode;
 }) {
   const range = thRangeLabelIso(result.from, result.to);
+  const stopped = !result.undone && result.todo && result.todo.rows > 0 ? result.todo : null;
   return (
-    <div data-testid="reconcile-result" className="rc-result" data-undone={result.undone ? '1' : '0'}>
+    <div data-testid="reconcile-result" className="rc-result" data-undone={result.undone ? '1' : '0'} data-stopped={stopped ? '1' : undefined}>
       <div className="rc-result-head">
-        <div className="rc-status-icon" aria-hidden="true">{result.undone ? '↶' : '✓'}</div>
+        <div className="rc-status-icon" aria-hidden="true">{result.undone ? '↶' : stopped ? '!' : '✓'}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 15.5, fontWeight: 800 }}>{result.undone ? 'ย้อนการตัดยอดแล้ว' : 'ตัดยอดเสร็จแล้ว'}</div>
+          <div style={{ fontSize: 15.5, fontWeight: 800 }}>{result.undone ? 'ย้อนการตัดยอดแล้ว' : stopped ? 'ยังตัดไม่ครบ — เหลืออีก ' + nf(stopped.rows) + ' รายการ' : 'ตัดยอดเสร็จแล้ว'}</div>
           <div style={{ fontSize: 12, opacity: 0.92 }}>{range}</div>
         </div>
-        <button type="button" onClick={onDismiss} aria-label="ปิดสรุปผล" style={{ border: 0, background: 'rgba(255,255,255,.2)', color: '#fff', fontSize: 18, borderRadius: 999, minWidth: 38, minHeight: 38 }}>×</button>
+        {!stopped && <button type="button" onClick={onDismiss} aria-label="ปิดสรุปผล" style={{ border: 0, background: 'rgba(255,255,255,.2)', color: '#fff', fontSize: 18, borderRadius: 999, minWidth: 38, minHeight: 38 }}>×</button>}
       </div>
       <div className="rc-result-body">
         {result.units && !result.undone ? (
           <FileSum rows={result.units.rows} units={result.units.file} lines={[
             { key: 'cut', label: '✓ ตัดยอดแล้ว', rows: result.applied, units: result.units.cut, tone: 'cut', items: result.entries.map((e) => ({ name: e.name, qty: e.reported, why: e.counted ? 'นับไว้แล้ว ไม่ตัดซ้ำ' : e.deducted < e.reported ? 'ชั้นมีแค่ ' + nf(e.deducted) + ' ' + e.unit : '' })) },
+            ...(stopped ? [{ key: 'todo', label: 'ยังไม่ได้ตัด', rows: stopped.rows, units: stopped.units, tone: 'todo' as const }] : []),
             { key: 'done', label: 'เคยตัดไปแล้ว ไม่ตัดซ้ำ', rows: result.alreadyDone, units: result.units.already, tone: 'done' },
             { key: 'left', label: 'ไม่ได้ตัด', rows: result.leftOut?.length ?? 0, units: result.units.left, tone: 'left', items: (result.leftOut ?? []).map((x) => ({ name: x.name, qty: x.qty, why: LEFT_OUT_WHY[x.why] })) },
             { key: 'zero', label: 'จำนวน 0', rows: result.zeroQty, units: 0, tone: 'done' },
           ]} />
         ) : <span className="rc-pill">ตัดไว้ {nf(result.applied)} รายการ</span>}
-        {next && !result.undone && next}
-        {result.clamped.length > 0 && !result.undone && shortfall}
-        {result.clamped.length > 0 && !shortfall && (
+        {stopped && <p className="rc-stop">ที่ตัดไปแล้วบันทึกครบ กด “ตัดยอดส่วนที่เหลือต่อ” ด้านล่างได้เลย แอปไม่ตัดซ้ำ</p>}
+        {next && !result.undone && !stopped && next}
+        {result.clamped.length > 0 && !result.undone && !stopped && shortfall}
+        {result.clamped.length > 0 && !shortfall && !stopped && (
           <div style={{ marginTop: 10, background: 'var(--red-bg)', color: 'var(--red)', borderRadius: 11, padding: '9px 11px', fontSize: 12, lineHeight: 1.6 }}>
             <b>ยอดหน้างานไม่พอ — ตัดได้เท่าที่มี (ตรวจนับ/เติมยา):</b>
             {result.clamped.map((c) => <div key={c.name}>• {c.name}: ไฟล์จ่าย {nf(c.reported)} แต่ตัดได้ {nf(c.deducted)} {c.unit}</div>)}

@@ -31,7 +31,7 @@ function useDockedBar(text: string | undefined): number {
       const shell = document.querySelector('.app-shell')?.getBoundingClientRect();
       if (!shell) return;
       let top = shell.bottom;
-      document.querySelectorAll('.tf-bar, .count-bar, .rt-bar, .rcv-stick').forEach((el) => { const r = el.getBoundingClientRect(); if (r.height > 0 && r.top < shell.bottom && r.bottom > shell.bottom - 190) top = Math.min(top, r.top); });
+      document.querySelectorAll('.tf-bar, .count-bar, .rt-bar, .rcv-stick, .rc-commit').forEach((el) => { const r = el.getBoundingClientRect(); if (r.height > 0 && r.top < shell.bottom && r.bottom > shell.bottom - 190) top = Math.min(top, r.top); });
       setLift(top < shell.bottom ? Math.round(shell.bottom - top + 8) : 0);
     };
     measure();

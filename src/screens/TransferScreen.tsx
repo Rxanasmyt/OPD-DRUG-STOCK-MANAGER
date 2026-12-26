@@ -1,4 +1,5 @@
 import { countTodoIds, refillSplit, shelfShortages, suggestTransferQty } from '../store/selectors';
+import { useGrowing } from '../utils/useGrowing';
 import { drugSearch } from '../utils/drugSearch';
 import { FilterNote, NearSpelling, hiddenDrugReason } from '../components/SearchNotes';
 import { Glyph, iconText } from '../components/Glyph';
@@ -255,7 +256,7 @@ export default function TransferScreen() {
   // Array.prototype.filter preserves relative order, so one filter per route (see data/routes.ts
   // for the full list — ยากิน/ยาฉีด/ยาพ่น/ยาทาภายนอก/ยาหยอดตา/ยาหยอดหู/ยาป้าย/อื่นๆ) over the
   // already-sorted `filtered` is enough to stable-partition it without re-sorting anything.
-  // Capped at the same 60-row total `filtered.slice(0, 60)` used before this — sliced once as
+  // Drawn a screenful at a time (useGrowing), never cut off: a fixed 60 used to hide every group after the first ones. Counted over
   // one combined list so a short group never gets silently dropped just because enough rows
   // from an earlier group filled the whole cap first. Uses effectiveRouteOf() (not the plain
   // routeOf()) specifically so this actually groups the FIRST time it's seen, for the entire
@@ -264,7 +265,9 @@ export default function TransferScreen() {
   // click first was real friction users hit immediately ("ให้มานั่งปรับทีละตัวยาก").
   // Drugs under Min that substock cannot fully cover — what "เติมตาม par" will leave short (see transferShortfalls)
   const shortfalls = useMemo(() => transferShortfalls(state), [state.meds, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
-  const visibleRows = useMemo(() => routeGroups.flatMap((g) => filtered.filter((m) => effectiveRouteOf(m) === g.key)).slice(0, 60), [filtered]);
+  const visibleRows = useMemo(() => routeGroups.flatMap((g) => filtered.filter((m) => effectiveRouteOf(m) === g.key)), [filtered]);
+  const [shownN, moreRows] = useGrowing(visibleRows.length, [filter, sort, catTab, q].join('|'), 14, 24, listRef);
+  const drawn = useMemo(() => new Set(visibleRows.slice(0, shownN).map((m) => m.id)), [visibleRows, shownN]);
   // A header for every non-empty group only when there's more than one to tell apart — a
   // filtered view that happens to contain just one route (e.g. ตู้เย็น often being all ยาฉีด)
   // shouldn't show a single redundant "💉 ยาฉีด" header above literally everything on screen.
@@ -380,7 +383,8 @@ export default function TransferScreen() {
         <FilterNote widened={widened} outside={searchHits.length - hitsInFilter} onShowAll={() => { setFilter('all'); setCatTab('all'); }} />
         {routeGroups.map((group) => {
           const groupRows = visibleRows.filter((m) => effectiveRouteOf(m) === group.key);
-          if (!groupRows.length) return null;
+          const drawnRows = groupRows.filter((m) => drawn.has(m.id));
+          if (!drawnRows.length) return null;
           return (
             <div key={group.key} className="tf-grid">
               {nonEmptyRouteGroupCount > 1 && (
@@ -388,7 +392,7 @@ export default function TransferScreen() {
                   <span>{iconText(group.label)} ({groupRows.length})</span>
                 </div>
               )}
-              {groupRows.map((m, i) => {
+              {drawnRows.map((m, i) => {
                 const f = fefo(m.id);
                 const ff = fefoFloor(m.id);
                 const inCart = !!state.cart[m.id];
@@ -577,6 +581,7 @@ export default function TransferScreen() {
             </div>
           );
         })}
+        {moreRows}
         {visibleRows.length === 0 && <EmptyState icon="💊" title={q ? 'ไม่พบรายการยาที่ค้นหา' : 'ไม่มียาในตัวกรองนี้'} sub={hiddenDrugReason(state.meds, q) || (q ? 'ลองพิมพ์ชื่อยาแบบสั้นลง' : 'เปลี่ยนตัวกรองด้านบนเพื่อดูยาอื่น')} />}
         <RecentMoves kind="transfer" />
       </div>

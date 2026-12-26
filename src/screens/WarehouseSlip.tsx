@@ -3,6 +3,8 @@ import { useApp } from '../store/AppContext';
 import { Glyph } from '../components/Glyph';
 import { drugSearch } from '../utils/drugSearch';
 import { readDraft, writeDraft } from '../utils/draft';
+import { ATTACH_ACCEPT, readerLost, READER_LOST_TEXT, warmReaders } from '../utils/attach';
+import { AttachQueue } from '../components/AttachQueue';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
 import { bulkOf, reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
 import { advanceLot, matchSlipRow, packMeaning, readSlipFile, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
@@ -20,11 +22,11 @@ const readKnown = (): Record<string, string> => { try { return JSON.parse(localS
 /** "แนบไฟล์ใบเบิกจากคลัง": the slip that comes with a delivery, read into the receipt in one go. Nothing is saved here — it fills the same receipt that is
  * otherwise typed by hand, which is checked and confirmed as before. */
 export function WarehouseSlip() {
-  const { state, addRecvMany, refreshAdvances, loadMedPrices, slipReceivedBefore, toast } = useApp();
+  const { state, addRecvMany, refreshAdvances, loadMedPrices, slipReceivedBefore, attachFiles, takeSlipFile, toast } = useApp();
   const [kept, setKept] = useState<Kept | null>(() => readDraft<Kept>('whslip', state.myUid));
   const [reading, setReading] = useState(false);
   const [over, setOver] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState<{ name: string; why: string }[]>([]);
   const [again, setAgain] = useState<number | 'wait' | 'unknown'>('wait');
   const [sure, setSure] = useState(false);
   const [checked, setChecked] = useState(false); // the paper was compared by hand, for a file the app could not read whole
@@ -73,15 +75,19 @@ export function WarehouseSlip() {
   }, [slipDoc, loadMedPrices]);
 
   const load = async (f: File) => {
-    setReading(true); setSure(false); setChecked(false); setErr('');
+    setReading(true); setSure(false); setChecked(false);
     try {
       const doc = await readSlipFile(f);
       setKept({ doc, file: f.name, choice: {}, same: {} }); setOpenOk(false); void refreshAdvances();
       window.setTimeout(() => top.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 120);
-    } catch (e) { setErr(e instanceof SlipError ? e.message : 'อ่านไฟล์นี้ไม่สำเร็จ — ไฟล์อาจเสียหายหรือมีรหัสผ่าน ลองขอไฟล์ใหม่จากคลัง'); }
+    } catch (e) { const why = e instanceof SlipError ? e.message : readerLost(e) ? READER_LOST_TEXT : 'อ่านไฟล์นี้ไม่สำเร็จ — ไฟล์อาจเสียหายหรือมีรหัสผ่าน ลองขอไฟล์ใหม่จากคลัง'; setErr((x) => [...x, { name: f.name, why }]); }
     finally { setReading(false); }
   };
-  const pick = (f: File | undefined) => { if (f && !reading) void load(f); };
+  const pick = (f: File[]) => { if (f.length && !reading) { setErr([]); void attachFiles(f); } };
+  const queued = state.attachQueue.filter((q) => q.door === 'slip').length;
+  // slips picked together come up one after another: the next opens as soon as this one is in the receipt or taken away
+  useEffect(() => { if (!queued || kept || reading) return; const f = takeSlipFile(); if (f) void load(f); }); // eslint-disable-line react-hooks/exhaustive-deps -- a no-op unless a slip is waiting
+  useEffect(() => { warmReaders('slip'); }, []);
   const set = (i: number, p: Partial<Choice>) => setKept((k) => (k ? { ...k, choice: { ...k.choice, [i]: { ...(k.choice[i] ?? {}), ...p } } } : k));
   /** The same drug can sit on several lines (one per lot): deciding once settles them all, and the pair is remembered on this device. */
   const choose = (row: SlipRow, i: number, med: Med) => {
@@ -96,16 +102,17 @@ export function WarehouseSlip() {
     setFinding({ i, q: '' });
   };
 
-  const fileInput = <input ref={input} type="file" accept=".pdf,.xls,.xlsx,.csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" data-testid="slip-file" style={{ display: 'none' }} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />;
+  const fileInput = <input ref={input} type="file" multiple accept={ATTACH_ACCEPT} data-testid="slip-file" style={{ display: 'none' }} onChange={(e) => { pick([...(e.target.files ?? [])]); e.target.value = ''; }} />;
   if (!kept) return (
     <>
       {fileInput}
       <button type="button" className="ws-drop" data-testid="slip-drop" data-over={over ? '1' : undefined} disabled={reading} onClick={() => input.current?.click()}
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer?.files?.[0]); }}>
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); pick([...(e.dataTransfer?.files ?? [])]); }}>
         <span className="ws-ico" data-busy={reading ? '1' : undefined}><Glyph e="📎" size={24} /></span>
-        <span><b>{reading ? 'กำลังอ่านไฟล์…' : 'แนบไฟล์ใบเบิกจากคลัง'}</b><small>PDF, Excel หรือ CSV — กรอกยา จำนวน lot และวันหมดอายุให้ทั้งใบ</small></span>
+        <span><b>{reading ? 'กำลังอ่านไฟล์…' : 'แนบไฟล์ใบเบิกจากคลัง'}</b><small>PDF, Excel หรือ CSV — กรอกยา จำนวน lot และวันหมดอายุให้ทั้งใบ · เลือกหลายใบพร้อมกันได้</small></span>
       </button>
-      {err && <p className="ws-note" data-tone="red" role="alert"><Glyph e="⚠️" size={18} /> <span>{err}</span></p>}
+      {err.map((x) => <p key={x.name} className="ws-note" data-tone="red" role="alert"><Glyph e="⚠️" size={18} /> <span><b>{x.name}</b> — {x.why}</span></p>)}
+      <AttachQueue door="slip" />
     </>
   );
 
@@ -152,6 +159,7 @@ export function WarehouseSlip() {
     const ok = await addRecvMany(ready.map((r) => { const { row, med, net, settle } = r; return { medId: med!.id, qty: net, ...(row.price && !advance ? { price: { p: row.price, k: packOf(r) } } : {}), ...(row.company ? { company: row.company } : {}), ...(doc.date ? { slipDate: doc.date } : {}), ...(settle ? { settle } : {}), ...(advance ? { advance: doc.recvNo } : {}), ...(doc.recvNo ? { no: doc.recvNo } : {}), lotNo: row.lot || (advance ? advanceLot(doc.recvNo) : undefined), exp: row.exp ? new Date(row.exp).getTime() : undefined, src: ['ใบคลัง ' + nf(row.packs) + 'x' + nf(row.pack), row.company, row.left !== null ? 'คลังเหลือ lot นี้ ' + nf(row.left) + ' แพ็ค' : '', settle ? 'หักรับล่วงหน้า ' + nf(settle) : ''].filter(Boolean).join(' · ') }; }), 'รับตามไฟล์ใบเบิก');
     if (!ok) return;
     setKept(null);
+    if (queued) { toast('เพิ่มลงใบรับแล้ว — เปิดใบถัดไปให้'); return; }
     window.setTimeout(() => document.querySelector('[data-testid=recv-cart]')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 150);
   };
   const lotLine = (r: SlipRow) => [nf(r.packs) + ' × ' + nf(r.pack), r.lot ? 'lot ' + r.lot : 'ไม่มี lot', r.exp ? 'หมดอายุ ' + thDate(new Date(r.exp).getTime()) : 'ไม่มีวันหมดอายุ', r.company ? 'บริษัท ' + r.company : '', r.price ? baht(r.price) + ' บาท/แพ็ค' : ''].filter(Boolean).join(' · ');
@@ -172,6 +180,7 @@ export function WarehouseSlip() {
   return (
     <section ref={top} className="card ws" data-testid="wh-slip" aria-label="รับเข้าจากไฟล์ใบเบิก">
       {fileInput}
+      <AttachQueue door="slip" />
       <div className="ws-head">
         <span className="ws-ico"><Glyph e="📎" size={22} /></span>
         <div><b>{doc.recvNo ? 'ใบเบิก ' + doc.recvNo : 'ใบเบิกจากคลัง'}</b><small>{[doc.date ? thDate(new Date(doc.date).getTime()) : '', nf(doc.rows.length) + ' รายการ', sum > 0 ? sum.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท' : ''].filter(Boolean).join(' · ')}</small></div>

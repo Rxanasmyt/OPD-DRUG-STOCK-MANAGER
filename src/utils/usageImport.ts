@@ -182,6 +182,8 @@ function parseSheetRows(rows: unknown[][], noBefore = 0, sumBefore = 0): (SheetR
   }
   return { rows: out, skipped: unread.length, unread, zeroRows, dateRange, repeatedHeaders, totalsIgnored, fractional, totals, missingNos, lastNo, sum: sumAll };
 }
+/** Does this sheet carry the HOSxP report's headings (รายการยา + จำนวน)? */
+export const hasReportTable = (rows: unknown[][]): boolean => rows.slice(0, 40).some((r, i) => { try { return !!headingsOf((r || []).map(cellText)) || !!(rows[i + 1] && headingsOf(Array.from({ length: Math.max((r || []).length, rows[i + 1]!.length) }, (_, k) => cellText((r || [])[k]) || cellText(rows[i + 1]![k])))); } catch { return true; /* two amount columns: a report, and the reader says what is wrong with it */ } });
 const headingLike = (t: string): boolean => /^(?:ลำดับ|รายการยา|ชื่อยา|ชื่อเวชภัณฑ์|รายการเวชภัณฑ์|ชื่อรายการ)/.test(squeeze(t));
 const NO_TABLE = 'ไม่พบหัวตาราง "รายการยา" และ "จำนวน" ในไฟล์นี้ — ดึงรายงานการใช้ยาจาก HOSxP แล้วแนบไฟล์นั้นโดยไม่ต้องแก้คอลัมน์';
 
@@ -213,15 +215,18 @@ export function detectDateFromFilename(fileName: string): string | null {
   return year + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
 }
 
+const WEB_PAGE = /<(?:table|html|\?xml)\b/i;
+const isBook = (buf: ArrayBuffer): boolean => { const b = new Uint8Array(buf.slice(0, 4)); return (b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf) || b[0] === 0x09; }; // zip (.xlsx), compound file (.xls), bare BIFF
+/** Neither a workbook nor a web page: comma, semicolon or tab separated text, whatever the file is called. */
+export const isPlainText = (buf: ArrayBuffer): boolean => !isBook(buf) && !WEB_PAGE.test(decodeTextBytes(buf.slice(0, 4000)));
+
 /** A workbook's sheets as rows of cells. HOSxP and Excel also save a web page or plain text under the name .xls: those are decoded here first (a Thai PC writes
  * them in Windows-874) and read as text, so that a strength such as "1-2" does not come back as a date. */
-async function sheetsOf(buf: ArrayBuffer): Promise<unknown[][][]> {
+export async function sheetsOf(buf: ArrayBuffer): Promise<unknown[][][]> {
   const XLSX = await import('xlsx');
-  const b = new Uint8Array(buf.slice(0, 4));
-  const binary = (b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf) || b[0] === 0x09; // zip (.xlsx), compound file (.xls), bare BIFF
-  if (!binary) {
+  if (!isBook(buf)) {
     const text = decodeTextBytes(buf);
-    if (!/<(?:table|html|\?xml)\b/i.test(text.slice(0, 4000))) return [splitCsvRows(text)];
+    if (!WEB_PAGE.test(text.slice(0, 4000))) return [splitCsvRows(text)];
     const wb = XLSX.read(text, { type: 'string', raw: true });
     return wb.SheetNames.map((n) => (wb.Sheets[n] ? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: '' }) : []));
   }

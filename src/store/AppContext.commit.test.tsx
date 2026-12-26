@@ -1313,7 +1313,7 @@ describe('commitReceive — per-group transaction budget regression', () => {
     // Each of those 9 transactions only ever reads/writes its OWN med's lot — never the other
     // 8 — so even the one directly observable here (the module-level "most recent transaction"
     // recorder) still shows exactly that bounded shape, not anything scaled by cart size.
-    expect(getLastTransactionReads().length).toBe(1);
+    expect(getLastTransactionReads().length).toBe(2); // its lot, and its own ledger row: was this line booked by an earlier try?
     const writes = getLastTransactionWrites();
     expect(writes.filter((w) => w.kind === 'update' && w.path.startsWith('lots/')).length).toBe(1);
     expect(writes.filter((w) => w.kind === 'set' && w.path.startsWith('txs/')).length).toBe(1);

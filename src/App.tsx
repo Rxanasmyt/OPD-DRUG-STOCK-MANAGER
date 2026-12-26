@@ -1,4 +1,6 @@
 import { MENU, TAB } from './navLabels';
+import { NetWait } from './components/NetWait';
+import { DropAnywhere } from './components/DropAnywhere';
 import ReconcileReminder from './components/ReconcileReminder';
 import LoginArt from './components/LoginArt';
 import { Glyph } from './components/Glyph';
@@ -388,6 +390,8 @@ export default function App() {
         <DrugLookupSheet />
       </Suspense>
       <CommandPalette open={wide && palette} onClose={() => setPalette(false)} pages={palettePages} />
+      <DropAnywhere />
+      <NetWait />
       <ConfirmDialog />
       <PromptDialog />
       <IdleLogoutWarning />

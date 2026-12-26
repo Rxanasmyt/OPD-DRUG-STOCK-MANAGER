@@ -1,4 +1,5 @@
 import { CountWalk } from '../components/CountWalk';
+import { useGrowing } from '../utils/useGrowing';
 import { LotExpiryRow } from '../components/ExpiryFill';
 import { expiryMatters } from '../store/selectors';
 import { binCompare } from '../utils/binRange';
@@ -206,10 +207,11 @@ export default function CountScreen() {
         // Never-counted first (MAX_SAFE_INTEGER staleness), then oldest count first; ties
         // broken by name so the order is stable rather than dependent on array order.
         return staleness(b) - staleness(a) || a.name.localeCompare(b.name, 'th');
-      })
-      .slice(0, 150);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, search, widened, catTab, scope, sort, typedSet, loc, firstRank, pairOf]);
+
+  const [shownN, moreRows] = useGrowing(meds.length, [loc, scope, sort, catTab, q].join('|'), 14, 24, listRef);
 
   // Today's floor counts against a small daily goal: the list started at 80 drugs and nobody had counted one in the two days after it appeared.
   const countedToday = useMemo(() => { const day = isoDate(Date.now()); return state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === day).length; }, [state.meds]);
@@ -343,7 +345,7 @@ export default function CountScreen() {
           {firstRank.size > 0 && <button type="button" className="btn-primary cw-start" data-testid="walk-start" onClick={() => setWalk(nextBatch())}><Glyph e="🔢" size={18} /> {countedToday >= COUNT_GOAL ? 'นับเพิ่มอีก' : 'เริ่มนับทีละตัว'} {nf(Math.min(firstRank.size, countedToday < COUNT_GOAL ? COUNT_GOAL - countedToday : COUNT_GOAL))} ตัว ตามลำดับชั้น</button>}
           <details><summary>ทำไมต้องนับยากลุ่มนี้</summary>รวมสองกลุ่มไว้ที่เดียว: (1) ยอดบนชั้นไม่ตรงกับการจ่าย (2) ยอดเป็น 0 ที่ไม่มีใครยืนยันใน 7 วัน — กลุ่มแรก HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด ยอดในแอปจึงต่ำกว่าของจริง มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · ตัวที่เกิดบ่อยสุดอยู่บนสุด นับแล้วหายจากรายการทันที</details>
           <div className="count-first-print">
-            {([[10, 'พิมพ์ใบเดินนับ 10 ตัวแรก'], [150, 'พิมพ์ทั้งรายการ']] as const).filter(([n]) => n === 10 || meds.length > 10).map(([n, label]) => (
+            {([[10, 'พิมพ์ใบเดินนับ 10 ตัวแรก'], [Infinity, 'พิมพ์ทั้งรายการ']] as const).filter(([n]) => n === 10 || meds.length > 10).map(([n, label]) => (
               <button key={n} type="button" onClick={() => printList(n)}><Glyph e="printer" size={17} /> {label}</button>
             ))}
           </div>
@@ -360,7 +362,7 @@ export default function CountScreen() {
       <NearSpelling show={search.fuzzy && searchHits.length > 0} q={q} />
       <FilterNote widened={widened} outside={searchHits.length - hitsInFilter} onShowAll={() => { setScope('all'); setCatTab('all'); }} />
       <div ref={listRef} key={'list-' + loc} className="card stagger count-list" style={{ overflow: 'hidden', marginTop: 10 }}>
-        {meds.map((m) => {
+        {meds.slice(0, shownN).map((m) => {
           const typed = countInputs[m.id] ?? '';
           const parsed = parseInt(typed, 10);
           const has = typed !== '' && !isNaN(parsed);
@@ -552,7 +554,7 @@ export default function CountScreen() {
         })}
         {meds.length === 0 && <EmptyState icon="🔢" title="ไม่พบยาตามเงื่อนไขนี้" sub={hiddenDrugReason(state.meds, q) || 'ลองเปลี่ยนคำค้นหา หมวดกลุ่มยา หรือตัวกรองด้านบน'} />}
       </div>
-      {meds.length >= 150 && <div className="muted" style={{ fontSize: 11.5, textAlign: 'center', marginTop: 10 }}>แสดง 150 รายการแรกตามลำดับที่เลือก — ค้นหาหรือกรองเพิ่มเพื่อดูรายการอื่น</div>}
+      {moreRows}
       {/* Batch save floats at the bottom in the place's colour while rows are typed — reachable from anywhere in a long list. */}
       {typedIds.length > 0 && (
         <button
