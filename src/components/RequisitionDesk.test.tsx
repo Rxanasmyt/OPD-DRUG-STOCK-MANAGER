@@ -124,8 +124,8 @@ describe('requisition day', () => {
     await waitFor(() => expect(screen.getByTestId('count-walk')).toHaveTextContent('Cccsyrup'));
     fireEvent.change(screen.getByLabelText('นับได้ Cccsyrup 60 ml'), { target: { value: '10' } });
     fireEvent.click(screen.getByTestId('walk-save'));
-    fireEvent.click(await screen.findByRole('button', { name: /^(ยืนยัน|ตกลง)/ })); // substock → shelf: asked once
     await waitFor(() => expect(writes().filter((w) => w.data.type === 'count').pop()!.data).toMatchObject({ medId: 'qc', qty: -2, loc: 'floor' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull(); // the app led the way from substock to the shelf: "wrong tab?" is not asked
   });
 
   it('decides on what is owed now, not on a copy read before the last delivery', async () => {

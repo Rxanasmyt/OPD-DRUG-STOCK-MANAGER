@@ -782,7 +782,8 @@ export interface AppCtx {
    * types.ts and applyOnePar/applyAllSuggested for what populates this collection and how. */
   fetchParAdjustments: (sinceMs: number) => Promise<ParAdjustmentRecord[]>;
   setCountInput: (medId: MedId, v: string) => void;
-  commitCount: (medId: MedId, quiet?: boolean, value?: number) => void;
+  /** `placeKnown`: the app itself sent the person to this place (counting for a requisition), so the "did you switch tabs?" question is not asked. */
+  commitCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean) => void;
   /** Commits every count typed on the นับสต็อก screen in one action — same per-med
    * transaction + discrepancy-log line as commitCount(), just without making someone
    * tap "บันทึก" once per row down a 40-item cycle count. */
@@ -798,7 +799,7 @@ export interface AppCtx {
    * shrinkage and comes out of the actual lots FEFO, the same order transfer_to_floor already
    * consumes them in. */
   setSubCountInput: (medId: MedId, v: string) => void;
-  commitSubCount: (medId: MedId, quiet?: boolean, value?: number) => void;
+  commitSubCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean) => void;
   /** Batch version of commitSubCount(), mirroring commitAllCounts(). */
   commitAllSubCounts: () => void;
 
@@ -6871,7 +6872,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       + '\n\nตั้งใจนับ ' + place(loc) + ' จริงใช่ไหม? (ถ้าไม่ใช่ ให้ยกเลิก แล้วสลับแท็บด้านบน)');
   }, [state.txs, userName, confirmAsync]);
 
-  const commitCount = useCallback(guardOnce('count', async (medId: MedId, quiet = false, value?: number) => {
+  const commitCount = useCallback(guardOnce('count', async (medId: MedId, quiet = false, value?: number, placeKnown = false) => {
     const q = value ?? parseInt(state.countInputs[medId] ?? '', 10);
     if (isNaN(q)) return;
     const m = state.meds.find((x) => x.id === medId);
@@ -6893,7 +6894,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // extra tap), but catches the real, common typo case.
     // Entry guard (utils/entryGuard.ts): counted number looks like the OTHER store's (นับหน้างานแต่เลขเป็นของ substock), an extra
     // digit, a 0 for stock that exists, or far outside par — reads the numbers back and asks before saving.
-    if (!(await confirmCountPlace('floor', 1))) return;
+    if (!placeKnown && !(await confirmCountPlace('floor', 1))) return;
     noteCountPlace('floor');
     const countFindings = assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, medId), par: m.parFloor, pack: m.packSize });
     if (countFindings.length && !(await confirmAsync(describeFindings('นับ หน้างาน — ' + m.name, countFindings)))) return;
@@ -7032,7 +7033,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   //    a plausible-looking near date would be actively worse than admitting the date isn't
   //    known. Whoever finds the real lot/expiry later can scrap this placeholder and log a
   //    proper "รับเข้า" instead.
-  const commitSubCount = useCallback(guardOnce('subCount', async (medId: MedId, quiet = false, value?: number) => {
+  const commitSubCount = useCallback(guardOnce('subCount', async (medId: MedId, quiet = false, value?: number, placeKnown = false) => {
     const q = value ?? parseInt(state.subCountInputs[medId] ?? '', 10);
     if (isNaN(q)) return;
     const m = state.meds.find((x) => x.id === medId);
@@ -7044,7 +7045,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Bug fix (typo safety net): same gap as commitCount's own fix above — nothing here ever
     // checked the typed count against anything plausible before committing it.
     const curSub = subQty(state, medId);
-    if (!(await confirmCountPlace('sub', 1))) return;
+    if (!placeKnown && !(await confirmCountPlace('sub', 1))) return;
     noteCountPlace('sub');
     const subFindings = assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: q, system: curSub, other: m.floor, par: m.parSub });
     if (subFindings.length && !(await confirmAsync(describeFindings('นับ substock — ' + m.name, subFindings)))) return;
