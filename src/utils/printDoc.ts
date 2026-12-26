@@ -2,10 +2,13 @@
 // title in the middle, who printed it and when on the right, a ruled table, places to sign. Greys only, so a black-and-white printer loses nothing; red is kept
 // for what must not be missed, and always comes with words. Every page says which document it belongs to and which page it is.
 import { HOSPITAL_CREST_DATA_URI } from './crestImage';
+import { printFontCss } from './printFont';
 
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
+/** "FR2-3-3/FR-SVC2" may break after the slash only: the browser also broke it inside a code ("FR2-3-3/FR-" + "SVC2"). */
+export const shelf = (bin: string): string => (/[-/]/.test(bin) ? bin.split('/').map((x) => `<span class="nw">${escapeHtml(x)}</span>`).join('/<wbr>') : escapeHtml(bin || '—'));
 export const num = (v: number | string | null | undefined): string => (v == null ? '—' : typeof v === 'number' ? v.toLocaleString('en-US') : escapeHtml(v));
 
 export interface DocSigner { role: string; name?: string | undefined }
@@ -35,7 +38,7 @@ const BASE = `
   th, td { border: 0.5pt solid #777; padding: 0.8mm 1.4mm; vertical-align: middle; }
   th { background: #e9e9e9; border-color: #444; font-size: 9pt; font-weight: 700; line-height: 1.2; text-align: center; padding: 1mm 1.2mm; }
   .c { text-align: center; } .r { text-align: right; } .b { font-weight: 700; } .nw { white-space: nowrap; } .no { width: 8mm; text-align: center; color: #444; font-size: 9pt; }
-  .nm { font-size: 10.5pt; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; } .s { font-size: 8.5pt; font-weight: 400; color: #333; } .red { color: #a01818; font-weight: 700; }
+  .nm { font-size: 10.5pt; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; } .s { font-size: 8.5pt; font-weight: 400; color: #333; } .nm div.s { line-height: 1.5; } /* the tone marks of a second line touched the letters above */ .red { color: #a01818; font-weight: 700; }
   .grp { break-after: avoid; } .grp td { background: #f3f3f3; font-weight: 700; border-color: #444; }
   h2 { margin: 4mm 0 0; font-size: 11.5pt; font-weight: 700; break-after: avoid; } h2 + table, h2 + .s + table { margin-top: 1mm; }
   .sg { display: grid; gap: 7mm 12mm; margin-top: 10mm; break-inside: avoid; text-align: center; font-size: 10.5pt; line-height: 1.6; }
@@ -66,10 +69,8 @@ export function docHtml(d: Doc): string {
   const sg = d.signers?.length ? `<div class="sg" style="grid-template-columns:repeat(${cols},1fr)">${d.signers.map((s) => `<div><i></i>( ${s.name?.trim() ? escapeHtml(s.name.trim()) : '&nbsp;'.repeat(cols > 2 ? 30 : 44)} )<br>${escapeHtml(s.role)}${named ? '' : '<small>วันที่ ........ / ........ / ............</small>'}</div>`).join('')}</div>` : '';
   return `<!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(d.title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
+${printFontCss()}
   @page { size: A4 portrait; margin: 8mm 8mm 11mm;
     @bottom-left { content: "${cssText(d.title)}"; font-family: 'Sarabun', sans-serif; font-size: 8.5pt; color: #444; }
     @bottom-right { content: "หน้า " counter(page) " / " counter(pages); font-family: 'Sarabun', sans-serif; font-size: 8.5pt; color: #444; } }

@@ -219,6 +219,34 @@ describe('commitTransfer — box-breakdown tx-note regression', () => {
   });
 });
 
+// Every morning about 8 refills of 33 stopped at "ตัวเลขผิดปกติ — เกิน Max": the app itself had filled in one whole box, and a box may pass a small Max.
+// A question asked every day is a question nobody reads, so it is kept for quantities a person raised above the app's own.
+describe('commitTransfer — asks about "over Max" only for an amount above the app\'s own suggestion', () => {
+  const MED = { ...BOXED_MED, floor: 0, parFloor: 6 }; // one box of 10 is the smallest that can be moved
+  const run = async (qty: string) => {
+    function Seed() { const { setCartQty, sub } = useApp(); const have = sub(MED.id); useEffect(() => { if (have > 0) setCartQty(MED.id, qty); }, [setCartQty, have]); return null; }
+    const user = userEvent.setup();
+    renderWithApp(<><Seed /><TConfirmScreen /><ConfirmDialog /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    await waitFor(() => expect(hasListener('lots')).toBe(true));
+    const lot = { id: 'lot1', medId: MED.id, qty: 100, lotNo: 'L1', exp: Date.now() + 30 * 86400000 };
+    fireCollection('lots', [lot]); seedCollection('lots', [lot]); seedDoc('lots/lot1', lot); seedDoc('meds/m2', { floor: 0 });
+    await screen.findByText(MED.name);
+    await user.click(screen.getByRole('button', { name: /ยืนยันการเติมหน้างาน/ }));
+  };
+  it('one box, as suggested: saved without a question', async () => {
+    await run('10');
+    await waitFor(() => expect(getLastTransactionWrites().some((w) => w.path.startsWith('txs/'))).toBe(true));
+  });
+  it('two boxes, typed by hand: asks first', async () => {
+    await run('20');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/เกิน Max/);
+    expect(getLastTransactionWrites().some((w) => w.path.startsWith('txs/'))).toBe(false);
+  });
+});
+
 function SetBoxCartQtyHarness({ medId, raw }: { medId: MedId; raw: string }) {
   const { state, setCartQty } = useApp();
   return (

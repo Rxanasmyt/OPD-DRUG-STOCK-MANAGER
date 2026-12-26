@@ -1839,9 +1839,12 @@ describe('diagnoseMiss — why a regularly-dispensed med got no deduction', () =
   it('says "probably not dispensed" when nothing resembles it, but "suspicious" for a near-daily drug', async () => {
     const { diagnoseMiss } = await import('./selectors');
     const rare = mk('1', 'VITAMIN K1 - PL 1 mg. Amphule', { dispenseDays30: 12 });
-    const daily = mk('2', 'Amlodipine 10 mg เม็ด', { dispenseDays30: 21 });
+    const daily = mk('2', 'Amlodipine 10 mg เม็ด', { dispenseDays30: 28 });
     expect(diagnoseMiss(rare, ['Paracetamol 500 mg'], [rare, daily]).verdict).toBe('likely_no_dispense');
     expect(diagnoseMiss(daily, ['Paracetamol 500 mg'], [rare, daily]).verdict).toBe('suspicious');
+    // the figure counts calendar days out of 30, not business days out of 21: 20 days is two days in three, so a day without it is ordinary
+    expect(diagnoseMiss({ ...daily, dispenseDays30: 20 }, ['Paracetamol 500 mg'], [rare, daily]).verdict).toBe('likely_no_dispense');
+    expect(diagnoseMiss({ ...daily, dispenseDays30: 31 }, ['Paracetamol 500 mg'], [rare, daily]).dispenseDays30).toBe(30);
   });
 
   it('ignores file names that already resolve to some med', async () => {
@@ -2182,6 +2185,12 @@ describe('account display names', () => {
 });
 
 describe('found in the flow audit of 26 Dec 2026', () => {
+  it('attaching a missing older file afterwards does not move "done up to" back', () => {
+    const row = (id: string, day: string, ts: number): Tx => ({ id, type: 'reconcile_hosxp', name: 'A', medId: 'a', qty: -1, unit: 'เม็ด', by: 'x', ts, coveredFrom: day, coveredTo: day } as Tx);
+    const older = row('late', '2026-12-22', 300), newer = row('done', '2026-12-24', 200);
+    expect(lastReconcileCoveredToIso([older, newer])).toBe('2026-12-24');
+    expect(lastReconcileCoveredToIso([newer, older])).toBe('2026-12-24');
+  });
   it('days without a reconcile count working days only, and not today', () => {
     // Fri 18 · Sat 19 · Sun 20 · Mon 21 · Tue 22 (today) December 2026; Friday was done
     const rows = ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'].map((date, i) => ({ date, reconciledToday: i === 0 }));

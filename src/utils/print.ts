@@ -2,7 +2,8 @@ import { qrSvgMarkup } from './qr';
 import { fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle, MIN_CONDENSE } from './labelName';
 import { fiscalYear, thDate } from './format';
 import { binCompare } from './binRange';
-import { escapeHtml, num, printDoc } from './printDoc';
+import { escapeHtml, num, printDoc, shelf } from './printDoc';
+import { printFontCss } from './printFont';
 import { reqNameParts, reqUnit } from './reqColumns';
 import { boxBreakdownLabel } from '../store/selectors';
 import { ROUTES, routeGroupLabel, type RouteType } from '../data/routes';
@@ -73,19 +74,24 @@ const MAX_BINCODE_PT = 12.5;
 // Lower floor than the title's — the shelf code is a supporting field, not the primary read,
 // and 6pt bold on the solid yellow tag still reads clearly at arm's length (about the same
 // scale as the 5–5.5pt ward badge/med code text already on this label).
-const MIN_BINCODE_PT = 6;
+const MIN_BINCODE_PT = 5;
 // .strip .bin is 12mm wide with 1mm padding on every side and a 0.3mm right border (all inside
 // its box-sizing: border-box width) — content width left for the code text itself:
 // 12 − 1×2 − 0.3 = 9.7mm. Recompute this if .strip .bin's width/padding/border changes.
 const STRIP_BINCODE_MAX_WIDTH_PX = 9.7 * MM_TO_PX;
-function bincodeFontSizePt(bin: string): number {
-  const fittedPx = fitSingleLineFontSizePx(
-    bin,
-    STRIP_BINCODE_MAX_WIDTH_PX,
-    MAX_BINCODE_PT * PT_TO_PX,
-    MIN_BINCODE_PT * PT_TO_PX,
-  );
-  return fittedPx / PT_TO_PX;
+/** A shelf code too long for one readable line goes on two, cut after a hyphen or slash (or where digits meet letters): "SUBHB-1-1" printed as "SUBHB-…", which names no shelf. */
+export function binTagLines(bin: string): string[] {
+  const code = bin.trim();
+  if (code.length <= 6) return [code];
+  const cuts = [...Array(code.length - 1).keys()].map((i) => i + 1).filter((i) => /[-/ ]/.test(code[i - 1]!) || (/\d/.test(code[i - 1]!) && /[A-Za-zก-๙]/.test(code[i]!)));
+  const longest = (i: number) => Math.max(i, code.length - i);
+  const at = cuts.length ? cuts.reduce((a, b) => (longest(b) < longest(a) ? b : a)) : Math.ceil(code.length / 2);
+  return [code.slice(0, at).trim(), code.slice(at).trim()];
+}
+function binTag(bin: string): { pt: number; html: string } {
+  const lines = binTagLines(bin);
+  const px = Math.min(...lines.map((x) => fitSingleLineFontSizePx(x, STRIP_BINCODE_MAX_WIDTH_PX, MAX_BINCODE_PT * PT_TO_PX, MIN_BINCODE_PT * PT_TO_PX)));
+  return { pt: px / PT_TO_PX, html: lines.map((x) => `<span>${escapeHtml(x)}</span>`).join('') };
 }
 
 /**
@@ -131,7 +137,7 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
         // for the title to use instead — see titleFontSizePt()'s doc comment above.
         return `<div class="strip">
           <div class="bin">
-            <div class="bincode" style="font-size:${bincodeFontSizePt(l.bin || '')}pt">${escapeHtml(l.bin || '')}</div>
+            ${(() => { const t = binTag(l.bin || ''); return `<div class="bincode" style="font-size:${t.pt}pt">${t.html}</div>`; })()}
             ${stripWardBadge(l.ward)}
           </div>
           <div class="qrwrap">
@@ -167,22 +173,10 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
 
   const html = `<!doctype html>
 <html lang="th"><head><meta charset="utf-8"><title>${escapeHtml(heading)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
+${printFontCss()}
   @page { size: A4; margin: ${isStrip ? '8.5mm 5mm' : '10mm'}; }
   * { box-sizing: border-box; }
-  /* Bug fix: this sheet listed 'Noto Sans Thai' as its primary font but — unlike every other
-     print sheet in this file (pick list, executive summary, substock card, KPI report), all of
-     which load it from Google Fonts — never actually loaded it from anywhere, so it silently
-     fell through to whatever generic system-ui/sans-serif font happens to be installed on the
-     printing device: inconsistent with the rest of the app's deliberately-chosen official
-     typeface, and on some setups noticeably worse Thai glyph rendering at the small sizes this
-     sheet uses. Sarabun (the closest freely-loadable match to TH Sarabun New, the Thai
-     government's 2015-mandated official-document typeface — see printPickListSheet's own doc
-     comment) is now loaded the same way as every other sheet, with 'Noto Sans Thai'/system-ui
-     kept as the fallback if a label gets printed before the web font finishes loading. */
   body { font-family: 'Sarabun', 'Noto Sans Thai', system-ui, -apple-system, sans-serif; margin: 0; }
   .sheet {
     display: grid;
@@ -191,7 +185,7 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
       /* minmax(0, 1fr): plain 1fr has an auto minimum, so a column holding a long unbreakable lot code grew wider than its neighbours (live print:
          columns 1–2 about 47 mm, 3–4 about 40 mm, and the lot code — the manual-entry fallback — wrapped in the narrow ones). 3 columns of about 61 mm
          give the whole lot code one line and the name two, instead of 4 squeezed columns where every code broke at its last hyphen. */
-      : 'grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3mm;'}
+      : 'grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3mm; padding: 0 0.3mm;'}
   }
 
   .lbl { border: 1px solid #999; border-radius: 2mm; padding: 2.5mm; display: flex; gap: 2mm; align-items: center; break-inside: avoid; }
@@ -215,7 +209,7 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
      than the usual 2-3 chars (e.g. a HAD sub-shelf code like "HAD1-1") needs the extra room to
      stay legible at bincodeFontSizePt()'s floor instead of ellipsis-truncating. */
   .strip .bin { flex: none; width: 12mm; background: #f5c518; color: #1a1a1a; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .8mm; text-align: center; padding: 1mm; border-right: 0.3mm solid #d9ac00; }
-  .strip .bin .bincode { font-weight: 800; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .strip .bin .bincode { font-weight: 800; line-height: 1.1; white-space: nowrap; width: 100%; } .strip .bin .bincode span { display: block; width: max-content; margin: 0 auto; }
   .strip .bin .wardtag { font-size: 5pt; padding: .25mm 1.1mm; }
   /* QR trimmed from the old 16.6mm down to 15mm — still comfortably scannable at arm's length
      (well above what a modern phone camera needs even in ordinary shelf lighting) — to make
@@ -252,6 +246,7 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
   .strip .title {
     font-size: 24pt; font-weight: 800; margin-top: 0; line-height: 1.15; color: #14231a;
     display: flex; justify-content: center; white-space: nowrap; overflow: hidden; min-width: 0;
+    padding: .32em 0; margin: -.32em 0; /* overflow is cut at the padding edge: without it the box, shorter than a Thai line, took off tone marks and the vowels below */
   }
   /* flex (not text-align) centring: an over-wide .tin overflows equally on both sides, so scaleX around its own centre lands it back in the middle */
   .strip .title .tin { flex: none; display: inline-flex; align-items: baseline; transform-origin: 50% 50%; }
@@ -284,19 +279,14 @@ export function printLabelSheet(labels: PrintLabel[], heading: string): boolean 
       if (r > 1) { if (r <= 1 / MIN_S) s = 1 / r; else { s = MIN_S; f = Math.max(MIN, MAX / (r * MIN_S)); } }
       t.style.fontSize = f + 'pt'; inner.style.transform = s < 1 ? 'scaleX(' + s + ')' : 'none';
     });
+    document.querySelectorAll('.strip .bincode').forEach(function (t) {
+      t.style.fontSize = '${MAX_BINCODE_PT}pt';
+      var w = 0; t.querySelectorAll('span').forEach(function (x) { w = Math.max(w, x.getBoundingClientRect().width); });
+      if (w) t.style.fontSize = Math.max(${MIN_BINCODE_PT}, ${MAX_BINCODE_PT} * Math.min(1, t.clientWidth * 0.98 / w)) + 'pt';
+    });
   }
   window.onload = function () {
-    // Bug fix (print timing): window.onload fires once the Google Fonts stylesheet LINK has
-    // loaded and the CSSOM is built — it does NOT wait for the @font-face glyph files (Sarabun
-    // woff2) referenced inside that stylesheet to actually finish downloading, since font
-    // loading is asynchronous and decoupled from the page's own load event. Calling print()
-    // right on load could fire while Sarabun is still downloading on a slow/first-load device,
-    // silently falling back to the declared fallback font for that print job instead of the
-    // intended official Sarabun (the typeface Thai government documents are supposed to use —
-    // see this sheet's own comment on that). document.fonts.ready resolves once every font
-    // actually used on the page has finished loading; raced against a short timeout in case a
-    // browser's Font Loading API support is flaky, so a real failure still prints rather than
-    // hanging forever.
+    // The load event does not wait for font files, and printing early uses another typeface; never waits longer than 1.5 s.
     var go = function () { fitTitles(); window.print(); };
     if (window.document && document.fonts && document.fonts.ready) {
       Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 1500); })]).then(go, go);
@@ -502,7 +492,7 @@ export function printPickListSheet(
     </tr>`;
   const rowHtml = (r: PickListRow, i: number) => approveCol ? reqRowHtml(r, i) : `<tr>
       <td class="n">${i + 1}</td>
-      <td class="bin">${escapeHtml(r.bin || '—')}</td>
+      <td class="bin">${shelf(r.bin)}</td>
       ${showPickBin ? `<td class="pickbin">${escapeHtml(r.pickBin || '—')}${r.pickBinQty != null ? ` <span class="pickbinsub">(${r.pickBinQty.toLocaleString('en-US')})</span>` : ''}</td>` : ''}
       ${showWhCode ? `<td class="whcode">${escapeHtml(r.whCode || '—')}</td>` : ''}
       <td class="name">${drug(r.name, r.unit)}${r.note ? `<div class="note${r.noteCritical ? ' notecrit' : ''}">${r.noteCritical ? '⚠ ' : ''}${escapeHtml(r.note)}</div>` : ''}</td>
@@ -556,12 +546,13 @@ export function printPickListSheet(
   .whcode { width: 16mm; text-align: center; white-space: nowrap; font-size: 9pt; } td.name { font-size: 10.5pt; font-weight: 700; line-height: 1.25; } .par { width: 21mm; text-align: center; white-space: nowrap; } .curbal { width: 14mm; text-align: right; } .carryover { width: 15mm; text-align: right; }
   .qty { width: 37mm; text-align: right; font-weight: 700; } .qtysub { font-size: 8.5pt; font-weight: 400; color: #333; } .qty .qtybox, .qty .qtysub, .qty .unit { display: inline-block; } .check { width: 7mm; text-align: center; font-size: 11pt; } th { text-align: center !important; }
   .note { font-size: 8.5pt; font-weight: 400; color: #333; } .notecrit { color: #a01818; font-weight: 700; } .grouphead { break-after: avoid; } .grouphead td { background: #f3f3f3; font-weight: 700; border-color: #444; }
-  .req { table-layout: fixed; } .req th { padding: 1mm 0.4mm; font-size: 8.5pt; white-space: nowrap; } .req td { padding: 0.45mm 0.9mm; line-height: 1.25; } .req td.name { font-size: 10pt; line-height: 1.2; overflow-wrap: anywhere; } .req .note { display: inline; margin-left: 0.8mm; font-size: 8pt; } .req .size { white-space: nowrap; } .req .n { width: 6.2mm; font-size: 8.5pt; padding-left: 0; padding-right: 0; } .req .whcode { width: 13.5mm; font-size: 8.5pt; padding-left: 0; padding-right: 0; } .req td.strength, .req td.unitcol { font-size: 8.5pt; padding-left: 0.8mm; padding-right: 0.4mm; } .req .strength { width: 20mm; overflow-wrap: anywhere; } .req .unitcol { width: 19.5mm; } .req .par, .req .curbal, .req .carryover { width: 12.2mm; text-align: right; } .req .qty { width: 27mm; white-space: nowrap; } .req .qtysub { font-size: 8pt; } .req .approve { width: 12mm; } .req .check { width: 5mm; font-size: 9pt; } .req .sg { margin-top: 8mm; gap: 6mm 12mm; line-height: 1.45; }
+  .all td { padding: 0.35mm 1.1mm; line-height: 1.2; } .all td.name { font-size: 10pt; line-height: 1.15; } .all .bin { font-size: 9pt; line-height: 1.05; } .all .note { display: inline; margin-left: 0.8mm; }
+  .req { table-layout: fixed; } .req th { padding: 1mm 0.4mm; font-size: 8.5pt; white-space: nowrap; } .req td { padding: 0.45mm 0.9mm; line-height: 1.25; } .req td.name { font-size: 10pt; line-height: 1.2; overflow-wrap: anywhere; } .req .note { display: inline; margin-left: 0.8mm; font-size: 8pt; } .req .size { white-space: nowrap; } .req .n { width: 6.2mm; font-size: 8.5pt; padding-left: 0; padding-right: 0; } .req .whcode { width: 13.5mm; font-size: 8.5pt; padding-left: 0; padding-right: 0; } .req td.strength, .req td.unitcol { font-size: 8.5pt; padding-left: 0.8mm; padding-right: 0.4mm; } .req .strength { width: 20mm; overflow-wrap: anywhere; } .req .unitcol { width: 19.5mm; } .req .par, .req .curbal, .req .carryover { width: 12.2mm; text-align: right; } .req td.par, .req td.curbal, .req td.carryover { font-size: 9.5pt; padding-left: 0.3mm; } .req .qty { width: 28.2mm; white-space: nowrap; } .req .qtysub { font-size: 8pt; } .req .approve { width: 11.5mm; } .req .check { width: 5mm; font-size: 9pt; } .req .sg { margin-top: 8mm; gap: 6mm 12mm; line-height: 1.45; }
   .heldsince { width: 27mm; text-align: center; white-space: nowrap; } .held td.name { font-size: 10pt; }`;
   return printDoc({
     title: heading, sub: subheading, banner: extra.banner, printedBy: meta.printedBy, facts: ['จำนวน ' + sorted.length + ' รายการ'], css,
     signers: extra.signers ?? signoffLabels.map((role) => ({ role })), ...(extra.signers ? { signCols: 2 } : {}),
-    body: `<table class="rows${approveCol ? ' req' : ''}">
+    body: `<table class="rows${approveCol ? ' req' : ' all'}">
       <thead><tr>${approveCol ? `<th class="n">ที่</th><th class="whcode">รหัสยา</th><th class="name">รายการยา</th><th class="strength">ความแรง</th><th class="unitcol">หน่วย</th><th class="par">Max</th><th class="curbal">คงเหลือ</th>${showCarryOver ? '<th class="carryover">ยาที่ค้าง</th>' : ''}<th class="qty">จำนวนขอเบิก</th><th class="approve">อนุมัติ</th><th class="check">✓</th></tr></thead>` : `<th class="n">ที่</th><th class="bin">${escapeHtml(colLabels.bin)}</th>${showPickBin ? `<th class="pickbin">${escapeHtml(colLabels.pickBin || 'หยิบจาก (substock)')}</th>` : ''}${showWhCode ? `<th class="whcode">รหัสยา</th>` : ''}<th class="name">รายการยา</th>${showParCols ? `<th class="par">${escapeHtml(colLabels.par || 'Par')}</th><th class="curbal">${escapeHtml(colLabels.curBalance || 'คงเหลือ')}</th>` : ''}${showCarryOver ? `<th class="carryover">ยาที่ค้าง</th>` : ''}<th class="qty">${escapeHtml(colLabels.qty)}</th><th class="check">✓</th></tr></thead>`}
       <tbody>${body}</tbody>
     </table>
@@ -586,7 +577,7 @@ export function printReplenishSheet(rows: ReplenishRow[], opts: { printedBy: str
   };
   const long = (x: string) => (x.length > 7 ? ' long' : '');
   let n = 0;
-  const line = (r: ReplenishRow) => `<tr><td class="no">${++n}</td><td class="c${long(r.from)}"><b>${e(r.from || '—')}</b> <span class="s">(${num(r.fromQty)})</span></td><td class="c b${long(r.bin)}">${e(r.bin || '—')}</td><td class="nm">${drug(r.name, r.unit)}${r.short > 0 ? ` <span class="s nw">ยังขาด ${num(r.short)}</span>` : ''}</td><td class="c nw">${num(r.min)} / ${num(r.max)}</td><td class="r">${num(r.have)}</td><td class="r b nw">${amount(r)}</td><td class="c">☐</td></tr>`;
+  const line = (r: ReplenishRow) => `<tr><td class="no">${++n}</td><td class="c${long(r.from)}"><b>${shelf(r.from)}</b> <span class="s">(${num(r.fromQty)})</span></td><td class="c b${long(r.bin)}">${shelf(r.bin)}</td><td class="nm">${drug(r.name, r.unit)}${r.short > 0 ? ` <span class="s nw">ยังขาด ${num(r.short)}</span>` : ''}</td><td class="c nw">${num(r.min)} / ${num(r.max)}</td><td class="r">${num(r.have)}</td><td class="r b nw">${amount(r)}</td><td class="c">☐</td></tr>`;
   const groups = ROUTES.map((g) => ({ label: plainLabel(routeGroupLabel(g.id)), rows: pick.filter((r) => r.route === g.id).sort(byBin) })).filter((g) => g.rows.length > 0);
   const table = pick.length ? `<table class="rp"><thead><tr><th class="no">ที่</th><th style="width:24mm">หยิบจาก substock</th><th style="width:20mm">เติมที่ชั้น</th><th>รายการยา</th><th style="width:24mm">Min / Max</th><th style="width:13mm">คงเหลือ</th><th style="width:37mm">จำนวนที่ต้องหยิบ</th><th style="width:6mm">✓</th></tr></thead><tbody>${groups.map((g) => (groups.length > 1 ? `<tr class="grp"><td colspan="8">${g.label} (${g.rows.length} รายการ)</td></tr>` : '') + g.rows.map(line).join('')).join('')}</tbody></table>` : '';
   const list = (title: string, rs: ReplenishRow[], red = false) => (rs.length ? `<h2${red ? ' class="red"' : ''}>${title} ${rs.length} รายการ <span class="s">(ท้ายบรรทัด: คงเหลือ / Min)</span></h2><div class="nil">${rs.map((r) => `<div><b${r.bin.length > 7 ? ' class="long"' : ''}>${e(r.bin || '—')}</b><span>${drug(r.name, r.unit)}</span><i>${num(r.have)} / ${num(r.min)}</i></div>`).join('')}</div>` : '');
@@ -598,7 +589,7 @@ export function printReplenishSheet(rows: ReplenishRow[], opts: { printedBy: str
     title: opts.cart ? 'ใบจัดยาเติมชั้น' : 'ใบเติมหน้างานประจำวัน', sub: opts.cart ? 'ตามรายการที่เลือกไว้ในหน้าเติมหน้างาน · หยิบจาก substock แล้วเติมที่ชั้น' : 'ยาที่บนชั้นต่ำกว่า Min · หยิบจาก substock ตามจำนวน แล้วเติมที่ชั้น',
     printedBy: opts.printedBy, facts: [facts],
     css: `
-  .rp td { height: 5.8mm; padding: 0.2mm 1mm; line-height: 1.2; } .rp th { padding: 1mm 0.4mm; } .rp .nm { font-size: 10pt; line-height: 1.15; } .rp .long { font-size: 8.5pt; padding-left: 0; padding-right: 0; }
+  .rp td { height: 5.8mm; padding: 0.2mm 1mm; line-height: 1.2; } .rp th { padding: 1mm 0.4mm; } .rp .nm { font-size: 10pt; line-height: 1.15; } .rp .long { font-size: 8.5pt; line-height: 1.05; padding-left: 0; padding-right: 0; }
   h2.red { color: #a01818; } .nil { columns: 2; column-gap: 5mm; margin-top: 1mm; font-size: 9pt; line-height: 1.2; } .nil div { display: flex; gap: 2mm; padding: 0.25mm 0; border-bottom: 0.5pt solid #bbb; break-inside: avoid; } .nil b { flex: none; width: 14mm; } .nil b.long { width: auto; min-width: 14mm; font-size: 8pt; white-space: nowrap; } .nil span { flex: 1; font-weight: 600; } .nil i { flex: none; font-style: normal; color: #333; font-size: 8.5pt; } h2 { margin-top: 2.5mm; }
   .sl { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; margin-top: 7mm; font-size: 9.5pt; break-inside: avoid; } .sl span { display: flex; align-items: flex-end; gap: 1.5mm; white-space: nowrap; } .sl i { flex: 1; border-bottom: 1.2pt dotted #111; }`,
     body: table + list('⚠ substock เป็น 0 — ต้องเบิกคลังใหญ่', none, true) + list('ไม่มี substock — รับจากคลังใหญ่ขึ้นชั้นโดยตรง', direct) + heldList + sign,
@@ -891,18 +882,23 @@ export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: stri
   for (let i = 0; i < stats.length; i += 4) lines.push('<tr>' + Array.from({ length: 4 }, (_, k) => (stats[i + k] ? cell(stats[i + k]!) : '<td></td>')).join('') + '</tr>');
   const fmt = (n: number) => n.toLocaleString('en-US');
   const chart = (title: string, f: (r: DailyMetrics) => number) => `<div class="box"><b>${title}</b>${trendChartSvg(rows.map((r) => ({ label: short(r.date), value: f(r) })), '#111', fmt)}</div>`;
+  const dayTable = (rs: DailyMetrics[]) => `<table class="daily">
+      <thead><tr><th>วันที่</th><th>มูลค่า (บาท)</th><th>รับเข้า</th><th>จ่ายจริง</th><th>par ผิด</th><th>ขาดสต็อก</th><th>ผู้ใช้</th></tr></thead>
+      <tbody>${rs.map((r) => `<tr><td class="nw">${escapeHtml(day(r.date))}</td><td>${num(Math.round(r.totalStockValue))}</td><td>${num(r.receivedQty)}</td><td>${num(r.dispensedQty)}</td><td${r.parErrorCount > 0 ? ' class="red"' : ''}>${num(r.parErrorCount)}</td><td>${num(r.stockoutCount)}</td><td>${num(r.activeUserCount)}</td></tr>`).join('')}</tbody>
+    </table>`;
+  // Up to a month stands in two halves side by side, so the usual report is one page instead of a second one with three lines on it.
+  const half = Math.ceil(rows.length / 2);
+  const daily = rows.length > 8 && rows.length <= 31 ? `<div class="two">${dayTable(rows.slice(0, half))}${dayTable(rows.slice(half))}</div>` : dayTable(rows);
   return printDoc({
     title: 'รายงานตัวชี้วัดคลังยา', sub: 'ช่วงวันที่ ' + (meta.fromDate ? day(meta.fromDate) : '—') + ' ถึง ' + (meta.toDate ? day(meta.toDate) : '—') + ' (' + rows.length + ' วัน)', printedBy: meta.printedBy,
     css: STATS_CSS + `
   .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin-top: 3mm; } .box { border: 0.5pt solid #777; padding: 1.5mm 2mm; break-inside: avoid; font-size: 9.5pt; }
-  .daily td { text-align: right; padding: 0.55mm 1.6mm; } .daily td:first-child { text-align: center; }`,
+  .daily td { text-align: right; padding: 0.55mm 1.6mm; } .daily td:first-child { text-align: center; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; align-items: start; margin-top: 1mm; } .two table { margin: 0; font-size: 9pt; } .two th { font-size: 8pt; padding: 0.8mm 0.5mm; white-space: nowrap; } .two td { padding: 0.4mm 1mm; }`,
     body: `<table class="stats">${lines.join('')}</table>
     <div class="charts">${chart('มูลค่าคงคลัง (บาท)', (r) => r.totalStockValue)}${chart('ยอดจ่ายรายวันตาม HOSxP (คละหน่วย)', (r) => r.dispensedQty)}${chart('par ผิดพลาด (รายการ)', (r) => r.parErrorCount)}${chart('ยาที่ขาดสต็อก (รายการ)', (r) => r.stockoutCount)}</div>
     <h2>ข้อมูลรายวัน</h2>
-    <table class="daily">
-      <thead><tr><th>วันที่</th><th>มูลค่าคงคลัง (บาท)</th><th>รับเข้า</th><th>จ่ายจริง</th><th>par ผิด</th><th>ขาดสต็อก</th><th>ผู้ใช้งาน</th></tr></thead>
-      <tbody>${rows.map((r) => `<tr><td class="nw">${escapeHtml(day(r.date))}</td><td>${num(Math.round(r.totalStockValue))}</td><td>${num(r.receivedQty)}</td><td>${num(r.dispensedQty)}</td><td${r.parErrorCount > 0 ? ' class="red"' : ''}>${num(r.parErrorCount)}</td><td>${num(r.stockoutCount)}</td><td>${num(r.activeUserCount)}</td></tr>`).join('')}</tbody>
-    </table>`,
+    ${daily}`,
     signers: [{ role: 'ผู้จัดทำรายงาน' }, { role: 'หัวหน้ากลุ่มงาน / ผู้รับรอง' }],
   });
 }
@@ -926,12 +922,12 @@ export function printCountSheet(rows: CountSheetRow[], meta: { place: string; pr
   const sorted = rows.slice().sort((a, b) => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th'));
   const body = sorted.map((r, i) => {
     const boxed = !!r.packSize && r.packSize > 1;
-    return `<tr><td class="no">${i + 1}</td><td class="c b">${e(r.bin || '—')}</td><td class="nm">${drug(r.name, r.unit)}${r.note ? `<div class="s">${e(r.note)}</div>` : ''}</td><td class="c">${boxed ? num(r.packSize!) : '—'}</td><td class="w${boxed ? '' : ' x'}"></td><td class="w"></td><td class="w"></td><td class="c s">${unitOf(r.unit)}</td></tr>`;
+    return `<tr><td class="no">${i + 1}</td><td class="c b">${shelf(r.bin)}</td><td class="nm">${drug(r.name, r.unit)}${r.note ? `<div class="s">${e(r.note)}</div>` : ''}</td><td class="c">${boxed ? num(r.packSize!) : '—'}</td><td class="w${boxed ? '' : ' x'}"></td><td class="w"></td><td class="w"></td><td class="c s">${unitOf(r.unit)}</td></tr>`;
   }).join('');
   return printDoc({
     title: 'ใบเดินนับสต็อก — ' + meta.place, sub: 'ไม่แสดงยอดในระบบ เพื่อให้นับจากของจริง · นับแล้วกรอกที่หน้า “นับสต็อก” ภายในวันเดียวกัน', printedBy: meta.printedBy, facts: [sorted.length + ' รายการ เรียงตามชั้น'],
     css: `
-  td { height: 8.6mm; } .w { width: 19mm; } .x { background: repeating-linear-gradient(135deg, #fff 0 4px, #ccc 4px 5px); }`,
+  td { height: 8.6mm; padding-top: 0.3mm; padding-bottom: 0.3mm; } .w { width: 19mm; } .x { background: repeating-linear-gradient(135deg, #fff 0 4px, #ccc 4px 5px); }`,
     body: `<table><thead><tr><th class="no">ที่</th><th style="width:19mm">ชั้น</th><th>รายการยา</th><th style="width:14mm">กล่องละ</th><th class="w">กล่อง</th><th class="w">เศษ</th><th class="w">รวม</th><th style="width:20mm">หน่วย</th></tr></thead><tbody>${body}</tbody></table>`,
     signers: [{ role: 'ผู้นับ' }, { role: 'ผู้กรอกในระบบ' }],
   });
@@ -950,14 +946,14 @@ export function printRequisitionCheckSheet(rows: ReqCheckRow[], meta: { title: s
     { label: 'แอปไม่มียอด — นับแล้วเขียนในใบขอเบิกเอง', rows: rows.filter((r) => r.qty === null) },
   ].filter((g) => g.rows.length > 0);
   let n = 0;
-  const line = (r: ReqCheckRow) => `<tr><td class="no">${++n}</td><td class="c b${(r.bin || '').length > 7 ? ' long' : ''}">${e(r.bin || '—')}</td><td class="c nw s">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="r">${r.qty === null ? `<span class="s">นับเป็น</span> <b>${unitOf(r.unit)}</b>` : `<b>${num(r.qty)}</b> ${unitOf(r.unit).replace(/\s*\(.*$/, '')}${inBoxes(r)}`}</td><td class="c">${r.counted ? '✓' : '☐'}</td><td></td></tr>`;
+  const line = (r: ReqCheckRow) => `<tr><td class="no">${++n}</td><td class="c b${(r.bin || '').length > 7 ? ' long' : ''}">${shelf(r.bin)}</td><td class="c nw s">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="r">${r.qty === null ? `<span class="s">นับเป็น</span> <b>${unitOf(r.unit)}</b>` : `<b>${num(r.qty)}</b> ${unitOf(r.unit).replace(/\s*\(.*$/, '')}${inBoxes(r)}`}</td><td class="c">${r.counted ? '✓' : '☐'}</td><td></td></tr>`;
   const body = groups.map((g) => (groups.length > 1 || g.rows[0]!.qty === null || g.rows[0]!.shelf ? `<tr class="grp"><td colspan="7">${g.label} (${g.rows.length} รายการ)</td></tr>` : '')
     + g.rows.slice().sort((a, b) => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th')).map(line).join('')).join('');
   return printDoc({
     title: 'ใบตรวจนับก่อนเบิก — ยา' + meta.title, banner: 'ใช้ในห้องยาเท่านั้น ไม่ใช่ใบขอเบิก — ไม่ต้องส่งคลัง', printedBy: meta.printedBy, facts: ['จำนวน ' + rows.length + ' รายการ เรียงตามชั้น'],
     sub: 'ยอดตรงให้ติ๊ก ☐ · ไม่ตรงให้เขียนจำนวนที่นับได้ แล้วแก้ในแอปก่อนออกใบขอเบิก',
     css: `
-  td { height: 5.5mm; padding-top: 0.2mm; padding-bottom: 0.2mm; line-height: 1.2; } .nm { font-size: 10pt; line-height: 1.15; } .long { font-size: 8.5pt; padding-left: 0; padding-right: 0; white-space: nowrap; } .sg { margin-top: 7mm; line-height: 1.35; }`,
+  td { height: 5.5mm; padding-top: 0.2mm; padding-bottom: 0.2mm; line-height: 1.2; } .nm { font-size: 10pt; line-height: 1.15; } .long { font-size: 8.5pt; line-height: 1.05; padding-left: 0; padding-right: 0; } .sg { margin-top: 7mm; line-height: 1.35; }`,
     body: `<table><thead><tr><th class="no">ที่</th><th style="width:18mm">ชั้น</th><th style="width:14mm">รหัสยา</th><th>รายการยา</th><th style="width:42mm">ยอดในแอป</th><th style="width:9mm">ตรง</th><th style="width:28mm">นับได้จริง</th></tr></thead><tbody>${body}</tbody></table>`,
     signers: [{ role: 'ผู้ตรวจนับ' }, { role: 'ผู้แก้ยอดในระบบ' }],
   });

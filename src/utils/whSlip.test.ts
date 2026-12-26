@@ -1,7 +1,7 @@
 // The warehouse slip ("ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง"): layout copied from a real one, every drug, lot and figure invented.
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { matchSlipRow, slipKey, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
+import { matchSlipRow, otherForm, slipKey, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
 import type { Med } from '../types';
 
 const HEAD = [['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง'], ['หน่วยงาน', 'ห้องจ่ายยา', 'เลขที่ใบเบิก', '7099001'], ['วันที่ใบเบิก', '5 มกราคม 2570'], ['รหัสเวชภัณฑ์', 'ชื่อเวชภัณฑ์', 'จำนวนจ่าย', 'ราคา', 'มูลค่า', 'วันหมดอายุ', 'บริษัท', 'LotNo', 'คงเหลือ']];
@@ -130,4 +130,29 @@ it('packMeaning: tablets are packs × pack; a tube priced like one tube is asked
   expect(packMeaning({ packs: 1, pack: 100, price: 200 }, med('x', 'x', { price: 0.5 }))).toBe('units');
   expect(packMeaning({ packs: 12, pack: 60, price: 14 }, med('x', 'x', { price: 25 }))).toBe('ask');
   expect(packMeaning({ packs: 12, pack: 1, price: 14 }, med('x', 'x', { price: 25 }))).toBe('units');
+});
+
+describe('the dosage form on the slip', () => {
+  const amp = med('a', 'Testophine 10 mg./ml. Amphule (1 ml.)', { unit: 'Amp (1 ml.)' }), tab = med('t', 'Testophine 10 mg. เม็ด'), cr = med('c', 'Demozole CR 200 mg. เม็ด');
+  const row = (name: string, code = '') => ({ code, name, packs: 1, pack: 10, qty: 10, price: 1, value: 10, exp: '', company: '', lot: 'L1', left: 0 }) as unknown as Parameters<typeof matchSlipRow>[0];
+  it('is compared only when both sides say one', () => {
+    expect(otherForm('Testophine 10 mg tab', amp)).toBe('เม็ด/แคปซูล');
+    expect(otherForm('Testophine 10 mg tab', tab)).toBe('');
+    expect(otherForm('Testophine 10 mg', amp)).toBe('');
+    expect(otherForm('Demozole CR 200 mg tab', cr)).toBe(''); // CR here is "controlled release", not a cream
+  });
+  it('offers the tablet first for a tablet line, not the ampoule of the same strength', () => {
+    const r = matchSlipRow(row('Testophine 10 mg tab'), [amp, tab], {});
+    expect(r.state).not.toBe('ok');
+    expect([r.med, ...r.ideas].filter(Boolean)[0]!.id).toBe('t');
+  });
+  it('asks when the code points at a drug of another form', () => {
+    const r = matchSlipRow(row('Testophine 10 mg tab', '9100009'), [{ ...amp, whCode: '9100009' }], {});
+    expect(r).toMatchObject({ state: 'check', med: { id: 'a' } });
+    expect(r.why).toContain('ในใบเป็นเม็ด');
+  });
+  it('takes the app\'s own name, letter for letter, without asking — unless two drugs carry it', () => {
+    expect(matchSlipRow(row('Testophine 10 mg. เม็ด'), [amp, tab], {})).toMatchObject({ state: 'ok', med: { id: 't' } });
+    expect(matchSlipRow(row('Testophine 10 mg. เม็ด'), [tab, med('t2', tab.name)], {}).state).not.toBe('ok');
+  });
 });

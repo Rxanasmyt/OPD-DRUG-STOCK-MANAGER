@@ -4,7 +4,7 @@
 // it, so it was most likely not dispensed that day (with how often it normally is).
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { diagnoseMiss, BUSINESS_DAYS_30, type MissVerdict } from '../store/selectors';
+import { diagnoseMiss, USAGE_WINDOW_DAYS, type MissVerdict } from '../store/selectors';
 import type { Med } from '../types';
 import { Badge } from '../components/Badge';
 
@@ -48,7 +48,7 @@ export function MissDiagnosis({ med, fileNames, onFixMed }: {
   }
   const d = diag!;
   const ui = VERDICT_UI[d.verdict];
-  const freq = d.dispenseDays30 !== null ? `ปกติยานี้จ่าย ${d.dispenseDays30} วัน จาก ~${BUSINESS_DAYS_30} วันทำการใน 30 วัน — วันที่ไม่มีจ่ายเป็นเรื่องปกติราว ${Math.max(0, Math.round((1 - Math.min(1, d.dispenseDays30 / BUSINESS_DAYS_30)) * 100))}% ของวัน` : null;
+  const freq = d.dispenseDays30 !== null ? `ปกติยานี้จ่าย ${d.dispenseDays30} ใน ${USAGE_WINDOW_DAYS} วันล่าสุด — วันที่ไม่มีจ่ายเป็นเรื่องปกติราว ${Math.round((1 - d.dispenseDays30 / USAGE_WINDOW_DAYS) * 100)}% ของวัน` : null;
 
   const add = async (fileName: string) => {
     setBusy(fileName);

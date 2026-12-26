@@ -15,14 +15,14 @@ import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTes
 const MED_A = {
   id: 'm1', code: 'MED-0001', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 40, bin: 'A1',
-  used30: 300, usedPrev30: 300, volatility: 0, dispenseDays30: 21,
+  used30: 300, usedPrev30: 300, volatility: 0, dispenseDays30: 28,
 };
 // Never appears in any pasted file below — regularly dispensed, so it should surface as
 // "not_in_file", never silently dropped.
 const MED_MISSING = {
   id: 'm2', code: 'MED-0002', name: 'Amoxicillin 250mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 40, bin: 'A2',
-  used30: 200, usedPrev30: 200, volatility: 0, dispenseDays30: 21,
+  used30: 200, usedPrev30: 200, volatility: 0, dispenseDays30: 28,
 };
 // Genuinely rare (used30 === 0) — must never show up in the panel even though it's also absent
 // from the file, same "plenty of genuinely-rare drugs" reasoning every other miss-detector here

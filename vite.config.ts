@@ -96,11 +96,7 @@ export default defineConfig({
         // importScripts runs this file in the same worker. Needed so tapping the "ยาใกล้หมดอายุ"
         // notification (src/utils/notify.ts) actually opens the app instead of just dismissing.
         importScripts: ['sw-custom.js'],
-        // The app's own fonts ship with it (src/fonts.css, precached above). Only the print sheets still ask Google Fonts for Sarabun (utils/print.ts).
-        runtimeCaching: [
-          { urlPattern: /^https:\/\/fonts\.googleapis\.com\//i, handler: 'StaleWhileRevalidate', options: { cacheName: 'google-fonts-css' } },
-          { urlPattern: /^https:\/\/fonts\.gstatic\.com\//i, handler: 'CacheFirst', options: { cacheName: 'google-fonts-files', expiration: { maxEntries: 30, maxAgeSeconds: 365 * 24 * 3600 }, cacheableResponse: { statuses: [0, 200] } } },
-        ],
+        // Every font ships with the app and is precached above: the screen's (src/fonts.css) and the printed forms' (src/utils/printFont.ts).
       },
     }),
   ],
