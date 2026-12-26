@@ -68,7 +68,6 @@ import userEvent from '@testing-library/user-event';
 import { runTransaction, setDoc, updateDoc, addDoc } from 'firebase/firestore';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import TConfirmScreen from '../screens/TConfirmScreen';
-import AdjustScreen from '../screens/AdjustScreen';
 import { useApp } from './AppContext';
 import { asMedId, asLotId, type MedId } from '../types';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -567,8 +566,8 @@ describe('writeReturnBatch — Firestore read-budget regression', () => {
     // The old code trx.get()'d every unique med in the cart before writing anything — a return
     // of enough distinct drugs could exhaust the transaction's shared Firestore 20
     // get()/exists()-call budget on its own, the same failure class as the #163 production
-    // incident. The fix needs no read at all.
-    expect(getLastTransactionReads()).toEqual([]);
+    // incident. One read however long the cart is: "was this cart saved already?"
+    expect(getLastTransactionReads()).toEqual([expect.stringMatching(/^txs\/\w+r0$/)]);
 
     const medWrites = getLastTransactionWrites().filter((w) => w.path.startsWith('meds/'));
     expect(medWrites).toEqual(expect.arrayContaining([
@@ -593,7 +592,7 @@ describe('writeReturnBatch — Firestore read-budget regression', () => {
     await user.click(screen.getByRole('button', { name: 'commit-return-cart' }));
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
 
-    expect(getLastTransactionReads()).toEqual([]);
+    expect(getLastTransactionReads()).toEqual([expect.stringMatching(/^txs\/\w+r0$/)]);
     const medWrites = getLastTransactionWrites().filter((w) => w.path === 'meds/m1');
     // Two independent +7 increments, never a single +14 or an absolute overwrite — real
     // Firestore composes multiple increment() transforms on the same doc within one commit.
@@ -1100,64 +1099,32 @@ describe('processHosxp — paste-mistake safety net regression', () => {
 });
 
 describe('guardOnce — double-submit-on-timeout regression', () => {
+  // Only for the actions that cannot tell by themselves whether the first try was saved (moving part of a lot to its real expiry date is one). Everything
+  // that carries its own id — see SENT_ONCE — is simply sent again, without a question.
+  const LOT = { id: 'l1', medId: 'm1', qty: 50, loc: 'ชั้น bulk' };
+  const Harness = () => { const { setLotExpiry } = useApp(); return <button onClick={() => void setLotExpiry(asLotId('l1'), { exp: new Date('2099-01-01').getTime(), qty: 10 })}>set-expiry</button>; };
+  const timedOut = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderWithApp(<><Harness /><Toast /><ConfirmDialog /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]); fireCollection('lots', [LOT]); seedDoc('lots/l1', LOT);
+    vi.mocked(runTransaction).mockRejectedValueOnce(new TimeoutError());
+    await user.click(screen.getByRole('button', { name: 'set-expiry' }));
+    await screen.findByText(/การเชื่อมต่อช้าเกินไปหรือขาดหาย/);
+    expect(getLastTransactionWrites().length).toBe(0);
+    await user.click(screen.getByRole('button', { name: 'set-expiry' }));
+    await screen.findByText(/รายการก่อนหน้าอาจยังไม่เสร็จสมบูรณ์/);
+  };
   it('asks for confirmation before letting a timed-out action retry, and skips the retry write on cancel', async () => {
     const user = userEvent.setup();
-    renderWithApp(<><AdjustScreen /><Toast /><ConfirmDialog /></>);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED]);
-
-    await user.click(await screen.findByRole('button', { name: /^ยาเสีย/ }));
-    const search = await screen.findByPlaceholderText('ค้นหาชื่อยา');
-    await user.type(search, 'Paracetamol');
-    await user.click(await screen.findByText(MED.name));
-    await user.click(screen.getByRole('button', { name: 'บันทึกจ่ายผิดรายการ' }));
-    await screen.findByText(/จำนวนที่ตัดออก/);
-    const qty = screen.getAllByRole('textbox').find((el) => el.getAttribute('inputmode') === 'numeric')!;
-    await user.type(qty, '5');
-
-    // First tap: the underlying transaction hangs long enough that withTimeout gives up —
-    // simulated directly by rejecting with the same TimeoutError withTimeout itself throws,
-    // rather than waiting out the real 15s clock.
-    vi.mocked(runTransaction).mockRejectedValueOnce(new TimeoutError());
-    await user.click(screen.getByRole('button', { name: 'บันทึกตัดออก' }));
-    await screen.findByText(/การเชื่อมต่อช้าเกินไปหรือขาดหาย/);
-    expect(getLastTransactionWrites().length).toBe(0);
-
-    // Second tap (retry) within the window: without the fix, this would go straight through to
-    // a second, fully independent transaction — the exact double-apply risk this fix closes.
-    await user.click(screen.getByRole('button', { name: 'บันทึกตัดออก' }));
-    await screen.findByText(/รายการก่อนหน้าอาจยังไม่เสร็จสมบูรณ์/);
+    await timedOut(user);
     await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
-
     expect(getLastTransactionWrites().length).toBe(0);
   });
-
   it('proceeds with the retry once confirmed, running the transaction normally', async () => {
     const user = userEvent.setup();
-    renderWithApp(<><AdjustScreen /><Toast /><ConfirmDialog /></>);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED]);
-    seedDoc('meds/m1', { floor: MED.floor });
-
-    await user.click(await screen.findByRole('button', { name: /^ยาเสีย/ }));
-    const search = await screen.findByPlaceholderText('ค้นหาชื่อยา');
-    await user.type(search, 'Paracetamol');
-    await user.click(await screen.findByText(MED.name));
-    await user.click(screen.getByRole('button', { name: 'บันทึกจ่ายผิดรายการ' }));
-    await screen.findByText(/จำนวนที่ตัดออก/);
-    const qty = screen.getAllByRole('textbox').find((el) => el.getAttribute('inputmode') === 'numeric')!;
-    await user.type(qty, '5');
-
-    vi.mocked(runTransaction).mockRejectedValueOnce(new TimeoutError());
-    await user.click(screen.getByRole('button', { name: 'บันทึกตัดออก' }));
-    await screen.findByText(/การเชื่อมต่อช้าเกินไปหรือขาดหาย/);
-
-    await user.click(screen.getByRole('button', { name: 'บันทึกตัดออก' }));
-    await screen.findByText(/รายการก่อนหน้าอาจยังไม่เสร็จสมบูรณ์/);
+    await timedOut(user);
     await user.click(screen.getByRole('button', { name: 'ยืนยัน' }));
-
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
   });
 });

@@ -1,8 +1,7 @@
 // Attaching the warehouse's slip on รับเข้า: read, decide on the doubtful lines, into the receipt, saved as lots.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { updateDoc } from 'firebase/firestore';
 import ReceiveScreen from './ReceiveScreen';
 import ConfirmDialog from '../components/ConfirmDialog';
 import PromptDialog from '../components/PromptDialog';
@@ -213,7 +212,7 @@ describe('รับล่วงหน้า รอใบจริง', () => {
   });
 
   it('รอตรวจรับ: which drug, how many, on which paper; accepting it by hand never touches stock', async () => {
-    waiting({ settled: 40 }); await open();
+    waiting({ settled: 40 }); seedDoc('advances/a1', record({ settled: 40 })); await open();
     const tab = screen.getByTestId('recv-tab-wait');
     await waitFor(() => expect(tab).toHaveTextContent('รอตรวจรับ1'));
     fireEvent.click(tab);
@@ -225,7 +224,7 @@ describe('รับล่วงหน้า รอใบจริง', () => {
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: '7099002' } });
     fireEvent.click(await screen.findByRole('button', { name: /^(ยืนยัน|ตกลง)/ }));
     await waitFor(() => expect(screen.queryByTestId('una-med')).toBeNull());
-    expect(vi.mocked(updateDoc).mock.calls.slice(-1)[0]![1]).toMatchObject({ open: false, real: ['7099002'], closedNote: 'ใบเบิก 7099002' });
+    expect(writes().find((w) => w.path === 'advances/a1')!.data).toMatchObject({ open: false, real: ['7099002'], closedNote: 'ใบเบิก 7099002' });
     expect(writes().some((w) => w.path.startsWith('lots/'))).toBe(false);
   });
 

@@ -597,6 +597,8 @@ export interface RecvItem {
   price?: { p: number; k: number } | undefined; company?: string | undefined; slipDate?: string | undefined;
   /** Slip number the line was read from. On the line, not only in the form: two slips can share one receipt, and a restored receipt keeps it. */
   no?: string | undefined;
+  /** The app said this slip had been received before and the person said it is a second delivery: not asked again at saving. */
+  again?: true | undefined;
 }
 
 /** Goods received before the warehouse's own acceptance ("จ่ายก่อนตรวจรับ"): in stock already, the real slip still to come. Collection `advances`. */
@@ -923,7 +925,7 @@ export interface ReconcileResult {
   /** Drugs where the floor held LESS than the file reported — only the part that existed was deducted. */
   clamped: { name: string; reported: number; deducted: number; unit: string }[];
   /** One entry per real deduction — the data the "ย้อนการตัดยอด" button replays in reverse. */
-  entries: { medId: string; name: string; txId: string; deducted: number; reported: number; unit: string; /** shelf counted after the covered days → left alone on purpose */ counted?: true }[];
+  entries: { medId: string; name: string; txId: string; /** when the line was taken */ ts?: number; deducted: number; reported: number; unit: string; /** shelf counted after the covered days → left alone on purpose */ counted?: true }[];
   undone: boolean;
   /** Stopped before the end of the file: this many lines are still to be deducted. */
   todo?: { rows: number; units: number };

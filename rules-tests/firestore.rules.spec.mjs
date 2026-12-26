@@ -495,3 +495,37 @@ test('a line sent again after a lost answer is booked once: the row is looked fo
   await assertFails(runTransaction(d, async (t) => { t.update(doc(d, 'meds', ids[0]), { floor: increment(5) }); t.set(doc(d, 'txs', 'k' + ids[0]), row(ids[0])); }));
   assert.equal((await getDoc(doc(d, 'meds', ids[0]))).data().floor, 15);
 });
+test('two devices at the same moment: a day is deducted once, a return is cancelled once, borrowed goods are settled once', async () => {
+  const d1 = as('tech1'), d2 = as('pharm1');
+  const name = async (d, u) => (await getDoc(doc(d, 'users/' + u))).data().name, me = { d1: await name(d1, 'tech1'), d2: await name(d2, 'pharm1') };
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const x = ctx.firestore();
+    await setDoc(doc(x, 'meds', 'pairMed'), { ...MED, code: 'pairMed', name: 'pairMed', floor: 100 });
+    await setDoc(doc(x, 'advances', 'pairAdv'), { medId: 'pairMed', name: 'pairMed', unit: 'เม็ด', qty: 50, settled: 0, open: true, slip: 'OOC', lotNo: '', txId: 't', ts: 1, by: 'x' });
+  });
+  /** What the app does: look for the row under its fixed id, change the stock only when it is not there. */
+  const again = (fn) => (...x) => fn(...x).catch(() => fn(...x)); // as utils/sendOnce: the slower device is refused (the row is there now), looks again and finds it
+  const once = again((d, by, id, row, write) => runTransaction(d, async (t) => {
+    const med = await t.get(doc(d, 'meds', 'pairMed')), seen = await t.get(doc(d, 'txs', id));
+    if (seen.exists()) return false;
+    write(t, med.data().floor); t.set(doc(d, 'txs', id), { name: 'pairMed', medId: 'pairMed', unit: 'เม็ด', by, ts: Date.now(), loc: 'floor', ...row }); return true;
+  }));
+  const cut = (d, by) => once(d, by, 'h2026122520261225pairMedn0', { type: 'reconcile_hosxp', qty: -10, coveredFrom: '2026-12-25', coveredTo: '2026-12-25' }, (t, f) => t.update(doc(d, 'meds', 'pairMed'), { floor: f - 10 }));
+  assert.deepEqual((await Promise.all([cut(d1, me.d1), cut(d2, me.d2)])).sort(), [false, true]);
+  assert.equal((await getDoc(doc(d1, 'meds', 'pairMed'))).data().floor, 90);
+  const cancel = (d, by) => once(d, by, 'R1x', { type: 'return', qty: -7, reason: 'ยกเลิก', note: '#R1' }, (t, f) => {
+    t.update(doc(d, 'meds', 'pairMed'), { floor: f - 7 });
+    t.set(doc(d, 'returns', 'R1x'), { medId: 'pairMed', medName: 'pairMed', medCode: 'x', unit: 'เม็ด', category: 'x', hn: '1', qty: 7, unitPrice: 1, value: 7, reason: 'ยกเลิก', note: '#R1', date: '2026-12-26', ts: Date.now(), by });
+  });
+  assert.deepEqual((await Promise.all([cancel(d1, me.d1), cancel(d2, me.d2)])).sort(), [false, true]);
+  assert.equal((await getDoc(doc(d1, 'meds', 'pairMed'))).data().floor, 83);
+  // settling leaves no stock movement, so the audit line written with it is what a second try looks for
+  const settle = () => runTransaction(d1, async (t) => {
+    const mark = doc(d1, 'auditLog', 'ridOnes'); if ((await t.get(mark)).exists()) return;
+    const a = (await t.get(doc(d1, 'advances', 'pairAdv'))).data();
+    t.update(doc(d1, 'advances', 'pairAdv'), { settled: a.settled + 20, open: true, real: ['7'] });
+    t.set(mark, { type: 'med_edited', note: 'หักรับล่วงหน้า', by: me.d1, ts: Date.now() });
+  });
+  await assertSucceeds(settle()); await assertSucceeds(settle());
+  assert.equal((await getDoc(doc(d1, 'advances', 'pairAdv'))).data().settled, 20);
+});

@@ -74,7 +74,7 @@ describe('commitAllCounts — bulk failure diagnosability regression', () => {
     fireCollection('meds', [MED]);
     seedDoc('meds/m1', { floor: MED.floor });
 
-    failNextTransactionCommitWritingPathPrefix('meds/');
+    failNextTransactionCommitWritingPathPrefix('meds/', 2);
 
     await user.click(screen.getByRole('button', { name: 'commit-all-counts' }));
 

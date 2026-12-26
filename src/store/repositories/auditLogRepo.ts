@@ -4,8 +4,8 @@
 // sites across AppContext.tsx. Every function here wraps exactly the query/write its call site
 // already issued — pure "extract function", no behavior change.
 import {
-  addDoc, collection, limit, onSnapshot, orderBy, query, where,
-  type DocumentData, type FirestoreError, type Query, type QuerySnapshot, type Unsubscribe,
+  addDoc, collection, doc, limit, onSnapshot, orderBy, query, where,
+  type DocumentData, type DocumentReference, type FirestoreError, type Query, type QuerySnapshot, type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../../firebase';
 import type { AuditType } from '../../types';
@@ -22,6 +22,9 @@ export function subscribeRecentAuditLog(
 ): Unsubscribe {
   return onSnapshot(query(auditLogCollection(), orderBy('ts', 'desc'), limit(300)), onNext, onError);
 }
+
+/** One entry by id, for an entry written inside a transaction: finding it there means that transaction has been through already. */
+export const auditRef = (id: string): DocumentReference => doc(db, 'auditLog', id);
 
 /** Appends one audit trail entry — a human-readable note, not a stock-affecting ledger row (see
  * logAudit()'s own doc comment in AppContext.tsx for why this is the only write still issued

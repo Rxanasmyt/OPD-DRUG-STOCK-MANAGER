@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import * as printModule from '../utils/print';
-import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
+import Toast from '../components/Toast';
+import { signInAs, fireCollection, hasListener, seedDoc, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 import { reqCategoryOf, requisitionCodeOf, sheetOrderOf } from './selectors';
 import type { Med } from '../types';
 
@@ -38,6 +39,18 @@ describe('sheet fallbacks (selectors)', () => {
 });
 
 describe('printWarehouseRequestByCategory — replaces the Google Sheet', () => {
+  it('says so when this very person issued the category a moment ago and only the answer was lost, instead of blaming a colleague', async () => {
+    const user = userEvent.setup();
+    const Late = () => { const { printWarehouseRequestByCategory } = useApp(); return <button onClick={() => void printWarehouseRequestByCategory('tab', { seen: null })}>late</button>; };
+    renderWithApp(<><Late /><Toast /></>);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [ALLOPURINOL]); fireCollection('lots', []);
+    seedDoc('whRequestRounds/tab', { printedAt: Date.now() - 60000, printedBy: 'ทดสอบ Admin', lines: {}, sheetId: 's' });
+    await user.click(screen.getByRole('button', { name: 'late' }));
+    expect(await screen.findByText(/คุณออกใบไปแล้วเมื่อครู่ — กด “พิมพ์ซ้ำ”/)).toBeInTheDocument();
+    expect(getAllTransactionLogs().flatMap((x) => x.writes)).toEqual([]);
+  });
   it('prints sheet-listed meds with no reqCategory, in sheet order, plus hand-fill rows for sheet lines that have no drug in the app', async () => {
     const user = userEvent.setup();
     renderWithApp(<Harness />);
