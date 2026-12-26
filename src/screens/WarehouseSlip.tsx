@@ -4,7 +4,7 @@ import { Glyph } from '../components/Glyph';
 import { drugSearch } from '../utils/drugSearch';
 import { readDraft, writeDraft } from '../utils/draft';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
-import { reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
+import { bulkOf, reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
 import { advanceLot, matchSlipRow, packMeaning, readSlipFile, sameStrength, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import type { Med } from '../types';
 
@@ -37,11 +37,12 @@ export function WarehouseSlip() {
     // a drug switched off in the app is left out unless somebody asks for it
     const c: Choice = { ...(auto.state === 'off' ? { skip: true } : {}), ...(kept!.choice[i] ?? {}) };
     const med = (c.med ? state.meds.find((m) => m.id === c.med && m.active) : null) ?? (auto.state === 'ok' ? auto.med : null);
-    const ask = !!med && !c.as && packMeaning(row, med) === 'ask';
+    const bulk = med ? bulkOf(med) : undefined; // one large container, divided here: only the person who divides it knows how many bottles it gave
+    const ask = !!med && !bulk && !c.as && packMeaning(row, med) === 'ask';
     const full = c.as === 'packs' ? row.packs : row.packs * row.pack;
     const qty = c.qty !== undefined ? parseIntSafe(c.qty) : full;
-    const todo = !c.skip && (!med || ask || (!!row.odd && c.qty === undefined));
-    return { row, i, c, auto, med, ask, full, qty, todo, off: !med && auto.state === 'off' };
+    const todo = !c.skip && (!med || ask || ((!!row.odd || !!bulk) && !(qty > 0 && c.qty !== undefined)));
+    return { row, i, c, auto, med, ask, bulk, full, qty, todo, off: !med && auto.state === 'off' };
   }), [kept, state.meds, known]);
 
   // Asked whenever a slip is on screen, not only when it is attached: leaving the tab and coming back used to lose the warning.
@@ -208,6 +209,15 @@ export function WarehouseSlip() {
                 <button type="button" onClick={() => set(r.i, { as: 'units' })}>{nf(r.row.packs * r.row.pack)} {r.med.unit}</button>
               </div>
             </>
+          ) : r.bulk ? (
+            <form onSubmit={(e) => { e.preventDefault(); const v = parseIntSafe(digitsOnly(String(new FormData(e.currentTarget).get('n') ?? ''))); if (v > 0) set(r.i, { qty: String(v) }); }}>
+              <p>{r.med.name} — คลังจ่ายเป็น{r.bulk.unit} แบ่งเป็น{r.med.unit}ได้กี่ขวด</p>
+              <div className="ws-ideas">
+                <input name="n" className="ws-num" inputMode="numeric" autoComplete="off" placeholder="จำนวนขวดที่แบ่งได้" aria-label={'จำนวนที่แบ่งได้ ' + r.med.name} />
+                <button type="submit">รับตามจำนวนนี้</button>
+                <button type="button" data-k="alt" onClick={() => set(r.i, { skip: true })}>ยังไม่แบ่ง — ไม่รับตอนนี้</button>
+              </div>
+            </form>
           ) : (
             <>
               <p>จำนวน × ราคาในบรรทัดนี้ไม่เท่ากับมูลค่า อาจอ่านผิด — ดูใบกระดาษแล้วยืนยัน</p>
@@ -224,7 +234,7 @@ export function WarehouseSlip() {
           {openOk && ready.map((r) => (
             <div key={r.i} className="ws-row" data-testid="slip-row">
               <input type="checkbox" className="ws-tick" checked={!!r.c.seen} aria-label={'นับของจริงแล้ว ' + r.med!.name + ' lot ' + r.row.lot} onChange={(e) => set(r.i, { seen: e.target.checked })} />
-              <div><b>{r.med!.name}</b><small>{lotLine(r.row)}</small><span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[r.row.code]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>จับคู่เอง · เปลี่ยนยา</button>}{r.qty !== r.full && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}</span></div>
+              <div><b>{r.med!.name}</b><small>{lotLine(r.row)}</small><span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[r.row.code]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>จับคู่เอง · เปลี่ยนยา</button>}{r.qty !== r.full && !r.bulk && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}</span></div>
               <label><input value={r.c.qty ?? String(r.full)} inputMode="numeric" aria-label={'จำนวนรับ ' + r.med!.name + ' lot ' + r.row.lot} onFocus={(e) => e.currentTarget.select()} onChange={(e) => set(r.i, { qty: digitsOnly(e.target.value), seen: true })} /><small className="clip1">{r.med!.unit}</small></label>
               <button type="button" aria-label={'ไม่รับ ' + r.med!.name + ' lot ' + r.row.lot} onClick={() => set(r.i, { skip: true })}>✕</button>
             </div>

@@ -329,6 +329,8 @@ export interface PickListRow {
   // note above — this prints it in red instead of `.note`'s amber so it doesn't read as the same
   // severity. Optional and additive: unset (every other note) keeps the existing amber style.
   noteCritical?: boolean | undefined;
+  /** A line the app has no balance for: balance and quantity are left empty to be written in. */
+  hand?: boolean | undefined;
   // Real-world request: the printed sheet already says WHERE a row's qty is headed (`bin`),
   // but gave no clue where to physically go pick it FROM — someone carrying ใบเติมหน้างาน had
   // to separately look up each drug's substock shelf code themselves. Optional and additive:
@@ -478,7 +480,7 @@ export function printPickListSheet(
   const showCarryOver = sorted.some((r) => r.carryOver);
   const approveCol = !!extra.approveCol;
   const colCount = 3 + (approveCol ? 1 : 0) + (showPickBin ? 1 : 0) + (showParCols ? 2 : 0) + (showWhCode ? 1 : 0) + (showCarryOver ? 1 : 0) + 2; // ลำดับ, ชั้น, [หยิบจาก], [รหัสคลัง], รายการยา, [Par, คงเหลือ], [ยาที่ค้าง], จำนวน, ✓
-  const qtyCell = (r: PickListRow) => showParCols && r.boxes
+  const qtyCell = (r: PickListRow) => r.hand ? '<td class="qty"></td>' : showParCols && r.boxes
     ? `<td class="qty"><span class="qtybox">${r.boxes.toLocaleString('en-US')} กล่อง</span> <span class="qtysub">(${r.qty.toLocaleString('en-US')} ${unitOf(r.unit)})</span></td>`
     // reqUnit also turns "30 dose/กล่อง" round: "44 30 dose" would read as 4,430
     : `<td class="qty">${r.qty.toLocaleString('en-US')} <span class="unit">${unitOf(r.unit)}</span></td>`;
@@ -492,9 +494,9 @@ export function printPickListSheet(
       <td class="name">${breakable(r.name)}${noteHtml(r)}</td>
       <td class="strength">${breakable(r.strength || '')}</td>
       <td class="unitcol">${escapeHtml(r.unit).replace(/\([^()]*\)/, (x) => `<span class="size">${x}</span>`)}</td>
-      <td class="par">${num(r.par)}</td><td class="curbal">${num(r.curBalance)}</td>
-      ${showCarryOver ? `<td class="carryover">${r.carryOver ? num(r.carryOver) : '—'}</td>` : ''}
-      <td class="qty">${r.boxes ? `<span class="qtybox">${num(r.boxes)} กล่อง</span> <span class="qtysub">(${num(r.qty)})</span>` : num(r.qty)}</td>
+      <td class="par">${num(r.par)}</td><td class="curbal">${r.hand ? '' : num(r.curBalance)}</td>
+      ${showCarryOver ? `<td class="carryover">${r.carryOver ? num(r.carryOver) : r.hand ? '' : '—'}</td>` : ''}
+      <td class="qty">${r.hand ? '' : r.boxes ? `<span class="qtybox">${num(r.boxes)} กล่อง</span> <span class="qtysub">(${num(r.qty)})</span>` : num(r.qty)}</td>
       <td class="approve"></td>
       <td class="check">☐</td>
     </tr>`;
@@ -912,7 +914,7 @@ export function printRequisitionCheckSheet(rows: ReqCheckRow[], meta: { title: s
   const groups = [
     { label: 'ห้อง substock', rows: rows.filter((r) => r.qty !== null && !r.shelf) },
     { label: 'ชั้นหน้างาน — ยาที่ไม่มี substock', rows: rows.filter((r) => r.qty !== null && r.shelf) },
-    { label: 'ไม่มีในแอป — นับแล้วเขียนในใบขอเบิกเอง', rows: rows.filter((r) => r.qty === null) },
+    { label: 'แอปไม่มียอด — นับแล้วเขียนในใบขอเบิกเอง', rows: rows.filter((r) => r.qty === null) },
   ].filter((g) => g.rows.length > 0);
   let n = 0;
   const line = (r: ReqCheckRow) => `<tr><td class="no">${++n}</td><td class="c b">${e(r.bin || '—')}</td><td class="c nw s">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="r"><b>${r.qty === null ? '—' : num(r.qty)}</b>${r.qty === null ? '' : ' ' + unitOf(r.unit).replace(/\s*\(.*$/, '')}${inBoxes(r)}</td><td class="c">${r.counted ? '✓' : '☐'}</td><td></td></tr>`;

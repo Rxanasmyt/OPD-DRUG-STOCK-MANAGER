@@ -57,6 +57,32 @@ describe('requisition day', () => {
     expect(writes().find((w) => w.path === 'whRequests/' + round().sheetId)!.data.sheet).toContain('Aaazole');
   });
 
+  it('from 3 days before the next round, the room can be counted for it although this round is already sent', async () => {
+    const at = (iso: string) => Date.parse(iso + 'T09:00:00+07:00');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const sent = { printedAt: at('2026-12-15'), printedBy: 'x', lines: { qa: { qty: 100, curBalanceAtPrint: 0 } } };
+      vi.setSystemTime(at('2027-01-02')); await open([A, B], sent);
+      await waitFor(() => expect(screen.getByTestId('req-liquid')).toHaveTextContent('ส่งใบแล้ว'));
+      expect(screen.getByTestId('req-early-liquid')).toHaveTextContent('นับล่วงหน้ารอบ 04 ม.ค. 70');
+      fireEvent.click(screen.getByTestId('req-early-liquid'));
+      expect(await screen.findByTestId('walk-progress')).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('leaves a drug that comes in a large container for writing by hand, and never asks for a box larger than Max', async () => {
+    const oil = med('M387', 'OLIVE OIL 30 ml. ขวด', { unit: 'ขวด', noSubstock: true, parFloor: 21, floor: 0 });
+    const syrup = med('qs', 'Syrupine 100 mg/5ml ขวด', { unit: 'ขวด', noSubstock: true, parFloor: 39, floor: 4, packSize: 500 });
+    await open([oil, syrup], null);
+    fireEvent.click(within(screen.getByTestId('req-liquid')).getByRole('button', { name: 'หรือพิมพ์ใบตรวจนับ' }));
+    expect(check.mock.calls[0]![0].find((r) => r.name === oil.name)).toMatchObject({ qty: null, unit: 'ขวด (450 ml)' });
+    fireEvent.click(screen.getByTestId('req-issue-liquid')); fireEvent.click(await screen.findByTestId('issue-go'));
+    await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+    expect(row('OLIVE')).toMatchObject({ hand: true, qty: 0, par: 1, unit: 'ขวด (450 ml)' }); expect(row('OLIVE').curBalance).toBeUndefined();
+    expect(row('Syrupine')).toMatchObject({ qty: 35, boxes: 0 });
+    expect(Object.keys(round().lines)).toEqual(['qs']); // nothing is "still owed" for a line the app did not work out
+  });
+
   it('a drug the warehouse says is on its way is not asked for again, but is still expected', async () => {
     await open();
     fireEvent.click(screen.getByTestId('req-issue-liquid'));

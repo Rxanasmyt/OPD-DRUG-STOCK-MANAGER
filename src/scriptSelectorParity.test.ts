@@ -78,12 +78,13 @@ describe('scripts/recompute-usage-stats.mjs refillIntervalShares copy matches sr
 // ---- scripts/collect-daily-metrics.mjs: the daily "par errors / par to review" KPI must count exactly what the app's own par-anomaly scan counts ----
 import { suggestPar, parAnomalies } from './store/selectors';
 import { SHEET_MAX } from './data/sheetMax';
+import { WAREHOUSE_BULK } from './data/warehouseBulk';
 
 describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts match the app', () => {
   const src = readFileSync('scripts/collect-daily-metrics.mjs', 'utf8');
   const constOf = (name: string) => { const m = new RegExp('^const ' + name + ' = ([^;]+);', 'm').exec(src); if (!m) throw new Error('const ' + name + ' not found'); return m[1]!; };
   const names = ['usesSubstock', 'roundStep', 'roundToBoxOrStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'monthlyDailyRate', 'parSuggestionDailyRate', 'sheetMinimumOf', 'suggestPar', 'parAnomalyCounts'];
-  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP', 'DEMAND_WINDOW_MAX', 'DEMAND_LONG_WINDOW_MAX', 'P90_HISTORY_CAP', 'SHEET_MIN_COVER_DAYS'];
+  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP', 'DEMAND_WINDOW_MAX', 'DEMAND_LONG_WINDOW_MAX', 'P90_HISTORY_CAP', 'SHEET_MIN_COVER_DAYS', 'BULK'];
   // the script builds its sheet table from the CSV: evaluate that same line here, so its parsing is checked too
   const sheetLine = /^const SHEET_MAX = (.+);$/m.exec(src)![1]!.replace("readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'data', 'sheet-max.csv'), 'utf8')", 'csv');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
@@ -121,6 +122,9 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
   };
   const meds = (() => { const r = rng(20261203); return Array.from({ length: 4000 }, (_, i) => randomMed(r, i)); })();
 
+  it('leaves out the same drugs that come in large containers', () => {
+    expect(new Function('return ' + constOf('BULK'))()).toEqual(Object.keys(WAREHOUSE_BULK));
+  });
   it('reads the same sheet Max as the app', () => {
     expect(sheetFromCsv).toEqual(Object.fromEntries(Object.entries(SHEET_MAX).map(([id, s]) => [id, s.max])));
   });

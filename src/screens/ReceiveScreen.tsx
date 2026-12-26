@@ -12,7 +12,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, packStep, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, bulkOf, orderQty, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate, thDateWithWeekday } from '../utils/format';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { Qty, DaysLeftBadge, PackSizeBadge, UsageRateBadge, PAR_LABEL_COLOR } from '../components/Qty';
@@ -47,9 +47,11 @@ function needsReceiveRatio(m: Med, curSub: number): number {
 // Math.max(step, …) keeps this never 0 boxes when there's a real need > 0, matching
 // printWarehouseRequestList's own identical floor.
 function boxRequestNote(m: Med, need: number): string | null {
+  const bulk = bulkOf(m);
+  if (bulk && need > 0) return 'คลังจ่ายเป็น' + bulk.unit + ' — นับขวดใหญ่แล้วกรอกในใบขอเบิกเอง';
   if (!m.packSize || m.packSize <= 1 || need <= 0) return null;
-  const step = packStep(m);
-  const qty = Math.max(step, Math.round(need / step) * step);
+  const qty = orderQty(m, need);
+  if (qty % m.packSize) return null; // the box is larger than Max: asked for loose
   const label = boxBreakdownLabel(m, qty);
   return label ? 'เบิกเป็นกล่อง — ' + label : null;
 }

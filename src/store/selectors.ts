@@ -1,5 +1,6 @@
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { SHEET_MAX, SHEET_ONLY } from '../data/sheetMax';
+import { WAREHOUSE_BULK } from '../data/warehouseBulk';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { isWorkingDay } from '../utils/thaiHolidays';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
@@ -1306,6 +1307,19 @@ export function wantTransferQty(m: Med): number {
     ? Math.max(step, Math.round(need / step) * step)
     : Math.ceil(need / step) * step;
 }
+/** The large container this drug comes in from the warehouse, when it is divided into the app's own unit here (data/warehouseBulk.ts). */
+export const bulkOf = (m: Pick<Med, 'id'>): { unit: string; strength?: string } | undefined => WAREHOUSE_BULK[m.id];
+
+/** How much to ask the warehouse for when `need` is missing: the nearest whole box (at least one), or the round step of a drug with no box.
+ * A box larger than the drug's whole Max is not asked for — either the drug is kept loose or the box size on it is wrong (live, 15 Dec 2026: a syrup short of 35
+ * bottles, box size typed as 500, was requested as 500) — the missing amount itself is. */
+export function orderQty(m: Med, need: number): number {
+  if (!(need > 0)) return 0;
+  const pack = m.packSize && m.packSize > 1 ? m.packSize : 0, max = usesSubstock(m) ? m.parSub : m.parFloor;
+  if (pack && pack > max) return Math.ceil(need);
+  const step = packStep(m);
+  return pack ? Math.max(step, Math.round(need / step) * step) : Math.ceil(need / step) * step;
+}
 export function suggestTransferQty(state: AppState, m: Med): number {
   return Math.min(subQty(state, m.id), wantTransferQty(m));
 }
@@ -1817,7 +1831,7 @@ export const SHEET_MIN_COVER_DAYS = 90;
 /** The minimum the warehouse sheet puts under this med's suggested Max, or null when none applies. */
 export function sheetMinimumOf(m: Med): number | null {
   const sheet = SHEET_MAX[m.id]?.max ?? 0;
-  if (!(sheet > 0)) return null;
+  if (!(sheet > 0) || bulkOf(m)) return null; // counted in another unit
   if ((usesSubstock(m) ? m.parSub : m.parFloor) >= sheet) return sheet;
   const daily = ((m.used30 || 0) + (m.usedPrev30 || 0)) / 60;
   return sheet <= daily * SHEET_MIN_COVER_DAYS ? sheet : null;
@@ -2532,7 +2546,7 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
     const outstanding = ordered && opts.request ? Math.max(0, opts.request.qty - opts.request.received) : 0;
     const cover = Math.ceil(dailyCalendar * Math.ceil((followArrival - opts.now) / DAY)) - onHand - outstanding;
     const raw = Math.max(0, cover, noSub ? m.parFloor - m.floor : m.parSub - subSupplyOf(m, curSub));
-    emergencyQty = m.packSize && m.packSize > 1 && raw > 0 ? Math.ceil(raw / m.packSize) * m.packSize : Math.ceil(raw);
+    emergencyQty = m.packSize && m.packSize > 1 && raw > 0 && m.packSize <= Math.max(raw, noSub ? m.parFloor : m.parSub) ? Math.ceil(raw / m.packSize) * m.packSize : Math.ceil(raw);
   }
   return { emergency, daysLeft, horizonDays, arrivalIso, basis, emergencyQty };
 }

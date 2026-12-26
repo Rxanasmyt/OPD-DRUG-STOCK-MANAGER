@@ -167,16 +167,15 @@ function monthlyUse(m) {
 // (that requisition day + the warehouse lead time) — the default emergency horizon when NEXT_DELIVERY_DATE / REQ_HORIZON_DAYS are not set.
 export function requisitionDueIsos(y, m) {
   const last = new Date(Date.UTC(y, m, 0, 12)).getUTCDate();
+  const iso = (d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   const firsts = []; let lastWeekStart = -999;
   for (let d = 1; d <= last; d++) {
     const w = new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay();
-    if (w === 0 || w === 6) continue;
+    if (w === 0 || w === 6 || !isWorkingDay(iso(d))) continue;
     const ws = d - ((w + 6) % 7);
     if (ws !== lastWeekStart) { firsts.push(d); lastWeekStart = ws; }
   }
-  const iso = (d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  const working = (d) => { let t = Date.UTC(y, m - 1, d, 12); let s = iso(d); while (!isWorkingDay(s)) { t += 86400000; s = new Date(t).toISOString().slice(0, 10); } return s; };
-  return [working(firsts[0]), working(firsts[2])];
+  return [iso(firsts[0]), iso(firsts[2])];
 }
 // Hand copy of src/utils/thaiHolidays.ts (fixed-date national holidays + weekend substitution) — src/requisitionRoundsParity.test.ts keeps them identical.
 export const FIXED_HOLIDAYS_MMDD = ['01-01', '04-06', '04-13', '04-14', '04-15', '05-04', '06-03', '07-28', '08-12', '10-13', '10-23', '12-05', '12-10', '12-31'];
