@@ -54,6 +54,20 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     expect(w.find((x) => x.data.type === 'receive_from_central' && x.data.medId === '2')!.data.note).toBe('ใบเบิก 7099001 · lot D1 exp 29 พ.ค. 72 · ใบคลัง 2x500 · ANB001 · คลังเหลือ lot นี้ 3 แพ็ค');
   });
 
+  it('a drug the warehouse sends in one large container: asks how many bottles it was divided into, and books that', async () => {
+    const big = med('M387', 'OLIVE OIL 30 ml. ขวด', '1300191', { unit: 'ขวด', noSubstock: true, price: 27 });
+    await open(); fireCollection('meds', [...MEDS, big]); seedDoc('meds/M387', big);
+    attach('ใบเบิก,เลขที่ใบเบิก,7099055\n1300191,OLIVE OIL 450 ml,1 X 1,120.00,120.00,25/5/2571,ADV,B1,2');
+    const todo = await screen.findByTestId('slip-todo');
+    if (!/แบ่งเป็น/.test(todo.textContent ?? '')) fireEvent.click(within(todo).getByRole('button', { name: /OLIVE OIL/ }));
+    expect(await screen.findByTestId('slip-todo')).toHaveTextContent('คลังจ่ายเป็นขวด (450 ml) แบ่งเป็นขวดได้กี่ขวด');
+    fireEvent.change(screen.getByLabelText('จำนวนที่แบ่งได้ OLIVE OIL 30 ml. ขวด'), { target: { value: '14' } });
+    fireEvent.click(screen.getByRole('button', { name: 'รับตามจำนวนนี้' }));
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 1 รายการ'));
+    fireEvent.click(screen.getByTestId('slip-add'));
+    expect(await screen.findByTestId('recv-cart')).toHaveTextContent('14 ขวด');
+  });
+
   it('stops a slip that was already received until somebody says it is meant', async () => {
     seedCollection('txs', [{ id: 'r1', type: 'receive_from_central', name: 'Testazole 400 mg', medId: '1', qty: 350, unit: 'เม็ด', by: 'x', ts: Date.now() - 3 * 86400000, note: 'ใบเบิก 7099001 · lot T1 exp 25 พ.ค. 71' }]);
     await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));

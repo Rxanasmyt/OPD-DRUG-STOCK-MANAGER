@@ -15,7 +15,7 @@ describe('Thai fixed-date holidays and requisition rounds', () => {
     expect(nextWorkingIso('2026-12-22')).toBe('2026-12-23');
   });
   it('a round on a holiday moves to the next working day; ordinary months unchanged', () => {
-    expect(requisitionDueDates(2027, 1).map((d) => d.iso)).toEqual(['2027-01-04', '2027-01-11']); // Fri 1 Jan (New Year) → Mon 4 Jan; week 3 starts Mon 11 Jan
+    expect(requisitionDueDates(2027, 1).map((d) => d.iso)).toEqual(['2027-01-04', '2027-01-18']); // Fri 1 Jan (New Year) leaves that week no working day, so week 1 starts Mon 4 Jan and week 3 Mon 18 Jan
     expect(requisitionDueDates(2026, 12).map((d) => d.iso)).toEqual(['2026-12-01', '2026-12-14']);
     expect(requisitionDueDates(2026, 11).map((d) => d.iso)).toEqual(['2026-11-02', '2026-11-16']);
     expect(requisitionDueDates(2027, 4).map((d) => d.iso)).toEqual(['2027-04-01', '2027-04-12']); // week 3 starts Mon 12 Apr, a working day (Songkran is 13–15)

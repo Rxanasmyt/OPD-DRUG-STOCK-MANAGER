@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { binDisplayAll, reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
+import { binDisplayAll, bulkOf, reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
 import { REQ_CATEGORIES, REQ_SIGNERS, type ReqCategory, type ReqSigners } from '../data/reqCategories';
 import type { Med } from '../types';
 import { binCompare } from '../utils/binRange';
@@ -22,7 +22,9 @@ export function RequisitionDesk() {
   const [walk, setWalk] = useState<{ cat: ReqCategory; ids: string[] } | null>(null);
   const [issue, setIssue] = useState<ReqCategory | null>(null);
   const now = Date.now();
-  const due = Date.parse(requisitionRoundFor(isoDate(now)).current.iso + 'T00:00:00+07:00');
+  const info = requisitionRoundFor(isoDate(now)), due = Date.parse(info.current.iso + 'T00:00:00+07:00');
+  // A count stands for 3 days, so the next round can be counted from 3 days before it — while this round's sheet is still the one shown as sent.
+  const early = info.daysToNext <= 3 && !info.isDueToday;
   const cats = useMemo(() => REQ_CATEGORIES.map((c) => { const meds = requisitionMeds(state.meds, c.id); return { ...c, meds, todo: meds.filter((m) => !reqCountFresh(m, Date.now())) }; }), [state.meds]);
   const startWalk = (cat: ReqCategory) => {
     const c = cats.find((x) => x.id === cat)!;
@@ -44,6 +46,8 @@ export function RequisitionDesk() {
                 <div className="rd-act">
                   {sheet && <button type="button" className="btn-outline" onClick={() => reprintRequisition(sheet)}>พิมพ์ซ้ำใบเดิม</button>}
                   <button type="button" className="btn-outline" onClick={() => setIssue(c.id)}>ออกใบใหม่แทน</button>
+                  {early && <button type="button" className="btn-outline" data-testid={'req-early-' + c.id} disabled={!n} onClick={() => startWalk(c.id)}>นับล่วงหน้ารอบ {thDate(Date.parse(info.next.iso + 'T12:00:00+07:00'))}</button>}
+                  {early && <button type="button" className="btn-outline" disabled={!n} onClick={() => printRequisitionCheck(c.id)}>พิมพ์ใบตรวจนับ</button>}
                 </div>
               ) : (
                 <div className="rd-act">
@@ -71,7 +75,7 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
   const [coming, setComing] = useState<string[]>([]);
   const meds = requisitionMeds(state.meds, cat);
   const at = state.whRoundPrintedByCat[cat] ?? null;
-  const owed = meds.flatMap((m) => { const l = state.whRequested[m.id]; const o = whOutstanding(l); return o > 0 ? [{ m, o }] : []; });
+  const owed = meds.filter((m) => !bulkOf(m)).flatMap((m) => { const l = state.whRequested[m.id]; const o = whOutstanding(l); return o > 0 ? [{ m, o }] : []; });
   const label = plain(REQ_CATEGORIES.find((c) => c.id === cat)!.label);
   const reissue = !!at && at >= Date.parse(requisitionRoundFor(isoDate(Date.now())).current.iso + 'T00:00:00+07:00');
   const busy = !!state.busy['issueReq:' + cat];

@@ -3,7 +3,7 @@ import { expiryMatters } from '../store/selectors';
 import { MedNameBar } from './MedNameBar';
 import type { CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, whOutstanding } from '../store/selectors';
+import { bulkOf, usesSubstock, whOutstanding } from '../store/selectors';
 import { nf } from '../utils/format';
 import { WhRequestStatus } from './WhRequestStatus';
 import { BottomSheet } from './BottomSheet';
@@ -86,6 +86,7 @@ export default function ReceiveConfirmSheet() {
                   right where the real received qty actually gets typed in, not just somewhere
                   earlier on the page already scrolled past. */}
               <PackSizeBadge packSize={recvMed.packSize} unit={recvMed.unit} />
+              {bulkOf(recvMed) && <span style={{ fontSize: 12, color: 'var(--amber-ink)' }}>คลังจ่ายเป็น{bulkOf(recvMed)!.unit} — ใส่จำนวนขวดที่แบ่งได้</span>}
             </span>
             <NumberStepper value={state.recvQty} onChange={setRecvQty} unit={recvMed.unit} packSize={recvMed.packSize} autoFocus onEnter={() => addRecv()} />
           </label>

@@ -39,7 +39,8 @@ import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/m
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
-import { sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { SHEET_MAX } from '../data/sheetMax';
+import { bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -212,6 +213,8 @@ const cleanSigners = (v: unknown): ReqSigners => Object.fromEntries(REQ_SIGNERS.
 const signersFor = (names: ReqSigners) => REQ_SIGNERS.map(({ id, role }) => ({ role, name: names[id] ?? '' }));
 
 /** The requisition as the warehouse gets it: the old sheet's four signatures and an empty column for what is approved. */
+/** Note on a requisition line the app cannot work out: the warehouse's large container, divided here (data/warehouseBulk.ts). */
+const BULK_NOTE = 'คลังจ่ายเป็นขวดใหญ่ — นับขวดที่ยังไม่แบ่งแล้วกรอกเอง';
 const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickListSheet(b.rows, b.heading, b.sub, { bin: '', qty: 'จำนวนขอเบิก' }, { printedBy: by }, ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], b.held, { approveCol: true, signers: b.signers ?? signersFor({}), ...(b.banner ? { banner: b.banner } : {}) });
 
 /** The shelf's record of a batch that goes straight there (a drug with no substock), so that its expiry is watched like any other. Kept only when the date is known. */
@@ -2610,11 +2613,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Now that this list includes meds already at/above par too, `need === 0` is a real,
       // common case here — and that same floor would have wrongly forced a 1-box request for a
       // med that needs nothing at all. Short-circuit to exactly 0 first.
-      const step = packStep(m);
-      const qty = need <= 0 ? 0
-        : m.packSize && m.packSize > 1
-        ? Math.max(step, Math.round(need / step) * step)
-        : Math.ceil(need / step) * step;
+      const qty = orderQty(m, need);
       // Real-world request: "จำนวนที่ต้องเบิกเป็นจำนวนกล่อง...และยอดคงเหลือ ณ ปัจจุบัน" — qty above
       // is always an EXACT multiple of m.packSize whenever one is set (step === m.packSize in
       // that case), so this is a plain division, never a Math.floor-and-drop-remainder guess;
@@ -2622,7 +2621,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // qty/unit display for (see PickListRow.boxes' own doc comment) — same as this sheet
       // showed before this round, just without the old boxBreakdownLabel() "note" line, which
       // this replaces with a real structured column instead of a small subtext string.
-      const boxes = m.packSize && m.packSize > 1 ? qty / m.packSize : 0;
+      const boxes = m.packSize && m.packSize > 1 && qty % m.packSize === 0 ? qty / m.packSize : 0; // loose when the box is larger than Max (orderQty)
       // Real-world request: รหัสยา (m.code, e.g. MED-0002) isn't actually used in practice — what
       // staff actually need on this sheet is where to put the stock once the warehouse releases
       // it, i.e. the substock shelf code. A med with its own substock stage uses that shelf
@@ -2636,6 +2635,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // drug's own คลังยาใหญ่ code — the number warehouse staff actually look items up by, not
       // this app's internal m.code (see Med.whCode's own doc comment, types.ts). Optional —
       // printPickListSheet only shows the column at all once at least one row sets it.
+      const bulk = bulkOf(m);
+      if (bulk) return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty: 0, unit: bulk.unit, par: SHEET_MAX[m.id]?.max, hand: true, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m), note: BULK_NOTE };
       return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty, unit: m.unit, par, curBalance, boxes, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m), ...(surplus > 0 || onWay > 0 ? { note: 'หักแล้ว ' + [surplus > 0 ? 'ของเกินบนชั้น ' + nf(surplus) : '', onWay > 0 ? 'ใบก่อนกำลังส่งมา ' + nf(onWay) : ''].filter(Boolean).join(' · ') } : {}) };
     });
     const heldRows = heldMeds.map((m) => ({
@@ -2698,17 +2699,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const coming = new Map((opts.coming ?? []).map((id) => [id, owedOf(id)] as const).filter(([, q]) => q > 0));
         const { items, rows, heldRows } = buildWarehouseRequestRows(category, coming);
         rows.forEach((row, i) => {
-Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit(items[i]!.unit) }); // name, strength and unit in columns of their own
+          const bulk = bulkOf(items[i]!);
+          Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: bulk?.unit ?? reqUnit(items[i]!.unit) }, bulk?.strength !== undefined ? { strength: bulk.strength } : {}); // name, strength and unit in columns of their own
           delete row.route; // the four sheets keep the old sheet's own sequence, never regrouped by route
           const no = sheetOrderOf(items[i]!), code = items[i]!.whCode;
           if (no != null) row.order = no;
           else if (code && code in WAREHOUSE_SHEET_ORDER) row.order = 1000 + WAREHOUSE_SHEET_ORDER[code]!;
-          const owed = owedOf(items[i]!.id); if (owed > 0) row.carryOver = owed;
+          const owed = bulk ? 0 : owedOf(items[i]!.id); if (owed > 0) row.carryOver = owed;
         });
         const lines: Record<string, WhRequestRoundLine> = {};
-        items.forEach((m, i) => { const c = coming.get(m.id) ?? 0; lines[m.id] = { qty: rows[i]!.qty + c, curBalanceAtPrint: rows[i]!.curBalance ?? 0, ...(c > 0 ? { carried: c } : {}) }; });
+        items.forEach((m, i) => { if (rows[i]!.hand) return; const c = coming.get(m.id) ?? 0; lines[m.id] = { qty: rows[i]!.qty + c, curBalanceAtPrint: rows[i]!.curBalance ?? 0, ...(c > 0 ? { carried: c } : {}) }; });
         // Lines of the old sheet that no drug in the app matches: hand-fill rows, so nothing it asked for is silently dropped.
-        for (const so of sheetHandRows(state.meds, category)) rows.push({ bin: '—', ...reqNameParts(so.name, so.unit), qty: 0, unit: reqUnit(so.unit), par: so.max, whCode: so.whCode || undefined, order: so.sheetNo, note: (so.off ? 'ปิดใช้งานในแอป' : 'ไม่มียานี้ในแอป') + ' — ตรวจนับและกรอกเอง' });
+        for (const so of sheetHandRows(state.meds, category)) rows.push({ bin: '—', ...reqNameParts(so.name, so.unit), qty: 0, hand: true, unit: reqUnit(so.unit), par: so.max, whCode: so.whCode || undefined, order: so.sheetNo, note: (so.off ? 'ปิดใช้งานในแอป' : 'ไม่มียานี้ในแอป') + ' — ตรวจนับและกรอกเอง' });
         const counted = items.filter((m) => reqCountFresh(m, now)).length;
         const replaces = Object.keys(prev?.lines ?? {}).some((id) => owedOf(id) > 0);
         const sheet: WhSheetBody = {
@@ -2761,10 +2763,11 @@ Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit
 
   /** The sheet to check the room against before anything is asked for. Records nothing. */
   const printRequisitionCheck = useCallback((category: ReqCategory) => {
-    const rows = requisitionMeds(state.meds, category).map((m) => { const s = usesSubstock(m); return { bin: s ? (m.binSub || '') : binDisplayAll(m), name: m.name, unit: m.unit, packSize: m.packSize, code: requisitionCodeOf(m) ?? '', qty: s ? subQty(state, m.id) : m.floor, shelf: !s, counted: reqCountFresh(m, Date.now()) }; });
+    const rows = requisitionMeds(state.meds, category).filter((m) => !bulkOf(m)).map((m) => { const s = usesSubstock(m); return { bin: s ? (m.binSub || '') : binDisplayAll(m), name: m.name, unit: m.unit, packSize: m.packSize, code: requisitionCodeOf(m) ?? '', qty: s ? subQty(state, m.id) : m.floor, shelf: !s, counted: reqCountFresh(m, Date.now()) }; });
     if (!rows.length) { toast('หมวดนี้ยังไม่มีรายการยา'); return; }
     const hand = sheetHandRows(state.meds, category).map((so) => ({ bin: '', name: so.name.trim(), unit: so.unit, packSize: undefined, code: so.whCode, qty: null, shelf: false, counted: false }));
-    if (!printRequisitionCheckSheet([...rows, ...hand], { title: reqCategoryLabel(category).replace(/^\S+\s/, ''), printedBy: userName() })) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
+    const large = requisitionMeds(state.meds, category).flatMap((m) => { const b = bulkOf(m); return b ? [{ bin: '', name: m.name, unit: b.unit, packSize: undefined, code: requisitionCodeOf(m) ?? '', qty: null, shelf: false, counted: false }] : []; });
+    if (!printRequisitionCheckSheet([...rows, ...hand, ...large], { title: reqCategoryLabel(category).replace(/^\S+\s/, ''), printedBy: userName() })) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
 
   const commitTransfer = useCallback(guardOnce('transfer', async () => {

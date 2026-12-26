@@ -2,7 +2,7 @@ import { iconText } from '../components/Glyph';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { BottomSheet } from '../components/BottomSheet';
-import { compareSheetMax, effectiveSubCoverDays, type SheetMaxComparison, type SheetMaxVerdict } from '../store/selectors';
+import { bulkOf, compareSheetMax, effectiveSubCoverDays, type SheetMaxComparison, type SheetMaxVerdict } from '../store/selectors';
 import { SHEET_MAX } from '../data/sheetMax';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 import { downloadCsv } from '../utils/csv';
@@ -36,7 +36,7 @@ export default function MaxCompare() {
     const out: Row[] = [];
     for (const m of state.meds) {
       const s = SHEET_MAX[m.id];
-      if (!s || !m.active) continue;
+      if (!s || !m.active || bulkOf(m)) continue; // a drug counted in another unit there cannot be compared
       out.push({ med: m, cmp: compareSheetMax(m, s.max, state.parFloorCoverDays, sub), sheetNo: s.sheetNo, category: s.category });
     }
     // worst first: the further the ratio sits from 1 (either way), the earlier it shows

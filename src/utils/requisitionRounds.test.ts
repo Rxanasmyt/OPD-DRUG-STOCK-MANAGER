@@ -20,5 +20,6 @@ describe('requisitionRoundFor', () => {
     expect(b).toMatchObject({ isDueToday: false, daysSinceDue: 8, current: { round: 1 }, next: { iso: '2026-12-14' } });
     const c = requisitionRoundFor('2026-12-31');
     expect(c).toMatchObject({ current: { round: 2, iso: '2026-12-14' }, next: { round: 1, iso: '2027-01-04' } }); // Fri 1 Jan is New Year's Day → Mon 4 Jan
+    expect(requisitionDueDates(2027, 1).map((d) => d.iso)).toEqual(['2027-01-04', '2027-01-18']); // two weeks apart, not the 11th
   });
 });

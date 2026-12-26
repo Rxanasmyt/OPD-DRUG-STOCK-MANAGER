@@ -84,7 +84,7 @@ describe('ใบตรวจนับก่อนเบิก', () => {
     vi.spyOn(window, 'open').mockReturnValue({ document: { open() {}, write: (h: string) => { html = h; }, close() {} } } as unknown as Window);
     const row = (name: string, bin: string, p: Partial<ReqCheckRow> = {}): ReqCheckRow => ({ bin, name, unit: 'เม็ด', code: '1', qty: 10, shelf: false, counted: false, ...p });
     printRequisitionCheckSheet([row('Zero.', '', { qty: null }), row('Shelf.', 'A1', { shelf: true }), row('Eleven.', 'C4-11'), row('Three.', 'C4-3'), row('NoBin.', '')], { title: 'เม็ด', printedBy: 'ก' });
-    const at = ['>ห้อง substock (3', '>Three.', '>Eleven.', '>NoBin.', '>ชั้นหน้างาน', '>Shelf.', '>ไม่มีในแอป', '>Zero.'].map((x) => html.indexOf(x));
+    const at = ['>ห้อง substock (3', '>Three.', '>Eleven.', '>NoBin.', '>ชั้นหน้างาน', '>Shelf.', '>แอปไม่มียอด', '>Zero.'].map((x) => html.indexOf(x));
     expect(at.every((x) => x > 0)).toBe(true);
     expect(at).toEqual(at.slice().sort((a, b) => a - b));
     expect([...html.matchAll(/<td class="no">(\d+)</g)].map((m) => m[1])).toEqual(['1', '2', '3', '4', '5']);

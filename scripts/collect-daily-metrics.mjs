@@ -102,9 +102,10 @@ function roundToBoxOrStep(v, packSize) {
 // medId -> the warehouse sheet's Max (the same CSV src/data/sheetMax.ts is generated from)
 const SHEET_MAX = Object.fromEntries(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'data', 'sheet-max.csv'), 'utf8').trim().split(/\r?\n/).slice(1).map((l) => { const c = l.split(','); return [c[0], Number(c[5])]; }));
 const SHEET_MIN_COVER_DAYS = 90;
+const BULK = ['M271', 'M387', 'M536']; // src/data/warehouseBulk.ts: counted in another unit on the sheet
 function sheetMinimumOf(m) {
   const sheet = SHEET_MAX[m.id] ?? 0;
-  if (!(sheet > 0)) return null;
+  if (!(sheet > 0) || BULK.includes(m.id)) return null;
   if ((usesSubstock(m) ? m.parSub : m.parFloor) >= sheet) return sheet;
   const daily = ((m.used30 || 0) + (m.usedPrev30 || 0)) / 60;
   return sheet <= daily * SHEET_MIN_COVER_DAYS ? sheet : null;

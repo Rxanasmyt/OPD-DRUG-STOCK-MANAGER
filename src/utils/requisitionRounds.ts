@@ -1,8 +1,8 @@
 // Real-world request: "การพิมพ์ใบเบิกจะทำทุกๆ วันแรกของวันราชการของสัปดาห์ที่ 1 และ 3 ของทุกเดือน".
 // Rule used here (confirm with the ward if it differs): weeks run Monday–Sunday; only weeks that have at least one working day
-// (Mon–Fri) inside the month are counted; round 1 = the first working day of the month's 1st such week, round 2 = the first
+// (Mon–Fri, holidays left out) inside the month are counted; round 1 = the first working day of the month's 1st such week, round 2 = the first
 // working day of its 3rd. A due day on a fixed-date national holiday (or its substitution day — utils/thaiHolidays.ts) moves to the next working
-// day (e.g. Fri 1 Jan 2027 → Mon 4 Jan); lunar holidays are not known and are still moved by hand.
+// day of that week, and a week with no working day left is skipped (Fri 1 Jan 2027 → rounds on 4 and 18 Jan); lunar holidays are not known and are still moved by hand.
 // Checked against the sheet's own tabs: Nov 2026 → 2 Nov / 16 Nov (Nov 1 is a Sunday, so the 1st week starts Mon 2 Nov), Dec 2026 → 1 Dec / 14 Dec.
 export interface RequisitionDue { round: 1 | 2; iso: string }
 
@@ -14,19 +14,18 @@ const dow = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d, 
 /** The two due dates (round 1 and round 2) of month `m` (1–12) in year `y`. */
 export function requisitionDueDates(y: number, m: number): [RequisitionDue, RequisitionDue] {
   const last = new Date(Date.UTC(y, m, 0, 12)).getUTCDate();
-  // first working day of each Monday-based week that has one inside this month
+  const iso = (d: number) => `${y}-${pad(m)}-${pad(d)}`;
+  // first working day of each Monday-based week that has one inside this month. A week whose only days here are holidays (Fri 1 Jan 2027) is not a week of
+  // this month: counting it moved round 1 into the 2nd week and left round 2 seven days behind it, before round 1's goods had even come.
   const firsts: number[] = [];
   let lastWeekStart = -999;
   for (let d = 1; d <= last; d++) {
     const w = dow(y, m, d);
-    if (w === 0 || w === 6) continue;
+    if (w === 0 || w === 6 || !isWorkingDay(iso(d))) continue;
     const weekStart = d - ((w + 6) % 7); // Monday of this day's week (may be ≤ 0 → belongs to the previous month's days)
     if (weekStart !== lastWeekStart) { firsts.push(d); lastWeekStart = weekStart; }
   }
-  const iso = (d: number) => `${y}-${pad(m)}-${pad(d)}`;
-  // a holiday on the due day → the next working day (may run into the following days of that week, or past it)
-  const working = (d: number) => { let t = Date.UTC(y, m - 1, d, 12); let s = iso(d); while (!isWorkingDay(s)) { t += 86400000; const x = new Date(t); s = x.getUTCFullYear() + '-' + pad(x.getUTCMonth() + 1) + '-' + pad(x.getUTCDate()); } return s; };
-  return [{ round: 1, iso: working(firsts[0]!) }, { round: 2, iso: working(firsts[2]!) }];
+  return [{ round: 1, iso: iso(firsts[0]!) }, { round: 2, iso: iso(firsts[2]!) }];
 }
 
 export interface RequisitionRoundInfo {
