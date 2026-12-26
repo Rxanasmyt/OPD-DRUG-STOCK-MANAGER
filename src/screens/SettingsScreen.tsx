@@ -2,7 +2,7 @@ import { Glyph } from '../components/Glyph';
 import { iconText } from '../components/Glyph';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { suggestPar, defaultFloorMin, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
+import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
 import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
@@ -68,7 +68,7 @@ export default function SettingsScreen() {
 
   const suggestDiff = useMemo(() => meds.filter((m) => {
     const s = suggestPar(m, state.parFloorCoverDays, effSubCoverDays);
-    return !!s && (s.sub !== m.parSub || s.floor !== m.parFloor);
+    return !!s && ((usesSubstock(m) && s.sub !== m.parSub) || s.floor !== m.parFloor); // a shelf-only med has no substock Max to differ in
   }), [meds, state.parFloorCoverDays, effSubCoverDays]);
   const suggestDiffCount = suggestDiff.length;
   // Real-world request: "ทำข้อ...3 แบบดีที่สุด" (ตรวจสอบความแม่นยำของตัวเลขแนะนำ par) — suggestPar()

@@ -12,7 +12,8 @@ import { addDoc } from 'firebase/firestore';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, getLastBatchWrites } from '../test-utils/firebaseTestDouble';
-import { asMedId } from '../types';
+import { asMedId, type Med } from '../types';
+import { suggestPar } from './selectors';
 
 const MED = {
   id: asMedId('m1'), code: 'MED-0001', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
@@ -71,6 +72,23 @@ describe('applyAllSuggested — asks before rewriting every par', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(getLastBatchWrites().filter((w) => w.path.startsWith('parAdjustments/')).length).toBe(0);
     expect(getLastBatchWrites().length).toBe(before);
+  });
+});
+
+describe('applyAllSuggested — a med with no substock', () => {
+  it('is not rewritten when its shelf Max already matches, whatever its unused substock figure says', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<ApplyAllSuggestedHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    const shelfOnly = { ...MED, id: 'm2', name: 'Syrup', noSubstock: true };
+    const off = { ...shelfOnly, id: 'm3', name: 'Other syrup', parFloor: 1 };
+    const cover = [4, 28] as const; // the app's defaults before settings arrive
+    const max = suggestPar(shelfOnly as unknown as Med, ...cover)!.floor;
+    fireCollection('meds', [{ ...shelfOnly, parFloor: max, parSub: 1 }, off]);
+    await user.click(await screen.findByText('apply-all'));
+    await waitFor(() => expect(getLastBatchWrites().some((w) => w.path === 'meds/m3')).toBe(true));
+    expect(getLastBatchWrites().some((w) => w.path === 'meds/m2')).toBe(false);
   });
 });
 
