@@ -2622,7 +2622,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // qty/unit display for (see PickListRow.boxes' own doc comment) — same as this sheet
       // showed before this round, just without the old boxBreakdownLabel() "note" line, which
       // this replaces with a real structured column instead of a small subtext string.
-      const boxes = m.packSize && m.packSize > 1 && qty % m.packSize === 0 ? qty / m.packSize : 0; // loose when the box is larger than Max (orderQty)
+      const boxes = m.packSize && m.packSize > 1 ? qty / m.packSize : 0;
       // Real-world request: รหัสยา (m.code, e.g. MED-0002) isn't actually used in practice — what
       // staff actually need on this sheet is where to put the stock once the warehouse releases
       // it, i.e. the substock shelf code. A med with its own substock stage uses that shelf

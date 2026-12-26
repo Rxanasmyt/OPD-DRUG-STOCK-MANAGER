@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { binDisplayAll, bulkOf, reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
+import { binDisplayAll, boxOverMax, bulkOf, orderQty, subSupplyOf, reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
 import { REQ_CATEGORIES, REQ_SIGNERS, type ReqCategory, type ReqSigners } from '../data/reqCategories';
 import type { Med } from '../types';
 import { binCompare } from '../utils/binRange';
@@ -76,6 +76,8 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
   const meds = requisitionMeds(state.meds, cat);
   const at = state.whRoundPrintedByCat[cat] ?? null;
   const owed = meds.filter((m) => !bulkOf(m)).flatMap((m) => { const l = state.whRequested[m.id]; const o = whOutstanding(l); return o > 0 ? [{ m, o }] : []; });
+  // Whole boxes larger than Max: right for a slow mover, wrong when the box size was typed wrong. Only the person sending the sheet can tell.
+  const big = meds.filter((m) => boxOverMax(m) && !bulkOf(m)).flatMap((m) => { const s = usesSubstock(m); const need = Math.max(0, (s ? m.parSub : m.parFloor) - (s ? subSupplyOf(m, subQty(state, m.id)) : m.floor)); return need > 0 ? [{ m, need, qty: orderQty(m, need) }] : []; });
   const label = plain(REQ_CATEGORIES.find((c) => c.id === cat)!.label);
   const reissue = !!at && at >= Date.parse(requisitionRoundFor(isoDate(Date.now())).current.iso + 'T00:00:00+07:00');
   const busy = !!state.busy['issueReq:' + cat];
@@ -88,6 +90,13 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
         {todo > 0
           ? <p className="ws-note" data-tone="amber"><Glyph e="🔢" size={18} /> <span>ยังไม่ได้นับยืนยัน <b>{nf(todo)} จาก {nf(meds.length)} ตัว</b> — ยอดที่ผิดทำให้ขอผิด <button type="button" onClick={onCount}>นับตัวที่เหลือ</button></span></p>
           : <p className="ws-note" data-tone="ok"><Glyph e="ok" size={18} /> <span>นับยืนยันครบ {nf(meds.length)} ตัวแล้ว</span></p>}
+        {big.length > 0 && (
+          <details className="ws-skip" data-testid="issue-bigbox">
+            <summary>1 กล่องใหญ่กว่า Max {nf(big.length)} ตัว — ดูว่าขนาดกล่องถูกไหม</summary>
+            {big.map(({ m, need, qty }) => <div key={m.id}><span>{m.name}</span><small>ขาด {nf(need)} · ขอ {nf(qty / m.packSize!)} กล่อง ({nf(qty)} {m.unit})</small></div>)}
+            <p className="ws-sub">ยาใช้น้อยเป็นแบบนี้ได้ตามปกติ ถ้าขนาดกล่องผิด ให้แก้ที่หน้าจัดการรายการยาก่อนออกใบ</p>
+          </details>
+        )}
         {owed.length > 0 && (
           <>
             <p className="ws-h">ค้างจากใบก่อน {nf(owed.length)} ตัว</p>
