@@ -8,6 +8,7 @@ const DAY_START = Date.parse(DATE + 'T00:00:00+07:00');
 function mockFirebase({ txs, meds = [] }) {
   const calls = { metrics: null };
   const snap = (rows) => ({ size: rows.length, empty: rows.length === 0, docs: rows.map((r, i) => ({ id: 'd' + i, data: () => r })) });
+  vi.doMock('./auto-par.mjs', () => ({ loadAppModule: () => import('../src/store/selectors') })); // esbuild does not run under jsdom; src/autoParScript.test.ts bundles for real
   vi.doMock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn((x) => x) }));
   vi.doMock('firebase-admin/firestore', () => ({
     Timestamp: { fromMillis: (ms) => ms },

@@ -3,7 +3,7 @@ import { iconText } from '../components/Glyph';
 // Max / Min / par substock (parBreakdown — the same computation, not a copy), next to what's set
 // now, plus an expiry-risk read the formula itself does NOT use. For the pharmacist to judge, not to act.
 import { useApp } from '../store/AppContext';
-import { parBreakdown, effectiveSubCoverDays, floorMinOf, subQty, daysOfStockLeft, daysUntil } from '../store/selectors';
+import { parBreakdown, effectiveSubCoverDays, floorMinOf, subQty, daysOfStockLeft, daysUntil, type ModelPar, type ParBreakdown } from '../store/selectors';
 import { nf } from '../utils/format';
 import type { Med } from '../types';
 
@@ -21,6 +21,23 @@ export function ParExplain({ med }: { med: Med }) {
 
   const outflowNote = b && med.outflow ? `มาจากใบเบิกและการเติมชั้น: ยาออกจาก substock จริงวันละ ${f1(med.outflow.perDay)} ${med.unit} มากกว่าที่ HOSxP เห็น (คิดจาก HOSxP อย่างเดียวได้น้อยกว่านี้) × ${b.subDays} วัน × 1.25` : '';
 
+  // The nightly model (utils/parModel.ts): five short lines instead of a stack of rules.
+  const CLASS = { A: 'กลุ่ม A ยามูลค่าสูง เผื่อน้อย', B: 'กลุ่ม B ปานกลาง', C: 'กลุ่ม C ยาราคาต่ำ เผื่อมาก' } as const;
+  const modelRows = (x: ParBreakdown, m: ModelPar) => {
+    const f = m.forecast, own = Math.round(f.cycle.w === m.cycleDays ? f.cycle.own * 100 : 0), unit = med.unit, boost = x.stockoutBoost > 1 ? ` เผื่อเพิ่ม ×${f1(x.stockoutBoost)} เพราะชั้นเคยหมดจริงบ่อย` : '';
+    const why = (by: ModelPar['floorBy'] | ModelPar['subBy'], run: string) => (by === 'case' ? `เท่ากับใบสั่งก้อนใหญ่ปกติ 1 ครั้ง (${nf(x.p90 ?? 0)}) ซึ่งมากกว่า${run}` : by === 'typed' ? `มาจากตัวคูณเผื่อที่ทีมตั้งเอง ×${f1(x.volatility.manual)} ซึ่งมากกว่า${run}` : by === 'floor' ? 'เท่ากับ Max หน้างาน เพื่อให้เติมชั้นได้อย่างน้อยหนึ่งรอบ' : run);
+    const cycle = `ยอดใช้ ${m.cycleDays} วันทำการ (${x.subDays} วัน) ในช่วงที่ใช้หนัก ${nf(Math.ceil(m.cycleNeed))} ${unit}`, cycleNote = own > 0 ? ` · ${own}% มาจากรอบที่หนักจริงของยาตัวนี้ ที่เหลือจากอัตราใช้บวกส่วนเผื่อ` : '';
+    return (
+      <>
+        {row('1) อัตราใช้', `${f1(f.rate)} ${unit}/วันทำการ`, <>ค่าสูงสุดของเฉลี่ย 10, 20 และ 40 วันทำการล่าสุด จากไฟล์ HOSxP {nf(f.days)} วันทำการ · เดือนล่าสุด {nf(x.used30)} {x.usedPrev30 ? <>เดือนก่อน {nf(x.usedPrev30)}</> : null}</>)}
+        {row('2) กลุ่มตามมูลค่าที่ใช้', CLASS[f.cls], med.had ? 'ยา High Alert ไม่ถูกจัดเป็นกลุ่ม A จึงเผื่อมากกว่ายามูลค่าสูงทั่วไป' : 'ยิ่งมูลค่าการใช้สูง ยิ่งเผื่อน้อย เพราะของค้างมีต้นทุน')}
+        {row('3) Max (par หน้างาน)', `${nf(x.hasSubstock ? x.floor : x.usageMax)} ${unit}`, x.floorDrivenBy === 'outflow' ? outflowNote : why(m.floorBy, x.hasSubstock ? `ยอดใช้ ${x.floorDays} วันทำการในช่วงที่ใช้หนัก ${nf(Math.ceil(m.shelfNeed))} ${unit}` : cycle + ' (ไม่มี substock ชั้นต้องอยู่ได้จนของจากคลังใหญ่มา)') + boost)}
+        {row('4) Min (จุดเติม)', `${nf(x.min)} ${unit}`, x.min < Math.floor(m.minNeed) ? `จำกัดไม่เกิน 70% ของ Max (${x.hasSubstock ? '2 วันที่ใช้หนัก' : 'ครึ่งรอบ'}ใช้ ${nf(Math.ceil(m.minNeed))}) ไม่ให้ต้องเติมทีละนิดทุกเช้า` : x.hasSubstock ? 'พอใช้ 2 วันทำการในช่วงที่ใช้หนัก เหลือน้อยกว่านี้ให้เติม' : 'พอใช้ครึ่งรอบเบิก เหลือน้อยกว่านี้ให้เตรียมเบิก')}
+        {x.hasSubstock && row('5) par substock', `${nf(x.usageMax)} ${unit}`, x.subDrivenBy === 'outflow' ? outflowNote : why(m.subBy, cycle) + (m.subBy === 'run' ? cycleNote : '') + boost)}
+      </>
+    );
+  };
+
   // Expiry read — informational only (the formula has no expiry ceiling).
   const lots = state.lots.filter((l) => l.medId === med.id && l.qty > 0 && l.exp != null);
   const nearestExpDays = lots.length ? Math.min(...lots.map((l) => daysUntil(l.exp as number))) : null;
@@ -33,6 +50,7 @@ export function ParExplain({ med }: { med: Med }) {
         <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, padding: '6px 0' }}>ยานี้ยังไม่มียอดใช้ใน 30 วัน — ระบบจึงไม่แนะนำ par (ไม่เดาจากข้อมูลที่ไม่มี) ตัวเลขที่ตั้งไว้เป็นค่าที่คนตั้งเอง</div>
       ) : (
         <div>
+          {b.model ? modelRows(b, b.model) : <>
           {row('1) ยอดใช้', `เดือนล่าสุด ${nf(b.used30)} · เดือนก่อน ${b.usedPrev30 ? nf(b.usedPrev30) : '—'} ${med.unit}`,
             b.monthlyRule === 'recent' ? '10 วันทำการล่าสุดใช้มากกว่าค่าเฉลี่ยเดือน (' + (med.recentDailyRate ?? 0).toFixed(1) + ' ' + med.unit + '/วันทำการ) จึงใช้อัตราล่าสุด — ตามทันเมื่อยอดใช้เพิ่มขึ้น'
               : b.monthlyRule === 'single' ? 'มีข้อมูลเดือนเดียว จึงใช้เดือนล่าสุดอย่างเดียว'
@@ -60,7 +78,8 @@ export function ParExplain({ med }: { med: Med }) {
               : b.historyMin != null && b.min > 0 && b.min === Math.min(b.floor - 1, b.historyMin, Math.round(b.floor * 0.7)) ? 'ไม่ต่ำกว่ายอดใช้ 2 วันทำการติดกันที่สูงสุด 95% จากประวัติจริง (' + nf(b.historyMin) + ', ไม่เกิน 70% ของ Max) — เหลือน้อยกว่านี้ต้องเติมทันที' : b.minBy === 'usage' ? 'คำนวณจากอัตราใช้ × ครึ่งหนึ่งของวันที่ครอบคลุม' : 'ครึ่งหนึ่งของ Max (ยาที่ Max มาจากวันใช้สูงสุด/ค่าเฉลี่ยให้ Min สูงกว่า Max)')}
           {b.hasSubstock && row('7) par substock', `${nf(b.usageMax)} ${med.unit}`,
             b.subDrivenBy === 'outflow' ? outflowNote : b.subDrivenBy === 'history' ? `มาจากประวัติการใช้จริง: ยอดใช้ ${Math.round(b.subDays * 5 / 7)} วันทำการติดกันที่สูงสุด 95% ของช่วงที่ผ่านมา (${nf(b.historySub ?? 0)}) สูงกว่าค่าจากอัตราเฉลี่ย (${nf(b.avgSub)})` : b.subDrivenBy === 'floor' ? 'ไม่ต่ำกว่า par หน้างาน (เติมชั้นได้อย่างน้อยหนึ่งรอบ)' : b.subDrivenBy === 'peak' ? 'มาจากค่าวันใช้สูงสุด' : `จากอัตราเฉลี่ยแบบวันปฏิทิน × ${b.subDays} วัน × ตัวคูณผันผวน/เคยขาดบ่อย`)}
-          {b.sheetMin != null && row((b.hasSubstock ? '8' : '7') + ') ขั้นต่ำจากชีตใบเบิก', `${nf(b.sheetMin)} ${med.unit}`,
+          </>}
+          {b.sheetMin != null && row((b.model ? (b.hasSubstock ? '6' : '5') : b.hasSubstock ? '8' : '7') + ') ขั้นต่ำจากชีตใบเบิก', `${nf(b.sheetMin)} ${med.unit}`,
             `จากการใช้จริงได้ ${nf(b.usageMax)} แต่ไม่ลดต่ำกว่าชีตใบเบิก (หรือค่าที่ตั้งอยู่ ถ้าตั้งไว้ต่ำกว่าชีต) — ถ้าทีมต้องการน้อยกว่านี้ แก้ Max เองได้ที่หน้ารายการยา`)}
           <div style={{ fontSize: 12, fontWeight: 700, margin: '10px 0 4px' }}>เทียบกับที่ตั้งอยู่ตอนนี้</div>
           <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>

@@ -278,12 +278,23 @@ for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมด�
 // --- ปรับ Min/Max อัตโนมัติทุกสัปดาห์: รายการที่ปรับรอบล่าสุด
 {
   const at = Date.now() - 864e5, rows = [[0, 320, 400, 160, 200, 1500, 1500], [2, 700, 800, 380, 450, 2600, 3000], [3, 1100, 800, 600, 500, 2400, 2400], [4, 420, 500, 230, 290, 1700, 2000]];
-  await page.evaluate(({ recs, last }) => { window.__demo.seedCollection('parAdjustments', recs); window.__demo.fireDoc('meta/settings', { autoParLast: last }); }, {
+  await page.evaluate(({ recs, last }) => { window.__demo.seedCollection('parAdjustments', recs); window.__demo.fireDoc('meta/settings', { autoParLast: last, parModel: { days: 58, drugs: 210, k: [1.1, 1, 1, 1], check: { shelf: { n: 740, ok: 718 }, sub: { n: 900, ok: 819 } } } }); }, {
     recs: rows.map(([i, beforeFloor, afterFloor, beforeMin, afterMin, beforeSub, afterSub]) => ({ id: 'ap' + i, medId: meds[i].id, medName: meds[i].name, category: 'c', beforeFloor, afterFloor, beforeMin, afterMin, beforeSub, afterSub, used30AtAdjust: 1, usedPrev30AtAdjust: 1, adjustedAt: at, adjustedBy: 'ระบบอัตโนมัติ' })),
     last: { at, changed: 4, up: 3, down: 1, limited: 0 },
   });
   await more('par อัตโนมัติ'); await page.getByRole('button', { name: 'ดูรายการที่ปรับ' }).click(); await page.waitForTimeout(500);
   await page.evaluate(() => document.querySelector('[data-testid=auto-par]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(400); await shot('14b-auto-par');
+}
+// --- ทำไมได้เลขนี้: ที่มาของค่าแนะนำของยาหนึ่งตัว (ตัวเลขสมมติ แล้วคืนค่าเดิม)
+{
+  const keep = await page.evaluate(() => { const all = window.__demo.dump('meds'); window.__demo.fireCollection('meds', all.map((m) => (m.name.startsWith('METFORMIN') ? { ...m, used30: 5200, usedPrev30: 4900, recentStockoutDays30: undefined, parForecast: { cls: 'B', min: 610, max: [330, 610, 860, 1090, 1310, 1520, 1720, 1910, 2100, 2280], rate: 248, sd: 74, z: 1.5, cycle: { w: 17, need: 4680, own: 0.23 }, days: 58 } } : m))); return all; });
+  await more('จัดการรายการยา'); await page.locator('main input').first().fill('METFORMIN'); await page.waitForTimeout(700);
+  await page.getByText('METFORMIN 500 mg เม็ด').first().click(); await page.waitForTimeout(700);
+  if (!(await page.locator('[data-testid=par-explain]').count())) { await page.getByRole('button', { name: /แก้ไข/ }).first().click(); await page.waitForTimeout(700); }
+  await page.locator('[data-testid=par-explain] summary').click(); await page.waitForTimeout(400);
+  await page.evaluate(() => { const e = document.querySelector('[data-testid=par-explain]'); if (e) { e.style.scrollMarginTop = '80px'; e.scrollIntoView({ block: 'start' }); } }); await page.waitForTimeout(400); await shot('14c-par-why');
+  await page.evaluate((all) => window.__demo.fireCollection('meds', all), keep); await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+  const cancel = page.locator('[role=dialog] .mf-foot button:has-text("ยกเลิก")'); if (await cancel.count()) { await cancel.first().click(); await page.waitForTimeout(500); }
 }
 // --- ใส่วันหมดอายุ (ยาเสีย / ยาหมดอายุ → ยาหมดอายุ)
 await more('ยาเสีย / ยาหมดอายุ'); await page.locator('.adj-type[data-type=expired]').click(); await page.waitForTimeout(500);

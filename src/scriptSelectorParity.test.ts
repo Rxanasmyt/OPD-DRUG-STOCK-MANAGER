@@ -75,78 +75,11 @@ describe('scripts/recompute-usage-stats.mjs refillIntervalShares copy matches sr
   });
 });
 
-// ---- scripts/collect-daily-metrics.mjs: the daily "par errors / par to review" KPI must count exactly what the app's own par-anomaly scan counts ----
-import { suggestPar, parAnomalies } from './store/selectors';
-import { SHEET_MAX } from './data/sheetMax';
-import { WAREHOUSE_BULK } from './data/warehouseBulk';
-
-describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts match the app', () => {
-  const src = readFileSync('scripts/collect-daily-metrics.mjs', 'utf8');
-  const constOf = (name: string) => { const m = new RegExp('^const ' + name + ' = ([^;]+);', 'm').exec(src); if (!m) throw new Error('const ' + name + ' not found'); return m[1]!; };
-  const names = ['usesSubstock', 'roundStep', 'roundToBoxOrStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'monthlyDailyRate', 'parSuggestionDailyRate', 'sheetMinimumOf', 'suggestPar', 'parAnomalyCounts'];
-  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP', 'DEMAND_WINDOW_MAX', 'DEMAND_LONG_WINDOW_MAX', 'P90_HISTORY_CAP', 'SHEET_MIN_COVER_DAYS', 'BULK', 'OUTFLOW_BUFFER'];
-  // the script builds its sheet table from the CSV: evaluate that same line here, so its parsing is checked too
-  const sheetLine = /^const SHEET_MAX = (.+);$/m.exec(src)![1]!.replace("readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'data', 'sheet-max.csv'), 'utf8')", 'csv');
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const sheetFromCsv = new Function('csv', 'return ' + sheetLine)(readFileSync('scripts/data/sheet-max.csv', 'utf8')) as Record<string, number>;
-  const sheetIds = Object.keys(SHEET_MAX);
-  const body = consts.map((c) => 'const ' + c + ' = ' + constOf(c) + ';').join('\n') + '\n' + names.map((n) => extractFn(src, n)).join('\n');
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const scriptFns = new Function('SHEET_MAX', body + '\nreturn { suggestPar, parAnomalyCounts };')(sheetFromCsv) as {
-    suggestPar: (m: Med, f: number, s: number) => { floor: number; sub: number; min?: number } | null;
-    parAnomalyCounts: (meds: Med[], f: number, s: number) => { errors: number; reviews: number };
-  };
-
-  function rng(seed: number) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-  const randomMed = (r: () => number, i: number): Med => {
-    const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]!;
-    const parFloor = pick([0, 0, 1, 2, 5, 12, 30, 80, 150, 400, 900, 2500]);
-    const m: Record<string, unknown> = {
-      id: i % 2 ? sheetIds[i % sheetIds.length]! : 'm' + i, name: 'x' + i, active: r() > 0.1, parFloor, parSub: pick([0, 3, 40, 200, 600, 1500, 5000]), floor: pick([0, 0, 7, 50, 300]),
-      used30: pick([0, 0, 1, 9, 60, 250, 1200, 9000]), usedPrev30: pick([0, 0, 5, 80, 300, 2000]), volatility: pick([undefined, 1, 1.2, 1.6, 2.4, 3]),
-      had: r() > 0.8, noSubstock: r() > 0.8,
-    };
-    if (r() > 0.5) m.floorMin = pick([0, 1, Math.floor(parFloor / 3), parFloor, parFloor + 5, 999]);
-    if (r() > 0.6) m.subMin = pick([0, 5, 100, 600, 5000]);
-    if (r() > 0.5) m.usageCv = pick([0, 0.2, 0.7, 1.4, 3]);
-    if (r() > 0.5) { m.peakDayQty = pick([5, 40, 300, 5000]); m.peakDayP90Qty = pick([3, 25, 150, 900]); }
-    if (r() > 0.6) m.weekdayPeakFactor = pick([1.15, 1.4, 2, 3]);
-    if (r() > 0.7) m.recentStockoutDays30 = pick([0, 2, 3, 8]);
-    if (r() > 0.9) m.outOfStockSince = 1;
-    if (r() > 0.6) m.packSize = pick([1, 10, 30, 100, 500]);
-    if (r() > 0.5) m.recentDailyRate = pick([0, 2, 40, 600]);
-    if (r() > 0.4) { const base = pick([1, 8, 60, 400]); m.demandP95ByWindow = Array.from({ length: 20 }, (_, k) => Math.ceil(base * (k + 1) * (1 + r()))).map((v, k, a) => Math.max(v, k ? a[k - 1]! : 0)); }
-    if (r() > 0.4) m.demandDayP90 = pick([0, 1, 15, 120, 900]);
-    if (r() > 0.7) m.outflow = { perDay: pick([0, 0.1, 4, 60, 900]), at: 1 };
-    if (r() > 0.6) { const base = pick([2, 30, 300]); m.demandP95Long = Array.from({ length: 30 }, (_, k) => base * (k + 1)); }
-    return m as unknown as Med;
-  };
-  const meds = (() => { const r = rng(20261203); return Array.from({ length: 4000 }, (_, i) => randomMed(r, i)); })();
-
-  it('leaves out the same drugs that come in large containers', () => {
-    expect(new Function('return ' + constOf('BULK'))()).toEqual(Object.keys(WAREHOUSE_BULK));
-  });
-  it('reads the same sheet Max as the app', () => {
-    expect(sheetFromCsv).toEqual(Object.fromEntries(Object.entries(SHEET_MAX).map(([id, s]) => [id, s.max])));
-  });
-
-  it('suggestPar (floor / sub / min) is identical for 4000 random meds × several cover-day settings', () => {
-    const bad: string[] = [];
-    for (const m of meds) for (const [f, s] of [[4, 28], [1, 14], [7, 30]] as const) {
-      const a = scriptFns.suggestPar(m, f, s), b = suggestPar(m, f, s);
-      const same = (a === null && b === null) || (!!a && !!b && a.floor === b.floor && a.sub === b.sub);
-      if (!same) bad.push(m.id + ' f' + f + ' s' + s + ' script ' + JSON.stringify(a) + ' app ' + JSON.stringify(b && { floor: b.floor, sub: b.sub }));
-      if (bad.length > 4) break;
-    }
-    expect(bad).toEqual([]);
-  });
-
-  it('error / review counts equal the app\'s parAnomalies() scan', () => {
-    for (const [f, s] of [[4, 28], [2, 21]] as const) {
-      const app = parAnomalies(meds, f, s);
-      const expected = { errors: app.filter((a) => a.severity === 'error').length, reviews: app.filter((a) => a.severity === 'review').length };
-      expect(scriptFns.parAnomalyCounts(meds, f, s)).toEqual(expected);
-    }
+describe('scripts/collect-daily-metrics.mjs par errors / par to review', () => {
+  it('come from the app\'s own scan, not from a copy of the Min/Max formula', () => {
+    const src = readFileSync('scripts/collect-daily-metrics.mjs', 'utf8');
+    expect(src).toContain("loadAppModule('src/store/selectors.ts')");
+    expect(src).not.toMatch(/function (suggestPar|parAnomalyCounts|roundToBoxOrStep)/);
   });
 });
 

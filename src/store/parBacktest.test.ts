@@ -1,6 +1,8 @@
 // Back-test replay: stockouts, refill timing, and the out-of-sample split.
 import { describe, it, expect } from 'vitest';
-import { simulateFloorPolicy, backtestMed, empiricalPar } from './parBacktest';
+import { simulateFloorPolicy, backtestMed, empiricalPar, learnsBefore } from './parBacktest';
+import { modelPar } from './selectors';
+import { forecastsFor } from '../utils/parModel';
 import type { Med } from '../types';
 
 const mk = (over: Record<string, unknown> = {}) => ({
@@ -118,18 +120,17 @@ describe('empiricalPar — data-driven candidate', () => {
   });
 });
 
-describe('backtestMed — old vs new shelf rule side by side', () => {
-  it('carries the pre-3.343 suggestion (volatility × weekday peak, uncapped) next to the new one; a volatile drug gets a smaller new Max', () => {
-    // very erratic demand: CV ≫ 1 → auto volatility hits its 3.0 clamp in the old rule, 1.5 in the new
-    const spiky = Array(120).fill(0).map((_, i) => (i % 7 === 0 ? 120 : i % 3 === 0 ? 5 : 20));
-    const row = backtestMed(mk({ parFloor: 400, floorMin: 200 }), spiky, { testDays: 30, floorCoverDays: 4, subCoverDays: 21 })!;
-    expect(row.suggested).not.toBeNull();
-    expect(row.suggestedLegacy).not.toBeNull();
-    expect(row.suggested!.max).toBeLessThanOrEqual(row.suggestedLegacy!.max);
+describe('backtestMed — the rules before the nightly model next to the model', () => {
+  const spiky = Array(120).fill(0).map((_, i) => (i % 7 === 0 ? 120 : i % 3 === 0 ? 5 : 20));
+  const opts = { testDays: 30, floorCoverDays: 4, subCoverDays: 21 };
+  it('the suggestion is the model\'s when it has a forecast, and the older rules are replayed beside it', () => {
+    const med = mk({ parFloor: 400, floorMin: 200 });
+    const forecast = forecastsFor([{ id: med.id, price: 1, highAlert: false, hasSubstock: true, series: spiky.slice(0, 90) }], 21).get(med.id)!;
+    const row = backtestMed(med, spiky, { ...opts, forecast })!, old = backtestMed(med, spiky, opts)!;
+    expect(row.suggested!.max).toBe(modelPar({ ...med, parForecast: forecast } as Med, 4, 21)!.floor);
+    expect(row.suggestedLegacy!.max).toBe(old.suggested!.max);
+    expect(row.suggested!.result.stockoutDays).toBe(0);
   });
-  it('a steady drug has identical old and new numbers', () => {
-    const steady = Array(100).fill(0).map((_, i) => 10 + (i % 5));
-    const row = backtestMed(mk({ parFloor: 12, floorMin: 6 }), steady, { testDays: 30, floorCoverDays: 4, subCoverDays: 21 })!;
-    expect(row.suggestedLegacy!.max).toBe(row.suggested!.max);
-  });
+  it('without a forecast the older rules are the suggestion and there is nothing to compare', () => { expect(backtestMed(mk({ parFloor: 400, floorMin: 200 }), spiky, opts)!.suggestedLegacy).toBeNull(); });
+  it('58 days of history leave enough to learn from for a 20-day test, not for a 30-day one', () => { expect([learnsBefore(58, 20), learnsBefore(58, 30)]).toEqual([true, false]); });
 });

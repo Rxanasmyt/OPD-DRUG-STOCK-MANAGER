@@ -32,6 +32,8 @@ async function run(setup) {
   const calls = mockFirebase(setup);
   calls.autoPar = vi.fn(setup.autoPar ?? (async () => '')); // tested on its own: src/autoParScript.test.ts
   vi.doMock('./auto-par.mjs', () => ({ runAutoPar: calls.autoPar }));
+  calls.parModel = vi.fn(setup.parModel ?? (async () => ''));
+  vi.doMock('./par-model.mjs', () => ({ runParModel: calls.parModel }));
   vi.doMock('./tx-archive.mjs', () => ({ loadTxRows: async () => setup.txs })); // src/txArchiveScript.test.ts
   await import('./recompute-usage-stats.mjs');
   await vi.waitFor(() => expect(calls.settings).not.toBeNull(), { timeout: 3000 });
@@ -70,6 +72,16 @@ describe('recompute-usage-stats.mjs — what gets written to each med', () => {
     expect(calls.settings).toMatchObject({ usageStatsRecomputedAt: NOW });
     expect(calls.updates.some((u) => u.path === 'meds/a' && u.data.used30 === 10)).toBe(true);
     expect(calls.autoPar.mock.calls[0][1]).toEqual([bkk(NOW - DAY)]);
+  });
+
+  it('runs the nightly Min/Max model before the weekly update, on every active drug; without it the update still runs on last night\'s model', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const calls = await run({ meds: [med, { ...med, id: 'b', name: 'Off', active: false }], txs: [fwd(-10, 1)], parModel: async () => { throw new Error('boom'); } });
+    await vi.waitFor(() => expect(calls.autoPar).toHaveBeenCalled());
+    const [, drugs, perDay] = calls.parModel.mock.calls[0];
+    expect(drugs.map((d) => [d.med.id, d.key])).toEqual([['a', 'name:Paracetamol']]); expect([...perDay.get('name:Paracetamol')]).toEqual([[bkk(NOW - DAY), 10]]);
+    expect(calls.parModel.mock.invocationCallOrder[0]).toBeLessThan(calls.autoPar.mock.invocationCallOrder[0]);
+    expect(process.exitCode).toBe(1); process.exitCode = undefined;
   });
 
   it('a renamed drug keeps its history', async () => {

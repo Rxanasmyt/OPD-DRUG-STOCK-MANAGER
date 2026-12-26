@@ -36,9 +36,7 @@
 
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { loadAppModule } from './auto-par.mjs';
 import { logPrivate } from './public-log.mjs';
 
 const DAY = 86400000;
@@ -46,7 +44,7 @@ const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Bangkok is a fixed UTC+7, 
 
 // ---- kept in sync BY HAND with src/store/selectors.ts (same convention notify-low-stock.mjs
 // already uses — this script runs outside the TS/Vite build, so it can't import those
-// directly). If floorMinOf/usesSubstock/suggestPar/roundStep change there, update here too. ----
+// directly). If floorMinOf/usesSubstock change there, update here too. ----
 function usesSubstock(m) { return !m.noSubstock; }
 function halfOfMaxRounded(parFloor) {
   const raw = parFloor * 0.5;
@@ -64,120 +62,8 @@ function floorMinOf(m) {
 }
 // Mirrors selectors.ts's isOnStockHold() — held meds are excluded from the app's low-stock lists.
 function isOnStockHold(m) { return typeof m.outOfStockSince === 'number'; }
-function roundStep(v) {
-  const step = v >= 500 ? 100 : v >= 100 ? 10 : 1;
-  return Math.max(step, Math.ceil(v / step) * step);
-}
-// Mirrors selectors.ts's own WEEKDAYS_PER_30_DAYS exactly — see its doc comment for the
-// Thai-public-holiday real-world request this accounts for.
-const WEEKDAYS_PER_30_DAYS = 30 * (5 / 7) * (1 - 18 / (365 * (5 / 7)));
-// ---- Hand-kept copy of selectors.ts's par suggestion (suggestPar / parBreakdown). It used to be a naive `daily × days × volatility`, so the daily
-// "par to review" KPI disagreed with what the app itself suggests (no prior-month blend, p90 cap, weekday-peak, usageCv, stockout boost, sub scaling…).
-// src/scriptSelectorParity.test.ts sweeps thousands of random meds against the real selector — a drift now fails there instead of silently skewing the KPI. ----
-function clampVolatility(v) {
-  if (!isFinite(v) || v <= 0) return 1;
-  return Math.round(Math.min(3, Math.max(1, v)) * 100) / 100;
-}
-const STOCKOUT_FEEDBACK_MIN_DAYS = 3;
-const STOCKOUT_FEEDBACK_FACTOR = 1.3;
-const SHELF_AUTO_VOLATILITY_CAP = 1.5;
-const DEMAND_WINDOW_MAX = 20;
-const DEMAND_LONG_WINDOW_MAX = 30;
-const P90_HISTORY_CAP = 1.25;
-function monthlyDailyRate(m) {
-  if (!(m.usedPrev30 > 0)) return m.used30 / WEEKDAYS_PER_30_DAYS;
-  const blended = m.used30 * 0.7 + m.usedPrev30 * 0.3;
-  const average = (m.used30 + m.usedPrev30) / 2;
-  return Math.max(blended, average) / WEEKDAYS_PER_30_DAYS;
-}
-// the higher of the monthly rate and the last-10-business-days rate (Med.recentDailyRate) — selectors.ts
-function parSuggestionDailyRate(m) {
-  const recent = m.used30 > 0 && typeof m.recentDailyRate === 'number' && Number.isFinite(m.recentDailyRate) ? m.recentDailyRate : 0;
-  return Math.max(monthlyDailyRate(m), recent);
-}
-function roundToBoxOrStep(v, packSize) {
-  if (packSize && packSize > 1 && v > 0 && packSize <= v / 3) return Math.ceil(v / packSize) * packSize;
-  return roundStep(v);
-}
-// medId -> the warehouse sheet's Max (the same CSV src/data/sheetMax.ts is generated from)
-const SHEET_MAX = Object.fromEntries(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'data', 'sheet-max.csv'), 'utf8').trim().split(/\r?\n/).slice(1).map((l) => { const c = l.split(','); return [c[0], Number(c[5])]; }));
-const SHEET_MIN_COVER_DAYS = 90;
-const OUTFLOW_BUFFER = 1.25;
-const BULK = ['M271', 'M387', 'M536']; // src/data/warehouseBulk.ts: counted in another unit on the sheet
-function sheetMinimumOf(m) {
-  const sheet = SHEET_MAX[m.id] ?? 0;
-  if (!(sheet > 0) || BULK.includes(m.id)) return null;
-  const current = usesSubstock(m) ? m.parSub : m.parFloor;
-  if (current >= sheet) return sheet;
-  const daily = ((m.used30 || 0) + (m.usedPrev30 || 0)) / 60;
-  return current > 0 && sheet <= daily * SHEET_MIN_COVER_DAYS ? current : null;
-}
-function suggestPar(m, floorCoverDays, subCoverDays) {
-  if (!(m.used30 > 0)) return null;
-  const rawDaily = parSuggestionDailyRate(m);
-  const daily = m.peakDayP90Qty != null ? Math.min(rawDaily, m.peakDayP90Qty) : rawDaily;
-  const floorDays = usesSubstock(m) ? floorCoverDays : subCoverDays;
-  const weekdayFactor = m.weekdayPeakFactor || 1;
-  const peakOnce = (windowDays) => 1 + (weekdayFactor - 1) / Math.max(1, windowDays);
-  const criticalityFactor = m.had ? 1.5 : 1;
-  const autoVolatilityFloor = m.usageCv != null ? clampVolatility(1 + m.usageCv) : 1;
-  const effectiveVolatility = Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, autoVolatilityFloor);
-  const stockoutBoost = (m.recentStockoutDays30 ?? 0) >= STOCKOUT_FEEDBACK_MIN_DAYS ? STOCKOUT_FEEDBACK_FACTOR : 1;
-  // shelf buffer with a substock behind it: the bigger of (typed volatility, auto volatility capped at 1.5) and the weekday peak — not their product (selectors.ts)
-  const shelfVolatility = usesSubstock(m) ? Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, Math.min(autoVolatilityFloor, SHELF_AUTO_VOLATILITY_CAP)) : effectiveVolatility;
-  const shelfBuffer = usesSubstock(m) ? Math.max(shelfVolatility, peakOnce(floorDays)) : shelfVolatility * peakOnce(floorDays);
-  const floorRate = usesSubstock(m) ? daily : daily * (WEEKDAYS_PER_30_DAYS / 30); // a shelf with no substock is sized on calendar days (selectors.ts)
-  const boxRound = (v) => roundToBoxOrStep(v, m.packSize);
-  const avgFloor = boxRound(floorRate * floorDays * shelfBuffer * criticalityFactor * stockoutBoost);
-  const dailyCalendar = daily * (WEEKDAYS_PER_30_DAYS / 30);
-  const subVolatility = 1 + (effectiveVolatility - 1) * Math.sqrt(Math.min(1, floorDays / Math.max(1, subCoverDays)));
-  const avgSub = boxRound(dailyCalendar * subCoverDays * subVolatility * stockoutBoost);
-  const peakBasis = m.peakDayP90Qty ?? m.peakDayQty;
-  const peakFloor = peakBasis ? boxRound(peakBasis) : 0;
-  // real-history floors (Med.demandP95ByWindow / demandDayP90 / demandP95Long) — selectors.ts parBreakdown
-  const hist = Array.isArray(m.demandP95ByWindow) && m.demandP95ByWindow.length >= DEMAND_WINDOW_MAX ? m.demandP95ByWindow : null;
-  const histWindow = Math.min(DEMAND_WINDOW_MAX, Math.max(1, Math.round(usesSubstock(m) ? floorDays : floorDays * 5 / 7)));
-  const longWindow = Math.max(1, Math.round(subCoverDays * 5 / 7));
-  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX && longWindow <= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
-  const busyShelf = Math.max(hist?.[histWindow - 1] ?? 0, usesSubstock(m) ? 0 : long?.[longWindow - 1] ?? 0);
-  const historyMax = busyShelf > 0 ? boxRound(busyShelf) : null;
-  const dayP90 = usesSubstock(m) && typeof m.demandDayP90 === 'number' && m.demandDayP90 > 0 ? m.demandDayP90 : null;
-  const capBy = (raw, histVal) => (hist && histVal != null && histVal > 0 ? Math.min(raw, histVal * P90_HISTORY_CAP) : raw);
-  const p90Max = dayP90 != null ? boxRound(capBy(dayP90 * floorDays, hist ? hist[histWindow - 1] : undefined)) : null;
-  const floor = Math.max(avgFloor, peakFloor, historyMax ?? 0, p90Max ?? 0);
-  const subFromShort = !long && hist && longWindow <= DEMAND_WINDOW_MAX ? hist[longWindow - 1] : null;
-  const subP95 = long ? long[longWindow - 1] : subFromShort;
-  const historySub = subP95 != null && subP95 > 0 ? boxRound(subP95) : null;
-  const sub = usesSubstock(m) ? Math.max(avgSub, peakFloor, floor, historySub ?? 0) : Math.max(avgSub, peakFloor, historySub ?? 0);
-  const hosxpMax = usesSubstock(m) ? sub : floor;
-  const flow = m.outflow && m.outflow.perDay > 0 && !BULK.includes(m.id) ? boxRound(m.outflow.perDay * subCoverDays * OUTFLOW_BUFFER) : 0;
-  const usageMax = Math.max(hosxpMax, flow);
-  const sheet = sheetMinimumOf(m) ?? 0;
-  return { floor: usesSubstock(m) ? floor : Math.max(usageMax, sheet), sub: Math.max(sub, sheet > usageMax ? sheet : 0, flow > hosxpMax ? flow : 0) };
-}
-function parAnomalyCounts(meds, floorCoverDays, subCoverDays) {
-  let errors = 0, reviews = 0;
-  for (const m of meds) {
-    if (!m.active) continue;
-    // RAW stored Min on purpose (selectors.ts parAnomaliesFor): floorMinOf() hides a Min >= Max, and surfacing that bad data is this check's whole job.
-    if (m.parFloor > 0 && typeof m.floorMin === 'number' && m.floorMin >= m.parFloor && !(m.parFloor === 1 && m.floorMin === 1)) errors++;
-    if (usesSubstock(m) && m.parFloor > 0 && m.parSub > 0 && m.parSub < m.parFloor) errors++;
-    if (usesSubstock(m) && m.parSub > 0 && typeof m.subMin === 'number' && m.subMin >= m.parSub) errors++;
-    if (m.used30 > 0 && m.parFloor === 0) errors++;
-    if (usesSubstock(m) && m.used30 > 0 && m.parSub === 0) errors++;
-    // Kept in sync with selectors.ts's parAnomaliesFor 'floor_zero_no_par' check — a med at
-    // literally zero stock with no par ever configured and no recorded usage, the one gap the
-    // two used30>0 checks above don't cover.
-    if (m.floor === 0 && m.parFloor === 0 && !(m.used30 > 0)) reviews++;
-    const suggested = suggestPar(m, floorCoverDays, subCoverDays);
-    if (suggested) {
-      if (m.parFloor > 0 && (suggested.floor >= m.parFloor * 3 || suggested.floor * 3 <= m.parFloor)) reviews++;
-      if (usesSubstock(m) && m.parSub > 0 && (suggested.sub >= m.parSub * 3 || suggested.sub * 3 <= m.parSub)) reviews++;
-    }
-  }
-  return { errors, reviews };
-}
-
+// "par errors / par to review" come from the app's own scan (selectors.ts parAnomalies), bundled on the spot — it reads the nightly Min/Max model, and a hand copy of
+// that formula here had to be corrected every time the formula changed.
 function bangkokIsoDate(ms) {
   return new Date(ms + BANGKOK_OFFSET_MS).toISOString().slice(0, 10);
 }
@@ -342,7 +228,9 @@ async function main() {
   if (reconcileNet <= 0) reconciledToday = false;
 
   // ---- ความแม่นยำข้อมูล ----
-  const { errors: parErrorCount, reviews: parReviewCount } = parAnomalyCounts(meds, floorCoverDays, subCoverDays);
+  const { parAnomalies } = await loadAppModule('src/store/selectors.ts');
+  const anomalies = parAnomalies(meds, floorCoverDays, subCoverDays);
+  const parErrorCount = anomalies.filter((a) => a.severity === 'error').length, parReviewCount = anomalies.filter((a) => a.severity === 'review').length;
   // Filters `type` client-side rather than adding it as a second `.where()` — combining an
   // equality clause with the `ts` range clause above would need a composite index created by
   // hand in the Firebase console first; reading one day's worth of audit rows and filtering in

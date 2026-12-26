@@ -1,3 +1,5 @@
+import type { ParForecast, ParModelInfo } from './utils/parModel';
+
 export type Role = 'pharm' | 'tech' | 'admin';
 
 export type Ward = 'opd' | 'ipd';
@@ -281,6 +283,9 @@ export interface Med {
   /** Like demandP95ByWindow but over ~6 months and windows 1…30 business days (utils/demandWindows.ts demandP95Long); absent until ~3 months of
    * history. suggestPar() keeps the substock par ≥ the figure for the substock cycle. */
   demandP95Long?: number[] | undefined;
+  /** What a busy stretch of this drug uses, from the nightly model (utils/parModel.ts): the suggested Min, Max and substock Max come from it. Written only by
+   * scripts/recompute-usage-stats.mjs; absent until ~4 weeks of history, when the older rules in parBreakdown() decide. */
+  parForecast?: ParForecast | undefined;
   /** Min/Max/par set by the team for a reason the usage figures cannot see (shelf space, a coming change): the weekly automatic update leaves this drug alone. */
   parLocked?: boolean | undefined;
   /** What really left the substock per CALENDAR day, whatever the route: from the requisition sheets (Oct–Dec 2026) and, once the app's own counts reach
@@ -1198,6 +1203,8 @@ export interface AppState {
   autoPar: boolean;
   /** What its last run did, or why it held back. null = has not run yet. */
   autoParLast: AutoParRun | null;
+  /** How the nightly Min/Max model did on the last weeks (meta/settings.parModel). */
+  parModel: ParModelInfo | null;
   // Real-world request (follow-up): "ให้จำนวนยาที่เบิกจากคลังมีจำนวนตามความเหมาะสม...ไม่น้อยเกินไป"
   // — parSubCoverDays above is a number an admin types once and rarely revisits; if the REAL
   // central-warehouse requisition lead time runs longer than that (staffing changes, a busier

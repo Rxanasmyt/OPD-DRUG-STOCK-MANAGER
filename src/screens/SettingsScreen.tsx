@@ -2,7 +2,9 @@ import { Glyph } from '../components/Glyph';
 import { iconText } from '../components/Glyph';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, minFromSuggestion, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
+import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, minFromSuggestion, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, HISTORY_MIN_CAP, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
+import { CAP_CYCLE, CAP_SHELF } from '../utils/parModel';
+import { DEMAND_MIN_HISTORY } from '../utils/demandWindows';
 import { nf, digitsOnly, parseIntSafe, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
@@ -130,18 +132,19 @@ export default function SettingsScreen() {
         <details className="par-rules">
           <summary>{iconText('ℹ วิธีคำนวณ Min / Max / par (แตะเพื่ออ่าน)')}</summary>
         <div data-testid="par-auto-rules" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 9 }}>
-          <div>คำนวณจากยอดจ่ายจริงใน HOSxP ของแต่ละรายการ แล้ว<b>เลือกค่าที่สูงที่สุด</b>จากหลายเกณฑ์:</div>
+          <div>ทุกคืนแอปดูยอดจ่ายจริงจากไฟล์ HOSxP ย้อนหลังได้ถึง 6 เดือน แล้วหาว่า<b>ช่วงที่ใช้หนัก</b>ใช้ไปเท่าไร:</div>
           <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-            <li><b>อัตราใช้/วัน</b> = ค่าที่สูงกว่าระหว่างอัตราเฉลี่ย 30 วัน (ถ่วงกับเดือนก่อน) และอัตรา 10 วันทำการล่าสุด</li>
-            <li><b>Max หน้างาน</b> ไม่ต่ำกว่า: อัตราใช้ × วันสำรองหน้างาน × ตัวคูณผันผวน (ไม่เกิน ×1.5) · ยอดใช้จริงช่วงที่หนักที่สุดเท่าจำนวนวันนั้น (P95, ~8 สัปดาห์) · ยอดใช้ต่อวันที่เปอร์เซ็นไทล์ 90 × จำนวนวัน (ไม่เกิน 1.25 เท่าของยอดจริงช่วงที่หนักที่สุด) · วันที่จ่ายสูงสุด</li>
-            <li><b>Min หน้างาน</b> ไม่ต่ำกว่า: ยอดใช้จริง 2 วันที่หนักที่สุด และ P90 × 2 วัน แต่ไม่เกิน 70% ของ Max</li>
-            <li><b>par substock</b> = อัตราใช้ × วันสำรอง substock × ตัวคูณผันผวนที่ลดตามความยาวรอบ ไม่ต่ำกว่า Max หน้างาน และไม่ต่ำกว่ายอดใช้จริงทั้งรอบที่หนักที่สุด (P95 จากประวัติ ~8 สัปดาห์ — เมื่อมีประวัติครบ ~3 เดือนจะใช้ช่วง ~6 เดือน)</li>
+            <li><b>Max หน้างาน</b> = ยอดใช้ {nf(state.parFloorCoverDays)} วันทำการในช่วงที่ใช้หนัก · <b>Min หน้างาน</b> = 2 วันทำการในช่วงที่ใช้หนัก ไม่เกิน {Math.round(HISTORY_MIN_CAP * 100)}% ของ Max</li>
+            <li><b>par substock</b> = ยอดใช้ทั้งรอบ {nf(state.parSubCoverDays)} วันในช่วงที่ใช้หนัก ไม่ต่ำกว่า Max หน้างาน · ยาที่<b>ไม่มี substock</b> ใช้เกณฑ์นี้กับ Max หน้างาน</li>
+            <li><b>อัตราใช้</b> = ค่าสูงสุดของเฉลี่ย 10, 20 และ 40 วันทำการล่าสุด ใช้เพิ่มขึ้นตามเร็ว ลดลงตามช้า</li>
+            <li><b>เผื่อตามมูลค่า</b> ยามูลค่าสูงเผื่อน้อย ยาราคาต่ำเผื่อมาก · ยา High Alert เผื่อมากกว่ายามูลค่าสูงทั่วไป</li>
+            <li><b>เรียนรู้จากที่พลาด</b> ถ้ายาที่ใช้บ่อยพอ ๆ กันใช้เกินที่คาด คืนนั้นเผื่อเพิ่มทั้งกลุ่ม · ไม่เกิน {CAP_SHELF} เท่า (ชั้น) และ {CAP_CYCLE} เท่า (substock) ของช่วงที่เคยใช้หนักที่สุดจริง</li>
             <li><b>ใบเบิกและการเติมชั้น</b> ดัน par substock ขึ้นเมื่อยาออกจาก substock มากกว่าที่ HOSxP เห็น (เช่น ยาที่หอผู้ป่วยใช้) แต่ไม่ดึงลง</li>
             <li><b>Min substock</b> (เมื่อไม่ได้ตั้งเอง) = พอใช้ราว 10 วันช่วงที่ใช้หนัก คือรอของ 7 วัน เผื่อ 3 วัน ไม่เกิน 60% ของ par · ยาที่ยังไม่มีประวัติใช้ 40% ของ par</li>
-            <li>ยา High Alert เผื่อที่ชั้นเพิ่ม ×1.5 · ยาที่ชั้นหมดจริงบ่อย (≥ 3 วันใน 30 วัน) เผื่อเพิ่ม ×1.3 — ถ้าแอปขึ้นว่าชั้นเป็น 0 แต่ HOSxP ยังจ่ายตามปกติ ไม่นับว่าหมด · ปัดเป็นกล่องเต็มเมื่อกล่องเล็ก</li>
-            <li>ยาที่<b>ไม่มี substock</b>: Max หน้างานใช้จำนวนวันสำรอง substock (ชั้นต้องอยู่ได้จนของจากคลังใหญ่มา) และไม่ใช้เกณฑ์ P90</li>
+            <li>ยาที่ชั้นหมดจริงบ่อย (≥ 3 วันใน 30 วัน) เผื่อเพิ่ม ×1.3 — ถ้าแอปขึ้นว่าชั้นเป็น 0 แต่ HOSxP ยังจ่ายตามปกติ ไม่นับว่าหมด · ใบสั่งก้อนใหญ่ปกติ 1 ครั้งต้องจ่ายได้เสมอ · ปัดเป็นกล่องเต็มเมื่อกล่องเล็ก</li>
+            <li>ยาใหม่ที่ประวัติยังไม่ถึง {DEMAND_MIN_HISTORY} วันทำการ ใช้อัตราเฉลี่ย × จำนวนวัน × ส่วนเผื่อไปก่อน</li>
           </ul>
-          <div className="muted" style={{ marginTop: 4 }}>ดูว่าแต่ละตัวยาได้เลขจากเกณฑ์ไหนที่ “🔍 ทำไมได้เลขนี้” ในหน้าแก้ไขยา</div>
+          <div className="muted" style={{ marginTop: 4 }}>ดูที่มาของยาแต่ละตัวที่ “🔍 ทำไมได้เลขนี้” ในหน้าแก้ไขยา</div>
         </div>
         </details>
         {/* "par substock สำรอง" ควรครอบคลุมรอบเบิกจากคลังใหญ่จริง (สัปดาห์ที่ 1/3 ของเดือน — ห่างกัน
@@ -220,7 +223,7 @@ export default function SettingsScreen() {
               ⚠ {unstableSuggestions.length} จาก {suggestDiffCount} รายการที่จะเปลี่ยน มีอัตราการใช้ผันผวนมาก (เปลี่ยน ≥40% จากช่วง 30 วันก่อนหน้า)
             </div>
             <div style={{ marginBottom: unstableSuggestions.length > 0 ? 6 : 0 }}>
-              ค่าแนะนำของรายการเหล่านี้อิงจากแค่ 30 วันล่าสุด — ถ้าช่วงนั้นมีเหตุการณ์ผิดปกติ (จ่ายยาครั้งใหญ่ครั้งเดียว, นำเข้าข้อมูลผิดช่วง) ค่าที่แนะนำอาจสูง/ต่ำเกินจริง ควรตรวจสอบรายตัวก่อนกด "ใช้ค่าแนะนำทั้งหมด" ด้านล่าง
+              ถ้ามาจากเหตุการณ์ผิดปกติ (จ่ายยาครั้งใหญ่ครั้งเดียว, นำเข้าข้อมูลผิดช่วง) ค่าที่แนะนำอาจสูง/ต่ำเกินจริง ควรตรวจสอบรายตัวก่อนกด "ใช้ค่าแนะนำทั้งหมด" ด้านล่าง
             </div>
             <div className="stagger" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {unstableSuggestions.slice(0, 8).map((a) => (
@@ -239,7 +242,7 @@ export default function SettingsScreen() {
               { key: 'applyAllSuggested', run: applyAllSuggested, icon: '✅', title: 'ใช้ค่าแนะนำทั้งหมด', sub: state.autoPar ? 'ไม่ต้องรอรอบวันจันทร์ ปรับ Min/Max และ par ทุกตัวที่ต่างทันที' : 'เขียนทับ Min/Max และ par ตามการใช้จริง', n: suggestDiffCount, busy: 'กำลังบันทึก…', main: true, show: true },
               { key: 'setAllMinSuggested', run: setAllMinSuggested, icon: '📉', title: 'ตั้ง Min ตามอัตราการใช้จริงทั้งหมด', sub: 'ยาที่มีสถิติการใช้ รวมตัวที่เคยตั้งเองไว้', n: minSuggestedDiffCount, busy: 'กำลังบันทึก…', show: minSuggestedDiffCount > 0 },
               { key: 'setAllMinHalfOfMax', run: setAllMinHalfOfMax, icon: '📐', title: 'ตั้ง Min ที่เหลือ = 50% ของ Max', sub: 'เขียนทับ Min ของยาทุกตัว — สำหรับยาที่ยังไม่มีสถิติพอ', n: minHalfDiffCount, busy: 'กำลังบันทึก…', show: minHalfDiffCount > 0, warn: true },
-              { key: 'recomputeUsageStats', run: recomputeUsageStats, icon: '🔄', title: 'คำนวณสถิติการใช้ใหม่จากประวัติ HOSxP', sub: 'ปกติทำเองทุกคืน กดเมื่อต้องการตัวเลขล่าสุดทันที', busy: 'กำลังคำนวณ…', show: true },
+              { key: 'recomputeUsageStats', run: recomputeUsageStats, icon: '🔄', title: 'คำนวณสถิติการใช้ใหม่จากประวัติ HOSxP', sub: 'ปกติทำเองทุกคืน กดเมื่อต้องการยอดใช้ล่าสุดทันที (ค่าแนะนำคิดใหม่ทุกคืน)', busy: 'กำลังคำนวณ…', show: true },
               { key: 'analyzeWeekdayUsage', run: analyzeWeekdayUsage, icon: '📈', title: 'วิเคราะห์รูปแบบการใช้ยารายวัน/วันจ่ายสูงสุด', sub: 'จันทร์–ศุกร์ 91 วันล่าสุด และวันจ่ายสูงสุด 180 วัน', busy: 'กำลังวิเคราะห์…', show: true },
             ] as { key: string; run: () => unknown; icon: string; title: string; sub: string; n?: number; busy: string; show: boolean; main?: boolean; warn?: boolean }[]).filter((a) => a.show).map((a) => (
               <button key={a.key} type="button" className="act" data-main={a.main ? '1' : undefined} data-warn={a.warn ? '1' : undefined} disabled={!!state.busy[a.key]} onClick={() => void a.run()}>

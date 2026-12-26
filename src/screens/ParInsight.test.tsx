@@ -7,7 +7,8 @@ import { ParExplain } from './ParExplain';
 import { ParBacktestTab } from './report/ParBacktestTab';
 import { useApp } from '../store/AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, seedCollection, hasListener } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, fireDoc, seedCollection, hasListener } from '../test-utils/firebaseTestDouble';
+import { forecastsFor } from '../utils/parModel';
 
 const DAY = 86400000;
 const MED = (over: Record<string, unknown> = {}) => ({
@@ -46,6 +47,22 @@ describe('ParExplain', () => {
     expect(box).toHaveTextContent('5) Max');
     expect(box).toHaveTextContent('6) Min');
     expect(box).toHaveTextContent('เทียบกับที่ตั้งอยู่ตอนนี้');
+  });
+
+  it('with a forecast from the nightly model: rate, class, and one line each for Max, Min and par substock', async () => {
+    renderWithApp(<ExplainHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireDoc('meta/settings', { parFloorCoverDays: 4, parSubCoverDays: 24 } as never);
+    const forecast = forecastsFor([{ id: 'm1', price: 1, highAlert: false, hasSubstock: true, series: Array.from({ length: 60 }, (_, i) => 10 + (i % 5)) }], 24).get('m1')!;
+    fireCollection('meds', [MED({ parForecast: forecast })]);
+    fireCollection('lots', []);
+    const box = await screen.findByTestId('par-explain');
+    await waitFor(() => expect(box).toHaveTextContent('1) อัตราใช้'));
+    expect(box).toHaveTextContent('ค่าสูงสุดของเฉลี่ย 10, 20 และ 40 วันทำการล่าสุด จากไฟล์ HOSxP 60 วันทำการ');
+    expect(box).toHaveTextContent('2) กลุ่มตามมูลค่าที่ใช้กลุ่ม A'); expect(box).toHaveTextContent('ยอดใช้ 4 วันทำการในช่วงที่ใช้หนัก ' + Math.ceil(forecast.max[3]!));
+    expect(box).toHaveTextContent('พอใช้ 2 วันทำการในช่วงที่ใช้หนัก'); expect(box).toHaveTextContent('5) par substock'); expect(box).toHaveTextContent('25% มาจากรอบที่หนักจริงของยาตัวนี้');
+    expect(box).not.toHaveTextContent('เปอร์เซ็นไทล์'); expect(box).not.toHaveTextContent('6)');
   });
 
   it('says plainly when there are no usage statistics (no suggestion is made)', async () => {

@@ -31,6 +31,33 @@ const meds = { a: { ...used, parFloor: 20, floorMin: 10, parSub: 150, category: 
 const settings = { parFloorCoverDays: 3, parSubCoverDays: 24 };
 const load = async () => (await import(/* @vite-ignore */ process.cwd() + '/scripts/auto-par.mjs')) as { runAutoPar: (db: unknown, days: string[], lead: number | null, now: number) => Promise<string> };
 
+describe('scripts/par-model.mjs', () => {
+  const D0 = Date.parse('2026-10-01T00:00:00Z');
+  const weekdays = Array.from({ length: 84 }, (_, i) => new Date(D0 + i * 86400000)).filter((d) => d.getUTCDay() % 6).map((d) => d.toISOString().slice(0, 10));
+  const perDay = new Map([['name:A', new Map(weekdays.map((d) => [d, 12]))], ['name:B', new Map(weekdays.map((d) => [d, 3]))]]);
+  const run = async (db: unknown, m: Record<string, Doc>, now: number) => ((await import(/* @vite-ignore */ process.cwd() + '/scripts/par-model.mjs')) as { runParModel: (...a: unknown[]) => Promise<string> })
+    .runParModel(db, Object.entries(m).map(([id, d]) => ({ med: { ...d, id }, key: 'name:' + String(d.name) })), perDay, null, now, 'DELETED');
+  it('writes a forecast per used drug and how the model did, nothing the second night, and clears a drug that has none any more', async () => {
+    const { db, store } = fakeDb({ ...meds, idle: { ...meds.idle, name: 'Z', parForecast: { cls: 'C', max: [1] } } }, settings);
+    const line = await run(db, store.meds!, NOW);
+    const f = store.meds!.a!.parForecast as { min: number; max: number[]; cycle: { w: number; need: number } };
+    expect(f.min).toBeGreaterThanOrEqual(24); expect(f.max[2]).toBeGreaterThanOrEqual(36); expect(f.cycle.w).toBe(17); expect(f.cycle.need).toBeGreaterThanOrEqual(204);
+    expect(store.meds!.idle!.parForecast).toBe('DELETED'); expect(store.meta!.settings).toMatchObject({ ...settings, parModel: { at: NOW, drugs: 2 } });
+    expect(line).toContain('3 written'); expect(line).not.toMatch(/\bA\b|[ก-๙]/);
+    // Firestore returns map keys in its own order
+    delete store.meds!.idle!.parForecast;
+    for (const m of Object.values(store.meds!)) if (m.parForecast) m.parForecast = Object.fromEntries(Object.entries(m.parForecast as Doc).reverse());
+    expect(await run(db, store.meds!, NOW + 86400000)).toContain('0 written');
+  }, 30000);
+  it('the weekly update then sizes Min/Max from it', async () => {
+    const { runAutoPar } = await load(); const { db, store } = fakeDb({ ...meds, a: { ...meds.a, parFloor: 30 } }, settings);
+    await run(db, store.meds!, NOW); await runAutoPar(db, DAYS, null, NOW);
+    const { suggestPar } = await import('./store/selectors');
+    expect(suggestPar({ ...store.meds!.a, id: 'a' } as never, 3, 24)).toMatchObject({ floor: store.meds!.a!.parFloor, sub: store.meds!.a!.parSub });
+    expect(store.meds!.locked!.parFloor).toBe(20);
+  }, 30000);
+});
+
 describe('scripts/auto-par.mjs', () => {
   it('is what the nightly job calls', () => { expect(existsSync('scripts/auto-par.mjs')).toBe(true); });
   it('raises what is short, leaves locked and unused drugs, records before/after, then rests until next week', async () => {
