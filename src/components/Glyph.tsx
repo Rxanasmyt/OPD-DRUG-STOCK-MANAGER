@@ -39,6 +39,7 @@ export const DRAWINGS = {
   count: { fill: p(BOARD + 'z'), line: <>{p(BOARD)}{p(CLIP)}{p('M8.6 13.4l2.3 2.3 4.6-4.8')}</> },
   list: { fill: p(BOARD + 'z'), line: <>{p(BOARD)}{p(CLIP)}{p('M8.8 11h6.4M8.8 15h4.2')}</> },
   pill: { fill: <rect x="3" y="7.9" width="18" height="8.2" rx="4.1" transform="rotate(45 12 12)" />, line: <><rect x="3" y="7.9" width="18" height="8.2" rx="4.1" transform="rotate(45 12 12)" />{p('M14.9 9.1 9.1 14.9')}</> },
+  coin: { fill: <circle cx="12" cy="12" r="8.4" />, line: <><circle cx="12" cy="12" r="8.4" />{p('M12 6.6v10.8M9.6 8.4h3.6a1.8 1.8 0 0 1 0 3.6H9.6zM9.6 12h4a1.8 1.8 0 0 1 0 3.6h-4z')}</> },
   trend: { line: <>{p('M4 17.2l5.4-5.4 3.6 3.6 6.8-7')}{p('M15 8.2h5v5')}</> },
   chart: { fill: <><rect x="4" y="12" width="4" height="8.4" rx="1.2" /><rect x="10" y="4" width="4" height="16.4" rx="1.2" /><rect x="16" y="8.6" width="4" height="11.8" rx="1.2" /></>, line: <><rect x="4" y="12" width="4" height="8.4" rx="1.2" /><rect x="10" y="4" width="4" height="16.4" rx="1.2" /><rect x="16" y="8.6" width="4" height="11.8" rx="1.2" /></> },
   card: { fill: <rect x="4" y="4" width="16" height="16.4" rx="2" />, line: <><rect x="4" y="4" width="16" height="16.4" rx="2" />{p('M4.2 8.8h15.6M9.4 8.8v11.4M12.4 12.6h4.4M12.4 16.2h4.4')}</> },
@@ -106,7 +107,7 @@ export type GlyphName = keyof typeof DRAWINGS;
 /** Emoji used across the app → the drawing that stands for it. */
 export const EMOJI_GLYPH: Record<string, GlyphName> = {
   '🏠': 'home', '🔄': 'refill', '🏥': 'shelf', '🔃': 'import', '📦': 'box', '⚙': 'apps', '▣': 'scan', '☀': 'sun', '☾': 'moon',
-  '🗑': 'bin', '🔢': 'count', '📋': 'list', '💊': 'pill', '📈': 'trend', '📊': 'chart', '🗂': 'card', '📒': 'card', '📇': 'card',
+  '🗑': 'bin', '🔢': 'count', '📋': 'list', '💊': 'pill', '💰': 'coin', '📈': 'trend', '📊': 'chart', '🗂': 'card', '📒': 'card', '📇': 'card',
   '🛡': 'shield', '↩': 'giveback', '🔴': 'alert', '🚨': 'siren', '0⃣': 'zero', '🧾': 'receipt', '📥': 'inbox', '📭': 'truck', '🚚': 'truck',
   '🗓': 'calendar', '📅': 'calendar', '🔻': 'low', '⏳': 'hourglass', '💡': 'bulb', '📜': 'history', '🕘': 'history', '🔁': 'cycle',
   '🧠': 'spark', '⚠': 'warn', '🧪': 'flask', '🏷': 'tag', '🔍': 'search', '🛒': 'basket', '🧺': 'basket', '👤': 'user', '🧑‍⚕': 'user', '👥': 'users',

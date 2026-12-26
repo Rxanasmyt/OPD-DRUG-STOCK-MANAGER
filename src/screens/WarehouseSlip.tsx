@@ -6,6 +6,7 @@ import { readDraft, writeDraft } from '../utils/draft';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
 import { bulkOf, reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
 import { advanceLot, matchSlipRow, packMeaning, readSlipFile, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
+import { baht, deliveriesOf, priceMove, unitPriceOf } from '../utils/medPrices';
 import type { Med } from '../types';
 
 /** Decisions made on one line. `as`: which reading of "12 X 5" is right when the price does not fit. */
@@ -19,13 +20,15 @@ const readKnown = (): Record<string, string> => { try { return JSON.parse(localS
 /** "แนบไฟล์ใบเบิกจากคลัง": the slip that comes with a delivery, read into the receipt in one go. Nothing is saved here — it fills the same receipt that is
  * otherwise typed by hand, which is checked and confirmed as before. */
 export function WarehouseSlip() {
-  const { state, addRecvMany, refreshAdvances, slipReceivedBefore, toast } = useApp();
+  const { state, addRecvMany, refreshAdvances, loadMedPrices, slipReceivedBefore, toast } = useApp();
   const [kept, setKept] = useState<Kept | null>(() => readDraft<Kept>('whslip', state.myUid));
   const [reading, setReading] = useState(false);
   const [over, setOver] = useState(false);
   const [err, setErr] = useState('');
   const [again, setAgain] = useState<number | 'wait' | 'unknown'>('wait');
   const [sure, setSure] = useState(false);
+  const [checked, setChecked] = useState(false); // the paper was compared by hand, for a file the app could not read whole
+  const [lastPrice, setLastPrice] = useState<Map<string, number>>(new Map());
   const [openOk, setOpenOk] = useState(false);
   const [finding, setFinding] = useState<{ i: number; q: string } | null>(null);
   const [known, setKnown] = useState(readKnown);
@@ -61,8 +64,16 @@ export function WarehouseSlip() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per slip; matching choices do not change whether it was received
   }, [slipDoc, medsReady]);
 
+  // What each drug cost last time, to say what went up. Nice to know, never waited for.
+  useEffect(() => {
+    if (!slipDoc) return;
+    let live = true;
+    loadMedPrices().then((rows) => { if (live) setLastPrice(new Map(rows.flatMap((m) => { const d = deliveriesOf(m).filter((x) => x.no !== slipDoc.recvNo).pop(); return d ? [[m.medId, d.price] as const] : []; }))); }, () => { /* offline */ });
+    return () => { live = false; };
+  }, [slipDoc, loadMedPrices]);
+
   const load = async (f: File) => {
-    setReading(true); setSure(false); setErr('');
+    setReading(true); setSure(false); setChecked(false); setErr('');
     try {
       const doc = await readSlipFile(f);
       setKept({ doc, file: f.name, choice: {}, same: {} }); setOpenOk(false); void refreshAdvances();
@@ -133,17 +144,25 @@ export function WarehouseSlip() {
   const inCart = !!doc.recvNo && state.recvItems.some((it) => it.no === doc.recvNo);
   const before = again !== 'wait' && again !== 'unknown' && again > 0;
   const blocked = (before || inCart) && !sure;
+  const partial = whole === false && !checked;
+  const packOf = (r: (typeof rows)[number]) => (r.c.as === 'packs' ? 1 : r.bulk && r.row.packs > 0 ? Math.max(1, r.qty / r.row.packs) : r.row.pack);
+  const moveOf = (r: (typeof rows)[number]) => (r.med && r.row.price ? priceMove(unitPriceOf({ p: r.row.price, k: packOf(r) }), lastPrice.get(r.med.id)) : null);
   const add = async () => {
     if (again === 'wait') { const n = await lookUp(doc); setAgain(n); if (n !== 'unknown' && n > 0 && !sure) return; }
-    const ok = await addRecvMany(ready.map(({ row, med, net, settle }) => ({ medId: med!.id, qty: net, ...(settle ? { settle } : {}), ...(advance ? { advance: doc.recvNo } : {}), ...(doc.recvNo ? { no: doc.recvNo } : {}), lotNo: row.lot || (advance ? advanceLot(doc.recvNo) : undefined), exp: row.exp ? new Date(row.exp).getTime() : undefined, src: ['ใบคลัง ' + nf(row.packs) + 'x' + nf(row.pack), row.company, row.left !== null ? 'คลังเหลือ lot นี้ ' + nf(row.left) + ' แพ็ค' : '', settle ? 'หักรับล่วงหน้า ' + nf(settle) : ''].filter(Boolean).join(' · ') })), 'รับตามไฟล์ใบเบิก');
+    const ok = await addRecvMany(ready.map((r) => { const { row, med, net, settle } = r; return { medId: med!.id, qty: net, ...(row.price && !advance ? { price: { p: row.price, k: packOf(r) } } : {}), ...(row.company ? { company: row.company } : {}), ...(doc.date ? { slipDate: doc.date } : {}), ...(settle ? { settle } : {}), ...(advance ? { advance: doc.recvNo } : {}), ...(doc.recvNo ? { no: doc.recvNo } : {}), lotNo: row.lot || (advance ? advanceLot(doc.recvNo) : undefined), exp: row.exp ? new Date(row.exp).getTime() : undefined, src: ['ใบคลัง ' + nf(row.packs) + 'x' + nf(row.pack), row.company, row.left !== null ? 'คลังเหลือ lot นี้ ' + nf(row.left) + ' แพ็ค' : '', settle ? 'หักรับล่วงหน้า ' + nf(settle) : ''].filter(Boolean).join(' · ') }; }), 'รับตามไฟล์ใบเบิก');
     if (!ok) return;
     setKept(null);
     window.setTimeout(() => document.querySelector('[data-testid=recv-cart]')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 150);
   };
-  const lotLine = (r: SlipRow) => [nf(r.packs) + ' × ' + nf(r.pack), r.lot ? 'lot ' + r.lot : 'ไม่มี lot', r.exp ? 'หมดอายุ ' + thDate(new Date(r.exp).getTime()) : 'ไม่มีวันหมดอายุ'].join(' · ');
+  const lotLine = (r: SlipRow) => [nf(r.packs) + ' × ' + nf(r.pack), r.lot ? 'lot ' + r.lot : 'ไม่มี lot', r.exp ? 'หมดอายุ ' + thDate(new Date(r.exp).getTime()) : 'ไม่มีวันหมดอายุ', r.company ? 'บริษัท ' + r.company : '', r.price ? baht(r.price) + ' บาท/แพ็ค' : ''].filter(Boolean).join(' · ');
+  const doubtful = rows.filter((r) => r.row.unsure && !r.c.skip).length;
+  const moved = ready.map(moveOf).filter((m) => m && (m.move === 'up' || m.move === 'down'));
   const chips = (r: (typeof rows)[number]) => {
     const d = r.row.exp ? daysUntil(new Date(r.row.exp).getTime()) : null;
+    const mv = moveOf(r);
     return <>
+      {r.row.unsure && <em data-tone="red">เทียบ lot · วันหมดอายุ · บริษัท กับใบ</em>}
+      {mv && (mv.move === 'up' || mv.move === 'down') && <em data-tone={mv.move === 'up' ? 'red' : 'teal'}>{mv.move === 'up' ? '▲ ราคาขึ้น ' : '▼ ราคาลง '}{nf(Math.round(Math.abs(mv.pct)))}%</em>}
       {d !== null && d < 180 && <em data-tone="red">{d < 0 ? 'หมดอายุแล้ว' : 'เหลืออายุ ' + nf(d) + ' วัน'}</em>}
       {r.row.left === 0 && <em>lot นี้หมดคลังแล้ว</em>}
       {r.med && !usesSubstock(r.med) && <em data-tone="teal">ขึ้นชั้นทันที (ไม่มี substock)</em>}
@@ -162,7 +181,8 @@ export function WarehouseSlip() {
       {inCart && !before && <p className="ws-note" data-tone="red" role="alert"><Glyph e="⚠️" size={18} /> <span>ใบเบิก {doc.recvNo} <b>อยู่ในใบรับด้านล่างแล้ว</b> — ถ้าเพิ่มอีกยอดจะซ้ำ{!sure && <button type="button" onClick={() => setSure(true)}>ตั้งใจเพิ่มอีกครั้ง</button>}</span></p>}
       {before && <p className="ws-note" data-tone="red" role="alert"><Glyph e="⚠️" size={18} /> <span>ใบเบิก {doc.recvNo} <b>เคยรับเข้าแล้ว</b> — ถ้ารับอีกครั้งยอดจะซ้ำ ตรวจใน “รับเข้าล่าสุดของฉัน” หรือบัตรคุมยาก่อน{!sure && <button type="button" data-testid="slip-sure" onClick={() => setSure(true)}>ตรวจแล้ว ตั้งใจรับอีกครั้ง</button>}</span></p>}
       {whole === true && <p className="ws-note" data-tone="ok"><Glyph e="ok" size={18} /> <span>อ่านครบทุกบรรทัด ตรงกับยอดรวมท้ายใบ</span></p>}
-      {whole === false && <p className="ws-note" data-tone="red" role="alert"><Glyph e="⚠️" size={18} /> <span>อ่านได้ {nf(doc.rows.length)} รายการ แต่ท้ายใบบอก {doc.count !== null ? nf(doc.count) + ' รายการ' : ''}{doc.total !== null ? ' ' + nf(doc.total) + ' บาท' : ''} — เทียบกับใบกระดาษก่อนรับ</span></p>}
+      {whole === false && <p className="ws-note" data-tone="red" role="alert"><Glyph e="⚠️" size={18} /> <span>อ่านได้ {nf(doc.rows.length)} รายการ แต่ท้ายใบบอก {doc.count !== null ? nf(doc.count) + ' รายการ' : ''}{doc.total !== null ? ' ' + nf(doc.total) + ' บาท' : ''} — เทียบกับใบกระดาษทีละบรรทัดก่อนรับ{!checked && <button type="button" data-testid="slip-checked" onClick={() => setChecked(true)}>เทียบแล้ว ตรงกับใบ</button>}</span></p>}
+      {doubtful > 0 && <p className="ws-note" data-tone="amber" data-testid="slip-unsure"><Glyph e="⚠️" size={18} /> <span>ไฟล์นี้ไม่บอกชัดว่าช่องไหนคือ lot วันหมดอายุ หรือบริษัท {nf(doubtful)} บรรทัด — แตะ “ดูและแก้จำนวน” แล้วเทียบกับใบ (จำนวนยาอ่านได้ถูกต้อง)</span></p>}
       {whole === null && <p className="ws-note"><Glyph e="ℹ️" size={18} /> <span>ไฟล์นี้ไม่มียอดรวมให้เทียบ — นับจำนวนรายการเทียบกับใบกระดาษด้วย</span></p>}
 
       {advance && <p className="ws-note" data-tone="amber" data-testid="slip-advance"><Glyph e="⏳" size={18} /> <span><b>ใบนี้จ่ายก่อนตรวจรับ</b> — รับเข้า substock ได้เลย แอปจดไว้ว่ารอใบจริง พอแนบใบจริงทีหลัง แอปจะถามแล้วหักส่วนที่รับไปแล้วให้ ยอดไม่ซ้ำ</span></p>}
@@ -239,6 +259,7 @@ export function WarehouseSlip() {
               <button type="button" aria-label={'ไม่รับ ' + r.med!.name + ' lot ' + r.row.lot} onClick={() => set(r.i, { skip: true })}>✕</button>
             </div>
           ))}
+          {!openOk && moved.length > 0 && <p className="ws-sub" data-testid="slip-prices">ราคาเทียบครั้งก่อน: ขึ้น {nf(moved.filter((m) => m!.move === 'up').length)} · ลง {nf(moved.filter((m) => m!.move === 'down').length)} รายการ</p>}
           {!openOk && (() => { const n = ready.filter((r) => r.row.exp && daysUntil(new Date(r.row.exp).getTime()) < 180).length; return n > 0 ? <p className="ws-sub">มี {nf(n)} รายการที่อายุเหลือน้อยกว่า 180 วัน</p> : null; })()}
         </>
       )}
@@ -256,8 +277,8 @@ export function WarehouseSlip() {
           <p className="ws-sub">ส่วนที่ยังไม่มาอยู่ใน “ค้างส่งจากคลัง” ต่อไป</p>
         </details>
       )}
-      <button type="button" className="btn-primary ws-go" data-testid="slip-add" disabled={!ready.length || blocked} onClick={() => { if (left) toast('ยังเหลือ ' + nf(left) + ' รายการที่ต้องตัดสินใจก่อน'); else void add(); }} data-wait={left ? '1' : undefined}>
-        {blocked ? (before ? 'ใบนี้เคยรับแล้ว' : 'ใบนี้อยู่ในใบรับแล้ว') : left ? 'ตัดสินใจอีก ' + nf(left) + ' รายการก่อน' : 'เพิ่มลงใบรับ ' + nf(ready.length) + ' รายการ'}
+      <button type="button" className="btn-primary ws-go" data-testid="slip-add" disabled={!ready.length || blocked || partial} onClick={() => { if (left) toast('ยังเหลือ ' + nf(left) + ' รายการที่ต้องตัดสินใจก่อน'); else void add(); }} data-wait={left ? '1' : undefined}>
+        {blocked ? (before ? 'ใบนี้เคยรับแล้ว' : 'ใบนี้อยู่ในใบรับแล้ว') : partial ? 'เทียบกับใบกระดาษก่อน' : left ? 'ตัดสินใจอีก ' + nf(left) + ' รายการก่อน' : 'เพิ่มลงใบรับ ' + nf(ready.length) + ' รายการ'}
       </button>
     </section>
   );

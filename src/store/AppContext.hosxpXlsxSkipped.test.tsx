@@ -11,6 +11,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as XLSX from 'xlsx';
 import { useApp } from './AppContext';
+import { hosxpReadWarnings } from './selectors';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import Toast from '../components/Toast';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
@@ -44,8 +45,8 @@ describe('processHosxpFile / importUsageFile — xlsx skipped-row regression', (
   it('processHosxpFile reports skipped rows for a real .xlsx file, not just .csv', async () => {
     const user = userEvent.setup();
     function Harness() {
-      const { processHosxpFile } = useApp();
-      return <button onClick={() => processHosxpFile(xlsxFile('hosxp.xlsx', ROWS))}>process</button>;
+      const { state, processHosxpFile } = useApp();
+      return <><button onClick={() => processHosxpFile(xlsxFile('hosxp.xlsx', ROWS))}>process</button><p>{state.hosxpFileInfo ? hosxpReadWarnings(state.hosxpFileInfo).join() : ''}</p></>;
     }
     renderWithApp(<><Harness /><Toast /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
@@ -53,9 +54,8 @@ describe('processHosxpFile / importUsageFile — xlsx skipped-row regression', (
     fireCollection('meds', [MED]);
 
     await user.click(screen.getByRole('button', { name: 'process' }));
-    // Without the fix, this would read "...แล้ว 1 รายการ — ตรวจสอบ..." with no "ข้าม" clause
-    // at all — the two malformed rows (blank qty, blank name) vanishing with zero trace.
-    await screen.findByText(/ข้าม 1 แถวที่อ่านไม่ได้/);
+    // it used to be said once in a toast; it now stays on the screen (and in the confirmation) until the file is deducted or thrown away
+    await screen.findByText(/อ่านไม่ได้ 1 แถว: 5/);
   });
 
   it('importUsageFile reports skipped rows for a real .xlsx file too', async () => {

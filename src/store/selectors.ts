@@ -8,8 +8,9 @@ import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindow
 export const HISTORY_MIN_CAP = 0.7;
 /** The P90 × days shelf floor never exceeds this × the real busiest run of the same length (parBreakdown). */
 export const P90_HISTORY_CAP = 1.25;
+import { formClash, isTablet, measureClash } from '../utils/drugForm';
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
-import type { AppState, User, FileCompleteness, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
+import type { AppState, User, FileCompleteness, HosxpLeftOut, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
 import { hasRealExp, DAY, daysUntil, isoDate, nf } from '../utils/format';
 import { UNCATEGORIZED, DRUG_CATEGORIES, categoryLabel } from '../data/categories';
@@ -1492,18 +1493,20 @@ function matchIndexOf(meds: Med[]): MatchIndex {
  * inactive meds (a closed drug must never be deducted), so such a row reads "not found"; this lets the screen say the
  * truer thing: "it exists but is turned off". */
 export function inactiveMatchesFor(meds: Med[], rawName: string): Med[] {
-  const n = normalizeMedName(rawName);
-  if (!n) return [];
-  const sig = strictSignature(rawName);
-  return meds.filter((m) => !m.active && medNameCandidates(m).some((c) => {
-    if (normalizeMedName(c) === n || (!!sig && strictSignature(c) === sig)) return true;
+  if (!normalizeMedName(rawName)) return [];
+  return meds.filter((m) => !m.active && (sameHosxpName(m, rawName) || medNameCandidates(m).some((c) => {
     // Same drug, spelled a little differently (the app's name is a subset of the file's, strength agrees or is absent on a
     // side). Only ever used to SKIP a row that is not deducted anyway, so it is allowed to be a little looser than an active match.
     if (looksLikeCombination(rawName)) return false;
     const a = tokenizeMedName(c), f = tokenizeMedName(rawName);
     if (!a.words.length || (a.words.length < 2 && !a.numbers.length)) return false; // a lone short word proves nothing
     return a.words.every((w) => f.words.some((x) => sameWord(w, x))) && a.numbers.every((x) => f.numbers.includes(x));
-  }));
+  })));
+}
+/** The drug's name or a HOSxP name remembered for it, by the same rule as an automatic match. */
+function sameHosxpName(m: Med, rawName: string): boolean {
+  const n = normalizeMedName(rawName), sig = strictSignature(rawName);
+  return medNameCandidates(m).some((c) => normalizeMedName(c) === n || (!!sig && strictSignature(c) === sig));
 }
 
 /** Stable key for a HOSxP file name (same normalisation as matching) — what hosxpIgnoredNames stores. */
@@ -1512,11 +1515,27 @@ export function hosxpNameKey(rawName: string): string { return normalizeMedName(
 /** Why an UNMATCHED file row needs no daily decision: its drug exists but is switched off in the app ('inactive'), or an admin
  * told the app this name is not stock-tracked ('ignored'). null = the pharmacist must still decide. */
 export function autoSkipReason(meds: Med[], ignoredKeys: readonly string[], rawName: string): 'inactive' | 'ignored' | 'unregistered' | null {
-  if (inactiveMatchesFor(meds, rawName).length) return 'inactive';
+  const off = inactiveMatchesFor(meds, rawName);
+  // A switched-off drug that only resembles the name does not decide it when a drug in use resembles it as well, in the same strength and form.
+  if (off.length && (off.some((m) => sameHosxpName(m, rawName)) || !suggestMedsForFileName(meds, rawName, 3).some((x) => x.diff.numbers === 'equal' && !x.diff.form))) return 'inactive';
   if (ignoredKeys.includes(normalizeMedName(rawName))) return 'ignored';
   // Nothing in the app (active) even resembles this name → the hospital does not track it here: no decision needed. A name
   // that DOES resemble an active med (possible spelling variant / different strength) still asks, so stock never drifts silently.
-  return suggestMedsForFileName(meds, rawName, 1).length === 0 ? 'unregistered' : null;
+  // Sharing the drug's own name is enough to ask (once; the answer is remembered). Live, Dec 2026: two drugs just added to the app were skipped without a word
+  // because HOSxP writes "ไม่มีในบัญชี รพ." into their names.
+  return suggestMedsForFileName(meds, rawName, 1).length === 0 && !sharesDrugName(meds, rawName) ? 'unregistered' : null;
+}
+
+/** Words that many different drugs have in their names: having one in common proves nothing. */
+const COMMON_WORDS = /^(?:vaccines?|injection|solutions?|suspension|ointment|cream|lotion|sodium|potassium|calcium|chloride|sul(?:f|ph)ate|hydrochloride|acetate|maleate|fumarate|citrate|phosphate|acid|vitamin|irrigation|infusion|syringe|inhaler|evohaler|accuhaler|nebules?|forte|inj|tab|cap|syr|eye|ear|drops?|gel|cr|oint|liq|mdi|ped|per|meq|units?|ยูนิต|ซีซี|หยด|กระปุก|แผง|ถุง|syrup|sterile|water|paediatric|pediatric|children|สารสกัด|สำหรับ|เตรียม|วัคซีน|เม็ด.*|แค.*ซูล|น้ำยา|ชนิด.*)$/;
+/** An active drug whose name has the same distinctive word, borne by at most three drugs of the list; a word under five letters (KCl, CPM) must be identical. */
+function sharesDrugName(meds: Med[], rawName: string): boolean {
+  const words = tokenizeMedName(rawName).words.filter((w) => w.length >= 3 && !COMMON_WORDS.test(w));
+  return words.some((w) => {
+    let n = 0;
+    for (const m of meds) if (m.active && medNameCandidates(m).some((c) => tokenizeMedName(c).words.some((x) => (x.length >= 5 && w.length >= 5 ? sameWord(x, w) : x === w)))) n++;
+    return n > 0 && n <= 3;
+  });
 }
 
 export function matchHosxpMed(meds: Med[], rawName: string): HosxpMatch {
@@ -1526,6 +1545,12 @@ export function matchHosxpMed(meds: Med[], rawName: string): HosxpMatch {
   const r = matchHosxpMedUncached(idx, rawName);
   idx.results.set(rawName, r);
   return r;
+}
+
+/** Everything the file's name states is also in the app's name: no word, strength or dosage form of its own. */
+function saysNoOther(appName: string, fileName: string): boolean {
+  const d = compareMedNames(appName, fileName);
+  return !!d && d.onlyInFile.length === 0 && d.fileNumbers.every((x) => d.appNumbers.includes(x)) && !d.form && !looksLikeCombination(fileName);
 }
 
 function matchHosxpMedUncached(idx: MatchIndex, rawName: string): HosxpMatch {
@@ -1548,7 +1573,9 @@ function matchHosxpMedUncached(idx: MatchIndex, rawName: string): HosxpMatch {
   }
 
   const candidates = idx.cands.filter(({ norms }) => norms.some((cn) => cn.indexOf(n) >= 0 || n.indexOf(cn) >= 0)).map((c) => c.m);
-  if (candidates.length === 1) return { kind: 'fuzzy', medId: candidates[0].id };
+  // One tick confirms every fuzzy row at once, so a fuzzy row must already look like the same product: "Vitamin B 1" sits inside "Vitamin B 12", and
+  // "Paracetamol 500 mg tab XR" contains "Paracetamol 500 mg tab". Those go to the list where a person picks the drug row by row.
+  if (candidates.length === 1) return medNameCandidates(candidates[0]).some((c) => saysNoOther(c, rawName)) ? { kind: 'fuzzy', medId: candidates[0].id } : { kind: 'none' };
   if (candidates.length > 1) return { kind: 'ambiguous', candidateIds: candidates.map((m) => m.id) };
   return { kind: 'none' };
 }
@@ -1627,6 +1654,15 @@ export function hosxpMissReasons(meds: Med[], rows: { name: string; qty: number;
   return result;
 }
 
+/** What makes it unsure that every line of an attached HOSxP file was read, in words for the person holding the report. Empty for a normal file. */
+export function hosxpReadWarnings(f: NonNullable<AppState['hosxpFileInfo']>): string[] {
+  const out: string[] = [];
+  if (f.totals?.wrong) out.push('แถว "รวม" ในไฟล์คือ ' + nf(f.totals.wrong.stated) + ' แต่อ่านได้ ' + nf(f.totals.wrong.read) + ' — อ่านไม่ครบหรือไฟล์ถูกแก้');
+  if (f.missingNos?.length) out.push('ลำดับที่ ' + f.missingNos.slice(0, 5).join(', ') + (f.missingNos.length > 5 ? ' … (' + f.missingNos.length + ' แถว)' : '') + ' หายไปจากไฟล์');
+  if (f.unread?.length) out.push('อ่านไม่ได้ ' + nf(f.unread.length) + ' แถว: ' + f.unread.slice(0, 3).join(' / ') + (f.unread.length > 3 ? ' …' : ''));
+  return out;
+}
+
 /** One parsed 'hosxp_day_report' audit entry (see AuditType in types.ts for the note format). */
 export interface HosxpDayReport {
   ts: number;
@@ -1636,6 +1672,14 @@ export interface HosxpDayReport {
   unmatchedNames: string[];
   /** Row count : total qty : first name of the file this run committed ('' for a pasted batch). */
   fingerprint: string;
+  leftOut?: HosxpLeftOut[] | undefined;
+}
+
+/** The lines left out, kept on one line of the day report. A name never decides the format: it is JSON. */
+export const leftOutNote = (l: readonly HosxpLeftOut[]): string => JSON.stringify(l.map((x) => [x.why, x.qty, x.name]));
+function parseLeftOut(line: string | undefined): HosxpLeftOut[] | undefined {
+  if (!line) return undefined;
+  try { return (JSON.parse(line) as [HosxpLeftOut['why'], number, string][]).map(([why, qty, name]) => ({ why, qty, name })); } catch { return undefined; }
 }
 
 export function parseHosxpDayReport(note: string, ts: number): HosxpDayReport | null {
@@ -1648,7 +1692,7 @@ export function parseHosxpDayReport(note: string, ts: number): HosxpDayReport | 
     if (m) reasons.set(m[2], m[1] as DayMissKind);
   }
   const unmatchedNames = (lines[3] || '').split(' | ').map((x) => x.trim()).filter(Boolean);
-  return { ts, fromIso: range[1], toIso: range[2], reasons, unmatchedNames, fingerprint: (lines[4] || '').trim() };
+  return { ts, fromIso: range[1], toIso: range[2], reasons, unmatchedNames, fingerprint: (lines[4] || '').trim(), leftOut: parseLeftOut(lines[5]) };
 }
 
 /** Whether one day's HOSxP file looks complete, judged against the med list's own usual behaviour.
@@ -1732,7 +1776,7 @@ export function buildReconcileMonth(args: {
     // 'attached' = nothing missing, or the file demonstrably looks complete (a normal number of drugs, and no more absences than chance explains). A few
     // regularly-dispensed drugs with no row is normal (not dispensed that day) — it used to turn EVERY day amber, so the calendar could never show "แนบแล้ว".
     // 'unknown' (no baseline to compare with) stays amber: never claim complete without evidence.
-    out.push({ dateIso, status: missing.length && completeness.verdict !== 'complete' ? 'partial' : 'attached', deductedCount: deducted.size, missing, unmatchedNames: covering?.unmatchedNames ?? [], completeness });
+    out.push({ dateIso, status: missing.length && completeness.verdict !== 'complete' ? 'partial' : 'attached', deductedCount: deducted.size, missing, unmatchedNames: covering?.unmatchedNames ?? [], leftOut: covering?.leftOut, completeness });
   }
   return out;
 }
@@ -2179,7 +2223,7 @@ export function userActivityByName(
 // ---------------------------------------------------------------------------------------------
 const NAME_STOP = new Set([
   'mg', 'mcg', 'g', 'gm', 'ml', 'iu', 'tab', 'tabs', 'tablet', 'cap', 'caps', 'capsule', 'amp', 'ampoule', 'amphule', 'vial', 'inj', 'syrup', 'susp', 'soln', 'sol',
-  'pl', 'dose', 'box', 'btl', 'bottle', 'tube', 'sachet', 'strip', 'pre', 'filled', 'of', 'and', 'for', 'oral', 'external', 'use',
+  'pl', 'dose', 'box', 'btl', 'bottle', 'tube', 'sachet', 'strip', 'pre', 'filled', 'film', 'coated', 'of', 'and', 'for', 'oral', 'external', 'use',
   'เม็ด', 'แคปซูล', 'ขวด', 'หลอด', 'ซอง', 'กล่อง', 'มก', 'มล', 'กรัม', 'แผง', 'ชุด', 'ยา',
 ]);
 
@@ -2193,8 +2237,11 @@ export function tokenizeMedName(raw: string): NameTokens {
   tokCache.set(raw, out);
   return out;
 }
+/** What this hospital writes INTO a HOSxP name about a drug it does not list ("- ไม่มียานี้ในบัญชียา รพ.กรงปินัง", "- ยา refer back", "- เฉพาะราย"): a remark, not
+ * part of the drug's name. Used on normalised text (lower case, no full stops). */
+const LIST_REMARK = /(?:ยา\s*)?ไม่มี[ก-๙\s]*?(?:รพ(?:\s*กรงปินัง)?|กรงปินัง)(?![ก-๙])|ยา\s*refer\s*back|เฉพาะราย|ประชาชนกลุ่มเสี่ยง/g;
 function tokenizeMedNameUncached(raw: string): NameTokens {
-  const n = normalizeMedName(raw);
+  const n = normalizeMedName(raw).replace(LIST_REMARK, ' ').replace(/แค.?[ปบ]ซูล/g, 'แคปซูล');
   const all = n.match(/[a-z฀-๿]+|\d+(?:\.\d+)?/g) || [];
   const words: string[] = [];
   const numbers: string[] = [];
@@ -2234,8 +2281,10 @@ export interface NameDiff {
   fileNumbers: string[];
   /** 'equal' = both sides state a strength and they agree; 'unknown' = one side states none; 'differs' = different strength. */
   numbers: 'equal' | 'unknown' | 'differs';
-  /** True ONLY when it is safe to offer a one-tap alias: strength stated on both sides and equal, every
-   * word of the app's name appears in the file's name, and the file name is not a combination product.
+  /** The dosage form the file states when the app's name states another one (tablet against ampoule), or the measure it counts in; '' when they agree. */
+  form: string;
+  /** True ONLY when it is safe to offer a one-tap alias: strength stated on both sides and equal with its unit (10 mg is not 10 mcg), the same words on both
+   * sides (an "SR" or "forte" that only the file has needs a person; a brand in brackets does not), the same dosage form, and the file name is not a combination product.
    * Anything else is shown for a human to judge — a wrong alias deducts stock from the wrong drug. */
   safe: boolean;
 }
@@ -2244,6 +2293,17 @@ export interface NameDiff {
 // never the same product as its single-ingredient component.
 function looksLikeCombination(fileName: string): boolean {
   return /[a-z\u0E00-\u0E7F]\s*\+\s*[a-z\u0E00-\u0E7F]/i.test(fileName);
+}
+
+/** Every figure with its unit, "500 mg." → 500mg; a figure without one stays bare and agrees with the same figure in any unit. */
+function doseTokens(raw: string): string[] {
+  const toks = normalizeMedName(raw).match(/[a-z\u0E00-\u0E7F]+|\d+(?:\.\d+)?|%/g) || [];
+  return toks.flatMap((t, i) => (/^\d/.test(t) ? [t + (toks[i + 1] === '%' ? '%' : SIG_UNIT[toks[i + 1] ?? ''] ?? '')] : []));
+}
+function sameDoses(a: string, b: string): boolean {
+  const x = doseTokens(a), y = doseTokens(b);
+  const has = (t: string, all: string[]) => all.some((o) => o === t || (parseFloat(o) === parseFloat(t) && (/^[\d.]+$/.test(o) || /^[\d.]+$/.test(t))));
+  return x.every((t) => has(t, y)) && y.every((t) => has(t, x));
 }
 
 export function compareMedNames(appName: string, fileName: string): NameDiff | null {
@@ -2265,8 +2325,11 @@ export function compareMedNames(appName: string, fileName: string): NameDiff | n
     ? 'unknown'
     : a.numbers.every((x) => f.numbers.includes(x)) || f.numbers.every((x) => a.numbers.includes(x)) ? 'equal' : 'differs';
   const rounded = Math.round(score * 100) / 100;
-  const safe = numbers === 'equal' && onlyInApp.length === 0 && rounded >= 0.6 && !looksLikeCombination(fileName);
-  return { fileName, score: rounded, onlyInApp, onlyInFile, appNumbers: a.numbers, fileNumbers: f.numbers, numbers, safe };
+  const form = formClash(fileName, appName) || measureClash(fileName, appName);
+  const inBrackets = tokenizeMedName((fileName.match(/\([^()]*\)/g) || []).join(' ')).words;
+  const extra = onlyInFile.filter((w) => !inBrackets.includes(w) || /^(?:sr|xr|cr|er|mr|la|xl|ds|forte|plus)$/.test(w));
+  const safe = numbers === 'equal' && onlyInApp.length === 0 && !extra.length && rounded >= 0.6 && !form && sameDoses(appName, fileName) && !looksLikeCombination(fileName);
+  return { fileName, score: rounded, onlyInApp, onlyInFile, appNumbers: a.numbers, fileNumbers: f.numbers, numbers, form, safe };
 }
 
 /** Per med, how much a reconcile_hosxp for EXACTLY this covered range already took (the file's reported
@@ -2319,16 +2382,17 @@ export function weekdaysInRange(fromIso: string, toIso: string): number {
 }
 
 export interface UnusualDispense { kind: 'high' | 'no_history'; qty: number; expected: number; ratio: number }
-/** Is this file quantity far above what the drug normally moves over the covered period? Catches a multi-day
- * file attached to a one-day range, a wrong unit, or a typo — BEFORE the floor is deducted. Conservative on
- * purpose (a false alarm costs one tick of confirmation; a missed one silently corrupts a stock level):
- * flagged when ≥ 4× the expected quantity AND at least 30 units above it; a drug with no 30-day history at
- * all is flagged from 100 units. */
-export function unusualDispense(med: Med, qty: number, businessDays: number): UnusualDispense | null {
+/** Is this file quantity far above what the drug normally moves? Catches a multi-day file attached to a one-day range, a wrong unit (40 units booked as 40
+ * vials) or a typo — BEFORE the floor is deducted. "Normal" is the amount on a day the drug IS given (many are given twice a week, in one go), or the average
+ * over working days when that is more. Measured on 33 real files of Nov–Dec 2026: the old rule (4× the working-day average, 30 units above) asked 8 times per
+ * file, nearly always about an ordinary clinic day, and let 20 vials of a one-vial-a-day drug through; this one asks 1.7 times. A drug with no 30-day history is
+ * flagged from 100 tablets or 30 of anything else. */
+export function unusualDispense(med: Med, qty: number, businessDays: number, calendarDays = businessDays): UnusualDispense | null {
   if (!(qty > 0)) return null;
-  const expected = dailyUsageRate(med) * Math.max(1, businessDays);
-  if (med.used30 <= 0) return qty >= 100 ? { kind: 'no_history', qty, expected: 0, ratio: Infinity } : null;
-  if (qty >= expected * 4 && qty - expected >= 30) return { kind: 'high', qty, expected, ratio: qty / Math.max(expected, 0.01) };
+  if (med.used30 <= 0) return qty >= (isTablet(med.name + ' ' + med.unit) ? 100 : 30) ? { kind: 'no_history', qty, expected: 0, ratio: Infinity } : null;
+  const known = typeof med.dispenseDays30 === 'number' && med.dispenseDays30 > 0;
+  const expected = Math.max(dailyUsageRate(med) * Math.max(1, businessDays), known ? (med.used30 / med.dispenseDays30!) * Math.max(1, calendarDays) : 0);
+  if (qty >= expected * 5 && qty - expected >= (known ? 8 : 30)) return { kind: 'high', qty, expected, ratio: qty / Math.max(expected, 0.01) };
   return null;
 }
 
@@ -2342,7 +2406,7 @@ export function suggestMedsForFileName(meds: Med[], fileName: string, limit = 3)
     const d = compareMedNames(m.name, fileName);
     if (d && d.score >= 0.5) out.push({ med: m, diff: d });
   }
-  const rank = (c: NameDiff) => (c.safe ? 0 : c.numbers === 'differs' ? 2 : 1);
+  const rank = (c: NameDiff) => (c.safe ? 0 : c.numbers === 'differs' || c.form ? 2 : 1);
   out.sort((x, y) => rank(x.diff) - rank(y.diff) || y.diff.score - x.diff.score);
   return out.slice(0, limit);
 }

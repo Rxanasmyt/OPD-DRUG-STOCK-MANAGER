@@ -67,7 +67,7 @@ export const getDocs = async (t: Ref) => {
 };
 export const getCountFromServer = async (t: Ref) => ({ data: () => ({ count: (collStore.get(t.path) ?? []).length }) });
 // Batch / transaction writes land in the in-memory store and answer the listeners once, on commit — so a screenshot taken after saving shows the new balance.
-const INC = Symbol('inc'), DEL = Symbol('del');
+const INC = Symbol('inc'), DEL = Symbol('del'), UNION = Symbol('union');
 type Write = { path: string; data: Record<string, unknown> | null; merge: boolean };
 function applyWrites(writes: Write[]) {
   const touched = new Set<string>();
@@ -84,6 +84,7 @@ function applyWrites(writes: Write[]) {
           o[last] = v && typeof v === 'object' && INC in v ? Number(o[last] ?? 0) + (v as { [INC]: number })[INC] : v;
         } else if (v === DEL) delete next[k];
         else if (v && typeof v === 'object' && INC in v) next[k] = Number(next[k] ?? 0) + (v as { [INC]: number })[INC];
+        else if (v && typeof v === 'object' && UNION in v) { const had = (next[k] as unknown[] | undefined) ?? [], seen = new Set(had.map((x) => JSON.stringify(x))); next[k] = [...had, ...(v as { [UNION]: unknown[] })[UNION].filter((x) => !seen.has(JSON.stringify(x)))]; }
         else next[k] = v;
       }
     }
@@ -117,6 +118,7 @@ export const runTransaction = async (_db: unknown, fn: (t: unknown) => unknown) 
   return r;
 };
 export const increment = (n: number) => ({ [INC]: n });
+export const arrayUnion = (...v: unknown[]) => ({ [UNION]: v });
 export const deleteField = () => DEL;
 export const serverTimestamp = () => new Date();
 export const waitForPendingWrites = async () => undefined;

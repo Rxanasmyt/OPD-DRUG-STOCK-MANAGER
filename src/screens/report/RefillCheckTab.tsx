@@ -91,7 +91,7 @@ export function RefillCheckTab() {
             {shown.slice(0, max).map((r) => {
               const top = Math.max(r.dispensed, r.refilled, 1), sub = subQty(state, r.med.id);
               return (
-                <button key={r.med.id} type="button" className="row-interactive rc-row" data-testid="rc-row" title="ดูบัตรสต็อกยานี้" onClick={() => { keptView = { filter, max }; goSubstockCardFor(r.med.id); }}>
+                <button key={r.med.id} type="button" className="row-interactive rfc-row" data-testid="rc-row" title="ดูบัตรสต็อกยานี้" onClick={() => { keptView = { filter, max }; goSubstockCardFor(r.med.id); }}>
                   <span className="rc-name">{r.med.name}</span>
                   <span className="rc-bar" data-k="d"><i style={{ transform: 'scaleX(' + r.dispensed / top + ')' }} /><em>จ่าย {nf(r.dispensed)}</em></span>
                   <span className="rc-bar" data-k="r"><i style={{ transform: 'scaleX(' + r.refilled / top + ')' }} /><em>เบิก {nf(r.refilled)}</em></span>

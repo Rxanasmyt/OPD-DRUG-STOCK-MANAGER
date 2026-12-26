@@ -41,7 +41,7 @@ describe('ReconcileScreen — auto-skip rows', () => {
     await user.click(screen.getByRole('button', { name: 'process' }));
     const row = await screen.findByTestId('auto-skip-row');
     expect(row.textContent).toContain('ไม่มียานี้ในแอพ');
-    expect(screen.getByTestId('auto-skip-summary').textContent).toContain('1 รายการ');
+    expect(screen.getByTestId('auto-skip-summary')).toHaveTextContent(/1\s*รายการ\s*8 หน่วย/);
     expect(screen.queryByTestId('unmatched-big-warning')).not.toBeInTheDocument();
     expect(screen.queryByTestId('file-row-fixer')).not.toBeInTheDocument();
     // auto-skipped rows are not "ต้องดู" (no attention tab is even offered when nothing else needs a look)

@@ -392,7 +392,7 @@ describe('commitReconcile — floor-lot FEFO deduction regression', () => {
     // transaction, so this exact failure would have rejected that whole transaction, rolling
     // back the real floor deduction right along with it, and this row would never have counted
     // as applied — the toast below would instead read "ประมวลผลไม่สำเร็จ".
-    await screen.findByText('ตัดยอดหน้างานตามไฟล์แล้ว 1 รายการ — บันทึกลง discrepancy log');
+    await screen.findByText('ตัดยอดแล้ว 1 รายการ');
     expect(getAllTransactionLogs()[0]?.writes.find((w) => w.path === 'meds/m1')?.data).toEqual({ floor: 33 });
   });
 

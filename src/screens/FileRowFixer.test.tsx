@@ -33,7 +33,7 @@ describe('FileRowFixer — an unmatched file row is actionable and gates the com
     expect(fixer.textContent).toContain('ความแรงตรงกัน');
     expect(screen.getByText(/ยังตัดยอดไม่ได้/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /ใช่ — จับคู่ยานี้/ }));
+    await user.click(screen.getByRole('button', { name: /ใช่ยาตัวนี้/ }));
     await waitFor(() => expect(screen.queryByTestId('file-row-fixer')).not.toBeInTheDocument());
     expect(screen.queryByText(/ยังตัดยอดไม่ได้/)).not.toBeInTheDocument();
     expect(screen.getByText('−1,558')).toBeInTheDocument();

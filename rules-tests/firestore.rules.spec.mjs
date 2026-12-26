@@ -369,6 +369,22 @@ test('advances: opened by whoever receives, settled upwards only, closed under t
   await assertSucceeds(getDoc(doc(as('tech1'), 'advances/a1')));
 });
 
+test('medPrices: price lines are added, never changed or taken away', async () => {
+  const p = (t, price) => ({ t, d: '2026-12-25', no: '7099001', p: price, k: 100, q: 200, c: 'ADV' });
+  const row = { name: 'Drug A', unit: 'tab', points: [p('t1', 50)] };
+  await assertFails(setDoc(doc(as('pending1'), 'medPrices/m1'), row));
+  await assertFails(setDoc(doc(as('tech1'), 'medPrices/m1'), { ...row, extra: 1 }));
+  await assertSucceeds(setDoc(doc(as('tech1'), 'medPrices/m1'), row));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'medPrices/m1'), { points: [p('t1', 50), p('t2', 55)] }));
+  await assertFails(updateDoc(doc(as('tech1'), 'medPrices/m1'), { points: [p('t1', 50)] }));
+  await assertFails(updateDoc(doc(as('tech1'), 'medPrices/m1'), { points: [p('t1', 1), p('t2', 55)] }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'medPrices/m1'), { void: ['t2'] }));
+  await assertFails(updateDoc(doc(as('tech1'), 'medPrices/m1'), { void: [] }));
+  await assertFails(deleteDoc(doc(as('tech1'), 'medPrices/m1')));
+  await assertFails(getDoc(doc(as('pending1'), 'medPrices/m1')));
+  await assertSucceeds(getDoc(doc(as('tech1'), 'medPrices/m1')));
+});
+
 test('whRequests: an issued requisition is never edited; it is closed once, under the own name', async () => {
   const s = { category: 'tab', printedAt: 1, printedBy: 'Tech', sheet: '{}' };
   await assertFails(setDoc(doc(as('pending1'), 'whRequests/tab-1'), s));

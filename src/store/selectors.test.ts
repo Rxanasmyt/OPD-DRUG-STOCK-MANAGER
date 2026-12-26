@@ -12,6 +12,7 @@ import {
   monthlyDaySplits, boxBreakdownLabel, halfOfMaxRounded, defaultFloorMin, isNewerVersionAvailable, hosxpMissReasons,
   isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays,
   buildReconcileMonth, parseHosxpDayReport, dedupeConsecutiveCounts, normalizeDisplayName, displayNameKey, activityForUser, transferShortfalls, wantTransferQty, lastReconcileCoveredToIso, effectiveLastCoveredTo, isPlausibleCoveredDay, APP_LIVE_FROM_ISO,
+  autoSkipReason, suggestMedsForFileName, unusualDispense, hosxpReadWarnings,
 } from './selectors';
 import { categoryLabel } from '../data/categories';
 import { DAY } from '../utils/format';
@@ -2211,5 +2212,49 @@ describe('found in the flow audit of 26 Dec 2026', () => {
   it('Min 1 on a shelf for one unit is right, not an error; Min 2 on a shelf for two still is one', () => {
     expect(parAnomaliesFor(med({ parFloor: 1, floorMin: 1 }), 4, 28).map((a) => a.code)).not.toContain('min_ge_max');
     expect(parAnomaliesFor(med({ parFloor: 2, floorMin: 2 }), 4, 28).map((a) => a.code)).toContain('min_ge_max');
+  });
+});
+
+
+describe('HOSxP names — never the wrong drug, never silently none', () => {
+  const med = (id: string, name: string, over: Partial<Med> = {}) => ({ id, name, unit: 'เม็ด', active: true, used30: 0, ...over }) as unknown as Med;
+  it('a name inside another drug\'s name is not a match, and neither is a file name with an extra word, strength or form', () => {
+    expect(matchHosxpMed([med('b12', 'Demovit B 12 tab')], 'Demovit B 1').kind).toBe('none');
+    expect(matchHosxpMed([med('a', 'Demozol 500 mg')], 'Demozol 500 mg XR').kind).toBe('none');
+    expect(matchHosxpMed([med('a', 'Demozol 500 mg')], 'Demozol 500 mg vial').kind).toBe('fuzzy');
+    expect(matchHosxpMed([med('a', 'Demozol 500 mg เม็ด')], 'Demozol 500 mg').kind).toBe('fuzzy');
+  });
+  it('a hospital remark in the name does not hide a drug the app tracks: it asks instead of skipping', () => {
+    const meds = [med('t', 'Alphacillin + Betabactam (Democin) 4.5 g.', { unit: 'Vial' }), med('m', 'Demopenem 1 g.', { unit: 'Vial' })];
+    expect(autoSkipReason(meds, [], 'Democin-ยาไม่มีใช้ในรพ. 4.5 g. Vial')).toBeNull();
+    expect(suggestMedsForFileName(meds, 'Demopenem - ไม่มีในบัญชียา รพ. 1 g. Vial')[0]).toMatchObject({ med: { id: 'm' }, diff: { safe: true } });
+    expect(autoSkipReason(meds, [], 'Otherol - ไม่มียานี้ในบัญชียา รพ.กรงปินัง 5 mg เม็ด')).toBe('unregistered');
+    expect(autoSkipReason([med('k', 'KDm 500 mg เม็ด')], [], 'KDm 750 mg เม็ด')).toBeNull(); // a three-letter name counts when it is the same
+  });
+  it('one-tap pairing needs the same strength with its unit, the same form and measure, and no SR/forte of its own', () => {
+    const safe = (app: string, file: string) => suggestMedsForFileName([med('a', app)], file)[0]?.diff.safe ?? false;
+    expect(safe('Demozol 10 mg เม็ด', 'Demozol film coated 10 mg. tab')).toBe(true);
+    expect(safe('Demozol 10 mg เม็ด', 'Demozol 10 mcg tab')).toBe(false);
+    expect(safe('Demozol 10 mg เม็ด', 'Demozol SR 10 mg tab')).toBe(false);
+    expect(safe('Demozol 10 mg เม็ด', 'Demozol 10 mg amphule')).toBe(false);
+    expect(suggestMedsForFileName([med('i', 'Demoinsulin 100 units/ml Vial (10 ml)')], 'Demoinsulin 100 units/ml. unit')[0]!.diff).toMatchObject({ form: 'unit', safe: false });
+  });
+  it('"unusual" is measured against a day the drug is given: a clinic day passes, a wrong unit does not', () => {
+    const clinic = med('c', 'Demoformin 500 mg เม็ด', { used30: 4000, dispenseDays30: 8 } as Partial<Med>); // 500 on each of 8 days
+    expect(unusualDispense(clinic, 1500, 1, 1)).toBeNull();
+    expect(unusualDispense(clinic, 6000, 1, 1)?.kind).toBe('high');
+    const vial = med('v', 'Demoinsulin Vial', { unit: 'Vial', used30: 12, dispenseDays30: 10 } as Partial<Med>);
+    expect(unusualDispense(vial, 20, 1, 1)?.kind).toBe('high'); // 20 units booked as 20 vials
+    expect(unusualDispense(vial, 4, 1, 1)).toBeNull();
+    expect(unusualDispense(med('n', 'Newdrug Vial', { unit: 'Vial' }), 40, 1, 1)?.kind).toBe('no_history');
+    expect(unusualDispense(med('n', 'Newdrug เม็ด'), 40, 1, 1)).toBeNull();
+  });
+  it('says what is doubtful about a file, and nothing about a normal one', () => {
+    const f = { name: 'x', rowCount: 1, totalQty: 1, dateRange: null, fingerprint: '' };
+    expect(hosxpReadWarnings({ ...f, unread: [], missingNos: [], totals: { ok: 1, wrong: null } })).toEqual([]);
+    expect(hosxpReadWarnings({ ...f, unread: ['3 · Drug'], missingNos: [2], totals: { ok: 0, wrong: { stated: 9, read: 5 } } })).toHaveLength(3);
+  });
+  it('an older day report without the left-out line still reads', () => {
+    expect(parseHosxpDayReport('x\n2026-11-20..2026-11-20\n\n\n1:2:A', 1)!.leftOut).toBeUndefined();
   });
 });

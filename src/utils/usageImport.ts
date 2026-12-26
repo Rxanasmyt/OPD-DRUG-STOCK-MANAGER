@@ -3,13 +3,12 @@ export interface RawUsageRow {
   qty: number;
 }
 
-/** Loose numeric parse for a cell that might be a real number, a comma-grouped string
- * ("1,234.5"), or empty/dash — never throws, just contributes 0 when it can't make sense of
- * the cell rather than corrupting the row's total. */
-function parseCellNumber(v: unknown): number {
-  if (typeof v === 'number') return isFinite(v) ? v : 0;
-  const n = parseFloat(String(v ?? '').replace(/,/g, '').trim());
-  return isNaN(n) ? 0 : n;
+/** An amount as printed: "1,234.5", "๑๒", "30 เม็ด". null for anything that is not clearly ONE number — "3x10", "1,5", "5-10" used to be read as 3, 15 and 5. */
+export function parseQty(v: unknown): number | null {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  const t = String(v ?? '').replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0E50)).replace(/[\u00A0\s]+/g, ' ').trim();
+  const m = /^(-?(?:\d{1,3}(?:[, ]\d{3})+|\d+)(?:\.\d+)?)\s*[^\d\s.,/x×-]*\.?$/i.exec(t);
+  return m ? Number(m[1]!.replace(/[, ]/g, '')) : null;
 }
 
 function cellText(v: unknown): string {
@@ -94,63 +93,97 @@ export interface HosxpParseResult {
   totalsIgnored: number;
   /** rows whose qty has a fractional part (rounded to whole units by the caller) */
   fractional: { name: string; qty: number }[];
+  /** the lines that name a drug or an amount but could not be read, as printed — `skipped` of them. Blank lines and page footers are not among them. */
+  unread: string[];
+  /** the file's own "รวม" rows against what was read: how many agree, and the first that does not. A file without such rows has {ok: 0, wrong: null}. */
+  totals: { ok: number; wrong: { stated: number; read: number } | null };
+  /** numbers missing from the file's own "No." column: lines that are in the report but not in this file */
+  missingNos: number[];
 }
+
+/** The file cannot be read safely; the message says why, in the reader's own language. */
+export class HosxpFormatError extends Error {}
 
 // Thai labels must be the WHOLE cell (a drug could legitimately start with "รวม…"); English ones end at a word boundary.
 const TOTAL_ROW = /^\s*(?:(?:รวมทั้งสิ้น|รวมทั้งหมด|ยอดรวม|รวม)\s*[:：]?\s*$|(?:grand\s*total|sub\s*-?\s*total|total|sum)\b)/i;
 
-function parseSheetRows(rows: unknown[][], allowFallback: boolean): (Omit<HosxpParseResult, 'sheetsRead' | 'sheetsIgnored'> & { hadHeader: boolean }) | null {
-  let headerIdx = -1, nameCol = -1, strengthCol = -1, unitCol = -1, qtyCol = -1;
-  for (let r = 0; r < Math.min(rows.length, 15); r++) {
-    const texts = (rows[r] || []).map((c) => cellText(c));
-    const nc = texts.findIndex((t) => t.includes('รายการยา'));
-    // Some report configurations label the qty column plainly "จำนวน" (exact match, never the
-    // "จำนวนใบสั่งยา" order-count column), others "จำนวนที่ใช้" — tried in that priority order.
-    let qc = texts.findIndex((t) => t.includes('จำนวนที่ใช้'));
-    if (qc < 0) qc = texts.findIndex((t) => t === 'จำนวน');
-    if (nc >= 0 && qc >= 0) {
-      headerIdx = r; nameCol = nc; qtyCol = qc;
-      strengthCol = texts.findIndex((t) => t.includes('ความแรง'));
-      unitCol = texts.findIndex((t) => t.includes('หน่วย') && !t.includes('ใบสั่ง'));
-      break;
+const squeeze = (t: string): string => t.replace(/\s+/g, '');
+/** The heading cells of a report table, or null when this row is not one. "จำนวนใบสั่งยา" (how many prescriptions) is never the amount. */
+function headingsOf(texts: string[]): { name: number; qty: number; strength: number; unit: number; no: number } | null {
+  const t = texts.map(squeeze);
+  const name = t.findIndex((x) => (x.includes('รายการยา') && !x.startsWith('จำนวน')) || /^(?:ชื่อยา|ชื่อเวชภัณฑ์|รายการเวชภัณฑ์|ชื่อรายการ)/.test(x));
+  if (name < 0) return null;
+  for (const re of [/จำนวนที่(?:ใช้|จ่าย)/, /^จำนวน$/, /^(?:จำนวน(?:จ่าย|รวม|ยา|หน่วย|\(หน่วย\))|ปริมาณ(?:ที่?(?:ใช้|จ่าย))?)$/]) {
+    const at = t.flatMap((x, i) => (re.test(x) ? [i] : []));
+    if (at.length > 1) throw new HosxpFormatError('ไฟล์นี้มีคอลัมน์จำนวน ' + at.length + ' คอลัมน์ ระบบไม่รู้ว่าต้องใช้คอลัมน์ไหน — ดึงรายงานที่มีคอลัมน์จำนวนเดียว');
+    if (at.length === 1) {
+      return { name, qty: at[0]!, strength: t.findIndex((x) => x.includes('ความแรง')), unit: t.findIndex((x) => x.includes('หน่วย') && !x.includes('ใบสั่ง') && !x.startsWith('จำนวน')), no: t.findIndex((x) => /^(?:no\.?|ลำดับ(?:ที่)?|ที่|#)$/i.test(x)) };
     }
   }
-  const hadHeader = headerIdx >= 0;
-  if (!hadHeader) {
-    // The first sheet keeps the legacy fixed layout as a last resort; later sheets must prove they are a table.
-    if (!allowFallback) return null;
-    headerIdx = 0; nameCol = 1; strengthCol = 2; unitCol = 3; qtyCol = 5;
-  }
-  // Title rows above the header (a real HOSxP report states its own date range there).
-  const dateRange = detectDateRange(rows.slice(0, headerIdx).flatMap((r) => (r || []).map((c) => cellText(c))));
+  return null;
+}
+/** What the report prints at the foot of a page: who printed it, when, the page number. */
+const PAGE_FOOT = /ผู้พิมพ์|วันที่พิมพ์|พิมพ์จากเครื่อง|พิมพ์เมื่อ|หน้าที่\s*\d|page\s*\d+\s*of\s*\d+/i;
 
-  const out: RawUsageRow[] = [];
-  const fractional: { name: string; qty: number }[] = [];
-  let skipped = 0, zeroRows = 0, repeatedHeaders = 0, totalsIgnored = 0;
+type SheetRead = Omit<HosxpParseResult, 'sheetsRead' | 'sheetsIgnored'>;
+/** One sheet, or null when it holds no report table. The columns are found by their headings and never guessed: a guess once read the value in baht as tablets. */
+function parseSheetRows(rows: unknown[][], noBefore = 0, sumBefore = 0): (SheetRead & { lastNo: number; sum: number }) | null {
+  let headerIdx = -1, col: ReturnType<typeof headingsOf> = null;
+  for (let r = 0; r < Math.min(rows.length, 40) && !col; r++) {
+    const a = (rows[r] || []).map(cellText);
+    if (!a.some(Boolean)) continue;
+    col = headingsOf(a); headerIdx = r;
+    if (!col) { // a heading of two rows: "รายการยา" merged over both, "จำนวน" in the second
+      const b = (rows[r + 1] || []).map(cellText);
+      if (b.length && !b.some((x) => parseQty(x) !== null)) { col = headingsOf(Array.from({ length: Math.max(a.length, b.length) }, (_, i) => a[i] && b[i] ? b[i]! : a[i] || b[i] || '')); if (col) headerIdx = r + 1; }
+    }
+  }
+  if (!col) return null;
+  const c = col;
+  // Title rows above the header (a real HOSxP report states its own date range there).
+  const dateRange = detectDateRange(rows.slice(0, headerIdx).flatMap((r) => (r || []).map((x) => cellText(x))));
+
+  const out: RawUsageRow[] = [], fractional: { name: string; qty: number }[] = [], unread: string[] = [], missingNos: number[] = [];
+  const totals: HosxpParseResult['totals'] = { ok: 0, wrong: null };
+  let zeroRows = 0, repeatedHeaders = 0, totalsIgnored = 0, sumAll = sumBefore, sumPart = 0, lastNo = noBefore;
   for (let r = headerIdx + 1; r < rows.length; r++) {
-    const row = rows[r];
-    if (!row || !row.length) continue; // genuinely blank row
-    const nameCell = cellText(row[nameCol]);
-    const qtyText = cellText(row[qtyCol]);
+    const row = rows[r] || [];
+    const texts = row.map(cellText);
+    if (!texts.some(Boolean)) continue; // a blank line separates, it hides nothing
+    const nameCell = texts[c.name] ?? '', qtyText = texts[c.qty] ?? '';
     // A multi-page export repeats the column header on every page.
-    if (nameCell.includes('รายการยา') && (qtyText === '' || qtyText.includes('จำนวน'))) { repeatedHeaders++; continue; }
-    // "รวม / Total" footer rows (the label may sit in the No. column or the name column).
-    if (TOTAL_ROW.test(nameCell) || (!nameCell && TOTAL_ROW.test(cellText(row[0])))) { totalsIgnored++; continue; }
-    const name = [nameCol, strengthCol, unitCol]
-      .filter((c) => c >= 0)
-      .map((c) => cellText(row[c]))
-      .filter(Boolean)
-      .join(' ')
-      .trim();
-    if (!name) { skipped++; continue; }
-    const qty = parseCellNumber(row[qtyCol]);
-    // qty<=0: a literal number 0 is a genuine "listed, dispensed 0"; blank/dash/unparseable is unreadable.
-    if (qty <= 0) { if (qty === 0 && qtyText !== '' && !isNaN(parseFloat(String(row[qtyCol]).replace(/,/g, '')))) zeroRows++; else skipped++; continue; }
+    if (headingLike(nameCell) && (qtyText === '' || /จำนวน|ปริมาณ/.test(qtyText))) { repeatedHeaders++; continue; }
+    const qty = parseQty(row[c.qty]);
+    // "รวม / Total" footer rows (the label may sit in the No. column or the name column): never a drug, but proof that every line above was read.
+    if (TOTAL_ROW.test(nameCell) || (!nameCell && texts.some((x) => TOTAL_ROW.test(x)))) {
+      totalsIgnored++;
+      if (qty !== null) {
+        if (Math.abs(qty - sumAll) < 0.5 || Math.abs(qty - sumPart) < 0.5) totals.ok++; else totals.wrong ??= { stated: qty, read: sumAll };
+        sumPart = 0;
+      }
+      continue;
+    }
+    if (texts.some((x) => PAGE_FOOT.test(x)) && qty === null) continue;
+    const no = c.no >= 0 && /^\d+$/.test(texts[c.no] ?? '') ? Number(texts[c.no]) : null;
+    if (no !== null) {
+      if (no > lastNo + 1) for (let k = no === 1 ? 1 : lastNo + 1; k < no && missingNos.length < 50; k++) missingNos.push(k);
+      lastNo = no;
+    }
+    const name = [c.name, c.strength, c.unit].filter((x) => x >= 0).map((x) => texts[x] ?? '').filter(Boolean).join(' ').trim();
+    if (qty === null || qty < 0 || !nameCell) {
+      // Only a line with a drug (it has a name and is numbered, or has a strength or unit) or an amount hides something; a heading such as "ยาฉีด" does not.
+      if (qty !== null ? qty !== 0 : qtyText !== '' || (!!nameCell && (no !== null || name !== nameCell))) unread.push(texts.filter(Boolean).join(' · ').slice(0, 160));
+      continue;
+    }
+    if (qty === 0) { zeroRows++; continue; }
     if (!Number.isInteger(qty)) fractional.push({ name, qty });
     out.push({ name, qty });
+    sumAll += qty; sumPart += qty;
   }
-  return { rows: out, skipped, zeroRows, dateRange, repeatedHeaders, totalsIgnored, fractional, hadHeader };
+  return { rows: out, skipped: unread.length, unread, zeroRows, dateRange, repeatedHeaders, totalsIgnored, fractional, totals, missingNos, lastNo, sum: sumAll };
 }
+const headingLike = (t: string): boolean => /^(?:ลำดับ|รายการยา|ชื่อยา|ชื่อเวชภัณฑ์|รายการเวชภัณฑ์|ชื่อรายการ)/.test(squeeze(t));
+const NO_TABLE = 'ไม่พบหัวตาราง "รายการยา" และ "จำนวน" ในไฟล์นี้ — ดึงรายงานการใช้ยาจาก HOSxP แล้วแนบไฟล์นั้นโดยไม่ต้องแก้คอลัมน์';
 
 /** A real HOSxP "รายงานสรุปการใช้เวชภัณฑ์ยา" export carries NO date in its own rows (only a print date in the
  * footer, which is the day it was printed, not the day it covers) — the pharmacist's habit is to put the covered
@@ -180,28 +213,40 @@ export function detectDateFromFilename(fileName: string): string | null {
   return year + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
 }
 
-/** Reads EVERY sheet of the workbook that holds a recognisable report table (the old version read only the
- * first sheet, so drugs on later sheets vanished silently), ignores repeated page headers and "รวม" rows. */
-export async function parseHosxpUsageWorkbook(buf: ArrayBuffer): Promise<HosxpParseResult> {
+/** A workbook's sheets as rows of cells. HOSxP and Excel also save a web page or plain text under the name .xls: those are decoded here first (a Thai PC writes
+ * them in Windows-874) and read as text, so that a strength such as "1-2" does not come back as a date. */
+async function sheetsOf(buf: ArrayBuffer): Promise<unknown[][][]> {
   const XLSX = await import('xlsx');
+  const b = new Uint8Array(buf.slice(0, 4));
+  const binary = (b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf) || b[0] === 0x09; // zip (.xlsx), compound file (.xls), bare BIFF
+  if (!binary) {
+    const text = decodeTextBytes(buf);
+    if (!/<(?:table|html|\?xml)\b/i.test(text.slice(0, 4000))) return [splitCsvRows(text)];
+    const wb = XLSX.read(text, { type: 'string', raw: true });
+    return wb.SheetNames.map((n) => (wb.Sheets[n] ? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: '' }) : []));
+  }
   const wb = XLSX.read(buf, { type: 'array' });
-  const empty: HosxpParseResult = { rows: [], skipped: 0, zeroRows: 0, dateRange: null, sheetsRead: 0, sheetsIgnored: 0, repeatedHeaders: 0, totalsIgnored: 0, fractional: [] };
-  const names = wb.SheetNames;
-  if (!names.length) return empty;
-  const res: HosxpParseResult = { ...empty, rows: [], fractional: [] };
-  const ranges: { from: string; to: string }[] = [];
-  names.forEach((nm, i) => {
-    const sheet = wb.Sheets[nm];
-    if (!sheet) { res.sheetsIgnored++; return; }
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
-    const p = parseSheetRows(rows, i === 0);
-    if (!p) { res.sheetsIgnored++; return; }
-    res.sheetsRead++;
-    res.rows.push(...p.rows);
+  return wb.SheetNames.map((n) => (wb.Sheets[n] ? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: '' }) : []));
+}
+
+/** Reads EVERY sheet that holds a recognisable report table (the old version read only the first sheet, so drugs on later sheets vanished silently), ignores
+ * repeated page headers and "รวม" rows, and a sheet that is a copy of one already read. Throws HosxpFormatError when no sheet has the table. */
+export async function parseHosxpUsageWorkbook(buf: ArrayBuffer): Promise<HosxpParseResult> {
+  const res: HosxpParseResult = { rows: [], skipped: 0, zeroRows: 0, dateRange: null, sheetsRead: 0, sheetsIgnored: 0, repeatedHeaders: 0, totalsIgnored: 0, fractional: [], unread: [], totals: { ok: 0, wrong: null }, missingNos: [] };
+  const ranges: { from: string; to: string }[] = [], seen = new Set<string>();
+  let lastNo = 0, sum = 0; // a report that runs on over several sheets goes on counting, and prints one grand total at the very end
+  for (const rows of await sheetsOf(buf)) {
+    const starts = parseSheetRows(rows, 0, sum), p = starts && starts.missingNos[0] === 1 && lastNo ? parseSheetRows(rows, lastNo, sum) : starts;
+    const same = p && p.rows.length ? JSON.stringify(p.rows) : '';
+    if (!p || (same && seen.has(same))) { res.sheetsIgnored++; continue; }
+    if (same) seen.add(same);
+    res.sheetsRead++; lastNo = p.lastNo; sum = p.sum;
+    res.rows.push(...p.rows); res.fractional.push(...p.fractional); res.unread.push(...p.unread); res.missingNos.push(...p.missingNos);
     res.skipped += p.skipped; res.zeroRows += p.zeroRows; res.repeatedHeaders += p.repeatedHeaders; res.totalsIgnored += p.totalsIgnored;
-    res.fractional.push(...p.fractional);
+    res.totals.ok += p.totals.ok; res.totals.wrong ??= p.totals.wrong;
     if (p.dateRange) ranges.push(p.dateRange);
-  });
+  }
+  if (!res.sheetsRead) throw new HosxpFormatError(NO_TABLE);
   if (ranges.length) {
     res.dateRange = { from: ranges.map((r) => r.from).sort()[0], to: ranges.map((r) => r.to).sort().slice(-1)[0] };
   }
@@ -233,24 +278,24 @@ export function splitNameQty(line: string): { name: string; qtyStr: string } | n
  * the split itself works — plus a header-row sniff: a plain CSV export routinely leads with a
  * column-title row like "ชื่อยา,จำนวน" whose second field isn't a number, dropped rather than
  * parsed into a bogus 0-qty row. */
-function parseUsageCsvLines(text: string): { rows: RawUsageRow[]; skipped: number } {
+function parseUsageCsvLines(text: string): { rows: RawUsageRow[]; skipped: number; unread: string[] } {
   let lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length) {
     const first = splitNameQty(lines[0]);
     if (!first || !/^-?[\d,]+(\.\d+)?$/.test(first.qtyStr)) lines = lines.slice(1);
   }
-  let skipped = 0;
+  const unread: string[] = [];
   const rows = lines
     .map((l) => {
       const split = splitNameQty(l);
-      if (!split) { skipped++; return null; }
-      const qty = parseCellNumber(split.qtyStr);
+      if (!split) { unread.push(l.slice(0, 160)); return null; }
+      const qty = parseQty(split.qtyStr) ?? 0;
       if (qty > 0) return { name: split.name, qty };
-      skipped++;
+      unread.push(l.slice(0, 160));
       return null;
     })
     .filter((x): x is RawUsageRow => !!x);
-  return { rows, skipped };
+  return { rows, skipped: unread.length, unread };
 }
 
 // ---- CSV exports -------------------------------------------------------------------------------------------------
@@ -283,10 +328,15 @@ export function splitCsvRows(text: string): string[][] {
 
 /** The report-table reading of a CSV, or null when the text has no HOSxP column header (→ use the plain name,qty reader). */
 export function parseHosxpUsageCsvTable(text: string): HosxpParseResult | null {
-  const p = parseSheetRows(splitCsvRows(text), false);
+  const rows = splitCsvRows(text);
+  // A plain "name,qty" list: the simple reader copes with a name that has commas of its own.
+  const filled = rows.map((r) => r.filter((x) => x.trim()).length);
+  const widest = Math.max(0, ...filled), head = rows.findIndex((r) => headingsOf(r.map(cellText)) !== null);
+  if (head >= 0 && filled[head]! <= 2 && (widest > 2 || !rows[head]!.some((x) => squeeze(x) === 'รายการยา'))) return null;
+  const p = parseSheetRows(rows);
   if (!p) return null;
-  const { hadHeader: _h, ...rest } = p;
-  void _h;
+  const { lastNo: _n, sum: _s, ...rest } = p;
+  void _n; void _s;
   return { ...rest, sheetsRead: 1, sheetsIgnored: 0 };
 }
 
@@ -306,6 +356,6 @@ export function parseUsageCsvText(text: string): RawUsageRow[] {
 // dropped 12 broken ones". A pharmacist importing a usage file for par suggestions had no way
 // to know some of it never made it in. Same parsing logic as parseUsageCsvText, just also
 // reporting how many lines didn't survive.
-export function parseUsageCsvTextWithSkipped(text: string): { rows: RawUsageRow[]; skipped: number } {
+export function parseUsageCsvTextWithSkipped(text: string): { rows: RawUsageRow[]; skipped: number; unread: string[] } {
   return parseUsageCsvLines(text);
 }

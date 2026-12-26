@@ -45,7 +45,10 @@ describe('ReconcileScreen — real export shape', () => {
     expect(card).toHaveTextContent('ข้ามหัวตารางที่ซ้ำทุกหน้า 1 แถว');
     expect(card).toHaveTextContent('ข้ามแถว "รวม" 1 แถว');
     expect(card).toHaveTextContent('1 แถวมีเศษทศนิยม');
-    expect(screen.getByTestId('reconcile-status')).toHaveTextContent(/3\s*รายการในไฟล์/);
+    expect(screen.getByTestId('reconcile-status')).toHaveTextContent(/ในไฟล์\s*3\s*รายการ/);
+    expect(card).toHaveTextContent('ผลรวมตรงกับแถว "รวม" ในไฟล์');
+    expect(screen.getByTestId('file-sum')).toHaveAttribute('data-adds', '1');
+    expect(screen.queryByTestId('file-warnings')).not.toBeInTheDocument();
     expect(screen.queryByTestId('file-row-fixer')).not.toBeInTheDocument();
   });
 

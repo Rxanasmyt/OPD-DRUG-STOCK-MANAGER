@@ -52,7 +52,7 @@ describe('ReconcileScreen — last-covered-to status banner regression', () => {
     // all, and today is Monday.
     fireCollection('txs', [{ id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: Date.now() - 86400000, coveredFrom: THU, coveredTo: THU }]);
 
-    await screen.findByText(/ตัดยอด HOSxP ล่าสุดถึงวันที่.*ค้างอีก 1 วันทำการที่ยังไม่ตัดยอด/);
+    await screen.findByText(/ตัดยอด HOSxP ล่าสุดถึงวันที่.*ค้างอีก 1 วันทำการ/);
   });
 
   it('shows a green "ล่าสุดเท่าที่ควรแล้ว" when the last reconcile already covers through yesterday with no gap', async () => {

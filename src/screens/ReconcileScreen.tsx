@@ -5,7 +5,7 @@ import { useApp } from '../store/AppContext';
 import { printCountSheet } from '../utils/print';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
-import { missingReconcileDays, subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
+import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
@@ -16,7 +16,7 @@ import { Badge } from '../components/Badge';
 import ReconcileCalendar, { ReconcileDayDetail } from './ReconcileCalendar';
 import { MissDiagnosis } from './MissDiagnosis';
 import { FileRowFixer } from './FileRowFixer';
-import { ReconcileStepper, ReconcileStatusCard, ReconcileProgress, ReconcileResultCard, ShortfallList } from './ReconcileFlow';
+import { FileSum, LEFT_OUT_WHY, ReconcileStepper, ReconcileStatusCard, ReconcileProgress, ReconcileResultCard, ShortfallList, type SumLine } from './ReconcileFlow';
 
 // Real-world request: "ป้องกันการหลุดยาที่มีในระบบแต่ไม่ได้ถูกตัดจำนวนยา และป้องกันการหลุดวันที่
 // ยังไม่ได้แนบไฟล์" — how far back fetchReconcileGaps (AppContext.tsx) looks every time this
@@ -173,7 +173,7 @@ export default function ReconcileScreen() {
     .sort((a, b) => b.qty - a.qty);
   const fuzzyCount = reconcileRows.filter((r) => r.match.kind === 'fuzzy').length;
   // Auto-skipped rows (drug off / not in the app) are not "จับคู่ไม่ได้" — they are expected and reported separately above.
-  const skippedCount = reconcileRows.filter((r, i) => (r.match.kind === 'ambiguous' || r.match.kind === 'none') && !autoSkip.has(i)).length;
+  const skippedLines = reconcileRows.filter((r, i) => !r.med && !r.applied && r.qty > 0 && skippedRows.has(i) && !autoSkip.has(i));
   // Real-world explanation: "เช้าวันจันทร์จะตัดยอดหน้างานโดยแนบไฟล์ ของวันศุกร์ เสาร์และอาทิตย์ เป็น
   // จำนวน 3 วัน" — the old single boolean "confirm this covers 1 day" checkbox was factually
   // wrong every Monday. hosxpCoveredFrom/To now state the real range directly (see their own doc
@@ -195,7 +195,7 @@ export default function ReconcileScreen() {
   const businessDays = weekdaysInRange(state.hosxpCoveredFrom, state.hosxpCoveredTo);
   const unusualByIdx = new Map<number, NonNullable<ReturnType<typeof unusualDispense>>>();
   reconcileRows.forEach((r, i) => {
-    if (r.med && !r.applied) { const u = unusualDispense(r.med, r.qty - r.already, businessDays); if (u) unusualByIdx.set(i, u); }
+    if (r.med && !r.applied) { const u = unusualDispense(r.med, r.qty - r.already, businessDays, daysCovered); if (u) unusualByIdx.set(i, u); }
   });
   const unusualCount = unusualByIdx.size;
   const unusualPending = ackUnusual ? 0 : unusualCount;
@@ -210,11 +210,15 @@ export default function ReconcileScreen() {
   const fuzzyPending = state.hosxpConfirmFuzzy ? 0 : fuzzyCount;
   const needDecision = unmatchedBig.length + fuzzyPending;
   // Auto-skipped rows (drug off / not in the app) need no attention: they stay out of "ต้องดู" and appear under "ทั้งหมด".
-  const attentionIdx = useMemo(() => new Set(rowsWithIdx.filter((r) => !r.applied && !autoSkip.has(r.i) && (r.match.kind === 'none' || r.match.kind === 'ambiguous' || r.match.kind === 'fuzzy' || unusualByIdx.has(r.i) || (r.med && r.due > r.before))).map((r) => r.i)), [rowsWithIdx, autoSkip, unusualByIdx]);
-  const [rowFilter, setRowFilter] = useState<'attention' | 'all'>('attention');
-  const effectiveFilter = attentionIdx.size === 0 ? 'all' : rowFilter;
+  const todoIdx = new Set(rowsWithIdx.filter((r) => !r.applied && !autoSkip.has(r.i) && (r.match.kind === 'none' || r.match.kind === 'ambiguous' || r.match.kind === 'fuzzy' || unusualByIdx.has(r.i))).map((r) => r.i));
+  const shortIdx = new Set(shortRows.map((r) => r.i));
+  // What needs an answer first; then the shelves that hold less than the file (nothing to answer, but worth a count); the full list last.
+  const [rowFilter, setRowFilter] = useState<'todo' | 'short' | 'all' | null>(null);
+  const has = { todo: todoIdx.size, short: shortIdx.size, all: reconcileRows.length };
+  const effectiveFilter: 'todo' | 'short' | 'all' = rowFilter && has[rowFilter] ? rowFilter : todoIdx.size ? 'todo' : shortIdx.size ? 'short' : 'all';
   const step: 1 | 2 | 3 | 4 = state.busy['reconcile'] ? 4 : reconcileRows.length === 0 ? 1 : needDecision > 0 ? 2 : 3;
   const ready = reconcileRows.length > 0 && canCommit;
+  const nothingDue = !!lastCoveredTo && missingWeekdaysSoFar === 0;
   const [editRange, setEditRange] = useState(false);
   const fileRange = state.hosxpFileInfo?.dateRange ?? null;
   const rangeMatchesFile = !!fileRange && fileRange.from === state.hosxpCoveredFrom && fileRange.to === state.hosxpCoveredTo;
@@ -226,20 +230,23 @@ export default function ReconcileScreen() {
     return safe.length === 1 && sg[0] === safe[0] ? [{ idx: r.i, medId: safe[0].med.id }] : [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [unmatchedBig.map((r) => r.i).join(','), state.meds]);
-  const [acceptedCount, setAcceptedCount] = useState(0);
   // Only the "not in file" meds that deserve a human look; the many that were most likely just not
   // dispensed today are folded into one calm count line.
+  const askedKey = unmatchedBig.map((r) => r.fileText).join('\n');
   const missView = useMemo(() => {
+    const asked = askedKey.split('\n');
     const worth: typeof missEntries = [];
     let normal = 0;
     for (const e of missEntries) {
       if (e.reason.kind === 'zero_qty') { normal++; continue; }
       if (e.reason.kind === 'ambiguous') { worth.push(e); continue; }
       const d = diagnoseMiss(e.med, unmatchedFileNames, state.meds);
-      if (d.verdict === 'likely_no_dispense') normal++; else worth.push(e);
+      if (d.verdict === 'likely_no_dispense') normal++;
+      // Already being asked about in the list above ("คือยาตัวไหนในแอป?"): the same question is not put twice.
+      else if (!(d.candidates.length && d.candidates.every((c) => asked.includes(c.fileName)))) worth.push(e);
     }
     return { worth, normal };
-  }, [missEntries, unmatchedFileNames, state.meds]);
+  }, [missEntries, unmatchedFileNames, state.meds, askedKey]);
   const scrollToFix = () => document.getElementById('reconcile-fix-area')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   // "ยาที่หลุดบ่อย" — aggregates commitReconcile()'s own 'hosxp_unmatched' audit entries (see
@@ -379,6 +386,10 @@ export default function ReconcileScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.busy['reconcile']]);
 
+  // The deduction ends at the bottom of a long list; its result is at the top.
+  const doneAt = state.reconcileResult?.at;
+  useEffect(() => { if (doneAt) document.querySelector('[data-testid=reconcile-result]')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, [doneAt]);
+
   const discardFile = async () => {
     const hasDecisions = skippedRows.size > 0 || ackUnusual || state.hosxpConfirmFuzzy || state.hosxpDateConfirmed || (state.hosxpRows || []).some((r) => r.prevMatch);
     await discardHosxpFile(hasDecisions);
@@ -413,18 +424,51 @@ export default function ReconcileScreen() {
     toast(outcome === 'saved' ? 'ดาวน์โหลดผลการจับคู่แล้ว (' + name + ')' : outcome === 'declined' ? 'ยกเลิกการดาวน์โหลด' : 'ดาวน์โหลดไม่ได้บนอุปกรณ์นี้');
   };
 
+  // A Monday file covers Friday to Sunday, so the days are always a range; it is right by itself nearly every time and shown only when it must be chosen.
+  const rangePickers = showRangePickers && (
+          <div style={{ background: 'var(--amber-bg)', border: '1px solid var(--amber)', borderRadius: 10, padding: '11px 12px', marginBottom: 12 }}>
+            <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--amber-ink)', fontWeight: 600, marginBottom: 8 }}>ไฟล์/ข้อมูลนี้ครอบคลุมยอดจ่ายยาวันที่เท่าไรบ้าง?</div>
+            <div className="grid-2" style={{ marginBottom: 6 }}>
+              <label>
+                <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>จากวันที่</span>
+                <input type="date" value={state.hosxpCoveredFrom} max={isoDate(Date.now() - DAY)} onChange={(e) => setHosxpCoveredFrom(e.target.value)} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: '9px 8px', fontSize: 16, minHeight: 40 }} />
+              </label>
+              <label>
+                <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>ถึงวันที่</span>
+                <input type="date" value={state.hosxpCoveredTo} max={isoDate(Date.now() - DAY)} onChange={(e) => setHosxpCoveredTo(e.target.value)} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: '9px 8px', fontSize: 16, minHeight: 40 }} />
+              </label>
+            </div>
+            <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--amber-ink)' }}>
+              {coveredValid ? 'รวม ' + daysCovered + ' วัน' + (daysCovered > 1 ? ' — เช่น กรณีตัดยอดเช้าวันจันทร์หลังวันหยุดสุดสัปดาห์' : '') : 'ระบุช่วงวันที่ให้ครบ (ถึงวันที่ต้องไม่ใช่วันนี้)'}
+            </div>
+            {state.hosxpFileInfo && dateStatus !== 'verified' && (
+              <div style={{ marginTop: 9 }}>
+                <button type="button" data-testid="use-due-range" onClick={() => { setHosxpCoveredFrom(dueFrom); setHosxpCoveredTo(dueYesterday); }} style={{ border: '1px solid var(--amber)', background: 'transparent', color: 'var(--amber-ink)', borderRadius: 999, padding: '7px 12px', fontSize: 12, fontWeight: 700, minHeight: 38, marginBottom: 8 }}>
+                  ใช้วันที่ที่ควรตัด: {dueLabel}
+                </button>
+                <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', cursor: coveredValid ? 'pointer' : 'not-allowed', opacity: coveredValid ? 1 : 0.55 }}>
+                  <input type="checkbox" data-testid="ack-date" disabled={!coveredValid} checked={state.hosxpDateConfirmed} onChange={(e) => setHosxpDateConfirmed(e.target.checked)} style={{ marginTop: 2, flex: 'none', width: 18, height: 18 }} />
+                  <span style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--amber-ink)', fontWeight: 600 }}>
+                    ยืนยันว่าไฟล์นี้เป็นข้อมูลการจ่ายยาของวันที่ {coveredValid ? (state.hosxpCoveredFrom === state.hosxpCoveredTo ? thDateWithWeekday(state.hosxpCoveredFrom) : thDateWithWeekday(state.hosxpCoveredFrom) + ' – ' + thDateWithWeekday(state.hosxpCoveredTo)) : '(เลือกวันที่ก่อน)'} จริง
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
+  );
+
   return (
     <div className="work-screen work-screen--glass" style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
       <ScreenIntro icon="🔃" title={<>แนบไฟล์ HOSxP ของ<b>เมื่อวาน</b> → ตัดยอดหน้างานตามที่จ่ายจริง</>}>
         วิธีหลักในการตัดยอดหน้างาน — ใช้เป็นประจำทุกวัน เร็วกว่าการนับสต็อกจริง แนบไฟล์รายงานการใช้ยาจาก HOSxP (.xls/.xlsx) ของ<b>เมื่อวาน</b>โดยตรง (ถ้าเป็นเช้าวันจันทร์หลังวันหยุดสุดสัปดาห์ ครอบคลุมศุกร์-เสาร์-อาทิตย์ได้ตามจริง — ระบุช่วงวันที่ด้านล่างให้ตรง) — ระบบจะตัดยอดหน้างานให้ตรงกับที่จ่ายจริงโดยตรง
       </ScreenIntro>
 
-      {lastCoveredTo ? (
+      {reconcileRows.length > 0 || state.reconcileResult ? null : lastCoveredTo ? (
         missingWeekdaysSoFar > 0 ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: 'var(--red-bg)', borderRadius: 10, marginBottom: 12 }}>
             <span style={{ fontSize: 13 }}>{iconText('⚠')}</span>
             <span style={{ fontSize: 12.5, color: 'var(--red)', fontWeight: 600, lineHeight: 1.5 }}>
-              ตัดยอด HOSxP ล่าสุดถึงวันที่ {thDate(new Date(lastCoveredTo + 'T00:00:00+07:00').getTime())} — ค้างอีก {missingWeekdaysSoFar} วันทำการที่ยังไม่ตัดยอด (รวมไฟล์ที่กำลังจะแนบนี้ด้วย ตรวจสอบให้ครอบคลุมช่วงที่ขาด)
+              ตัดยอด HOSxP ล่าสุดถึงวันที่ {thDate(new Date(lastCoveredTo + 'T00:00:00+07:00').getTime())} — ค้างอีก {missingWeekdaysSoFar} วันทำการ
             </span>
           </div>
         ) : (
@@ -442,11 +486,18 @@ export default function ReconcileScreen() {
 
       <ReconcileStepper step={step} onStep={(n) => {
         if (n === 1) void discardFile();
-        else if (n === 2) { setRowFilter('all'); scrollToFix(); }
+        else if (n === 2) { setRowFilter(null); scrollToFix(); }
         else document.getElementById('reconcile-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }} />
       {state.reconcileResult && (
         <ReconcileResultCard result={state.reconcileResult} busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult}
+          next={(
+            <div className="rc-next" data-testid="reconcile-next">
+              <span>ขั้นต่อไป</span>
+              <button type="button" className="btn-primary" onClick={() => go('transfer')}>เติมหน้างาน →</button>
+              <button type="button" onClick={() => go('home')}>กลับหน้าหลัก</button>
+            </div>
+          )}
           shortfall={(
             <ShortfallList
               result={state.reconcileResult} countedAt={(id) => state.meds.find((m) => m.id === id)?.lastCountTs ?? 0} onCount={(id) => goCountFor(asMedId(id))} pairs={pairIds} onCountSub={(id) => goCountFor(asMedId(id), 'sub')}
@@ -471,13 +522,13 @@ export default function ReconcileScreen() {
         }}
       />
       {!state.hosxpFileInfo && reconcileRows.length === 0 ? (
-        <button type="button" className="rc-drop" data-over={dragOver ? '1' : '0'} data-testid="hosxp-dropzone"
+        <button type="button" className="rc-drop" data-over={dragOver ? '1' : '0'} data-small={nothingDue ? '1' : '0'} data-testid="hosxp-dropzone"
           onClick={() => fileInputRef.current?.click()}
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
           onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer?.files?.[0]; if (f) processHosxpFile(f); }}>
           <span className="rc-drop-icon" aria-hidden="true"><Glyph e="📎" size={30} /></span>
-          <div className="rc-drop-title">แนบไฟล์ HOSxP ของเมื่อวาน</div>
+          <div className="rc-drop-title">{nothingDue ? 'แนบไฟล์อื่นเพิ่ม' : 'แนบไฟล์ HOSxP ของ ' + dueLabel}</div>
           <div className="rc-drop-hint">แตะเพื่อเลือกไฟล์ หรือวางไฟล์ที่นี่ · .xls / .xlsx / .csv<br />ระบบตรวจวันที่ ชื่อยา และตัวเลขให้ก่อนตัดยอดทุกครั้ง</div>
         </button>
       ) : (
@@ -491,105 +542,64 @@ export default function ReconcileScreen() {
         </div>
       )}
 
-      {/* Wrong-day check: what the attached file says about itself next to the date range about to
-          be deducted. The same facts are asked again in commitReconcile's confirm dialog. */}
-      {state.hosxpFileInfo && (() => {
-        const fi = state.hosxpFileInfo!;
-        const fr = fi.dateRange;
-        const match = !!fr && fr.from === state.hosxpCoveredFrom && fr.to === state.hosxpCoveredTo;
-        const tone = dateStatus === 'verified' ? 'green' : dateStatus === 'unreadable' ? 'amber' : 'red';
-        const bg = tone === 'green' ? 'var(--green-tint)' : tone === 'amber' ? 'var(--amber-bg)' : 'var(--red-bg)';
-        const color = tone === 'green' ? 'var(--green)' : tone === 'amber' ? 'var(--amber-ink)' : 'var(--red)';
+      {reconcileRows.length > 0 && (() => {
+        const fi = state.hosxpFileInfo;
+        const lines: SumLine[] = [
+          { key: 'cut', label: '✓ จะตัดยอด', rows: reconcileRows.filter((r) => r.med && !r.applied && r.already < r.qty).length, units: reconcileRows.reduce((n, r) => n + (r.med && !r.applied ? r.qty - r.already : 0), 0), tone: 'cut' },
+          { key: 'applied', label: '✓ ตัดไปแล้วรอบก่อน', rows: appliedCount, units: reconcileRows.reduce((n, r) => n + (r.applied ? r.qty : 0), 0), tone: 'done' },
+          { key: 'done', label: 'เคยตัดแล้ว ไม่ตัดซ้ำ', rows: alreadyCount, units: reconcileRows.reduce((n, r) => n + (r.med && !r.applied ? r.already : 0), 0), tone: 'done' },
+          { key: 'left', testid: 'auto-skip-summary', label: 'ไม่ตัด — ยาที่ไม่ได้ตามสต็อก', rows: autoSkip.size, units: [...autoSkip.keys()].reduce((n, i) => n + (reconcileRows[i]?.qty || 0), 0), tone: 'left', items: [...autoSkip].map(([i, why]) => ({ name: reconcileRows[i]!.fileText, qty: reconcileRows[i]!.qty, why: LEFT_OUT_WHY[why] })) },
+          { key: 'skipped', label: 'ข้าม — กดข้ามเอง', rows: skippedLines.length, units: skippedLines.reduce((n, r) => n + r.qty, 0), tone: 'left', items: skippedLines.map((r) => ({ name: r.fileText, qty: r.qty })) },
+          { key: 'todo', testid: 'unmatched-big-warning', label: 'ยังจับคู่กับยาในแอปไม่ได้', rows: unmatchedBig.length, units: unmatchedBig.reduce((n, r) => n + r.qty, 0), tone: 'todo', items: unmatchedBig.map((r) => ({ name: r.fileText, qty: r.qty })) },
+          { key: 'zero', label: 'จำนวน 0', rows: reconcileRows.filter((r, i) => r.qty <= 0 && !r.applied && !autoSkip.has(i)).length, units: 0, tone: 'done' },
+        ];
         return (
-          <div data-testid="hosxp-file-verify" style={{ background: bg, color, borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 12.5, lineHeight: 1.6, fontWeight: 600 }}>
-            {(fi.sheetsRead ?? 0) > 1 && <div>{iconText('ℹ ไฟล์มี ')}{fi.sheetsRead} ชีต — อ่านครบทุกชีตแล้ว</div>}
-            {(fi.sheetsIgnored ?? 0) > 0 && <div>{iconText('ℹ ข้าม ')}{fi.sheetsIgnored} ชีตที่ไม่มีตารางรายงาน</div>}
-            {(fi.repeatedHeaders ?? 0) > 0 && <div>{iconText('ℹ ข้ามหัวตารางที่ซ้ำทุกหน้า ')}{fi.repeatedHeaders} แถว</div>}
-            {(fi.totalsIgnored ?? 0) > 0 && <div>{iconText('ℹ ข้ามแถว "รวม" ')}{fi.totalsIgnored} แถว (ไม่ใช่ยา)</div>}
-            {(fi.fractional?.length ?? 0) > 0 && <div>{iconText('⚠ ')}{fi.fractional!.length} แถวมีเศษทศนิยม (ปัดเป็นจำนวนเต็ม): {fi.fractional!.slice(0, 3).map((f) => f.name + ' ' + f.qty).join(', ')}{fi.fractional!.length > 3 ? ' …' : ''}</div>}
-            <div>ไฟล์: {fi.name} · {nf(fi.rowCount)} รายการ{fi.zeroRows ? ' · จำนวน 0 (ไม่ได้จ่าย) ' + nf(fi.zeroRows) + ' รายการ' : ''}</div>
-            {fr && match && !showRangePickers && (
-              <button type="button" onClick={() => setEditRange(true)} style={{ border: 0, background: 'transparent', color, fontWeight: 700, fontSize: 12, padding: '4px 0', textDecoration: 'underline', minHeight: 32 }}>แก้วันที่</button>
+          <ReconcileStatusCard needDecision={needDecision} ready={ready} onGoFix={scrollToFix} unusualPending={unusualPending} dateBlocked={dateBlocked} warnings={fi ? hosxpReadWarnings(fi) : []}
+            date={(
+              <span data-testid="date-line">
+                {coveredValid ? <>ยาที่จ่าย <b>{thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)}</b>{state.hosxpCoveredFrom === state.hosxpCoveredTo ? ' ' + (/\(.*\)/.exec(thDateWithWeekday(state.hosxpCoveredFrom))?.[0] ?? '') : ''}{rangeSummary && rangeSummary.days > 1 ? ' (' + rangeSummary.days + ' วัน · ' + rangeSummary.workdays + ' วันทำการ)' : ''}</> : 'ยังไม่ได้เลือกวันที่'}
+                {fi && (dateStatus === 'verified' ? ' · ตรงกับวันที่ในไฟล์ ✓' : fileRange ? ' · ในไฟล์เขียน ' + thRangeLabelIso(fileRange.from, fileRange.to) : ' · ไฟล์ไม่ได้ระบุวันที่')}
+                {!showRangePickers && <button type="button" onClick={() => setEditRange(true)}>แก้วันที่</button>}
+              </span>
+            )}>
+            <FileSum rows={reconcileRows.length} units={reconcileRows.reduce((n, r) => n + r.qty, 0)} lines={lines} />
+            {rangeSummary?.shortOfYesterday && (
+              <div className="rc-warn" data-testid="range-short-warning">
+                {iconText('⚠ ')}ยังเหลืออีก {rangeSummary.shortOfYesterday.workdays} วันทำการที่ไม่ได้ตัด ({thRangeLabelIso(rangeSummary.shortOfYesterday.fromIso, rangeSummary.shortOfYesterday.toIso)})
+                {rangeSummary.shortOfYesterday.hasHoliday ? ' — ถ้าไฟล์นี้รวมวันหยุดยาวแล้ว ให้กด "แก้วันที่" ขยายให้ครบ' : ''}
+              </div>
             )}
-            <div data-testid="date-line" style={{ fontSize: 13.5, fontWeight: 800 }}>
-              ไฟล์ระบุวันที่ {fr ? (fr.from === fr.to ? thDateWithWeekday(fr.from) : thDateWithWeekday(fr.from) + ' – ' + thDateWithWeekday(fr.to)) : 'ไม่ระบุ (อ่านวันที่จากไฟล์ไม่ได้)'}
-              {' · '}ควรเป็น {dueLabel}{dateStatus === 'verified' ? ' — ตรงกับวันที่ควรตัด ✓' : ''}
-            </div>
-            {dateStatus === 'off_schedule' && <div>{iconText('⚠ วันที่ในไฟล์ไม่ใช่ช่วงที่ถึงคิวตัดยอด (อาจเป็นวันที่ตัดไปแล้ว หรือไฟล์เก่า) — ถ้าเป็นวันที่ตัดไปแล้ว ระบบจะตัดเฉพาะส่วนต่าง ยืนยันก่อนตัดยอด')}</div>}
-            {!fr && <div>{iconText('ℹ ไฟล์นี้ไม่ได้ระบุวันที่ไว้ในตัวไฟล์ — ตรวจช่วงวันที่ด้านล่างให้ตรงกับรายงานที่ดึงมา ก่อนกดตัดยอด')}</div>}
-            {fr && match && <div>✓ วันที่ที่ไฟล์ระบุ ({thRangeLabelIso(fr.from, fr.to)}) ตรงกับช่วงที่จะตัดยอด</div>}
-            {fr && !match && <div>{iconText('⚠ ไฟล์ระบุวันที่ ')}{fr.from === fr.to ? fr.from : fr.from + ' ถึง ' + fr.to} แต่ช่วงที่จะตัดยอดคือ {state.hosxpCoveredFrom} ถึง {state.hosxpCoveredTo} — ไม่ตรงกัน ตรวจให้แน่ใจว่าเป็นไฟล์ของวันที่ถูกต้อง</div>}
-          </div>
+            <details className="rc-facts" data-testid="hosxp-file-verify">
+              <summary>รายละเอียดไฟล์</summary>
+              {fi && (
+                <ul>
+                  <li>{fi.name} · {nf(fi.rowCount)} รายการ{fi.zeroRows ? ' (จำนวน 0 คือไม่ได้จ่าย อีก ' + nf(fi.zeroRows) + ')' : ''}</li>
+                  {(fi.totals?.ok ?? 0) > 0 && !fi.totals?.wrong && <li>✓ ผลรวมตรงกับแถว "รวม" ในไฟล์</li>}
+                  {(fi.sheetsRead ?? 0) > 1 && <li>ไฟล์มี {fi.sheetsRead} ชีต อ่านครบทุกชีต</li>}
+                  {(fi.sheetsIgnored ?? 0) > 0 && <li>ข้าม {fi.sheetsIgnored} ชีตที่ไม่มีตารางรายงานหรือซ้ำกับชีตอื่น</li>}
+                  {(fi.repeatedHeaders ?? 0) > 0 && <li>ข้ามหัวตารางที่ซ้ำทุกหน้า {fi.repeatedHeaders} แถว</li>}
+                  {(fi.totalsIgnored ?? 0) > 0 && <li>ข้ามแถว "รวม" {fi.totalsIgnored} แถว (ไม่ใช่ยา)</li>}
+                  {(fi.fractional?.length ?? 0) > 0 && <li>{fi.fractional!.length} แถวมีเศษทศนิยม (ปัดเป็นจำนวนเต็ม): {fi.fractional!.slice(0, 3).map((f) => f.name + ' ' + f.qty).join(', ')}{fi.fractional!.length > 3 ? ' …' : ''}</li>}
+                </ul>
+              )}
+              <button type="button" data-testid="export-match-csv" onClick={() => void exportMatchCsv()}>{iconText('⬇ ดาวน์โหลดผลการจับคู่ทุกแถว (CSV)')}</button>
+            </details>
+          </ReconcileStatusCard>
         );
       })()}
 
-      {reconcileRows.length > 0 && rangeSummary && (
-        <div data-testid="range-summary" style={{ background: rangeSummary.shortOfYesterday ? 'var(--amber-bg)' : 'var(--green-tint)', color: rangeSummary.shortOfYesterday ? 'var(--amber-ink)' : 'var(--green)', borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 13, lineHeight: 1.6, fontWeight: 700 }}>
-          <div>{iconText('📅 ไฟล์นี้จะตัดยอดของ ')}{thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)} · {rangeSummary.days} วัน ({rangeSummary.workdays} วันทำการ)</div>
-          {rangeSummary.shortOfYesterday && (
-            <div data-testid="range-short-warning" style={{ fontSize: 12.5, fontWeight: 600 }}>
-              ⚠ ช่วงนี้จบก่อนเมื่อวาน — ยังเหลือ {rangeSummary.shortOfYesterday.workdays} วันทำการที่ไม่ได้ตัด ({thRangeLabelIso(rangeSummary.shortOfYesterday.fromIso, rangeSummary.shortOfYesterday.toIso)})
-              {rangeSummary.shortOfYesterday.hasHoliday ? ' มีวันหยุดคั่น — ถ้าไฟล์เป็นของช่วงวันหยุดยาวรวมวันเหล่านั้น ให้ขยายช่วงวันที่ให้ครบก่อนตัดยอด' : ''}
-            </div>
-          )}
-        </div>
-      )}
+      {reconcileRows.length > 0 && rangePickers}
 
-      {reconcileRows.length > 0 && (
-        <ReconcileStatusCard
-          matched={matchedCount} needDecision={needDecision} totalUnits={totalUnits} shortCount={shortRows.length}
-          alreadyCount={alreadyCount} totalRows={reconcileRows.length} ready={ready} onGoFix={scrollToFix} unusualCount={unusualCount} unusualPending={unusualPending} dateBlocked={dateBlocked}
-          rangeLabel={coveredValid ? thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo) : null}
-        />
-      )}
-
-      {reconcileRows.length > 0 && (
-        <button type="button" data-testid="export-match-csv" onClick={() => void exportMatchCsv()} style={{ border: 0, background: 'transparent', color: 'var(--green)', fontWeight: 700, fontSize: 12.5, padding: '4px 2px', marginBottom: 8, minHeight: 36 }}>
-          {iconText('⬇ ดาวน์โหลดผลการจับคู่ (CSV) — ไว้ตรวจความแม่นยำ')}
-        </button>
-      )}
       <div id="reconcile-fix-area" />
       {safePairs.length > 0 && (
-        <button type="button" data-testid="accept-safe-all" onClick={async () => { const n = await resolveHosxpRowsBulk(safePairs, true); setAcceptedCount((c) => c + n); }}
+        <button type="button" data-testid="accept-safe-all" onClick={async () => { await resolveHosxpRowsBulk(safePairs, true); }}
           className="btn-primary" style={{ width: '100%', padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 700, minHeight: 48, marginBottom: 12 }}>
-          ✓ ยอมรับคำแนะนำที่ปลอดภัยทั้งหมด ({safePairs.length} รายการ — ชื่อและความแรงตรงกันทุกคำ)
+          ✓ จับคู่ให้ทั้ง {safePairs.length} รายการ (ชื่อ ความแรง และรูปแบบยาตรงกัน)
         </button>
-      )}
-      {acceptedCount > 0 && (
-        <div style={{ fontSize: 12, color: 'var(--green)', fontWeight: 600, marginBottom: 10 }}>จับคู่ตามคำแนะนำไปแล้ว {acceptedCount} รายการ</div>
-      )}
-      {autoSkip.size > 0 && (
-        <div data-testid="auto-skip-summary" style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6, marginBottom: 10 }}>
-          ⏭ ข้ามอัตโนมัติ {autoSkip.size} รายการ ({nf([...autoSkip.keys()].reduce((s, i) => s + (reconcileRows[i]?.qty || 0), 0))} หน่วย) — ยาที่ปิดใช้งาน/ไม่มีในแอพ จึงไม่ตัดยอด (ดูรายชื่อได้ที่แท็บ “ทั้งหมด” ในตารางด้านล่าง)
-        </div>
-      )}
-      {unmatchedBig.length > 0 && (
-        <div data-testid="unmatched-big-warning" style={{ background: 'var(--red-bg)', color: 'var(--red)', borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 12.5, lineHeight: 1.6, fontWeight: 600 }}>
-          ⚠ มี {unmatchedBig.length} รายการในไฟล์ที่ยังจับคู่กับยาในแอพไม่ได้ (รวม {nf(unmatchedBig.reduce((a, r) => a + r.qty, 0))} หน่วย) — ต้องจับคู่หรือกดข้ามทีละรายการก่อน จึงจะตัดยอดได้:
-          {unmatchedBig.slice(0, 5).map((r, i) => <div key={i} style={{ fontWeight: 500 }}>• {r.fileText} — {nf(r.qty)}</div>)}
-          <div style={{ fontWeight: 500 }}>เลื่อนลงในตาราง แต่ละรายการมีปุ่มจับคู่ยา/ค้นหายา/ข้าม พร้อมบอกว่าชื่อต่างกันตรงไหน</div>
-        </div>
       )}
 
       {reconcileRows.length > 0 && (
         <>
-          {rowsWithIdx.some((r) => r.counted) && (
-            <div data-testid="counted-note" style={{ marginTop: 10, background: 'var(--green-tint)', color: 'var(--green)', borderRadius: 11, padding: '9px 11px', fontSize: 12.5, lineHeight: 1.6 }}>
-              <b>{iconText('✅ ')}{nf(rowsWithIdx.filter((r) => r.counted).length)} รายการนับหน้างานหลังช่วงนี้แล้ว — ไม่ตัดซ้ำ</b> ยอดที่นับหักของที่จ่ายไปแล้ว แอปเก็บจำนวนจ่ายไว้ในสถิติเท่านั้น
-            </div>
-          )}
-          {shortfalls.count > 0 && (
-            <div data-testid="shortfall-banner" style={{ background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '10px 13px', marginBottom: 12, fontSize: 12.5, lineHeight: 1.6 }}>
-              <b>{iconText('⚠ ')}{nf(shortfalls.count)} รายการ ยอดหน้างานในแอปน้อยกว่าที่ไฟล์จ่าย</b> — ถ้าเพิ่งหยิบจาก substock ไปเติมชั้นแล้วลืมลงข้อมูล ให้บันทึกการเติมก่อนตัดยอด ยอดหน้างานจะพอและบัตรสต็อกจะแสดงการเคลื่อนไหวจริง (ถ้าไม่ตัดก่อน ระบบจะตัดได้เท่าที่มีเท่านั้น)
-              {shortfalls.coverable.length > 0 && (
-                <div style={{ marginTop: 6 }}>
-                  <button type="button" data-testid="late-transfer-all" onClick={() => startLateTransferBulk(shortfalls.coverable)} style={{ border: '1px solid var(--amber)', background: 'var(--surface)', color: 'var(--amber-ink)', fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: 9, minHeight: 40 }}>
-                    📦 ใส่ {nf(shortfalls.coverable.length)} รายการที่มี substock ลงตะกร้าเติมหน้างาน
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
           {isResuming && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: 'var(--amber-bg)', borderRadius: 10, marginBottom: 12 }}>
               <span style={{ fontSize: 13 }}>↻</span>
@@ -598,14 +608,21 @@ export default function ReconcileScreen() {
               </span>
             </div>
           )}
-          {attentionIdx.size > 0 && (
-            <div role="tablist" aria-label="กรองรายการ" style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-              {([['attention', 'ต้องดู (' + attentionIdx.size + ')'], ['all', 'ทั้งหมด (' + reconcileRows.length + ')']] as const).map(([k, label]) => (
-                <button key={k} type="button" role="tab" className="rc-chip" aria-selected={effectiveFilter === k} onClick={() => setRowFilter(k)}>
-                  {label}
-                </button>
+          {(todoIdx.size > 0 || shortIdx.size > 0) && (
+            <div role="tablist" aria-label="กรองรายการ" style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+              {([['todo', 'ต้องตัดสินใจ'], ['short', 'ชั้นมีไม่พอ'], ['all', 'ทั้งหมด']] as const).filter(([k]) => has[k] > 0).map(([k, label]) => (
+                <button key={k} type="button" role="tab" className="rc-chip" aria-selected={effectiveFilter === k} onClick={() => setRowFilter(k)}>{label} ({nf(has[k])})</button>
               ))}
             </div>
+          )}
+          {effectiveFilter === 'short' && shortfalls.count > 0 && (
+            <div data-testid="shortfall-banner" className="rc-note-line">
+              ชั้นในแอปมีน้อยกว่าที่จ่าย <b>{nf(shortfalls.count)} ตัว</b> — ตัดได้เท่าที่มี ถ้าเติมชั้นแล้วลืมลงข้อมูล ลงย้อนหลังก่อนตัดยอด
+              {shortfalls.coverable.length > 0 && <button type="button" data-testid="late-transfer-all" onClick={() => startLateTransferBulk(shortfalls.coverable)}>ลงเติมย้อนหลัง {nf(shortfalls.coverable.length)} ตัว →</button>}
+            </div>
+          )}
+          {rowsWithIdx.some((r) => r.counted) && (
+            <div data-testid="counted-note" className="rc-note-line">✓ {nf(rowsWithIdx.filter((r) => r.counted).length)} รายการนับหน้างานหลังวันนั้นแล้ว — ไม่ตัดซ้ำ</div>
           )}
           <div id="reconcile-table" className="card stagger" style={{ overflow: 'hidden', marginBottom: 13 }}>
             {/* Bug fix (audit finding): width: 70 (below, both here and on the value row) clips a
@@ -615,7 +632,7 @@ export default function ReconcileScreen() {
             <div style={{ display: 'flex', padding: '9px 13px', background: 'var(--bg-subtle)', fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
               <span style={{ flex: 1 }}>รายการยา</span><span style={{ minWidth: 70, textAlign: 'right', flex: 'none', whiteSpace: 'nowrap' }}>จ่ายจริง</span><span style={{ minWidth: 70, textAlign: 'right', flex: 'none', whiteSpace: 'nowrap' }}>ก่อน → หลัง</span>
             </div>
-            {rowsWithIdx.filter((r) => effectiveFilter === 'all' || attentionIdx.has(r.i)).map((r) => { const i = r.i; return (
+            {rowsWithIdx.filter((r) => effectiveFilter === 'all' || (effectiveFilter === 'todo' ? todoIdx : shortIdx).has(r.i)).map((r) => { const i = r.i; return (
               <div key={i} className="rc-row" data-tone={r.applied || skippedRows.has(i) || autoSkip.has(i) ? 'ok' : (r.match.kind === 'none' || r.match.kind === 'ambiguous') ? 'bad' : (r.match.kind === 'fuzzy' || unusualByIdx.has(i) || (r.med && r.due > r.before)) ? 'warn' : 'ok'} style={{ opacity: r.applied ? 0.6 : 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 1.3, fontWeight: r.match.kind === 'exact' ? 400 : 600 }}>
@@ -662,27 +679,20 @@ export default function ReconcileScreen() {
                   <FileRowFixer idx={i} fileText={r.fileText} qty={r.qty} skipped={skippedRows.has(i)}
                     onSkip={(sk) => setSkippedRows((prev) => { const n = new Set(prev); if (sk) n.add(i); else n.delete(i); return n; })} />
                 )}
-                {!r.applied && r.med && r.due > r.before && (
-                  <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
-                    ⚠ ยอดหน้างานมีแค่ {nf(r.before)} {r.med.unit} แต่ไฟล์จ่าย {nf(r.qty - r.already)} — จะตัดได้เท่าที่มี (ตรวจนับ/เติมยา — ถ้าเพิ่งหยิบจาก substock มาเติมแล้วลืมลงข้อมูล ให้บันทึกเติมย้อนหลังก่อนตัดยอด)
-                    <button type="button" data-testid="count-shortcut" onClick={() => goCountFor(r.med!.id)} style={{ marginLeft: 8, border: '1px solid var(--green)', background: 'transparent', color: 'var(--green)', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36 }}>{iconText('🔢 นับหน้างาน')}</button>
-                    {(() => {
-                      // The usual cause of "HOSxP paid out more than the shelf holds" is a refill taken from substock and never recorded (live data: 404 of
-                      // 2,595 deductions in 60 days, 107 drugs). Record it BEFORE committing the deduction and the shelf covers it — the stock card then shows the real
-                      // movement instead of a count correction. Pre-fills exactly the missing amount, rounded up to whole boxes, capped at what substock holds.
-                      const missing = r.due - r.before;
-                      const inSub = usesSubstock(r.med!) ? sub(r.med!.id) : 0;
-                      if (missing <= 0 || inSub <= 0) return null;
-                      const pack = r.med!.packSize && r.med!.packSize > 1 ? r.med!.packSize : 1;
-                      const want = Math.min(inSub, Math.ceil(missing / pack) * pack);
-                      return (
-                        <button type="button" data-testid="late-transfer" onClick={() => startLateTransfer(r.med!.id, want)} style={{ marginLeft: 8, border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 8, minHeight: 36 }}>
-                          📥 เพิ่งเติมจาก substock แต่ลืมลง? (ขาด {nf(missing)} · substock มี {nf(inSub)})
-                        </button>
-                      );
-                    })()}
-                  </div>
-                )}
+                {!r.applied && r.med && r.due > r.before && (() => {
+                  // The usual cause of "HOSxP paid out more than the shelf holds" is a refill taken from substock and never recorded (live data: 404 of
+                  // 2,595 deductions in 60 days, 107 drugs). Record it BEFORE committing the deduction and the shelf covers it — the stock card then shows the real
+                  // movement instead of a count correction. Pre-fills exactly the missing amount, rounded up to whole boxes, capped at what substock holds.
+                  const missing = r.due - r.before, inSub = usesSubstock(r.med!) ? sub(r.med!.id) : 0;
+                  const pack = r.med!.packSize && r.med!.packSize > 1 ? r.med!.packSize : 1;
+                  return (
+                    <div className="rc-short" data-testid="short-row">
+                      <span>ชั้นมี {nf(r.before)} · ขาด <b>{nf(missing)}</b> {r.med!.unit}</span>
+                      <button type="button" data-testid="count-shortcut" onClick={() => goCountFor(r.med!.id)}>นับ</button>
+                      {inSub > 0 && <button type="button" data-testid="late-transfer" aria-label={'ลงเติมย้อนหลัง ' + r.med!.name} onClick={() => startLateTransfer(r.med!.id, Math.min(inSub, Math.ceil(missing / pack) * pack))}>เติมย้อนหลัง</button>}
+                    </div>
+                  );
+                })()}
               </div>
             ); })}
           </div>
@@ -739,46 +749,6 @@ export default function ReconcileScreen() {
             </label>
           )}
 
-          {/* Real-world explanation: "เช้าวันจันทร์จะตัดยอดหน้างานโดยแนบไฟล์ ของวันศุกร์ เสาร์และ
-              อาทิตย์ เป็นจำนวน 3 วัน" (บางครั้งมากกว่านั้น) — the old "confirm this covers only 1
-              day" checkbox was factually wrong every Monday. Asking for the real range directly
-              both fixes that AND lets commitReconcile() record it (Tx.coveredFrom/coveredTo) so
-              downstream per-day analysis (analyzeWeekdayUsage, fetchReconcileGaps) can correctly
-              spread a multi-day total back across the real days it represents. Defaults to
-              yesterday-only (see processHosxp/processHosxpFile, AppContext.tsx) — zero extra taps
-              for the normal single-day case; only needs widening backward on a catch-up. */}
-          {showRangePickers && (
-          <div style={{ background: 'var(--amber-bg)', border: '1px solid var(--amber)', borderRadius: 10, padding: '11px 12px', marginBottom: 12 }}>
-            <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--amber-ink)', fontWeight: 600, marginBottom: 8 }}>ไฟล์/ข้อมูลนี้ครอบคลุมยอดจ่ายยาวันที่เท่าไรบ้าง?</div>
-            <div className="grid-2" style={{ marginBottom: 6 }}>
-              <label>
-                <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>จากวันที่</span>
-                <input type="date" value={state.hosxpCoveredFrom} max={isoDate(Date.now() - DAY)} onChange={(e) => setHosxpCoveredFrom(e.target.value)} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: '9px 8px', fontSize: 16, minHeight: 40 }} />
-              </label>
-              <label>
-                <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>ถึงวันที่</span>
-                <input type="date" value={state.hosxpCoveredTo} max={isoDate(Date.now() - DAY)} onChange={(e) => setHosxpCoveredTo(e.target.value)} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: '9px 8px', fontSize: 16, minHeight: 40 }} />
-              </label>
-            </div>
-            <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--amber-ink)' }}>
-              {coveredValid ? 'รวม ' + daysCovered + ' วัน' + (daysCovered > 1 ? ' — เช่น กรณีตัดยอดเช้าวันจันทร์หลังวันหยุดสุดสัปดาห์' : '') : 'ระบุช่วงวันที่ให้ครบ (ถึงวันที่ต้องไม่ใช่วันนี้)'}
-            </div>
-            {state.hosxpFileInfo && dateStatus !== 'verified' && (
-              <div style={{ marginTop: 9 }}>
-                <button type="button" data-testid="use-due-range" onClick={() => { setHosxpCoveredFrom(dueFrom); setHosxpCoveredTo(dueYesterday); }} style={{ border: '1px solid var(--amber)', background: 'transparent', color: 'var(--amber-ink)', borderRadius: 999, padding: '7px 12px', fontSize: 12, fontWeight: 700, minHeight: 38, marginBottom: 8 }}>
-                  ใช้วันที่ที่ควรตัด: {dueLabel}
-                </button>
-                <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', cursor: coveredValid ? 'pointer' : 'not-allowed', opacity: coveredValid ? 1 : 0.55 }}>
-                  <input type="checkbox" data-testid="ack-date" disabled={!coveredValid} checked={state.hosxpDateConfirmed} onChange={(e) => setHosxpDateConfirmed(e.target.checked)} style={{ marginTop: 2, flex: 'none', width: 18, height: 18 }} />
-                  <span style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--amber-ink)', fontWeight: 600 }}>
-                    ยืนยันว่าไฟล์นี้เป็นข้อมูลการจ่ายยาของวันที่ {coveredValid ? (state.hosxpCoveredFrom === state.hosxpCoveredTo ? thDateWithWeekday(state.hosxpCoveredFrom) : thDateWithWeekday(state.hosxpCoveredFrom) + ' – ' + thDateWithWeekday(state.hosxpCoveredTo)) : '(เลือกวันที่ก่อน)'} จริง
-                  </span>
-                </label>
-              </div>
-            )}
-          </div>
-          )}
-
           <div className="rc-commit" data-testid="commit-bar">
             {unmatchedBig.length > 0 && (
               <div role="status" style={{ fontSize: 12, color: 'var(--red)', fontWeight: 700, marginBottom: 6, lineHeight: 1.5, textAlign: 'center' }}>
@@ -790,7 +760,7 @@ export default function ReconcileScreen() {
             )}
             {canCommit && !state.busy['reconcile'] && (
               <div className="rc-readback" data-testid="commit-readback">
-                จะตัด <b>{nf(matchedCount - alreadyCount)}</b> รายการ รวม <b>{nf(totalUnits)}</b> หน่วย · ช่วงวันที่ <b>{thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)}</b>{skippedCount > 0 ? ' · ข้าม ' + skippedCount : ''}
+                จะตัด <b>{nf(matchedCount - alreadyCount)}</b> รายการ <b>{nf(totalUnits)}</b> หน่วย · ของวันที่ <b>{thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)}</b>
               </div>
             )}
             {state.busy['reconcile'] && state.reconcileProgress && <ReconcileProgress done={state.reconcileProgress.done} total={state.reconcileProgress.total} />}
@@ -799,13 +769,13 @@ export default function ReconcileScreen() {
               ? 'กำลังตัดยอด…'
               : isResuming
                 ? `ตัดยอดส่วนที่เหลือต่อ (${reconcileRows.length - appliedCount} รายการ)`
-                : `ตัดยอดหน้างานตามไฟล์นี้ และบันทึก discrepancy log${skippedCount > 0 ? ' (ข้าม ' + skippedCount + ' รายการที่จับคู่ไม่ได้)' : ''}`}
+                : 'ตัดยอดหน้างานตามไฟล์นี้'}
           </button>
           </div>
         </>
       )}
 
-      <details data-testid="reconcile-history" open={gapDays !== null && gapDays.length > 0} style={{ marginTop: 18 }}>
+      <details data-testid="reconcile-history" open={gapDays !== null && gapDays.some((g) => g.kind === 'missing')} style={{ marginTop: 18 }}>
         <summary className="disclosure" style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '10px 2px', minHeight: 44, display: 'flex', alignItems: 'center' }}>
           ประวัติและการตรวจย้อนหลัง{gapDays !== null && gapDays.length > 0 ? ' — พบ ' + gapDays.length + ' วันที่ตัดไม่ครบ' : ''}
         </summary>
@@ -950,8 +920,7 @@ export default function ReconcileScreen() {
           <div className="card stagger" style={{ overflow: 'hidden' }}>
             {notDeductedLatestDay.missing.map((m) => (
               <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 13px', borderBottom: '1px solid var(--border-soft)' }}>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.3 }}>{m.name}</span>
-                <span className="muted" style={{ flex: 'none', fontSize: 11 }}>ปกติ {nf(m.used30)} {m.unit}/30 วัน</span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{m.name}<span className="muted" style={{ display: 'block', fontSize: 12, fontWeight: 400 }}>ปกติ {nf(m.used30)} {m.unit}/30 วัน</span></span>
               </div>
             ))}
           </div>
@@ -987,15 +956,9 @@ function MatchBadge({ match, fileText, medById }: { match: HosxpMatch; fileText:
       <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>
         {isOpdIpdPair
           ? '✕ ยานี้มีทั้งชั้น OPD และ IPD ชื่อเดียวกัน — HOSxP บอกไม่ได้ว่าจ่ายจากฝั่งไหน ต้องปรับยอดด้วยมือแยกราย ward'
-          : '✕ พบยาที่ชื่อใกล้เคียงกันหลายรายการ — ข้าม (' + names + ')'}
+          : '✕ ตรงกับยาหลายตัว: ' + names}
       </div>
     );
   }
-  return <NotFoundLabel fileText={fileText} />;
-}
-
-function NotFoundLabel({ fileText }: { fileText: string }) {
-  const { state } = useApp();
-  const off = inactiveMatchesFor(state.meds, fileText);
-  return <div style={{ fontSize: 11, color: 'var(--red)', fontWeight: 600, marginTop: 3 }}>{off.length ? '✕ ยานี้ “ปิดใช้งาน” อยู่ในแอพ (' + off[0].name + ') — ข้าม' : '✕ ไม่พบยานี้ในระบบ — ข้าม'}</div>;
+  return null; // the row fixer below says why, and what can be done
 }

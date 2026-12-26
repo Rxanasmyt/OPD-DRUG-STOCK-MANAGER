@@ -41,7 +41,7 @@ describe('provable file date', () => {
   it('a file whose own date equals the due day is verified with weekday shown, and needs no extra confirmation', async () => {
     const user = await setup(true);
     const line = await screen.findByTestId('date-line');
-    expect(line).toHaveTextContent('ตรงกับวันที่ควรตัด ✓');
+    expect(line).toHaveTextContent('ตรงกับวันที่ในไฟล์ ✓');
     expect(line).toHaveTextContent(/\((อา\.|จ\.|อ\.|พ\.|พฤ\.|ศ\.|ส\.)\)/);
     expect(screen.queryByTestId('ack-date')).not.toBeInTheDocument();
     await user.click(await screen.findByTestId('accept-safe-all'));
@@ -50,7 +50,7 @@ describe('provable file date', () => {
 
   it('an undated file locks the commit: no assumed range, pick it, tick the confirmation, then it is ready', async () => {
     const user = await setup(false);
-    expect(await screen.findByTestId('date-line')).toHaveTextContent('ไม่ระบุ');
+    expect(await screen.findByTestId('date-line')).toHaveTextContent('ไฟล์ไม่ได้ระบุวันที่');
     await user.click(await screen.findByTestId('accept-safe-all'));
     expect(screen.getByTestId('reconcile-status')).toHaveAttribute('data-ready', '0');
     expect(screen.getByTestId('reconcile-status')).toHaveTextContent('ยืนยันวันที่ของไฟล์ก่อน');
@@ -91,7 +91,7 @@ describe('reversible attach', () => {
     await user.click(await screen.findByTestId('unresolve-row'));
     await waitFor(() => expect(screen.getByTestId('reconcile-status')).toHaveAttribute('data-ready', '0'));
     expect(screen.getByTestId('hosxp-attach-compact')).toBeInTheDocument();
-    expect(within(screen.getByTestId('reconcile-status')).getByText(/ยังมี 1 รายการที่ต้องตัดสินใจ/)).toBeInTheDocument();
+    expect(within(screen.getByTestId('reconcile-status')).getByText(/ต้องตัดสินใจอีก 1 รายการ/)).toBeInTheDocument();
   });
 
   it('the file check survives a reload (persisted with the draft)', async () => {

@@ -5,14 +5,14 @@ import { findDrugs } from '../utils/drugSearch';
 // is guessed: a non-"safe" suggestion needs an extra confirmation, and a skipped row is a recorded choice.
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { suggestMedsForFileName, inactiveMatchesFor } from '../store/selectors';
+import { compareMedNames, suggestMedsForFileName, inactiveMatchesFor } from '../store/selectors';
 import type { Med } from '../types';
 import { Badge } from '../components/Badge';
 
 export function FileRowFixer({ idx, fileText, qty, skipped, onSkip }: {
   idx: number; fileText: string; qty: number; skipped: boolean; onSkip: (skip: boolean) => void;
 }) {
-  const { state, resolveHosxpRow, promptAsync, ignoreHosxpName } = useApp();
+  const { state, resolveHosxpRow, promptAsync, confirmAsync, ignoreHosxpName } = useApp();
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const isAdmin = state.role === 'admin';
@@ -24,8 +24,14 @@ export function FileRowFixer({ idx, fileText, qty, skipped, onSkip }: {
 
   const map = async (med: Med, safe: boolean) => {
     if (!safe) {
-      const ok = await promptAsync('ยืนยันว่า "' + fileText + '" ในไฟล์ คือ "' + med.name + '" (ชื่อไม่ตรงทุกคำ ระบบไม่แน่ใจ) — พิมพ์ "ยืนยัน" เพื่อจับคู่');
-      if (ok?.trim() !== 'ยืนยัน') return;
+      // Another strength, form or measure is most likely another product: that one is typed, the rest is a plain yes/no with both names in view.
+      const d = compareMedNames(med.name, fileText);
+      const other = d && (d.numbers === 'differs' || d.form) ? (d.form ? 'รูปแบบหรือหน่วยไม่เหมือนกัน (ในไฟล์เป็น ' + d.form + ')' : 'ความแรงไม่ตรงกัน') : '';
+      const pair = 'ในไฟล์: ' + fileText + '\nในแอป: ' + med.name + ' (นับเป็น ' + med.unit + ')';
+      if (other) {
+        const ok = await promptAsync('⚠ ' + other + '\n' + pair + '\n\nถ้าแน่ใจว่าเป็นยาตัวเดียวกันและนับหน่วยเดียวกัน พิมพ์ "ยืนยัน"');
+        if (ok?.trim() !== 'ยืนยัน') return;
+      } else if (!(await confirmAsync('เป็นยาตัวเดียวกันใช่ไหม?\n' + pair))) return;
     }
     setBusy(true);
     await resolveHosxpRow(idx, med.id, true);
@@ -43,7 +49,7 @@ export function FileRowFixer({ idx, fileText, qty, skipped, onSkip }: {
   return (
     <div style={{ marginTop: 6, border: '1px dashed var(--red)', borderRadius: 9, padding: '8px 10px' }} data-testid="file-row-fixer">
       <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--red)', marginBottom: 4 }}>
-        จับคู่ไม่ได้ — {qty.toLocaleString()} หน่วยนี้จะไม่ถูกตัดยอด จนกว่าจะเลือกทางใดทางหนึ่ง:
+        ในไฟล์จ่าย {qty.toLocaleString()} — คือยาตัวไหนในแอป?
       </div>
       {inactive.length > 0 && (
         <div data-testid="inactive-hint" style={{ fontSize: 12, lineHeight: 1.55, marginBottom: 6, padding: '6px 8px', borderRadius: 8, background: 'var(--amber-bg)', color: 'var(--amber-ink)' }}>
@@ -59,10 +65,11 @@ export function FileRowFixer({ idx, fileText, qty, skipped, onSkip }: {
             {diff.onlyInApp.length > 0 && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">แอพมีแต่: {diff.onlyInApp.join(', ')}</Badge>}
             {diff.onlyInFile.length > 0 && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">ไฟล์มีแต่: {diff.onlyInFile.join(', ')}</Badge>}
             {diff.numbers === 'differs' && <Badge flexNone size={11} padding="2px 7px" color="var(--red)" bg="var(--red-bg)">ความแรงต่าง: แอพ {diff.appNumbers.join('/')} · ไฟล์ {diff.fileNumbers.join('/')}</Badge>}
-            {diff.numbers === 'equal' && <Badge flexNone size={11} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">ความแรงตรงกัน</Badge>}
+            {diff.form && <Badge flexNone size={11} padding="2px 7px" color="var(--red)" bg="var(--red-bg)">ในไฟล์เป็น {diff.form}</Badge>}
+            {diff.numbers === 'equal' && !diff.form && <Badge flexNone size={11} padding="2px 7px" color="var(--green)" bg="var(--green-tint)">ความแรงตรงกัน</Badge>}
           </div>
           <button type="button" disabled={busy} onClick={() => void map(med, diff.safe)} className="btn-primary" style={{ marginTop: 5, minHeight: 40, padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600 }}>
-            {diff.safe ? 'ใช่ — จับคู่ยานี้' : 'ตรวจแล้ว ใช่ยาตัวนี้ (ต้องยืนยันซ้ำ)'}{isAdmin ? ' และจำชื่อนี้ไว้' : ''}
+            ใช่ยาตัวนี้{isAdmin ? ' และจำไว้' : ''}
           </button>
         </div>
       ))}

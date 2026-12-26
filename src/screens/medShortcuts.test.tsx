@@ -108,8 +108,7 @@ describe('HOSxP short-floor row — "refilled from substock but forgot to record
     await act(async () => { fireCollection('lots', [LOT]); });
     await user.click(screen.getByRole('button', { name: 'process' }));
     const btn = await screen.findByTestId('late-transfer');
-    expect(btn.textContent).toContain('ขาด 490');
-    expect(btn.textContent).toContain('substock มี 800');
+    expect(screen.getByTestId('short-row').textContent).toContain('ขาด 490');
     await user.click(btn);
     await waitFor(() => expect(screen.getByTestId('screen').textContent).toBe('transfer'));
     expect(JSON.parse(screen.getByTestId('cart').textContent!)).toEqual({ a1: 490 });
@@ -120,8 +119,9 @@ describe('HOSxP short-floor row — "refilled from substock but forgot to record
     await boot(<Harness />, [A]);
     await act(async () => { fireCollection('lots', [LOT]); });
     await user.click(screen.getByRole('button', { name: 'process' }));
+    await user.click(await screen.findByRole('tab', { name: 'ชั้นมีไม่พอ (1)' }));
     const banner = await screen.findByTestId('shortfall-banner');
-    expect(banner.textContent).toContain('1 รายการ');
+    expect(banner.textContent).toContain('1 ตัว');
     await user.click(screen.getByTestId('late-transfer-all'));
     await waitFor(() => expect(screen.getByTestId('screen').textContent).toBe('transfer'));
     expect(JSON.parse(screen.getByTestId('cart').textContent!)).toEqual({ a1: 490 });
@@ -131,6 +131,7 @@ describe('HOSxP short-floor row — "refilled from substock but forgot to record
     const user = userEvent.setup();
     await boot(<Harness />, [A]);
     await user.click(screen.getByRole('button', { name: 'process' }));
+    await user.click(await screen.findByRole('tab', { name: 'ชั้นมีไม่พอ (1)' }));
     await screen.findByTestId('shortfall-banner');
     expect(screen.queryByTestId('late-transfer-all')).toBeNull();
   });

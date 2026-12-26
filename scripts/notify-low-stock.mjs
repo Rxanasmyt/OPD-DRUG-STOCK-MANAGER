@@ -252,14 +252,16 @@ export function filterMedsByCategories(meds, raw) {
   return { meds: meds.filter((m) => set.has(Object.prototype.hasOwnProperty.call(NOTIFY_CATEGORY_LABELS, m.reqCategory) ? m.reqCategory : 'none')), scope: ids.map((i) => NOTIFY_CATEGORY_LABELS[i]).join(' · ') };
 }
 
-export function buildReport({ meds, lots, expiryWarnDays = 30, now = Date.now(), horizonDays = 7, usageStatsRecomputedAt = null, scope = '', requestedAt = {}, leadDays = 7 }) {
+export function buildReport({ meds, lots, floorLots = [], expiryWarnDays = 30, now = Date.now(), horizonDays = 7, usageStatsRecomputedAt = null, scope = '', requestedAt = {}, leadDays = 7 }) {
   const active = meds.filter((m) => m.active);
   const byId = new Map(active.map((m) => [m.id, m]));
   const subByMed = new Map();
   const expiring = [];
-  for (const l of lots) {
+  // A drug without substock is received straight onto the shelf and keeps its lots there: those expire as well (same rule as the home screen).
+  const ownShelf = floorLots.filter((l) => { const m = byId.get(l.medId); return m && !usesSubstock(m); }).map((l) => ({ ...l, shelf: true }));
+  for (const l of [...lots, ...ownShelf]) {
     if (!(l.qty > 0)) continue;
-    subByMed.set(l.medId, (subByMed.get(l.medId) || 0) + l.qty);
+    if (!l.shelf) subByMed.set(l.medId, (subByMed.get(l.medId) || 0) + l.qty);
     const m = byId.get(l.medId);
     // The "ปรับยอด (นับสต็อก)" placeholder lot has no real expiry (set ~100 years out) — never worth an expiry alert.
     if (!m || typeof l.exp !== 'number' || l.exp > now + 50 * 365 * DAY_MS) continue;
@@ -635,13 +637,15 @@ export async function main() {
   try {
     // Only lots with qty > 0 are read (server-side filter) — `lots` never deletes spent lots, so an unfiltered read grows forever.
     console.log('Reading meds/lots/settings...');
-    const [medSnap, lotSnap, settingsSnap] = await Promise.all([
+    const [medSnap, lotSnap, floorLotSnap, settingsSnap] = await Promise.all([
       db.collection('meds').get(),
       db.collection('lots').where('qty', '>', 0).get(),
+      db.collection('floorLots').where('qty', '>', 0).get().catch((e) => { console.error('could not read floorLots (expiry of shelf-only drugs is left out):', e.message || e); return { docs: [] }; }),
       db.doc('meta/settings').get().catch(() => null),
     ]);
     const allMeds = medSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const lots = lotSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const floorLots = floorLotSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const settings = settingsSnap && typeof settingsSnap.data === 'function' ? (settingsSnap.data() || {}) : {};
     const { meds, scope } = filterMedsByCategories(allMeds, settings.lineNotifyCategories);
     if (scope) console.log('Category filter: ' + scope + ' (' + meds.length + '/' + allMeds.length + ' meds)');
@@ -670,7 +674,7 @@ export async function main() {
     } catch (e) { console.error('could not read whRequestRounds (🚨 shown without the awaiting-delivery check):', e.message || e); }
     const leadDaysMeasured = whLeadDaysFromSamples(leadSamples);
     if (horizonDays == null) horizonDays = daysToNextRegularDelivery(Date.now(), leadDaysMeasured);
-    const report = buildReport({ meds, lots, scope, expiryWarnDays, horizonDays, requestedAt, leadDays: whLeadDaysFromSamples(leadSamples), usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });
+    const report = buildReport({ meds, lots, floorLots, scope, expiryWarnDays, horizonDays, requestedAt, leadDays: whLeadDaysFromSamples(leadSamples), usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });
     if (report.empty) {
       console.log('Nothing below par today — skipping notification (no alert fatigue for a clean day).');
       if (!dryRun) await stampRun(db, 'stock', 'nothing');

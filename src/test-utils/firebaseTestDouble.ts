@@ -307,6 +307,7 @@ vi.mock('firebase/firestore', () => ({
     return result;
   }),
   increment: (n: number) => n,
+  arrayUnion: (...v: unknown[]) => v,
   deleteField: () => undefined,
   serverTimestamp: () => new Date(),
   waitForPendingWrites: vi.fn(async () => undefined),
