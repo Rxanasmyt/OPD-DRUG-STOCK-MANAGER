@@ -1800,8 +1800,27 @@ export interface ParBreakdown {
   dayP90: number | null; p90Max: number | null; p90Min: number | null;
   /** from Med.demandP95Long: P95 really used over the substock cycle — null until ~3 months of history */
   historySub: number | null;
+  /** the warehouse sheet's Max when it raised the figure above what usage alone gives (sheetMinimumOf) — null when it changed nothing */
+  sheetMin: number | null; usageMax: number;
   floorDrivenBy: 'average' | 'peak' | 'history' | 'p90'; subDrivenBy: 'average' | 'peak' | 'floor' | 'history';
   rawMin: number; minBy: 'usage' | 'half-of-max';
+}
+
+/** A sheet Max that would last longer than this is not pushed onto a med the team has set lower. */
+export const SHEET_MIN_COVER_DAYS = 90;
+// Real-world request: "ทำให้แอปจำค่าขั้นต่ำจากชีทไว้". The warehouse sheet's hand-set Max (data/sheetMax.ts) is a minimum under the suggested Max, so
+// "ใช้ค่าแนะนำทั้งหมด" can never undo it. It counts when
+//   (a) the med's own Max already sits at or above the sheet's — once the team has taken the sheet's figure, one quiet month (or an emergency drug's single use,
+//       which alone would suggest Max 1) must not pull it back under; or
+//   (b) the sheet's figure would be used up within SHEET_MIN_COVER_DAYS at the last two months' rate.
+// Set the Max below the sheet's by hand on a slow mover and neither holds: that is how the team overrides it.
+/** The minimum the warehouse sheet puts under this med's suggested Max, or null when none applies. */
+export function sheetMinimumOf(m: Med): number | null {
+  const sheet = SHEET_MAX[m.id]?.max ?? 0;
+  if (!(sheet > 0)) return null;
+  if ((usesSubstock(m) ? m.parSub : m.parFloor) >= sheet) return sheet;
+  const daily = ((m.used30 || 0) + (m.usedPrev30 || 0)) / 60;
+  return sheet <= daily * SHEET_MIN_COVER_DAYS ? sheet : null;
 }
 
 export function suggestPar(m: Med, floorCoverDays: number, subCoverDays: number): { floor: number; sub: number; min: number } | null {
@@ -1809,8 +1828,9 @@ export function suggestPar(m: Med, floorCoverDays: number, subCoverDays: number)
   return b ? { floor: b.floor, sub: b.sub, min: b.min } : null;
 }
 
-/** `opts.legacyShelfBuffer` re-creates the pre-3.343 shelf rule (volatility × weekday peak, uncapped) — only the back-test uses it, to put the old and the new rule side by side on real history. */
-export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: number, opts: { legacyShelfBuffer?: boolean } = {}): ParBreakdown | null {
+/** `opts.legacyShelfBuffer` re-creates the pre-3.343 shelf rule (volatility × weekday peak, uncapped) — only the back-test uses it, to put the old and the new rule side by side on real history.
+ * `opts.ignoreSheet` leaves out the sheet's minimum — for screens that compare the usage-based figure WITH the sheet. */
+export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: number, opts: { legacyShelfBuffer?: boolean; ignoreSheet?: boolean } = {}): ParBreakdown | null {
   if (!(m.used30 > 0)) return null; // ไม่มีสถิติการใช้จริง ห้ามแนะนำ par (roundStep(0) จะได้ 1 เสมอ ทำให้ค่าแนะนำผิดเพี้ยน)
   const rawDaily = parSuggestionDailyRate(m);
   // Max / par land on whole boxes when the box is small next to them (staff fill shelves and order in boxes) — otherwise the coarse 1/10/100 step
@@ -2004,8 +2024,13 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // stockout days (19 / 13) as no cap, with 7 % fewer refills; 60 % started losing stockout days again.
   const minHist = historyMin != null && floor > 1 ? Math.max(minModel, Math.min(floor - 1, historyMin, Math.round(floor * HISTORY_MIN_CAP))) : minModel;
   const min = p90Min != null && floor > 1 ? Math.max(minHist, Math.min(floor - 1, p90Min)) : minHist;
+  // The sheet's minimum goes on last and on the Max the warehouse requisition is sized from (par substock, or the shelf Max of a med with no substock): Min stays usage-based.
+  const usageMax = usesSubstock(m) ? sub : floor;
+  const sheet = opts.ignoreSheet ? null : sheetMinimumOf(m);
+  const sheetMin = sheet != null && sheet > usageMax ? sheet : null;
   return {
-    floor, sub, min,
+    floor: sheetMin != null && !usesSubstock(m) ? sheetMin : floor, sub: sheetMin != null ? Math.max(sub, sheetMin) : sub, min,
+    sheetMin, usageMax,
     used30: m.used30, usedPrev30: m.usedPrev30 > 0 ? m.usedPrev30 : 0,
     monthlyRule: rawDaily > monthlyDailyRate(m) ? 'recent' : !(m.usedPrev30 > 0) ? 'single' : (m.used30 * 0.7 + m.usedPrev30 * 0.3) >= (m.used30 + m.usedPrev30) / 2 ? 'blend' : 'average',
     rawDaily, daily, cappedByP90: m.peakDayP90Qty != null && rawDaily > m.peakDayP90Qty, p90: m.peakDayP90Qty ?? null,
@@ -2425,7 +2450,7 @@ export interface SheetMaxComparison {
 export const SHEET_MAX_LOW_RATIO = 0.7;
 export const SHEET_MAX_HIGH_RATIO = 1.5;
 export function compareSheetMax(m: Med, sheetMax: number, floorCoverDays: number, subCoverDays: number): SheetMaxComparison {
-  const sug = suggestPar(m, floorCoverDays, subCoverDays);
+  const sug = parBreakdown(m, floorCoverDays, subCoverDays, { ignoreSheet: true });
   const currentPar = usesSubstock(m) ? m.parSub : m.parFloor;
   if (!sug) return { sheetMax, appMax: null, currentPar, ratio: null, verdict: 'no_usage' };
   const appMax = usesSubstock(m) ? sug.sub : Math.max(sug.floor, sug.sub);

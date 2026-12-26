@@ -36,6 +36,9 @@
 
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { logPrivate } from './public-log.mjs';
 
 const DAY = 86400000;
@@ -96,6 +99,16 @@ function roundToBoxOrStep(v, packSize) {
   if (packSize && packSize > 1 && v > 0 && packSize <= v / 3) return Math.ceil(v / packSize) * packSize;
   return roundStep(v);
 }
+// medId -> the warehouse sheet's Max (the same CSV src/data/sheetMax.ts is generated from)
+const SHEET_MAX = Object.fromEntries(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'data', 'sheet-max.csv'), 'utf8').trim().split(/\r?\n/).slice(1).map((l) => { const c = l.split(','); return [c[0], Number(c[5])]; }));
+const SHEET_MIN_COVER_DAYS = 90;
+function sheetMinimumOf(m) {
+  const sheet = SHEET_MAX[m.id] ?? 0;
+  if (!(sheet > 0)) return null;
+  if ((usesSubstock(m) ? m.parSub : m.parFloor) >= sheet) return sheet;
+  const daily = ((m.used30 || 0) + (m.usedPrev30 || 0)) / 60;
+  return sheet <= daily * SHEET_MIN_COVER_DAYS ? sheet : null;
+}
 function suggestPar(m, floorCoverDays, subCoverDays) {
   if (!(m.used30 > 0)) return null;
   const rawDaily = parSuggestionDailyRate(m);
@@ -132,6 +145,8 @@ function suggestPar(m, floorCoverDays, subCoverDays) {
   const subP95 = long ? long[longWindow - 1] : subFromShort;
   const historySub = subP95 != null && subP95 > 0 ? boxRound(subP95) : null;
   const sub = usesSubstock(m) ? Math.max(avgSub, peakFloor, floor, historySub ?? 0) : Math.max(avgSub, peakFloor, historySub ?? 0);
+  const sheet = sheetMinimumOf(m);
+  if (sheet != null && sheet > (usesSubstock(m) ? sub : floor)) return { floor: usesSubstock(m) ? floor : sheet, sub: Math.max(sub, sheet) };
   return { floor, sub };
 }
 function parAnomalyCounts(meds, floorCoverDays, subCoverDays) {

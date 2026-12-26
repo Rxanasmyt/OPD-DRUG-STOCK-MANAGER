@@ -77,15 +77,21 @@ describe('scripts/recompute-usage-stats.mjs refillIntervalShares copy matches sr
 
 // ---- scripts/collect-daily-metrics.mjs: the daily "par errors / par to review" KPI must count exactly what the app's own par-anomaly scan counts ----
 import { suggestPar, parAnomalies } from './store/selectors';
+import { SHEET_MAX } from './data/sheetMax';
 
 describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts match the app', () => {
   const src = readFileSync('scripts/collect-daily-metrics.mjs', 'utf8');
   const constOf = (name: string) => { const m = new RegExp('^const ' + name + ' = ([^;]+);', 'm').exec(src); if (!m) throw new Error('const ' + name + ' not found'); return m[1]!; };
-  const names = ['usesSubstock', 'roundStep', 'roundToBoxOrStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'monthlyDailyRate', 'parSuggestionDailyRate', 'suggestPar', 'parAnomalyCounts'];
-  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP', 'DEMAND_WINDOW_MAX', 'DEMAND_LONG_WINDOW_MAX', 'P90_HISTORY_CAP'];
+  const names = ['usesSubstock', 'roundStep', 'roundToBoxOrStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'monthlyDailyRate', 'parSuggestionDailyRate', 'sheetMinimumOf', 'suggestPar', 'parAnomalyCounts'];
+  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP', 'DEMAND_WINDOW_MAX', 'DEMAND_LONG_WINDOW_MAX', 'P90_HISTORY_CAP', 'SHEET_MIN_COVER_DAYS'];
+  // the script builds its sheet table from the CSV: evaluate that same line here, so its parsing is checked too
+  const sheetLine = /^const SHEET_MAX = (.+);$/m.exec(src)![1]!.replace("readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'data', 'sheet-max.csv'), 'utf8')", 'csv');
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  const sheetFromCsv = new Function('csv', 'return ' + sheetLine)(readFileSync('scripts/data/sheet-max.csv', 'utf8')) as Record<string, number>;
+  const sheetIds = Object.keys(SHEET_MAX);
   const body = consts.map((c) => 'const ' + c + ' = ' + constOf(c) + ';').join('\n') + '\n' + names.map((n) => extractFn(src, n)).join('\n');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const scriptFns = new Function(body + '\nreturn { suggestPar, parAnomalyCounts };')() as {
+  const scriptFns = new Function('SHEET_MAX', body + '\nreturn { suggestPar, parAnomalyCounts };')(sheetFromCsv) as {
     suggestPar: (m: Med, f: number, s: number) => { floor: number; sub: number; min?: number } | null;
     parAnomalyCounts: (meds: Med[], f: number, s: number) => { errors: number; reviews: number };
   };
@@ -95,7 +101,7 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
     const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]!;
     const parFloor = pick([0, 0, 1, 2, 5, 12, 30, 80, 150, 400, 900, 2500]);
     const m: Record<string, unknown> = {
-      id: 'm' + i, name: 'x' + i, active: r() > 0.1, parFloor, parSub: pick([0, 3, 40, 200, 600, 1500, 5000]), floor: pick([0, 0, 7, 50, 300]),
+      id: i % 2 ? sheetIds[i % sheetIds.length]! : 'm' + i, name: 'x' + i, active: r() > 0.1, parFloor, parSub: pick([0, 3, 40, 200, 600, 1500, 5000]), floor: pick([0, 0, 7, 50, 300]),
       used30: pick([0, 0, 1, 9, 60, 250, 1200, 9000]), usedPrev30: pick([0, 0, 5, 80, 300, 2000]), volatility: pick([undefined, 1, 1.2, 1.6, 2.4, 3]),
       had: r() > 0.8, noSubstock: r() > 0.8,
     };
@@ -114,6 +120,10 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
     return m as unknown as Med;
   };
   const meds = (() => { const r = rng(20261203); return Array.from({ length: 4000 }, (_, i) => randomMed(r, i)); })();
+
+  it('reads the same sheet Max as the app', () => {
+    expect(sheetFromCsv).toEqual(Object.fromEntries(Object.entries(SHEET_MAX).map(([id, s]) => [id, s.max])));
+  });
 
   it('suggestPar (floor / sub / min) is identical for 4000 random meds × several cover-day settings', () => {
     const bad: string[] = [];
