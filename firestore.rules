@@ -130,7 +130,7 @@ service cloud.firestore {
                     && isNonNegNum(request.resource.data.parSub)
                     && isNonNegNum(request.resource.data.parFloor)
                     && isNonNegNum(request.resource.data.floor)
-                    && isNonNegNum(request.resource.data.floorMin)
+                    && isNonNegNum(request.resource.data.get('floorMin', 0)) // left out when Min is blank (the app then uses half of Max)
                     && request.resource.data.bin is string
                     && isNonNegNum(request.resource.data.used30)
                     && isNonNegNum(request.resource.data.usedPrev30)
