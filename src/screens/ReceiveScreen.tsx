@@ -51,7 +51,6 @@ function boxRequestNote(m: Med, need: number): string | null {
   if (bulk && need > 0) return 'คลังจ่ายเป็น' + bulk.unit + ' — นับขวดใหญ่แล้วกรอกในใบขอเบิกเอง';
   if (!m.packSize || m.packSize <= 1 || need <= 0) return null;
   const qty = orderQty(m, need);
-  if (qty % m.packSize) return null; // the box is larger than Max: asked for loose
   const label = boxBreakdownLabel(m, qty);
   return label ? 'เบิกเป็นกล่อง — ' + label : null;
 }

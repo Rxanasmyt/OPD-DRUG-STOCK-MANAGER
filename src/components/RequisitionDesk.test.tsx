@@ -70,16 +70,18 @@ describe('requisition day', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('leaves a drug that comes in a large container for writing by hand, and never asks for a box larger than Max', async () => {
+  it('leaves a drug that comes in a large container for writing by hand, and shows a box larger than Max before the sheet goes out', async () => {
     const oil = med('M387', 'OLIVE OIL 30 ml. ขวด', { unit: 'ขวด', noSubstock: true, parFloor: 21, floor: 0 });
     const syrup = med('qs', 'Syrupine 100 mg/5ml ขวด', { unit: 'ขวด', noSubstock: true, parFloor: 39, floor: 4, packSize: 500 });
     await open([oil, syrup], null);
     fireEvent.click(within(screen.getByTestId('req-liquid')).getByRole('button', { name: 'หรือพิมพ์ใบตรวจนับ' }));
     expect(check.mock.calls[0]![0].find((r) => r.name === oil.name)).toMatchObject({ qty: null, unit: 'ขวด (450 ml)' });
-    fireEvent.click(screen.getByTestId('req-issue-liquid')); fireEvent.click(await screen.findByTestId('issue-go'));
+    fireEvent.click(screen.getByTestId('req-issue-liquid'));
+    expect(await screen.findByTestId('issue-bigbox')).toHaveTextContent('1 กล่องใหญ่กว่า Max 1 ตัว — ดูว่าขนาดกล่องถูกไหมSyrupine 100 mg/5ml ขวดขาด 35 · ขอ 1 กล่อง (500 ขวด)');
+    fireEvent.click(screen.getByTestId('issue-go'));
     await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
     expect(row('OLIVE')).toMatchObject({ hand: true, qty: 0, par: 1, unit: 'ขวด (450 ml)' }); expect(row('OLIVE').curBalance).toBeUndefined();
-    expect(row('Syrupine')).toMatchObject({ qty: 35, boxes: 0 });
+    expect(row('Syrupine')).toMatchObject({ qty: 500, boxes: 1 }); // the warehouse hands over full boxes
     expect(Object.keys(round().lines)).toEqual(['qs']); // nothing is "still owed" for a line the app did not work out
   });
 
