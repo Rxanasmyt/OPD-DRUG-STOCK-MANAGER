@@ -139,7 +139,7 @@ M563,1600298,tab,138,ยาแคปซูลประสะไพล,1000
 M570,1600299,tab,139,ยาปราบชมพูทวีป,100
 M557,1600288,tab,140,เพชรสังฆาต,1000
 M558,1600396,tab,141,ฟ้าทะลายโจร,100
-M551,1600306,tab,142,ธาตุบรรจบ,100
+M567,1600306,tab,142,ธาตุบรรจบ,100
 M571,1600308,tab,143,ยาปลูกไฟธาตุตราธงทอง,100
 M573,1600309,tab,144,ยาหอมเทพจิตร,60
 M575,1600310,tab,145,ยาหอมนวโกฐตราโพธิ์ทอง,100
@@ -296,3 +296,6 @@ M071,1400280,injection,72,Vitamin B Complex inj,50
 M533,1400283,injection,73,Vitamin K1 *,30
 M492,1500324,external,23,terramycin eye oint,2
 M577,1600314,external,48,ลูกประคบสมุนไพร,1
+5TfbO1Mu5EsnkGaOAWgp,,tab,72,Levetiracetam,60
+XtV4W26wWjUKD3dFmdyM,,injection,9,Bemiparin inj. ##,4
+gh4l9CHVOj2SWG5neGDb,1300398,external,25,Povidine 30 ml,36

@@ -389,3 +389,10 @@ test('meds: a drug that carries EVERY field can still be edited, counted, receiv
   await assertSucceeds(updateDoc(doc(as('tech1'), 'meds/full'), { floor: 3, lastSubCountTs: 9 }));
   await assertSucceeds(updateDoc(doc(as('pharm1'), 'meds/full'), { used30: 3, usedPrev30: 1, recentDailyRate: 2, demandP95Long: [1, 2] }));
 });
+
+test('meds: an admin adds a drug with Min left blank (the app then uses half of Max); a bad Min is still refused', async () => {
+  const { floorMin, ...blank } = MED; void floorMin;
+  await assertSucceeds(setDoc(doc(as('admin1'), 'meds/new1'), { ...blank, reqCategory: 'tab', category: 'c', route: 'oral' }));
+  await assertFails(setDoc(doc(as('admin1'), 'meds/new2'), { ...blank, floorMin: -1 }));
+  await assertFails(setDoc(doc(as('pharm1'), 'meds/new3'), blank));
+});

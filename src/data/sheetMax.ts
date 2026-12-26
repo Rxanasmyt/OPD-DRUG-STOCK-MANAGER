@@ -142,7 +142,7 @@ export const SHEET_MAX: Record<string, { max: number; sheetNo: number; category:
   "M570": { max: 100, sheetNo: 139, category: "tab", whCode: "1600299" },
   "M557": { max: 1000, sheetNo: 140, category: "tab", whCode: "1600288" },
   "M558": { max: 100, sheetNo: 141, category: "tab", whCode: "1600396" },
-  "M551": { max: 100, sheetNo: 142, category: "tab", whCode: "1600306" },
+  "M567": { max: 100, sheetNo: 142, category: "tab", whCode: "1600306" },
   "M571": { max: 100, sheetNo: 143, category: "tab", whCode: "1600308" },
   "M573": { max: 60, sheetNo: 144, category: "tab", whCode: "1600309" },
   "M575": { max: 100, sheetNo: 145, category: "tab", whCode: "1600310" },
@@ -299,6 +299,9 @@ export const SHEET_MAX: Record<string, { max: number; sheetNo: number; category:
   "M533": { max: 30, sheetNo: 73, category: "injection", whCode: "1400283" },
   "M492": { max: 2, sheetNo: 23, category: "external", whCode: "1500324" },
   "M577": { max: 1, sheetNo: 48, category: "external", whCode: "1600314" },
+  "5TfbO1Mu5EsnkGaOAWgp": { max: 60, sheetNo: 72, category: "tab", whCode: "" },
+  "XtV4W26wWjUKD3dFmdyM": { max: 4, sheetNo: 9, category: "injection", whCode: "" },
+  "gh4l9CHVOj2SWG5neGDb": { max: 36, sheetNo: 25, category: "external", whCode: "1300398" },
 };
 
 export const SHEET_ONLY: Array<{ category: SheetCategory; sheetNo: number; whCode: string; name: string; unit: string; max: number }> = [
