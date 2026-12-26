@@ -2638,7 +2638,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // printPickListSheet only shows the column at all once at least one row sets it.
       const bulk = bulkOf(m);
       if (bulk) return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty: 0, unit: bulk.unit, par: SHEET_MAX[m.id]?.max, hand: true, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m), note: BULK_NOTE };
-      return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty, unit: m.unit, par, curBalance, boxes, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m), ...(surplus > 0 || onWay > 0 ? { note: 'หักแล้ว ' + [surplus > 0 ? 'ของเกินบนชั้น ' + nf(surplus) : '', onWay > 0 ? 'ใบก่อนกำลังส่งมา ' + nf(onWay) : ''].filter(Boolean).join(' · ') } : {}) };
+      return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty, unit: m.unit, par, curBalance, boxes, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m), ...(surplus > 0 || onWay > 0 ? { note: 'หัก' + [surplus > 0 ? 'เกินบนชั้น ' + nf(surplus) : '', onWay > 0 ? 'ใบก่อนกำลังส่งมา ' + nf(onWay) : ''].filter(Boolean).join(' · ') } : {}) };
     });
     const heldRows = heldMeds.map((m) => ({
       name: m.name,
