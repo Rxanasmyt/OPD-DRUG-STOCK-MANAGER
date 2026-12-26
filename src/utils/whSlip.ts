@@ -1,5 +1,5 @@
 import type { Med } from '../types';
-import { requisitionCodeOf } from '../store/selectors';
+import { hosxpNameKey, requisitionCodeOf } from '../store/selectors';
 
 /** One dispensed lot on the warehouse's "ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง". The slip counts in packs ("5 X 70" = 5 packs of 70) and prices one pack. */
 export interface SlipRow {
@@ -161,6 +161,19 @@ export function sameStrength(slip: string, app: string): boolean {
   return !a.length || !b.length || b.includes(a[0]!) || sameDose(slip, app);
 }
 
+const FORMS: readonly (readonly [string, RegExp])[] = [
+  ['เม็ด/แคปซูล', /เม็ด|แค[ป็บ]*ซูล|\btab(?:let)?s?\b|\bcap(?:sule)?s?\b/i],
+  ['ยาฉีด', /\binj(?:ection)?\b|\bamp(?:h?o?ule)?s?\b|\bvials?\b|ฉีด|\bsyringe\b/i],
+  ['ยาน้ำ', /\bsyr(?:up)?\b|\bsusp(?:ension)?\b|\belixir\b|น้ำเชื่อม|ยาน้ำ/i],
+  ['ยาทา', /\bcream\b|\bcr\.|\boint(?:ment)?\b|\blotion\b|ครีม|ขี้ผึ้ง/i],
+];
+const formsOf = (s: string): string[] => FORMS.flatMap(([n, re]) => (re.test(s) ? [n] : []));
+/** The form the slip states ("เม็ด") when the app's drug is clearly another one (an ampoule); '' when they agree or either does not say. Morphine 10 mg exists as both. */
+export function otherForm(slipName: string, m: Pick<Med, 'name' | 'unit' | 'dosageForm'>): string {
+  const a = formsOf(slipName), b = formsOf([m.name, m.unit, m.dosageForm].join(' '));
+  return a.length && b.length && !a.some((x) => b.includes(x)) ? a[0]! : '';
+}
+
 /** Provisional lot of goods that came before their slip, so they can be found again when the real lot number arrives. */
 export const ADVANCE_LOT = 'รอใบ';
 export const advanceLot = (slip: string): string => (ADVANCE_LOT + ' ' + slip.trim()).trim();
@@ -180,12 +193,16 @@ export function matchSlipRow(row: Pick<SlipRow, 'code' | 'name'>, meds: readonly
   // The hospital's own list prints one code for two drugs in places (NaCl tab and Sodium bicarbonate, both 300 mg): a pair confirmed for one of them must not
   // take the other's line.
   if (k && !(row.code && meds.some((m) => m.active && m.id !== k.id && requisitionCodeOf(m) === row.code && sameStrength(row.name, m.name) && like(m) > like(k)))) return { state: 'ok', med: k, why: '', ideas: [] };
-  const ideas = () => meds.filter((m) => m.active).map((m) => ({ m, s: like(m) + (sameStrength(row.name, m.name) ? 0.35 : 0), l: like(m) })).filter((x) => x.l >= 0.5).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.m);
+  const ideas = () => meds.filter((m) => m.active).map((m) => ({ m, s: like(m) + (sameStrength(row.name, m.name) ? 0.35 : 0) - (otherForm(row.name, m) ? 0.4 : 0), l: like(m) })).filter((x) => x.l >= 0.5).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.m);
   const coded = row.code ? meds.filter((m) => requisitionCodeOf(m) === row.code) : [];
   const live = coded.filter((m) => m.active).sort((a, b) => like(b) - like(a));
+  // The slip prints the app's own name, letter for letter, for exactly one drug: nothing to ask.
+  const same = live.length || coded.length ? [] : meds.filter((m) => m.active && hosxpNameKey(m.name) === hosxpNameKey(row.name));
+  if (same.length === 1) return { state: 'ok', med: same[0]!, why: '', ideas: [] };
   if (!live.length) return coded.length ? { state: 'off', med: null, why: 'ยานี้ปิดใช้งานในแอป', ideas: ideas() } : { state: 'pick', med: null, why: row.code ? 'ไม่มีรหัส ' + row.code + ' ในแอป' : 'บรรทัดนี้ในใบไม่มีรหัสยา — เลือกยาที่ตรงกัน', ideas: ideas() };
   const m = live[0]!;
   if (!sameStrength(row.name, m.name)) return { state: 'pick', med: null, why: 'ความแรงไม่ตรง — รหัสนี้ในแอปคือ ' + m.name, ideas: [...ideas().filter((x) => x.id !== m.id), m].slice(0, 3) };
+  { const f = otherForm(row.name, m); if (f) return { state: 'check', med: m, why: 'รหัสตรง แต่ในใบเป็น' + f + ' ในแอปเป็น ' + m.name + ' — ใช่ยาตัวเดียวกันไหม', ideas: [] }; }
   if (like(m) < 0.45) return { state: 'check', med: m, why: 'รหัสตรง แต่ชื่อไม่เหมือน — ใช่ยาตัวเดียวกันไหม', ideas: [] };
   return { state: 'ok', med: m, why: '', ideas: [] };
 }

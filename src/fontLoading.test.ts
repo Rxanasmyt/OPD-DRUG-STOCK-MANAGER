@@ -2,6 +2,7 @@
 // letter shapes half-way, and a fresh device that was offline never got the real Thai font at all.
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
+import { docHtml } from './utils/printDoc';
 
 const html = readFileSync('index.html', 'utf8');
 const css = readFileSync('src/fonts.css', 'utf8');
@@ -27,6 +28,16 @@ describe('web fonts', () => {
   it('covers Thai and Latin at every weight the UI font is used in, and is precached for offline use', () => {
     for (const w of [400, 500, 600, 700]) for (const s of ['thai', 'latin']) expect(css).toContain(`bai-jamjuree-${s}-${w}-normal.woff2`);
     expect(readFileSync('vite.config.ts', 'utf8')).toMatch(/globPatterns: \['[^']*woff2/);
+  });
+});
+
+describe('the printed forms', () => {
+  it('bring their own typeface with full addresses and ask no third party', () => {
+    const page = docHtml({ title: 'ใบทดสอบ', body: '<table></table>' });
+    expect(page).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+    const own = page.match(/@font-face \{[^}]*\}/g) ?? [];
+    expect(own).toHaveLength(10);
+    for (const f of own) { expect(f).toMatch(/url\('(https?|file|data):/); expect(f).toContain('font-display: swap'); } // "block" would print blank letters when the file is late
   });
 });
 

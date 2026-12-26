@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { docHtml, printDoc } from './printDoc';
+import { docHtml, printDoc, shelf } from './printDoc';
 import { printExecutiveSummarySheet, printKpiReportSheet, printPickListSheet, printReplenishSheet, printRequisitionCheckSheet, type ReplenishRow, type ReqCheckRow } from './print';
 import type { DailyMetrics } from '../types';
 afterEach(() => vi.restoreAllMocks());
@@ -39,6 +39,24 @@ describe('เอกสารที่พิมพ์จากแอป — ห�
   });
 });
 
+describe('รหัสชั้นในตาราง', () => {
+  it('breaks after a slash only, never inside a code', () => {
+    expect(shelf('FR2-3-3/FR-SVC2')).toBe('<span class="nw">FR2-3-3/</span><wbr><span class="nw">FR-SVC2</span>'.replace('/</span>', '</span>/'));
+    expect(shelf('J4')).toBe('J4'); expect(shelf('')).toBe('—'); expect(shelf('<b>-')).not.toContain('<b>');
+  });
+});
+
+describe('รายงานตัวชี้วัด', () => {
+  const days = (n: number) => Array.from({ length: n }, (_, i) => ({ date: new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10), totalStockValue: 1, receivedQty: 0, receivedCount: 0, dispensedQty: 0, parErrorCount: 0, stockoutCount: 0, usedMedCount: 0, activeUserCount: 0, receiveApprovedCount: 0 })) as unknown as DailyMetrics[];
+  const html = (n: number) => { let h = ''; vi.spyOn(window, 'open').mockReturnValue({ document: { open() {}, write: (x: string) => { h = x; }, close() {} } } as unknown as Window); printKpiReportSheet(days(n)); return h; };
+  it('puts a month of days in two halves so the report stays on one page, every day once; a longer range runs on as one table', () => {
+    const h = html(30);
+    expect(h.match(/<table class="daily">/g)).toHaveLength(2);
+    expect(h.match(/<tr><td class="nw">/g)).toHaveLength(30);
+    expect(html(60).match(/<table class="daily">/g)).toHaveLength(1);
+  });
+});
+
 describe('ภาพรวมสำหรับผู้บริหาร', () => {
   it('prints baht and days without the drug’s own unit behind them', () => {
     let html = '';
@@ -54,6 +72,10 @@ describe('พิมพ์แดชบอร์ดคืนยา', () => {
   const css = readFileSync('src/styles.css', 'utf8');
   it('opens the scrolling frame on paper, or the report is cut off after one screenful', () => {
     expect(css).toMatch(/body :has\(\.dash-print-root\) \{[^}]*overflow: visible !important/);
+  });
+  it('prints on white even when "Background graphics" is ticked', () => {
+    expect(css).toMatch(/html, body, #root \{[^}]*background: #fff !important/);
+    expect(css).toMatch(/body :has\(\.dash-print-root\) \{ background: none !important/);
   });
   it('leaves the offset and rotation of the ring’s slices alone — they are the data', () => {
     for (const m of css.matchAll(/([^{}]*\.dash-donut-seg[^{}]*)\{([^}]*)\}/g)) { expect(m[2]).not.toContain('stroke-dashoffset'); expect(m[2]).not.toContain('transform:'); }

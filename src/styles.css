@@ -1270,12 +1270,12 @@ input[type='date'], input[type='time'], input[type='month'] { min-width: 0; max-
   .dash-print-root, .dash-print-root * { visibility: visible !important; }
   /* The app scrolls inside a fixed frame, which on paper cut the report off after the first screenful: open every box around it, and take the rest
      of the app out of the flow so that it leaves no blank space. */
-  html, body, #root { height: auto !important; overflow: visible !important; }
-  body :has(.dash-print-root) { display: block !important; position: static !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; transform: none !important; animation: none !important; contain: none !important; }
+  html, body, #root { height: auto !important; overflow: visible !important; background: #fff !important; } /* "Background graphics" ticked in the print window printed the app's grey over the whole sheet */
+  body :has(.dash-print-root) { background: none !important; display: block !important; position: static !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; border: 0 !important; transform: none !important; animation: none !important; contain: none !important; }
   :has(.dash-print-root) > :not(:has(.dash-print-root)):not(.dash-print-root):not(head) { display: none !important; }
   /* paper is white whatever theme the phone is in */
   .dash-print-root { --ink: #111; --ink-soft: #222; --muted: #555; --border: #999; --border-soft: #ddd; --bg-subtle: #f3f3f3; --bg-card: #fff; --green: #007371; --red: #a8282f; --amber-ink: #7a4a00; color: #111; zoom: .86; }
-  .dash-print-root { width: 100%; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .dash-print-root { width: 100%; padding: 0 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .dash-print-root .no-print { display: none !important; }
   .dash-print-root .card { break-inside: avoid; box-shadow: none !important; }
 }

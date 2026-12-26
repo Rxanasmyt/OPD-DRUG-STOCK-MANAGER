@@ -354,8 +354,8 @@ export function needsWarehouseRequest(m: Med, curSub: number): boolean {
  * a real, recurring risk for a short-staffed team: skip a day's reconcile and the app's floor
  * numbers silently drift from what's actually on the shelf, with nothing else to catch it. */
 export function lastReconcileDateIso(txs: Tx[]): string | null {
-  const last = liveReconcileRows(txs)[0];
-  return last ? isoDate(last.ts) : null;
+  const ts = liveReconcileRows(txs).reduce((a, r) => Math.max(a, r.ts), 0);
+  return ts ? isoDate(ts) : null;
 }
 
 /** The 'reconcile_hosxp' rows that are still IN EFFECT, in the order given (newest first). "ย้อนการตัดยอด HOSxP" does not delete anything (txs are
@@ -508,11 +508,14 @@ export function refillSplit(meds: readonly Med[], doubtful: ReadonlySet<string>,
  * overlaps what's already been accounted for. See their own doc comments (AppContext.tsx). */
 export function lastReconcileCoveredToIso(txs: Tx[]): string | null {
   // an undone reconcile must not count as "already accounted for"; a row whose covered day predates the app (see APP_LIVE_FROM_ISO) is not real coverage either
+  // The NEWEST day, not the day of the row entered last: when a missing older file is attached afterwards, everything up to the newer file is still done
+  // (taking the last entry brought the "not attached yet" banner back and switched the overlap warning off).
+  let last: string | null = null;
   for (const r of liveReconcileRows(txs)) {
     const day = r.coveredTo || isoDate(r.ts);
-    if (isPlausibleCoveredDay(day)) return day;
+    if (isPlausibleCoveredDay(day) && (last === null || day > last)) last = day;
   }
-  return null;
+  return last;
 }
 
 /** The app's first release (CHANGELOG 1.0.0). No HOSxP file can have been reconciled in it before this day, so an older covered date is a
@@ -2354,18 +2357,20 @@ export type MissVerdict =
   | 'strength_mismatch'
   /** No file name resembles it; it was probably simply not dispensed that day. */
   | 'likely_no_dispense'
-  /** No similar name, yet the drug is dispensed almost every business day — check the file. */
+  /** No similar name, yet the drug is dispensed almost every day — check the file. */
   | 'suspicious';
 
 export interface MissDiagnosis {
   verdict: MissVerdict;
   /** best-first, at most 3 */
   candidates: NameDiff[];
-  /** how often this drug is normally dispensed: days out of the ~21 business days in 30 */
+  /** how often this drug is normally dispensed: CALENDAR days out of the last 30 (a Monday file covers Fri–Sun and counts for all three) */
   dispenseDays30: number | null;
 }
 
-export const BUSINESS_DAYS_30 = 21;
+/** What Med.dispenseDays30 counts out of. It used to be compared with the 21 business days of a month: "normally dispensed 29 of ~21 days", and a drug given on 6 days of 10 was
+ * reported as suspicious whenever it was missing from a file. */
+export const USAGE_WINDOW_DAYS = 30;
 export function diagnoseMiss(med: Med, fileNames: readonly string[], meds: Med[]): MissDiagnosis {
   const seen = new Set<string>();
   const cands: NameDiff[] = [];
@@ -2382,12 +2387,12 @@ export function diagnoseMiss(med: Med, fileNames: readonly string[], meds: Med[]
   const rank = (c: NameDiff) => (c.safe ? 0 : c.numbers === 'differs' ? 2 : 1);
   cands.sort((x, y) => rank(x) - rank(y) || y.score - x.score);
   const top = cands.slice(0, 3);
-  const days = typeof med.dispenseDays30 === 'number' ? med.dispenseDays30 : null;
+  const days = typeof med.dispenseDays30 === 'number' ? Math.min(USAGE_WINDOW_DAYS, med.dispenseDays30) : null;
   let verdict: MissVerdict;
   if (top[0]?.safe) verdict = 'rename_candidate';
   else if (top[0] && top[0].numbers !== 'differs') verdict = 'needs_review';
   else if (top[0]) verdict = 'strength_mismatch';
-  else if (days !== null && days >= 18) verdict = 'suspicious';
+  else if (days !== null && days >= 26) verdict = 'suspicious';
   else verdict = 'likely_no_dispense';
   return { verdict, candidates: top, dispenseDays30: days };
 }
