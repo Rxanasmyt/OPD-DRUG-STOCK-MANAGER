@@ -4762,7 +4762,7 @@ Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: reqUnit
     const targets = state.meds.filter((m) => {
       if (!m.active) return false;
       const s = suggestPar(m, state.parFloorCoverDays, effSub);
-      return !!s && (s.sub !== m.parSub || s.floor !== m.parFloor);
+      return !!s && ((usesSubstock(m) && s.sub !== m.parSub) || s.floor !== m.parFloor); // a shelf-only med has no substock Max to differ in
     });
     // Bug fix (workflow safety): one tap used to rewrite Max/par of EVERY changed med (often hundreds) with no confirmation, while the two other
     // bulk "set all Min" buttons beside it already confirm. Nothing to change → say so instead of toasting "0 รายการ".
