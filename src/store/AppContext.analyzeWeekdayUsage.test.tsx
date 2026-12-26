@@ -7,12 +7,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { updateDoc } from 'firebase/firestore';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import Toast from '../components/Toast';
 import { signInAs, fireCollection, hasListener, seedCollection, getLastBatchWrites } from '../test-utils/firebaseTestDouble';
-import { asMedId, type MedId } from '../types';
 import { isoDate } from '../utils/format';
 import { coefficientOfVariation } from './selectors';
 
@@ -297,72 +295,6 @@ describe('analyzeWeekdayUsage — tx-type filtering regression', () => {
     expect(write.path).toBe('meds/m5');
     expect(write.data!.peakDayQty).toBe(270); // the real reconcile_hosxp figure, not 9999
     expect(write.data!.peakDayDate).toBe('2025-09-29');
-  });
-});
-
-// Follow-up request: "แก้ไข/ยกเลิกรูปแบบที่ตรวจพบเองไม่ได้" — before this, a wrongly-detected
-// pattern could only ever clear itself automatically once new data flattened it out on a LATER
-// analyzeWeekdayUsage() run; there was no way for an admin to clear one by hand immediately.
-function ClearHarness({ medId }: { medId: MedId }) {
-  const { clearMedWeekdayPattern } = useApp();
-  return <button onClick={() => clearMedWeekdayPattern(medId)}>clear-pattern</button>;
-}
-
-describe('clearMedWeekdayPattern — manual override regression', () => {
-  it('clears all 4 weekday-pattern fields immediately via a real Firestore write, without waiting for a re-analysis run', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<ClearHarness medId={asMedId(STALE_MED.id)} />);
-    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [{ ...STALE_MED, weekdayPattern: [1, 2.5, 1, 1, 1] }]);
-
-    await user.click(screen.getByRole('button', { name: 'clear-pattern' }));
-    await waitFor(() => expect(vi.mocked(updateDoc).mock.calls.length).toBeGreaterThan(0));
-
-    const [, data] = vi.mocked(updateDoc).mock.calls[0];
-    const fields = data as unknown as Record<string, unknown>;
-    expect(Object.keys(fields).sort()).toEqual(['weekdayPattern', 'weekdayPeakDay', 'weekdayPeakFactor', 'weekdayPeakOccurrences'].sort());
-    // deleteField() resolves to undefined in the test double — every one of the 4 fields.
-    expect(fields.weekdayPeakFactor).toBeUndefined();
-    expect(fields.weekdayPeakDay).toBeUndefined();
-    expect(fields.weekdayPeakOccurrences).toBeUndefined();
-    expect(fields.weekdayPattern).toBeUndefined();
-  });
-});
-
-// Same immediate-clear escape hatch as clearMedWeekdayPattern above, for the separate
-// peakDayQty/peakDayDate signal.
-function ClearPeakHarness({ medId }: { medId: MedId }) {
-  const { clearMedPeakDay } = useApp();
-  return <button onClick={() => clearMedPeakDay(medId)}>clear-peak</button>;
-}
-
-describe('clearMedPeakDay — manual override regression', () => {
-  it('clears both peak-day fields immediately via a real Firestore write, without waiting for new history to age it out', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<ClearPeakHarness medId={asMedId(BURST_MED.id)} />);
-    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [{ ...BURST_MED, peakDayQty: 270, peakDayDate: '2025-09-29', peakDayP90Qty: 270 }]);
-
-    const callsBefore = vi.mocked(updateDoc).mock.calls.length;
-    await user.click(screen.getByRole('button', { name: 'clear-peak' }));
-    await waitFor(() => expect(vi.mocked(updateDoc).mock.calls.length).toBeGreaterThan(callsBefore));
-
-    // Not calls[0] — updateDoc's mock call history isn't reset between tests in this file (the
-    // earlier clearMedWeekdayPattern test above already made one), so the LATEST call is this
-    // test's own one.
-    const [, data] = vi.mocked(updateDoc).mock.calls[vi.mocked(updateDoc).mock.calls.length - 1];
-    const fields = data as unknown as Record<string, unknown>;
-    // Bug fix (real-world report, METFORMIN - PL 500 mg.): peakDayP90Qty clears alongside the
-    // raw peakDayQty/peakDayDate — all 3 derive from the same per-day history, so leaving the
-    // percentile figure behind would keep quietly influencing suggestPar() after an admin
-    // explicitly dismissed the peak.
-    expect(Object.keys(fields).sort()).toEqual(['peakDayDate', 'peakDayP90Qty', 'peakDayQty'].sort());
-    // deleteField() resolves to undefined in the test double.
-    expect(fields.peakDayQty).toBeUndefined();
-    expect(fields.peakDayDate).toBeUndefined();
-    expect(fields.peakDayP90Qty).toBeUndefined();
   });
 });
 

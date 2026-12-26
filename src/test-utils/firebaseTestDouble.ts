@@ -246,7 +246,7 @@ vi.mock('firebase/firestore', () => ({
   getDoc: vi.fn(async (target: { path: string }) => readSeededDoc(target.path)),
   // Bug fix (test-double fidelity): a real QueryDocumentSnapshot always carries its own `.ref`
   // back to the document it came from — several real write paths (mergeWardMeds/
-  // mergeAllWardPairs' lot/floorLot reassignment, deleteMed's lot cleanup, commitUsageImport)
+  // mergeAllWardPairs' lot/floorLot reassignment, deleteMed's lot cleanup)
   // read that `.ref` directly off a getDocs() result instead of reconstructing doc(db, ...) by
   // hand, exactly as the real SDK encourages. Omitting it here meant any test seeding a
   // NON-EMPTY getDocs() result for one of those paths crashed with "Cannot read properties of

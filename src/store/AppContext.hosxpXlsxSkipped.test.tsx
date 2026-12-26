@@ -1,8 +1,8 @@
 // Regression test for a real audit finding: parseHosxpUsageWorkbook (the .xlsx/.xls parser —
 // the file type actually pulled from HOSxP in daily practice, not the CSV textarea fallback)
 // used to silently drop an unparseable/blank row with NO skipped-row count at all, while the
-// CSV path already had one (parseUsageCsvTextWithSkipped). Both processHosxpFile (today's floor
-// deduction) and importUsageFile (par-suggestion usage import) in AppContext.tsx hardcoded
+// CSV path already had one (parseUsageCsvTextWithSkipped). processHosxpFile (today's floor
+// deduction) in AppContext.tsx hardcoded
 // `skipped = 0` on the xlsx branch and always showed "0 rows skipped" worth of nothing — so a
 // row that failed to parse from a real HOSxP export vanished with zero trace, silently
 // under-deducting that drug's floor for the day. See usageImport.ts's own fix comment.
@@ -23,7 +23,7 @@ const MED = {
 };
 
 // Same in-memory workbook builder usageImport.test.ts uses, wrapped as a real .xlsx File so it
-// goes through processHosxpFile/importUsageFile's real FileReader.readAsArrayBuffer path.
+// goes through processHosxpFile's real FileReader.readAsArrayBuffer path.
 function xlsxFile(name: string, rows: (string | number)[][]): File {
   const ws = XLSX.utils.aoa_to_sheet(rows);
   const wb = XLSX.utils.book_new();
@@ -41,7 +41,7 @@ const ROWS: (string | number)[][] = [
   ['Drug B', '20 mg', 'แคปซูล', 15],
 ];
 
-describe('processHosxpFile / importUsageFile — xlsx skipped-row regression', () => {
+describe('processHosxpFile — xlsx skipped-row regression', () => {
   it('processHosxpFile reports skipped rows for a real .xlsx file, not just .csv', async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -56,20 +56,5 @@ describe('processHosxpFile / importUsageFile — xlsx skipped-row regression', (
     await user.click(screen.getByRole('button', { name: 'process' }));
     // it used to be said once in a toast; it now stays on the screen (and in the confirmation) until the file is deducted or thrown away
     await screen.findByText(/อ่านไม่ได้ 1 แถว: 5/);
-  });
-
-  it('importUsageFile reports skipped rows for a real .xlsx file too', async () => {
-    const user = userEvent.setup();
-    function Harness() {
-      const { importUsageFile } = useApp();
-      return <button onClick={() => importUsageFile(xlsxFile('usage.xlsx', ROWS))}>import</button>;
-    }
-    renderWithApp(<><Harness /><Toast /></>);
-    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED]);
-
-    await user.click(screen.getByRole('button', { name: 'import' }));
-    await screen.findByText(/ข้าม 2 แถวที่อ่านไม่ได้/);
   });
 });

@@ -18,7 +18,7 @@ import { seedInitialData } from '../data/seedFirestore';
 import { subscribeRecentAuditLog, appendAuditLogEntry, queryAllAuditLog, queryAuditLogByDateRange } from './repositories/auditLogRepo';
 import { usernameRef } from './repositories/usernamesRepo';
 import { fetchDailyMetricsByDateRange } from './repositories/dailyMetricsRepo';
-import { fetchUsageHistoryByPeriod, newUsageHistoryRef } from './repositories/usageHistoryRepo';
+import { fetchUsageHistoryByPeriod } from './repositories/usageHistoryRepo';
 import { fetchParAdjustmentsSince, addParAdjustmentRecord, newParAdjustmentRef } from './repositories/parAdjustmentsRepo';
 import { fetchDrugReturnsByDateRange, newDrugReturnRef } from './repositories/returnsRepo';
 import { assessCount, assessTransfer, assessReceive, describeFindings, summarizeFlagged, type Finding } from '../utils/entryGuard';
@@ -40,7 +40,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -110,7 +110,6 @@ function adjStorageKey(uid: string): string { return 'opd-adj-' + uid; }
 function hosxpStorageKey(uid: string): string { return 'opd-hosxp-' + uid; }
 // The last reconcile's result card + undo data must survive the auto-update reload that can follow right after a commit.
 function reconcileResultStorageKey(uid: string): string { return 'opd-hosxp-result-' + uid; }
-function usageImportStorageKey(uid: string): string { return 'opd-usageimport-' + uid; }
 
 // Real-world request: "ป้องกันการแนบไฟล์ผิดวัน...ตอนนี้ไม่รู้อะไรเลย" — hosxpCoveredFrom used to
 // default to a blind "yesterday only" no matter what the LAST reconcile actually covered,
@@ -147,7 +146,6 @@ type HosxpPersisted = {
   hosxpAppliedRowIndexes: number[];
   hosxpFileInfo?: AppState['hosxpFileInfo']; hosxpDateConfirmed?: boolean;
 };
-type UsageImportPersisted = { usageDateFrom: string; usageDateTo: string; usageFileName: string | null; usageRows: AppState['usageRows']; usageConfirmFuzzy: boolean };
 function writePersisted<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, JSON.stringify({ ts: Date.now(), value }));
@@ -278,7 +276,6 @@ const CLEARED_WORK: Partial<AppState> = {
   adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
   qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
-  usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
   labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in', doneKind: null, doneRows: [],
 };
 async function confirmLargeExport(
@@ -423,7 +420,6 @@ function freshState(): AppState {
 
     countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
 
-    usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
 
     medsFocusId: null,
     substockFocusId: null,
@@ -699,12 +695,6 @@ export interface AppCtx {
    * weekdayPeakDay AND Med.peakDayQty/peakDayDate from real reconcile_hosxp history, feeding
    * suggestPar()'s floor/sub par sizing. */
   analyzeWeekdayUsage: () => void;
-  /** Quick-fix counterpart that clears an analyzed weekday pattern by hand — see its own doc
-   * comment at the implementation. */
-  clearMedWeekdayPattern: (medId: MedId) => void;
-  /** Same escape hatch as clearMedWeekdayPattern, for the separate peakDayQty/peakDayDate
-   * signal — see its own doc comment at the implementation. */
-  clearMedPeakDay: (medId: MedId) => void;
   ignoreHosxpName: (fileText: string, ignore: boolean) => Promise<void>;
   /** Admin: mark a working day as already reconciled (or undo) although no import is recorded under that date. Display only. */
   ackReconcileDay: (iso: string, ack: boolean, note?: string) => Promise<void>;
@@ -805,8 +795,7 @@ export interface AppCtx {
   fetchDailyMetrics: (fromDate: string, toDate: string) => Promise<DailyMetrics[]>;
   exportDailyMetricsCsv: (rows: DailyMetrics[]) => Promise<void>;
   /** fromDate/toDate are inclusive ISO (YYYY-MM-DD) bounds matched against each record's
-   * periodFrom — see UsageHistoryRecord in types.ts and commitUsageImport for what populates
-   * this collection and how. */
+   * periodFrom — see UsageHistoryRecord in types.ts (nothing writes new ones since 3.420.0). */
   fetchUsageHistory: (fromDate: string, toDate: string) => Promise<UsageHistoryRecord[]>;
   exportUsageHistoryCsv: (records: UsageHistoryRecord[]) => Promise<void>;
   /** sinceMs: only records adjusted at/after this ms epoch — see ParAdjustmentRecord in
@@ -846,14 +835,6 @@ export interface AppCtx {
   /** Every calendar day of `monthIso` ('YYYY-MM') with its HOSxP attach status and, for days a
    * regularly-dispensed med got no deduction, the best-known reason. Powers ReconcileScreen's calendar. */
   fetchReconcileMonth: (monthIso: string) => Promise<ReconcileMonthDay[]>;
-
-  // usage-rate import (par)
-  setUsageDateFrom: (v: string) => void;
-  setUsageDateTo: (v: string) => void;
-  importUsageFile: (file: File) => void;
-  setUsageConfirmFuzzy: (v: boolean) => void;
-  clearUsageImport: () => void;
-  commitUsageImport: () => void;
 
   // qr
   openScanSearch: (purpose: string) => void;
@@ -1271,12 +1252,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!state.myUid) { restoredForUid.current = null; return; } // signing in again in the same tab restores again
     if (restoredForUid.current === state.myUid) return;
     restoredForUid.current = state.myUid;
+    try { localStorage.removeItem('opd-usageimport-' + state.myUid); } catch { /* storage blocked */ } // left behind by the usage-file import, removed in 3.420.0
     const cart = readPersisted<Record<string, number>>(cartStorageKey(state.myUid));
     const recvItems = readPersisted<RecvItem[]>(recvStorageKey(state.myUid));
     const returnCart = readPersisted<ReturnCartItem[]>(returnCartStorageKey(state.myUid));
     const adj = readPersisted<AdjPersisted>(adjStorageKey(state.myUid));
     const hosxp = readPersisted<HosxpPersisted>(hosxpStorageKey(state.myUid));
-    const usageImport = readPersisted<UsageImportPersisted>(usageImportStorageKey(state.myUid));
     const savedResult = readPersisted<import('../types').ReconcileResult>(reconcileResultStorageKey(state.myUid));
     if (savedResult) patch({ reconcileResult: savedResult });
     const counts = readPersisted<CountPersisted>(countStorageKey(state.myUid));
@@ -1287,8 +1268,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const hasReturnCart = returnCart && returnCart.length > 0;
     const hasAdj = !!adj?.adjMed;
     const hasHosxp = !!(hosxp && ((hosxp.hosxpRows && hosxp.hosxpRows.length > 0) || hosxp.hosxpText.trim()));
-    const hasUsageImport = !!(usageImport && ((usageImport.usageRows && usageImport.usageRows.length > 0) || usageImport.usageFileName));
-    if (!hasCart && !hasRecv && !hasReturnCart && !hasAdj && !hasHosxp && !hasUsageImport && !hasCounts) return;
+    if (!hasCart && !hasRecv && !hasReturnCart && !hasAdj && !hasHosxp && !hasCounts) return;
     patch({
       ...(hasCounts ? { countInputs: counts!.floor ?? {}, subCountInputs: counts!.sub ?? {} } : {}),
       ...(hasCart ? { cart: cart! } : {}), ...(hasRecv ? { recvItems: recvItems! } : {}), ...(hasReturnCart ? { returnCart: returnCart!, returnCartRestored: true } : {}),
@@ -1299,12 +1279,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // extra re-run of an already-interrupted batch, not a double-deduction) but still worth
       // defaulting cleanly rather than leaving a stale `undefined` sitting in state.
       ...(hasHosxp ? { ...hosxp!, hosxpAppliedRowIndexes: hosxp!.hosxpAppliedRowIndexes || [], hosxpFileInfo: hosxp!.hosxpFileInfo ?? null, hosxpDateConfirmed: !!hosxp!.hosxpDateConfirmed } : {}),
-      ...(hasUsageImport ? usageImport! : {}),
     });
     const parts = [
       hasCart && 'ตะกร้าเติมหน้างาน', hasRecv && 'รายการรับเข้า', hasReturnCart && 'ตะกร้าคืนยา',
       hasAdj && 'แบบฟอร์มปรับยอด/คืนยา',
-      hasCounts && 'ตัวเลขที่นับไว้', hasHosxp && 'ข้อมูลนำเข้า HOSxP', hasUsageImport && 'ข้อมูลนำเข้าสถิติการใช้ยา',
+      hasCounts && 'ตัวเลขที่นับไว้', hasHosxp && 'ข้อมูลนำเข้า HOSxP',
     ].filter((x): x is string => !!x);
     const joined = parts.length <= 1 ? (parts[0] || '') : parts.slice(0, -1).join(', ') + 'และ' + parts[parts.length - 1];
     toast('กู้' + joined + 'ที่ยังไม่บันทึกจากก่อนหน้านี้คืนแล้ว');
@@ -1347,11 +1326,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!state.myUid) return;
     writePersisted(reconcileResultStorageKey(state.myUid), state.reconcileResult);
   }, [state.myUid, state.reconcileResult]);
-  useEffect(() => {
-    if (!state.myUid) return;
-    const v: UsageImportPersisted = { usageDateFrom: state.usageDateFrom, usageDateTo: state.usageDateTo, usageFileName: state.usageFileName, usageRows: state.usageRows, usageConfirmFuzzy: state.usageConfirmFuzzy };
-    writePersisted(usageImportStorageKey(state.myUid), v);
-  }, [state.myUid, state.usageDateFrom, state.usageDateTo, state.usageFileName, state.usageRows, state.usageConfirmFuzzy]);
 
   const enableExpiryNotify = useCallback(async () => {
     const perm = await requestPermission();
@@ -2094,7 +2068,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Bug fix (shared-device data leak): this used to reset only cart/authUsername/authPassword
   // — every OTHER in-progress form field (recvItems, adjQty/adjNote, wmReason, search/filter,
-  // hosxpText, usageRows, ...) stayed live in this context state straight through to the next
+  // hosxpText, ...) stayed live in this context state straight through to the next
   // person's session on the same tab. This app is routinely handed off between staff on one
   // shared tablet (shift change, mid-task interruption) — a real risk that the next person opens
   // Receive/Adjust/WardMove and finds the previous person's half-entered lot/qty/reason still
@@ -4809,8 +4783,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ))) return;
     try {
       // Each target now writes TWO ops (the med update + a parAdjustments record below) — half
-      // the old chunk size to stay safely under Firestore's 500-write batch limit, same reason
-      // commitUsageImport's own batch halved its chunk size earlier.
+      // the old chunk size to stay safely under Firestore's 500-write batch limit.
       for (let i = 0; i < targets.length; i += 200) {
         const batch = writeBatch(db);
         targets.slice(i, i + 200).forEach((m) => {
@@ -5494,58 +5467,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else console.error('analyzeWeekdayUsage (auto-trigger after HOSxP reconcile) failed:', e);
     }
   }), [canRecomputeUsageStats, state.meds, logAudit, toast, toastErr, guardOnce]);
-
-  /** Follow-up to analyzeWeekdayUsage() — ผู้ใช้ถามว่า "มีอะไรตกหล่นบ้าง" หลัง merge รอบแรก แล้ว
-   * ขอให้ทำทั้งหมด: "แก้ไข/ยกเลิกรูปแบบที่ตรวจพบเองไม่ได้" — ก่อนหน้านี้ analyzeWeekdayUsage() เอง
-   * เป็นทางเดียวที่จะล้างค่า weekdayPeakFactor/weekdayPeakDay/weekdayPeakOccurrences/
-   * weekdayPattern ได้ (และล้างให้อัตโนมัติเฉพาะตอนข้อมูลใหม่เข้ามาจนแบนราบลงเท่านั้น) — ถ้า admin
-   * เห็นว่าระบบตรวจจับผิด (เช่น เป็นเหตุการณ์ชั่วคราวครั้งเดียว ไม่ใช่รูปแบบจริง) ต้องรอให้ข้อมูลใหม่
-   * มาเองถึงจะหายไป ไม่มีทางล้างเองได้ทันที ปุ่มนี้ (การ์ด insight ในหน้าตั้งค่า) ให้ล้างได้ทันที
-   * เหมือน setMedCategory/setMedRoute เดิม — เขียนทับแค่ 4 ฟิลด์นี้ ไม่กระทบ par/floorMin ที่ตั้งไว้
-   * เอง (ยังต้องกด "ใช้ค่าแนะนำทั้งหมด" แยกต่างหากถ้าต้องการให้ par กลับไปไม่มีตัวคูณนี้). */
-  const clearMedWeekdayPattern = useCallback(async (medId: MedId) => {
-    if (!canEditMeds) return;
-    const m = state.meds.find((x) => x.id === medId);
-    if (!m) return;
-    const prev = { weekdayPeakFactor: m.weekdayPeakFactor, weekdayPeakDay: m.weekdayPeakDay, weekdayPeakOccurrences: m.weekdayPeakOccurrences, weekdayPattern: m.weekdayPattern };
-    setState((st) => ({ ...st, meds: st.meds.map((x) => (x.id === medId ? { ...x, weekdayPeakFactor: undefined, weekdayPeakDay: undefined, weekdayPeakOccurrences: undefined, weekdayPattern: undefined } : x)) }));
-    try {
-      await withTimeout(updateDoc(medRef(medId), { weekdayPeakFactor: deleteField(), weekdayPeakDay: deleteField(), weekdayPeakOccurrences: deleteField(), weekdayPattern: deleteField() }));
-      logAudit({ type: 'par_updated', note: 'ล้างรูปแบบการใช้ยารายวันของ ' + m.name + ' ด้วยตนเอง' });
-    } catch (e) {
-      console.error(e);
-      toast('ล้างรูปแบบการใช้ยารายวันไม่สำเร็จ — กำลังดึงค่าจริงกลับมาแสดง');
-      setState((st) => ({ ...st, meds: st.meds.map((x) => (x.id === medId ? { ...x, ...prev } : x)) }));
-    }
-  }, [canEditMeds, state.meds, logAudit, toast]);
-
-  /** Same immediate-clear escape hatch as clearMedWeekdayPattern above, for the separate
-   * peakDayQty/peakDayDate signal (Med.peakDayQty's own doc comment) — a genuinely one-time
-   * event (an erroneous bulk entry, a drug being discontinued right after its last big refill)
-   * shouldn't have to wait for PEAK_LOOKBACK_DAYS of new history to age the old peak out on its
-   * own. Only ever clears these 2 fields — suggestPar()'s own clamp simply stops applying; par
-   * itself still needs a separate "ใช้ค่าแนะนำ" to actually move back down. */
-  const clearMedPeakDay = useCallback(async (medId: MedId) => {
-    if (!canEditMeds) return;
-    const m = state.meds.find((x) => x.id === medId);
-    if (!m) return;
-    const prev = { peakDayQty: m.peakDayQty, peakDayDate: m.peakDayDate, peakDayP90Qty: m.peakDayP90Qty };
-    // Bug fix (real-world report, METFORMIN - PL 500 mg.): clears peakDayP90Qty alongside the
-    // raw peakDayQty/peakDayDate now — both are derived from the SAME per-day history, so
-    // leaving the percentile figure behind after an admin explicitly says "this peak doesn't
-    // count" (a one-time data-entry spike, say) would keep it quietly influencing Max/Min via
-    // suggestPar()'s own peakBasis read (selectors.ts) with no visible trace left anywhere in
-    // this screen of why.
-    setState((st) => ({ ...st, meds: st.meds.map((x) => (x.id === medId ? { ...x, peakDayQty: undefined, peakDayDate: undefined, peakDayP90Qty: undefined } : x)) }));
-    try {
-      await withTimeout(updateDoc(medRef(medId), { peakDayQty: deleteField(), peakDayDate: deleteField(), peakDayP90Qty: deleteField() }));
-      logAudit({ type: 'par_updated', note: 'ล้างค่าวันจ่ายยาสูงสุดของ ' + m.name + ' ด้วยตนเอง' });
-    } catch (e) {
-      console.error(e);
-      toast('ล้างค่าวันจ่ายยาสูงสุดไม่สำเร็จ — กำลังดึงค่าจริงกลับมาแสดง');
-      setState((st) => ({ ...st, meds: st.meds.map((x) => (x.id === medId ? { ...x, ...prev } : x)) }));
-    }
-  }, [canEditMeds, state.meds, logAudit, toast]);
 
   // Persists to meta/settings (see the onSnapshot listener above) — a merge write so this
   // can be called with just the one field that changed without clobbering the other two.
@@ -6784,7 +6705,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await downloadCsv([header, ...body], 'kpi_' + (rows[0]?.date || '') + '_ถึง_' + (rows[rows.length - 1]?.date || '') + '.csv');
   }, []);
 
-  // ---------- usage history (per-drug qty/value by import period — see commitUsageImport) ----------
+  // ---------- usage history (per-drug qty/value by import period) ----------
   // Same "plain one-shot fetch, not a live listener" reasoning as fetchDailyMetrics right above:
   // a historical report over a caller-chosen range doesn't need to re-render mid-view, and this
   // collection can grow into the thousands of docs (one per matched med per import) — nothing
@@ -7321,8 +7242,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Lets the daily floor-deduction workflow attach the actual HOSxP "รายงานการใช้ยา" export
   // (.xls/.xlsx) directly instead of hand-copying it into the "ชื่อยา,จำนวน" textarea above —
-  // same file shape/parser as the par-suggestion usage import (importUsageFile), just landing
-  // in hosxpRows (today's floor deduction) instead of usageRows (the par-suggestion input).
+  // the rows land in hosxpRows (today's floor deduction).
   // Only makes sense when the export was pulled for a single day (yesterday) — the "จำนวนที่ใช้"
   // column becomes that day's real dispensed quantity, which is exactly what a daily reconcile
   // needs; pulling it for a longer range would over-deduct the floor.
@@ -7947,132 +7867,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       acks: state.reconcileAcks,
     });
   }, [state.meds, state.authLog, state.reconcileAcks]);
-
-  // ---------- usage-rate import (par) ----------
-  // Lets a site whose formulary is too new to have 60 days of in-app HOSxP reconcile history
-  // (recomputeUsageStats' only source) still seed used30 with a real number, by importing a
-  // usage-total file the pharmacy already has — a real HOSxP "รายงานการใช้ยา" export
-  // (.xls/.xlsx) or a plain "ชื่อยา,จำนวน" CSV, covering whatever date range the pharmacy
-  // actually has on hand (often a partial, in-progress fiscal year, not a clean 30/90/365-day
-  // bucket). Deliberately touches ONLY used30 (a par-suggestion input) via a plain field
-  // update, never floor/substock/lot quantities — importing a wrong or badly-matched file can
-  // skew a *suggested* par number, never silently move real stock, and even that suggestion
-  // only takes effect once someone explicitly clicks "ใช้ค่าแนะนำทั้งหมด" afterward.
-  const setUsageDateFrom = useCallback((v: string) => patch({ usageDateFrom: v }), [patch]);
-  const setUsageDateTo = useCallback((v: string) => patch({ usageDateTo: v }), [patch]);
-
-  const importUsageFile = useCallback((file: File) => {
-    const reader = new FileReader();
-    reader.onerror = () => toast('อ่านไฟล์ไม่สำเร็จ — ลองใหม่อีกครั้ง');
-    const isSpreadsheet = /\.xlsx?$/i.test(file.name);
-    reader.onload = async () => {
-      let raw: RawUsageRow[];
-      let skipped = 0;
-      try {
-        if (isSpreadsheet) {
-          const parsed = await parseHosxpUsageWorkbook(reader.result as ArrayBuffer);
-          raw = parsed.rows;
-          skipped = parsed.skipped + parsed.zeroRows;
-        } else {
-          const text = decodeTextBytes(reader.result as ArrayBuffer);
-          const table = parseHosxpUsageCsvTable(text);
-          if (table) { raw = table.rows; skipped = table.skipped + table.zeroRows; } else {
-            const parsed = parseUsageCsvTextWithSkipped(text);
-            raw = parsed.rows;
-            skipped = parsed.skipped;
-          }
-        }
-      } catch (e) {
-        console.error('usage file parse failed:', e);
-        toast(e instanceof HosxpFormatError ? e.message : 'อ่านไฟล์นี้ไม่สำเร็จ — ตรวจสอบว่าเป็นไฟล์ Excel (.xls/.xlsx) จาก HOSxP หรือ CSV ที่ไม่เสียหาย');
-        return;
-      }
-      if (!raw.length) { toast('ไม่พบข้อมูลที่อ่านได้ในไฟล์นี้'); return; }
-      const rows = raw.map((r) => ({ ...r, match: matchHosxpMed(state.meds, r.name) }));
-      patch({ usageRows: rows, usageFileName: file.name, usageConfirmFuzzy: false });
-      // Bug fix (silent data loss): same fix as processHosxpFile above — a malformed line used
-      // to be dropped with zero trace. Only worth a toast when it actually happened, since this
-      // screen has no other success toast to fold it into.
-      if (skipped > 0) toast('อ่านไฟล์แล้ว — ข้าม ' + skipped + ' แถวที่อ่านไม่ได้');
-    };
-    reader.readAsArrayBuffer(file);
-  }, [state.meds, patch, toast]);
-
-  const setUsageConfirmFuzzy = useCallback((v: boolean) => patch({ usageConfirmFuzzy: v }), [patch]);
-
-  const clearUsageImport = useCallback(() => patch({ usageRows: null, usageFileName: null, usageConfirmFuzzy: false }), [patch]);
-
-  const commitUsageImport = useCallback(guardOnce('usageImport', async () => {
-    const rows = state.usageRows || [];
-    if (!state.usageDateFrom || !state.usageDateTo) { toast('ระบุช่วงวันที่ที่ไฟล์นี้ครอบคลุมก่อนนำเข้า'); return; }
-    const from = new Date(state.usageDateFrom + 'T00:00:00+07:00').getTime();
-    const to = new Date(state.usageDateTo + 'T00:00:00+07:00').getTime();
-    const periodDays = Math.round((to - from) / DAY) + 1; // inclusive of both endpoints
-    if (!isFinite(periodDays) || periodDays < 1) { toast('ช่วงวันที่ไม่ถูกต้อง — "จากวันที่" ต้องไม่เกิน "ถึงวันที่"'); return; }
-    const hasFuzzy = rows.some((r) => r.match.kind === 'fuzzy');
-    if (hasFuzzy && !state.usageConfirmFuzzy) { toast('กรุณายืนยันว่าตรวจสอบรายการที่จับคู่แบบไม่ตรงชื่อเป๊ะแล้ว ก่อนนำเข้า'); return; }
-    // Only 'exact'/'fuzzy' (human-confirmed) resolve to one med — same ambiguity rule as HOSxP
-    // reconcile, and for the same reason: an OPD/IPD name-twin pair has no ward info in the
-    // source file, so guessing which one a row belongs to risks silently applying one ward's
-    // real usage rate to the other's par suggestion.
-    const targets = rows
-      .map((r) => {
-        const medId = r.match.kind === 'exact' || r.match.kind === 'fuzzy' ? r.match.medId : null;
-        return { r, m: medId ? state.meds.find((x) => x.id === medId) : undefined };
-      })
-      .filter((x): x is { r: typeof x.r; m: Med } => !!x.m);
-    if (!targets.length) { toast('ไม่มีรายการที่จับคู่กับยาในระบบได้ — ตรวจสอบชื่อยาในไฟล์'); return; }
-    // System-analysis follow-up (not a direct user request — found reviewing what's still
-    // incomplete): a period spanning more than one calendar month used to be counted wholly
-    // under its start month, distorting monthly-trend reports. One shared split list for the
-    // whole import (every row shares the same declared usageDateFrom/usageDateTo) — see
-    // monthlyDaySplits()'s own doc comment (selectors.ts) and UsageHistoryRecord's (types.ts).
-    const splits = monthlyDaySplits(state.usageDateFrom, state.usageDateTo);
-    const importedAt = Date.now();
-    try {
-      // Each target now writes 1 (used30 update) + splits.length (one usageHistory record per
-      // calendar month the import spans) ops — flattened into one list and chunked by actual op
-      // COUNT (not target count, since that varies with how many months a period spans) to stay
-      // safely under Firestore's 500-write batch limit, with a margin for a same-month import
-      // (the common case, 2 ops/target) through a multi-quarter one (many more).
-      type WriteOp = { kind: 'med'; id: string; used30: number } | { kind: 'usage'; record: UsageHistoryRecord };
-      const ops: WriteOp[] = [];
-      targets.forEach(({ r, m }) => {
-        const used30 = Math.round((r.qty / periodDays) * 30);
-        ops.push({ kind: 'med', id: m.id, used30 });
-        // Prorate r.qty across however many months `splits` covers, weighted by each month's
-        // real day-count — the last split absorbs the rounding remainder so the split qtys
-        // always sum back to exactly r.qty (never short/over by a stray rounding unit).
-        let allocated = 0;
-        splits.forEach((split, i) => {
-          const isLast = i === splits.length - 1;
-          const splitQty = isLast ? r.qty - allocated : Math.round(r.qty * split.days / periodDays);
-          allocated += splitQty;
-          ops.push({
-            kind: 'usage',
-            record: {
-              medId: m.id, medName: m.name, unit: m.unit, category: categoryOf(m),
-              qty: splitQty, value: splitQty * m.price,
-              periodFrom: state.usageDateFrom, periodTo: state.usageDateTo, periodDays,
-              importedAt, monthKey: split.monthKey,
-            },
-          });
-        });
-      });
-      for (let i = 0; i < ops.length; i += 400) {
-        const batch = writeBatch(db);
-        ops.slice(i, i + 400).forEach((op) => {
-          if (op.kind === 'med') batch.update(medRef(op.id), { used30: op.used30 });
-          else batch.set(newUsageHistoryRef(), op.record satisfies UsageHistoryRecord);
-        });
-        await withTimeout(batch.commit());
-      }
-      logAudit({ type: 'par_updated', note: 'นำเข้าอัตราการใช้จากไฟล์ ' + (state.usageFileName || '') + ' (' + thDate(from) + '–' + thDate(to) + ', ' + periodDays + ' วัน, ' + targets.length + ' รายการ)' });
-      patch({ usageRows: null, usageFileName: null, usageConfirmFuzzy: false });
-      const skipped = rows.length - targets.length;
-      toast('นำเข้าอัตราการใช้แล้ว ' + targets.length + ' รายการ' + (skipped ? ' · ข้าม ' + skipped + ' รายการที่จับคู่ไม่ได้' : '') + ' — กด "ใช้ค่าแนะนำทั้งหมด" เพื่ออัปเดต par');
-    } catch (e) { toastErr(e, 'นำเข้าไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }), [state.usageRows, state.usageDateFrom, state.usageDateTo, state.usageConfirmFuzzy, state.usageFileName, state.meds, logAudit, toast, toastErr, patch, guardOnce]);
 
   // ---------- qr ----------
   const openScanSearch = useCallback((purpose: string) => patch({ qrOpen: true, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: purpose }), [patch]);
@@ -8716,12 +8510,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
-    applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, updateGlobalSettings,
+    applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory, recomputeUsageStats, analyzeWeekdayUsage, updateGlobalSettings,
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
     goSubstockCardFor, startLateTransfer, startLateTransferBulk, openLookup, closeLookup, goMedsFor, goCountFor, goCountList, clearCountFocus, setSubstockFocusId,
     fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
     setHosxpText, processHosxp, processHosxpFile, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
-    setUsageDateFrom, setUsageDateTo, importUsageFile, setUsageConfirmFuzzy, clearUsageImport, commitUsageImport,
     openScanSearch, closeQr, qrDecoded, qrManual, setQrCode, setQrManualReason, startHadScan,
     confirmScanAndNext, confirmScanAndStop, cancelScanConfirm,
     doneAgain,

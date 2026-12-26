@@ -673,8 +673,9 @@ export type AdjType = 'adjust' | 'return' | 'damaged' | 'expired';
 export type ReportTab = 'aging' | 'turn' | 'disc' | 'insights' | 'category' | 'exec' | 'kpi' | 'usage' | 'stockasof' | 'returns' | 'rdash' | 'replenish' | 'refcheck' | 'parsim' | 'prices';
 
 /**
+ * HISTORY ONLY: the usage-file import that wrote these was removed in 3.420.0 (never used); nothing writes new ones. Kept for the report that reads them.
  * One durable, append-only record of a drug's REAL total qty/value for one usage-import
- * period — written alongside Med.used30 every time commitUsageImport (AppContext.tsx) commits
+ * period — written alongside Med.used30 every time the import committed
  * a HOSxP usage file, but never overwritten by a later import the way used30 is. Real-world
  * request: "เก็บสถิติการใช้ยาแต่ละวัน...รายงานประจำไตรมาส/เดือน/ปีงบประมาณ...Top 100" — used30 alone
  * has no memory of any period before the most recent import, so there was no way to look back
@@ -682,15 +683,15 @@ export type ReportTab = 'aging' | 'turn' | 'disc' | 'insights' | 'category' | 'e
  * collection is that memory: one doc per (med, import period), queryable by date range.
  *
  * Important limitation: the source HOSxP file has no per-dispense date column at all — just one
- * qty total for the whole period the pharmacist declares (see usageDateFrom/usageDateTo). True
+ * qty total for the whole period the pharmacist declares. True
  * day-of-week usage patterns are not derivable from this import flow at all for that reason (no
  * per-dispense date exists in the source file to begin with — see analyzeWeekdayUsage() in
  * AppContext.tsx, which instead mines the real daily reconcile_hosxp tx history for that).
  *
  * System-analysis follow-up: a period spanning more than one calendar month (a whole quarter
  * imported in one file) USED TO be counted wholly under its start month's `monthKey`, distorting
- * monthly-trend reports. commitUsageImport() now writes one record PER CALENDAR MONTH the
- * declared period actually spans (via monthlyDaySplits(), selectors.ts), each carrying only that
+ * monthly-trend reports. The import wrote one record PER CALENDAR MONTH the
+ * declared period actually spans, each carrying only that
  * month's own day-weighted share of the real total qty/value — `periodFrom`/`periodTo`/
  * `periodDays` below still describe the FULL original declared period on every split record
  * (what was actually imported, for traceability), only `monthKey`/`qty`/`value` differ per
@@ -701,7 +702,7 @@ export interface UsageHistoryRecord {
   medName: string; // snapshot at import time — survives a later rename/deactivation of the med
   unit: string; // m.unit snapshot — a bare qty number means nothing without it (เม็ด vs ขวด vs ml)
   category: string; // categoryOf(m) snapshot at import time — a DRUG_CATEGORIES id (see data/categories.ts)
-  qty: number; // this record's own month-prorated share of the real total — see monthlyDaySplits()
+  qty: number; // this record's own month-prorated share of the real total
   value: number; // this record's own prorated qty * m.price, snapshot at import time
   periodFrom: string; // ISO YYYY-MM-DD, inclusive — the FULL declared import period (not this split's own sub-range)
   periodTo: string; // ISO YYYY-MM-DD, inclusive — the FULL declared import period (not this split's own sub-range)
@@ -1156,21 +1157,6 @@ export interface AppState {
   /** What the LAST commitReconcile actually did — kept on screen (not a vanishing toast) until dismissed or a new file loads. */
   reconcileResult: ReconcileResult | null;
   hosxpFileInfo: { name: string; rowCount: number; totalQty: number; dateRange: { from: string; to: string } | null; zeroRows?: number; sheetsRead?: number; sheetsIgnored?: number; repeatedHeaders?: number; totalsIgnored?: number; fractional?: { name: string; qty: number }[]; fingerprint: string; /** lines with a drug or an amount that could not be read, as printed */ unread?: string[]; /** the file's own "รวม" rows against what was read */ totals?: { ok: number; wrong: { stated: number; read: number } | null }; /** gaps in the file's "No." column */ missingNos?: number[] } | null;
-
-  // Import usage totals from a file (a real HOSxP "รายงานการใช้ยา" export, .xls/.xlsx, or a
-  // plain "ชื่อยา,จำนวน" CSV) to seed used30 — see suggestPar()/importUsageFile() in
-  // AppContext.tsx. Deliberately its own state, separate from the hosxp* fields above: this
-  // only ever touches used30 (a par-suggestion input), never floor/substock quantities, so it
-  // can't accidentally deduct real stock the way a half-finished HOSxP reconcile could.
-  // Date range instead of a fixed month/quarter/year preset — a real fiscal-year-to-date
-  // export (e.g. 1 ต.ค.–31 ส.ค., 11 months into a fiscal year that isn't over yet) never lines
-  // up with a clean 30/90/365-day bucket, so the person names the actual dates the file
-  // covers and the day count is computed from those (see USAGE_PERIOD_DAYS's replacement).
-  usageDateFrom: string;
-  usageDateTo: string;
-  usageFileName: string | null;
-  usageRows: { name: string; qty: number; match: HosxpMatch }[] | null;
-  usageConfirmFuzzy: boolean;
 
   medsFocusId: MedId | null;
   substockFocusId: MedId | null;

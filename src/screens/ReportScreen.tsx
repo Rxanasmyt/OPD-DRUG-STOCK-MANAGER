@@ -195,7 +195,7 @@ export default function ReportScreen() {
   const repeatAdr = useMemo(() => repeatAdrReturns(discAllTyped, meds), [discAllTyped, meds]);
 
   // "🧠 วิเคราะห์อัตโนมัติ" — real numbers computed on-device from usage data already synced
-  // (used30/usedPrev30 from recomputeUsageStats/commitUsageImport), not a call to any AI
+  // (used30/usedPrev30 from recomputeUsageStats), not a call to any AI
   // service — this app is a static site with no backend to hold an API key safely, so an
   // actual LLM call from here would mean shipping that key in public client code. Two useful
   // things fall straight out of data already on hand: which drugs' usage swung sharply enough
