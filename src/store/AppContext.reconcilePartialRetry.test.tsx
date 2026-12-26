@@ -79,7 +79,7 @@ describe('commitReconcile — partial-failure retry regression (no double-deduct
     // Retry — no failure injected this time. Without the fix, this would re-run row 0 (MED_A)
     // too, double-deducting it; with the fix it's skipped and only row 1 (MED_B) runs.
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
-    await screen.findByText('ตัดยอดหน้างานตามไฟล์แล้ว 2 รายการ — บันทึกลง discrepancy log');
+    await screen.findByText('ตัดยอดแล้ว 2 รายการ');
 
     // Still exactly ONE transaction ever touched meds/m1 — the retry did not reprocess it.
     expect(getAllTransactionLogs().filter((l) => l.writes.some((w) => w.path === 'meds/m1')).length).toBe(1);
@@ -104,7 +104,7 @@ describe('commitReconcile — partial-failure retry regression (no double-deduct
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
     // Without the isResuming skip, this would show "วันนี้ตัดยอด HOSxP ไปแล้ว..." and block on a
     // confirm dialog instead of completing directly.
-    await screen.findByText('ตัดยอดหน้างานตามไฟล์แล้ว 2 รายการ — บันทึกลง discrepancy log');
+    await screen.findByText('ตัดยอดแล้ว 2 รายการ');
     expect(screen.queryByText(/วันนี้ตัดยอด HOSxP ไปแล้ว/)).not.toBeInTheDocument();
   });
 });
@@ -141,7 +141,7 @@ describe('ReconcileScreen — already-applied row indicator regression', () => {
     await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
     await screen.findByText(/ตัดยอดไปแล้ว 1 รายการก่อนเกิดปัญหา/);
 
-    await screen.findByText('✓ ตัดยอดแล้ว');
+    expect((await screen.findAllByText('✓ ตัดยอดแล้ว')).length).toBeGreaterThan(0);
     // The resume banner names exactly how many of the total are already done.
     await screen.findByText(/ตัดยอดไปแล้ว 1 จาก 2 รายการ/);
     // The button label switches to the resume-specific phrasing with the remaining count.

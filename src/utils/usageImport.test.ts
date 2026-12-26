@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { parseUsageCsvText, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, splitCsvRows, decodeTextBytes, parseHosxpUsageWorkbook, detectDateRange, detectDateFromFilename } from './usageImport';
+import { parseUsageCsvText, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, splitCsvRows, decodeTextBytes, parseHosxpUsageWorkbook, detectDateRange, detectDateFromFilename, parseQty } from './usageImport';
 
 // Builds a minimal in-memory .xlsx workbook (same shape parseHosxpUsageWorkbook reads via
 // XLSX.read) from plain header/data rows, so these tests exercise the real header-detection
@@ -100,20 +100,12 @@ describe('parseHosxpUsageWorkbook', () => {
     expect((await parseHosxpUsageWorkbook(buf)).rows).toEqual([{ name: 'Amoxicillin 250 mg แคปซูล', qty: 200 }]);
   });
 
-  it('never mistakes "จำนวนใบสั่งยา" for the bare "จำนวน" fallback when both are absent as an exact match', async () => {
-    // "จำนวนใบสั่งยา" is not an exact "จำนวน" match, and "จำนวนที่ใช้" isn't present — bare
-    // "จำนวน" fallback must not fire here since no column is a literal "จำนวน" by itself, so
-    // parsing should fail to find a header row within the scanned window and use the built-in
-    // fallback layout (nameCol=1/strengthCol=2/unitCol=3/qtyCol=5) instead.
+  it('never takes "จำนวนใบสั่งยา" or the value in baht for the amount: a file without an amount column is refused', async () => {
     const buf = workbookBuffer([
       ['No.', 'รายการยา', 'ความแรง', 'หน่วย', 'จำนวนใบสั่งยา', 'มูลค่า(บาท)'],
       [1, 'Paracetamol', '500 mg', 'เม็ด', 20, 500],
     ]);
-    // Falls back to qtyCol=5, which is out of bounds for this 6-column row (indices 0-5 exist,
-    // so index 5 is 500 — the value column) — demonstrates the fallback's known limitation
-    // rather than asserting a specific "right" answer for a layout it was never designed for.
-    const { rows } = await parseHosxpUsageWorkbook(buf);
-    expect(rows).toEqual([{ name: 'Paracetamol 500 mg เม็ด', qty: 500 }]);
+    await expect(parseHosxpUsageWorkbook(buf)).rejects.toThrow('ไม่พบหัวตาราง');
   });
 
   it('reconstructs name from separate name/strength/unit columns, matching Med.name\'s joined form', async () => {
@@ -311,5 +303,52 @@ describe('decodeTextBytes', () => {
   it('falls back to Windows-874 (Thai ANSI CSV) instead of garbling the names', () => {
     const bytes = new Uint8Array([0xc2, 0xd2, 0x2c, 0x35]); // "ยา,5" in TIS-620/Windows-874
     expect(decodeTextBytes(bytes.buffer as ArrayBuffer)).toBe('ยา,5');
+  });
+});
+
+describe('every line of the file is accounted for', () => {
+  const T = ['No.', 'รายการยา', 'ความแรง', 'หน่วย', 'รายการ', 'จำนวน'];
+  it('checks the sum against the file\'s own "รวม" row', async () => {
+    const good = await parseHosxpUsageWorkbook(workbookBuffer([T, [1, 'Drug A', '10 mg', 'เม็ด', 3, '1,200.00'], [2, 'Drug B', '5 mg', 'เม็ด', 3, 7], ['', 'รวม', '', '', '', '1,207']]));
+    expect(good.totals).toEqual({ ok: 1, wrong: null });
+    const cut = await parseHosxpUsageWorkbook(workbookBuffer([T, [1, 'Drug A', '10 mg', 'เม็ด', 3, 1200], ['', 'รวม', '', '', '', 1207]]));
+    expect(cut.totals).toEqual({ ok: 0, wrong: { stated: 1207, read: 1200 } });
+  });
+  it('adds up a report that runs over two sheets with one grand total, and goes on counting', async () => {
+    const r = await parseHosxpUsageWorkbook(multiSheetBuffer([[T, [1, 'Drug A', '10 mg', 'เม็ด', 3, 5]], [T, [2, 'Drug B', '5 mg', 'เม็ด', 3, 7], ['', 'รวมทั้งสิ้น', '', '', '', 12]]]));
+    expect(r.rows).toHaveLength(2);
+    expect(r.totals).toEqual({ ok: 1, wrong: null });
+    expect(r.missingNos).toEqual([]);
+  });
+  it('names the numbered lines that are missing', async () => {
+    const r = await parseHosxpUsageWorkbook(workbookBuffer([T, [1, 'Drug A', '10 mg', 'เม็ด', 3, 5], [4, 'Drug B', '5 mg', 'เม็ด', 3, 7]]));
+    expect(r.missingNos).toEqual([2, 3]);
+  });
+  it('keeps what it could not read, as printed, and does not count blank lines, section titles or page footers', async () => {
+    const r = await parseHosxpUsageWorkbook(workbookBuffer([T, ['', 'ยาฉีด', '', '', '', ''], [1, 'Drug A', '10 mg', 'เม็ด', 3, '3x10'], ['', '', '', '', '', ''], [2, 'Drug B', '5 mg', 'เม็ด', 3, 7], ['ผู้พิมพ์ : x', 'พิมพ์จากเครื่อง A วันที่พิมพ์ 21 พฤศจิกายน 2569', '', 'Page 1 of 1', '', '']]));
+    expect(r.rows).toEqual([{ name: 'Drug B 5 mg เม็ด', qty: 7 }]);
+    expect(r.unread).toEqual(['1 · Drug A · 10 mg · เม็ด · 3 · 3x10']);
+  });
+  it('does not deduct twice when a sheet is a copy of another', async () => {
+    const sheet = [T, [1, 'Drug A', '10 mg', 'เม็ด', 3, 5]];
+    const r = await parseHosxpUsageWorkbook(multiSheetBuffer([sheet, sheet]));
+    expect(r.rows).toHaveLength(1);
+    expect(r.sheetsIgnored).toBe(1);
+  });
+  it('refuses two amount columns, and finds a heading that spans two rows', async () => {
+    await expect(parseHosxpUsageWorkbook(workbookBuffer([['รายการยา', 'จำนวน', 'จำนวน'], ['Drug A', 5, 6]]))).rejects.toThrow('คอลัมน์จำนวน 2 คอลัมน์');
+    const r = await parseHosxpUsageWorkbook(workbookBuffer([['No.', 'รายการยา', 'การใช้', ''], ['', '', 'รายการ', 'จำนวน'], [1, 'Drug A', 3, 5]]));
+    expect(r.rows).toEqual([{ name: 'Drug A', qty: 5 }]);
+  });
+  it('reads a web page or a text file saved as .xls, also in the old Thai encoding, without turning a strength into a date', async () => {
+    const thai = (t: string) => Uint8Array.from([...t].map((ch) => { const c = ch.codePointAt(0)!; return c < 128 ? c : c - 0xe00 + 0xa0; })).buffer as ArrayBuffer;
+    const html = '<html><table><tr><td>รายการยา</td><td>ความแรง</td><td>หน่วย</td><td>จำนวน</td></tr><tr><td>Drug A</td><td>1-2 mg</td><td>เม็ด</td><td>1,558.00</td></tr></table></html>';
+    for (const buf of [thai(html), new TextEncoder().encode(html).buffer as ArrayBuffer, thai('รายการยา\tความแรง\tหน่วย\tจำนวน\r\nDrug A\t1-2 mg\tเม็ด\t"1,558.00"')]) {
+      expect((await parseHosxpUsageWorkbook(buf)).rows).toEqual([{ name: 'Drug A 1-2 mg เม็ด', qty: 1558 }]);
+    }
+  });
+  it('takes an amount only when it is clearly one number', () => {
+    expect(['1,234.50', '1 234', '๑๒', '30 เม็ด', 7, '0'].map(parseQty)).toEqual([1234.5, 1234, 12, 30, 7, 0]);
+    expect(['3x10', '1,5', '5-10', '', '-', '10/25'].map(parseQty)).toEqual([null, null, null, null, null, null]);
   });
 });

@@ -66,8 +66,8 @@ describe('commitReconcile — auto-trigger usage-stats recompute regression', ()
     });
 
     // Silent — no progress/success toast from either auto-triggered function, even though the
-    // main reconcile's own "ตัดยอดหน้างานตามไฟล์แล้ว" toast did show.
-    await screen.findByText(/ตัดยอดหน้างานตามไฟล์แล้ว/);
+    // main reconcile's own "ตัดยอดแล้ว" toast did show.
+    await screen.findByText(/ตัดยอดแล้ว/);
     expect(screen.queryByText(/กำลังคำนวณสถิติการใช้ยาใหม่/)).not.toBeInTheDocument();
     expect(screen.queryByText(/คำนวณสถิติใหม่แล้ว/)).not.toBeInTheDocument();
     expect(screen.queryByText(/กำลังวิเคราะห์รูปแบบการใช้ยา/)).not.toBeInTheDocument();
@@ -90,7 +90,7 @@ describe('commitReconcile — auto-trigger usage-stats recompute regression', ()
     seedDoc('meds/m1', { floor: MED.floor });
 
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
-    await screen.findByText(/ตัดยอดหน้างานตามไฟล์แล้ว/);
+    await screen.findByText(/ตัดยอดแล้ว/);
 
     expect(getLastBatchWrites().length).toBe(0);
     expect(screen.queryByText(/resource-exhausted|permission|เกินขีดจำกัด/)).not.toBeInTheDocument();

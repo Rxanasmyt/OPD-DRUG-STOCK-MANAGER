@@ -2,7 +2,7 @@
 // red warning (ranked by qty) before commit. (A name that resembles NOTHING the app tracks is auto-skipped instead — see
 // ReconcileScreen.autoSkip.test.tsx; this one is a different strength of a tracked drug, so it must still ask.)
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import ReconcileScreen from './ReconcileScreen';
@@ -31,7 +31,8 @@ describe('ReconcileScreen — unmatched big-qty warning', () => {
     fireCollection('meds', [MED]);
     await user.click(screen.getByRole('button', { name: 'process' }));
     const w = await screen.findByTestId('unmatched-big-warning');
-    expect(w.textContent).toContain('PARACETAMOL 650 mg');
-    expect(w.textContent).toContain('1,558');
+    expect(w).toHaveTextContent(/1\s*รายการ\s*1,558 หน่วย/);
+    await user.click(within(w).getByRole('button'));
+    expect(w).toHaveTextContent('PARACETAMOL 650 mg');
   });
 });

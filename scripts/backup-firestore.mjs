@@ -61,7 +61,7 @@ import { readFile, writeFile, mkdir, appendFile } from 'node:fs/promises';
 //   - 'whRequestRounds' — one doc PER CATEGORY (เม็ด/น้ำ/ฉีด/ภายนอก — see Med.reqCategory),
 //     updated in place each time that category's warehouse request round is (re)printed.
 //     Mutable and tiny (a handful of docs total) — full read, same as `meta`.
-const FULL_COLLECTIONS = ['meds', 'lots', 'floorLots', 'users', 'usernames', 'pendingReceives', 'meta', 'dailyMetrics', '_preResetSnapshots', 'usageHistory', 'whRequestRounds', 'advances', 'whRequests'];
+const FULL_COLLECTIONS = ['meds', 'lots', 'floorLots', 'users', 'usernames', 'pendingReceives', 'meta', 'dailyMetrics', '_preResetSnapshots', 'usageHistory', 'whRequestRounds', 'advances', 'medPrices', 'whRequests'];
 
 // Bug fix (Firestore quota incident, real-world report: "วันนี้ก็ถึง limit firestore...แก้ยังไงดี
 // ครับปัญหาซ้ำซาก" — follow-up after the intraday-metrics.yml cadence fix): Google Cloud's own

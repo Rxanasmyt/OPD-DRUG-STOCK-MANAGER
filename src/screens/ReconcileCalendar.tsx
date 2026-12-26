@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { isoDate } from '../utils/format';
+import { isoDate, nf } from '../utils/format';
+import { LEFT_OUT_WHY } from './ReconcileFlow';
 import type { DayMissKind, MedId, ReconcileMonthDay, ReconcileMonthStatus } from '../types';
 import { Badge } from '../components/Badge';
 import { MissDiagnosis } from './MissDiagnosis';
@@ -195,7 +196,13 @@ export function ReconcileDayDetail({ day, onFixMed }: { day: ReconcileMonthDay; 
               </div>
             </>
           )}
-          {day.unmatchedNames.length > 0 && (
+          {(day.leftOut?.length ?? 0) > 0 && (
+            <details data-testid="day-left-out" style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.6 }}>
+              <summary style={{ fontWeight: 600, cursor: 'pointer', minHeight: 40, padding: '8px 0' }}>มีในไฟล์แต่ไม่ได้ตัด {day.leftOut!.length} รายการ ({nf(day.leftOut!.reduce((n, x) => n + x.qty, 0))} หน่วย)</summary>
+              <ul className="rc-sum-list">{day.leftOut!.map((x, i) => <li key={i}><span>{x.name}<small>{LEFT_OUT_WHY[x.why]}</small></span><b>{nf(x.qty)}</b></li>)}</ul>
+            </details>
+          )}
+          {!day.leftOut && day.unmatchedNames.length > 0 && (
             <div style={{ marginTop: 10, fontSize: 12, lineHeight: 1.6 }}>
               <div style={{ fontWeight: 600 }}>ชื่อในไฟล์ที่จับคู่กับยาในแอพไม่ได้ ({day.unmatchedNames.length} รายการ)</div>
               <div className="muted">{day.unmatchedNames.slice(0, 15).join(' · ')}{day.unmatchedNames.length > 15 ? ' …' : ''}</div>

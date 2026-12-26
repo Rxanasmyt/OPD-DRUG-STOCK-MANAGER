@@ -1,5 +1,6 @@
 import type { Med } from '../types';
 import { hosxpNameKey, requisitionCodeOf } from '../store/selectors';
+import { otherForm } from './drugForm';
 
 /** One dispensed lot on the warehouse's "ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง". The slip counts in packs ("5 X 70" = 5 packs of 70) and prices one pack. */
 export interface SlipRow {
@@ -7,6 +8,7 @@ export interface SlipRow {
   /** ISO date, '' when the slip has none */ exp: string; company: string; lot: string;
   /** packs of this same lot still at the warehouse (the slip's own footnote says so) */ left: number | null;
   /** packs × price does not give the value printed beside it: the row was probably read wrong */ odd?: boolean;
+  /** the file does not show which column is which, so expiry, company, lot and "left" were told apart by their looks: compare with the paper */ unsure?: boolean;
 }
 export interface SlipDoc { rows: SlipRow[]; recvNo: string; date: string; /** the slip's own totals, to prove every line was read */ count: number | null; total: number | null;
   /** "เบิกนอกรอบ / จ่ายก่อนตรวจรับ (ไม่ตัดสต็อก)": goods handed over before the warehouse has accepted them itself. No lot or expiry yet; the real slip follows. */
@@ -16,12 +18,13 @@ const num = (s: string | undefined): number => (s && /^-?\d[\d,]*(?:\.\d+)?$/.te
 const pad = (n: number) => String(n).padStart(2, '0');
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 
-/** 25/5/2571, 25-05-2028, 2028-05-25, 25/5/71, or an Excel day number → '2028-05-25'; '' when it is not a date. Day comes first, as on the slip. */
-export function slipDate(s: string, now = Date.now()): string {
+/** 25/5/2571, 25-05-2028, 2028-05-25, 25/5/71, or an Excel day number → '2028-05-25'; '' when it is not a date. Day comes first, as on the slip, unless the file
+ * writes the month first (`us`). */
+export function slipDate(s: string, now = Date.now(), us = false): string {
   let d = 0, m = 0, y = 0;
   const t = s.trim().replace(/\s+\d{1,2}:\d{2}.*$/, '');
   const a = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(t), b = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:T.*)?$/.exec(t);
-  if (a) { d = +a[1]!; m = +a[2]!; y = +a[3]!; if (m > 12 && d <= 12) [d, m] = [m, d]; }
+  if (a) { d = +a[1]!; m = +a[2]!; y = +a[3]!; if (us || (m > 12 && d <= 12)) [d, m] = [m, d]; }
   else if (b) { y = +b[1]!; m = +b[2]!; d = +b[3]!; }
   else if (/^\d{5,6}(?:\.\d+)?$/.test(t)) { const x = new Date(Date.UTC(1899, 11, 30) + Math.floor(+t) * 86400000); y = x.getUTCFullYear(); m = x.getUTCMonth() + 1; d = x.getUTCDate(); }
   else return '';
@@ -48,48 +51,92 @@ const ADVANCE = new RegExp(bare('ไม่\\s*ตัดสต็อก|จ่า
 const TAG = new RegExp(bare('ป\\s*ดไม่\\s*ตัดสต็อก'), 'g');
 const COMPANY = /^[A-Z]{2,5}\d{0,4}$/;
 
-/** What follows the quantity: price, value, expiry, company, lot, what is left. Read by what each piece looks like, since a blank one leaves no trace in a PDF. */
-function readTail(cells: string[]): Pick<SlipRow, 'price' | 'value' | 'exp' | 'company' | 'lot' | 'left'> {
+/** Stands before the last four cells of a line whose columns are known: expiry, company, lot, what is left — '' where the slip is blank. */
+const COLS = '\u241f';
+const HEADS = { qty: /จานวน/, price: /ราคา/, value: /มลคา/, exp: /หมดอาย/, company: /บรษท/, lot: /^lot/i, left: /คงเหล|^คง$/ } as const;
+type HeadCols = Record<'value' | 'exp' | 'company' | 'lot', number> & { qty?: number | undefined; price?: number | undefined; left?: number | undefined };
+/** The table's own heading, wherever it stands: which cell is which column. */
+function headingOf(cells: readonly string[]): HeadCols | null {
+  const at = (re: RegExp) => { const i = cells.findIndex((c) => re.test(bare(plainThai(c)).replace(/\s/g, ''))); return i < 0 ? undefined : i; };
+  const h = { qty: at(HEADS.qty), price: at(HEADS.price), value: at(HEADS.value), exp: at(HEADS.exp), company: at(HEADS.company), lot: at(HEADS.lot), left: at(HEADS.left) };
+  const known = Object.values(h).filter((x) => x !== undefined);
+  return h.value !== undefined && h.exp !== undefined && h.company !== undefined && h.lot !== undefined && new Set(known).size === known.length ? h as HeadCols : null;
+}
+/** A spreadsheet without a usable heading: the column its expiry dates stand in, learned from the rows that have all four last fields. -1 = cannot tell. */
+function tailColumn(lines: readonly (readonly unknown[])[]): number {
+  const votes = new Map<number, number>();
+  for (const l of lines) for (let i = 3; i + 3 < l.length; i++) {
+    const c = [0, 1, 2, 3].map((k) => String(l[i + k] ?? '').trim());
+    if (c.every(Boolean) && slipDate(c[0]!) && !Number.isNaN(num(c[3])) && !Number.isNaN(num(String(l[i - 1] ?? '').trim()))) votes.set(i, (votes.get(i) ?? 0) + 1);
+  }
+  return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
+}
+const blank = (s: string) => (/^(?:[-–—.]+|n\/?a)$/i.test(s.trim()) ? '' : s.trim());
+/** The last four columns read by position. null when they do not hold what their heading says (a spreadsheet whose data sits beside its headings): then the
+ * pieces are told apart by their looks, as before. */
+function readCols(slots: readonly string[], after: string): Pick<SlipRow, 'exp' | 'company' | 'lot' | 'left'> | null {
+  const flat = (s: string) => s.replace(/\s+/g, '');
+  if (flat(slots.join('')) !== flat(after)) return null;
+  const [e, company, lot, l] = slots.map(blank) as [string, string, string, string];
+  const exp = e ? slipDate(e) : '', left = l ? num(l) : null;
+  return (e && !exp) || Number.isNaN(left) ? null : { exp, company, lot, left };
+}
+
+/** What follows the quantity: price, value, expiry, company, lot, what is left. Read by what each piece looks like, for a file without a heading: a blank one leaves
+ * no trace there, and a lot can look like a company. */
+function readTail(cells: string[]): Pick<SlipRow, 'price' | 'value' | 'exp' | 'company' | 'lot' | 'left'> & { n: number } {
   const c = cells.filter(Boolean);
   const take = () => { const v = num(c[0]); if (Number.isNaN(v)) return null; c.shift(); return v; };
-  const price = take(), value = price === null ? null : take();
+  const price = take(), value = price === null ? null : take(), n = c.length;
   const di = c.findIndex((x) => slipDate(x) !== '' && (/[/.-]/.test(x) || c.length >= 3));
   const exp = di >= 0 && di <= 1 ? slipDate(c.splice(di, 1)[0]!) : '';
   let left: number | null = null;
   if (c.length >= 2 || (c.length === 1 && /^\d{1,4}$/.test(c[0]!))) { const v = num(c[c.length - 1]); if (!Number.isNaN(v) && (c.length >= 3 || /^\d[\d,]{0,5}$/.test(c[c.length - 1]!))) { left = v; c.pop(); } }
   const company = c.length && COMPANY.test(c[0]!) && (c.length > 1 || /^[A-Z]{3}\d{3}$/.test(c[0]!)) ? c.shift()! : c.length > 1 ? c.shift()! : '';
-  return { price, value, exp, company, lot: c.join(' '), left };
+  return { price, value, exp, company, lot: blank(c.join(' ')), left, n };
 }
 
 /** Reads the slip from lines of cells — the same reader for a PDF's text, a spreadsheet and a CSV, since the report keeps its order in all three. */
 export function parseSlipLines(lines: readonly (readonly unknown[])[]): SlipDoc {
   const doc: SlipDoc = { rows: [], recvNo: '', date: '', count: null, total: null };
-  let wrap = 0, code = '', name = '';
+  let wrap = 0, code = '', name = '', head: HeadCols | null = null;
+  const dates: string[] = []; // each row's expiry as printed
+  const from = tailColumn(lines);
   for (const raw of lines) {
-    const cells = raw.map((c) => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? '')).replace(/\u00a0/g, ' ').trim()).map((c) => plainThai(c));
+    let cells = raw.map((c) => (c instanceof Date ? c.toISOString().slice(0, 10) : String(c ?? '')).replace(/\u00a0/g, ' ').trim()).map((c) => plainThai(c));
+    const mark = cells.indexOf(COLS);
+    const doubt = mark >= 0 && cells.length > mark + 5; // a fifth cell: the lot was put together from two printed lines
+    let slots: string[] | null = mark < 0 ? null : cells.slice(mark + 1, mark + 5);
+    if (mark >= 0) cells = [...cells.slice(0, mark), ...slots!];
+    else { const h = headingOf(cells); if (h) { head = h; continue; } if (head) // the heading of the next page may stand in the middle of a name
+       slots = [head.exp, head.company, head.lot, head.left ?? -1].map((i) => cells[i] ?? ''); }
     const text = cells.filter(Boolean).join('\t');
     if (!text) continue;
     const flat = text.replace(/\s+/g, ' '), plain = bare(flat);
     if (ADVANCE.test(plain)) doc.advance = true;
     if (!plain.replace(TAG, '').trim()) continue; // the stamp under every drug name on an advance slip
-    let hit: { row: SlipRow; at: number; code: string; label: string } | null = null;
+    let hit: { row: SlipRow; at: number; code: string; label: string; after: string; n: number } | null = null;
     PACK.lastIndex = 0;
     for (let m = PACK.exec(text); m; m = PACK.exec(text)) {
-      const tail = readTail(text.slice(m.index + m[0].length).split(/\t|\s{2,}|\s(?=\S)/).map((x) => x.trim()));
+      const rest = text.slice(m.index + m[0].length).trim();
+      const { n, ...tail } = readTail(rest.split(/\s+/));
       if (tail.price === null) continue;
       const packs = num(m[1]), pack = num(m[2]);
       const fits = tail.value !== null && Math.abs(packs * tail.price - tail.value) <= Math.max(0.05, tail.value * 0.01);
       if (hit && !fits) continue;
-      const head = /^\W*(\d{6,8})(?!\d)\s*/.exec(text.slice(0, m.index));
-      const label = text.slice(head ? head[0].length : 0, m.index).replace(/\s+/g, ' ').trim();
-      hit = { row: { code: '', name: '', packs, pack, ...tail, ...(tail.value !== null && !fits ? { odd: true } : {}) }, at: m.index, code: head?.[1] ?? '', label };
+      const lead = /^\W*(\d{6,8})(?!\d)\s*/.exec(text.slice(0, m.index));
+      const label = text.slice(lead ? lead[0].length : 0, m.index).replace(/\s+/g, ' ').trim();
+      hit = { row: { code: '', name: '', packs, pack, ...tail, ...(tail.value !== null && !fits ? { odd: true } : {}) }, at: m.index, code: lead?.[1] ?? '', label, after: rest.split(/\s+/).slice(tail.value === null ? 1 : 2).join(' '), n };
       if (fits) break;
     }
     if (hit) {
       // A further lot of the same drug prints nothing in front of its quantity. A name without a code is therefore another drug: it used to be booked to the
       // drug above it without a word.
-      if (hit.code) { code = hit.code; name = hit.label; wrap = 2; } else { wrap = 0; if (/[A-Za-z\u0e01-\u0e2e]{3}/.test(bare(hit.label))) { code = ''; name = hit.label; } }
-      if (hit.row.packs > 0 && hit.row.pack > 0) doc.rows.push({ ...hit.row, code, name });
+      if (hit.code) { code = hit.code; name = hit.label; wrap = mark >= 0 ? 6 : 2; } else { wrap = 0; if (/[A-Za-z\u0e01-\u0e2e]{3}/.test(bare(hit.label))) { code = ''; name = hit.label; } }
+      const after = hit.after, learned = mark < 0 && from >= 0 ? readCols([0, 1, 2, 3].map((k) => cells[from + k] ?? ''), after) : null; // where the data really stands beats where the heading says
+      const by = learned ?? (slots && readCols(slots, after));
+      if (hit.row.packs > 0 && hit.row.pack > 0) dates.push(hit.after.split(' ').find((x) => /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(x) && slipDate(x) !== '' && slipDate(x) === (by ?? hit!.row).exp) ?? '');
+      if (hit.row.packs > 0 && hit.row.pack > 0) doc.rows.push({ ...hit.row, ...(by ?? {}), ...((!by && !doc.advance) || doubt ? { unsure: true } : {}), code, name });
       continue;
     }
     if (!doc.recvNo) { const r = SLIP_NO.exec(plain) ?? (!doc.rows.length ? /(?:^|\D)(\d{7})(?:\D|$)/.exec(flat) : null); if (r) doc.recvNo = r[1]!; }
@@ -105,6 +152,8 @@ export function parseSlipLines(lines: readonly (readonly unknown[])[]): SlipDoc 
       } else wrap = 0;
     }
   }
+  // "5/25/2028" can only be month first. Then every date of the file is, "5/6/2028" too, which alone looks like 5 June.
+  if (dates.some((x) => { const [a, b] = x.split('/').map(Number); return a! <= 12 && b! > 12; })) dates.forEach((x, i) => { const v = x && slipDate(x, Date.now(), true); if (v) doc.rows[i]!.exp = v; });
   return doc;
 }
 
@@ -161,18 +210,7 @@ export function sameStrength(slip: string, app: string): boolean {
   return !a.length || !b.length || b.includes(a[0]!) || sameDose(slip, app);
 }
 
-const FORMS: readonly (readonly [string, RegExp])[] = [
-  ['เม็ด/แคปซูล', /เม็ด|แค[ป็บ]*ซูล|\btab(?:let)?s?\b|\bcap(?:sule)?s?\b/i],
-  ['ยาฉีด', /\binj(?:ection)?\b|\bamp(?:h?o?ule)?s?\b|\bvials?\b|ฉีด|\bsyringe\b/i],
-  ['ยาน้ำ', /\bsyr(?:up)?\b|\bsusp(?:ension)?\b|\belixir\b|น้ำเชื่อม|ยาน้ำ/i],
-  ['ยาทา', /\bcream\b|\bcr\.|\boint(?:ment)?\b|\blotion\b|ครีม|ขี้ผึ้ง/i],
-];
-const formsOf = (s: string): string[] => FORMS.flatMap(([n, re]) => (re.test(s) ? [n] : []));
-/** The form the slip states ("เม็ด") when the app's drug is clearly another one (an ampoule); '' when they agree or either does not say. Morphine 10 mg exists as both. */
-export function otherForm(slipName: string, m: Pick<Med, 'name' | 'unit' | 'dosageForm'>): string {
-  const a = formsOf(slipName), b = formsOf([m.name, m.unit, m.dosageForm].join(' '));
-  return a.length && b.length && !a.some((x) => b.includes(x)) ? a[0]! : '';
-}
+export { otherForm };
 
 /** Provisional lot of goods that came before their slip, so they can be found again when the real lot number arrives. */
 export const ADVANCE_LOT = 'รอใบ';
@@ -215,20 +253,64 @@ export function packMeaning(row: Pick<SlipRow, 'packs' | 'pack' | 'price'>, med:
   return off(row.price / row.pack) > off(row.price) + 1.1 ? 'ask' : 'units';
 }
 
-/** Lines of cells out of a PDF: pieces on one baseline make a line, a wide gap starts a new cell. Exported for the test. */
-export function pdfItemsToLines(items: readonly { str: string; transform: readonly number[]; width: number }[]): string[][] {
+type Piece = { s: string; x: number; y: number; w: number; h: number };
+const joinPieces = (l: readonly Piece[]): Piece[] => {
+  const cells: Piece[] = []; let end = -Infinity;
+  for (const i of l) {
+    const gap = i.x - end, last = cells[cells.length - 1];
+    if (gap > i.h * 0.9 || !last) cells.push({ ...i, s: i.s.trim() }); else { last.s += (gap > i.h * 0.15 ? ' ' : '') + i.s.trim(); last.w = i.x + i.w - last.x; }
+    end = i.x + i.w;
+  }
+  return cells;
+};
+/** The reader hands neighbouring cells out as one run ("105.73 22/4/2573"): each word is placed on its own. */
+const wordsOf = (p: Piece): Piece[] => Array.from(p.s.matchAll(/\S+/g), (m) => ({ ...p, s: m[0], x: p.x + (p.w * m.index!) / p.s.length, w: (p.w * m[0].length) / p.s.length }));
+/** Where the table's columns stand on the page, from its heading. */
+interface Cols { qtyFrom: number; mid: number[] }
+/** Lines of cells out of a PDF: pieces on one baseline make a line, a wide gap starts a new cell. Below the table's heading every piece is put in its column by where
+ * it stands: a blank expiry, company or lot stays blank (see COLS), and a quantity or lot that a narrow column broke over two lines is put together again. `memo`
+ * carries the heading from page to page. Exported for the test. */
+export function pdfItemsToLines(items: readonly { str: string; transform: readonly number[]; width: number }[], memo: { cols?: Cols | undefined } = {}): string[][] {
   const its = items.filter((i) => i.str.trim()).map((i) => ({ s: i.str, x: i.transform[4]!, y: i.transform[5]!, w: i.width, h: Math.max(4, Math.abs(i.transform[3]!) || Math.abs(i.transform[0]!)) })).sort((a, b) => b.y - a.y || a.x - b.x);
-  const out: (typeof its)[] = [];
-  for (const i of its) { const l = out[out.length - 1]; if (l && Math.abs(l[0]!.y - i.y) <= Math.max(2, i.h * 0.35)) l.push(i); else out.push([i]); }
-  return out.map((l) => {
-    const cells: string[] = []; let end = -Infinity;
-    for (const i of l.sort((a, b) => a.x - b.x)) {
-      const gap = i.x - end;
-      if (gap > i.h * 0.9 || !cells.length) cells.push(i.s.trim()); else cells[cells.length - 1] += (gap > i.h * 0.15 ? ' ' : '') + i.s.trim();
-      end = i.x + i.w;
+  const groups: Piece[][] = [];
+  for (const i of its) { const l = groups[groups.length - 1]; if (l && Math.abs(l[0]!.y - i.y) <= Math.max(2, i.h * 0.35)) l.push(i); else groups.push([i]); }
+  const out: string[][] = [];
+  const text = (l: Piece[]) => joinPieces(l).map((c) => c.s).join(' ');
+  let row: { cells: string[]; front: number; y: number } | null = null; // the table row being put together; its last seven cells are quantity, price, value, then COLS and four more
+  for (const l of groups) {
+    l.sort((a, b) => a.x - b.x);
+    const cells = joinPieces(l), plain = cells.map((c) => c.s), h = headingOf(plain);
+    if (h) {
+      const at = (i: number) => cells[i]!.x + cells[i]!.w / 2;
+      const mid = h.qty === undefined || h.price === undefined || h.left === undefined ? [] : [h.qty, h.price, h.value, h.exp, h.company, h.lot, h.left].map(at);
+      memo.cols = mid.length && mid.every((x, i) => i === 0 || x > mid[i - 1]!) ? { qtyFrom: cells[h.qty!]!.x - 8, mid } : undefined;
+      row = null; out.push(plain); continue;
     }
-    return cells;
-  });
+    const c = memo.cols;
+    if (!c) { row = null; out.push(plain); continue; }
+    const front: Piece[] = [], col: Piece[][] = c.mid.map(() => []);
+    for (const i of l.flatMap(wordsOf)) {
+      if (i.x < c.qtyFrom) { front.push(i); continue; }
+      const x = i.x + i.w / 2; let n = 0; while (n < c.mid.length - 1 && x > (c.mid[n]! + c.mid[n + 1]!) / 2) n++;
+      col[n]!.push(i);
+    }
+    const t = col.map(text) as [string, string, string, string, string, string, string];
+    if (!Number.isNaN(num(t[1])) && !Number.isNaN(num(t[2])) && /\d/.test(t[0])) {
+      const f = joinPieces(front).map((p) => p.s);
+      row = { cells: [...f, t[0], t[1], t[2], COLS, t[3], t[4], t[5], t[6]], front: f.length, y: l[0]!.y };
+      out.push(row.cells); continue;
+    }
+    if (!row || t[1] || t[2] || FOOT_BARE.test(bare(plainThai(plain.join(' ')))) || row.y - l[0]!.y > l[0]!.h * 2.6) { row = null; out.push(plain); continue; }
+    const k = row.front, r: string[] = row.cells;
+    if (t[0]) r[k] += ' ' + t[0];
+    if (t[3]) r[k + 4] += t[3];
+    if (t[4]) r[k + 5] += t[4];
+    if (t[5]) { const cut = r[k + 6]!; r[k + 6] = cut + (/[-/]$/.test(cut) || !cut ? '' : ' ') + t[5]; if (cut && !/[-/]$/.test(cut)) r[k + 8] = '?'; }
+    if (t[6]) r[k + 7] += t[6];
+    row.y = l[0]!.y;
+    if (front.length) out.push(joinPieces(front).map((p) => p.s));
+  }
+  return out;
 }
 
 export class SlipError extends Error {}
@@ -243,9 +325,10 @@ export async function readSlipFile(file: { name: string; arrayBuffer: () => Prom
     const worker = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
     pdfjs.GlobalWorkerOptions.workerSrc = worker;
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+    const memo = {};
     for (let p = 1; p <= Math.min(pdf.numPages, 60); p++) {
       const page = await pdf.getPage(p);
-      lines.push(...pdfItemsToLines((await page.getTextContent()).items as { str: string; transform: number[]; width: number }[]));
+      lines.push(...pdfItemsToLines((await page.getTextContent()).items as { str: string; transform: number[]; width: number }[], memo));
     }
     void pdf.destroy();
     if (!lines.length) throw new SlipError('ไฟล์ PDF นี้เป็นภาพสแกน ไม่มีตัวอักษรให้อ่าน — ขอไฟล์ที่ออกจากโปรแกรมคลังโดยตรง (PDF หรือ Excel)');

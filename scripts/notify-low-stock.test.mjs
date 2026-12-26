@@ -38,6 +38,7 @@ function mockFirestoreWith(meds) {
       collection: (name) => {
         if (name === 'meds') return { get: async () => ({ docs: meds.map((m) => ({ id: m.id, data: () => m })) }) };
         if (name === 'lots') return { where: () => ({ get: async () => ({ docs: [] }) }) };
+        if (name === 'floorLots') return { where: () => ({ get: async () => ({ docs: [] }) }) };
         throw new Error('unexpected collection: ' + name);
       },
     }),
@@ -180,6 +181,11 @@ describe('notify-low-stock — report sections', () => {
   it('lists only real lots expiring inside the warn window (not far-dated, empty, or placeholder lots)', () => {
     expect(r.expiring).toHaveLength(1);
     expect(r.expiring[0]).toMatchObject({ lotNo: 'L1', days: 10 });
+  });
+  it('also warns about the shelf lots of a drug without substock (received straight onto the shelf), and only of those', () => {
+    const shelf = [{ id: 's1', medId: 'own', qty: 3, lotNo: 'S1', exp: NOW + 5 * 86400000 }, { id: 's2', medId: 'sub', qty: 4, lotNo: 'S2', exp: NOW + 5 * 86400000 }];
+    const rep = buildReport({ meds: [...meds, { id: 'own', name: 'SHELF ONLY', unit: 'เม็ด', active: true, noSubstock: true, floor: 9, parFloor: 5, parSub: 0 }, { ...base, id: 'sub', name: 'WITH SUBSTOCK', floor: 90, noSubstock: false }], lots, floorLots: shelf, expiryWarnDays: 30, now: NOW });
+    expect(rep.expiring.map((x) => x.lotNo)).toEqual(['S1', 'L1']);
   });
   it('text and flex both carry every section and the app link', () => {
     const label = 'วันพุธ';

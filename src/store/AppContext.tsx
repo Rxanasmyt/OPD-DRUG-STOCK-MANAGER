@@ -13,7 +13,7 @@ import type {
   ReconcileAck, AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, PendingReceive, Ward, DailyMetrics, UsageHistoryRecord, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
 } from '../types';
 import { asMedId } from '../types';
-import type { Advance } from '../types';
+import type { Advance, MedPrices } from '../types';
 import { seedInitialData } from '../data/seedFirestore';
 import { subscribeRecentAuditLog, appendAuditLogEntry, queryAllAuditLog, queryAuditLogByDateRange } from './repositories/auditLogRepo';
 import { usernameRef } from './repositories/usernamesRepo';
@@ -40,14 +40,15 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
+import { addPricePoints, fetchMedPrices, voidPricePoint, type PriceLine } from './repositories/medPricesRepo';
 import { encodeQr, parseQr } from '../utils/qr';
 import { shortLabelName } from '../utils/labelName';
 import { printLabelSheet, printPickListSheet, printReplenishSheet, printRequisitionCheckSheet, printExecutiveSummarySheet, type PickListRow, type ReplenishRow, type PrintLabel, type ExecSummaryStat, type ExecSummaryRow } from '../utils/print';
-import { parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDateFromFilename, type RawUsageRow } from '../utils/usageImport';
+import { HosxpFormatError, parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDateFromFilename, type RawUsageRow } from '../utils/usageImport';
 import { LOCS, FRIDGE_LOCS } from '../data/locations';
 import { binCompare } from '../utils/binRange';
 import { isWorkingDay } from '../utils/thaiHolidays';
@@ -260,6 +261,10 @@ function numOr(raw: Record<string, unknown>, key: string, fallback: number): num
 // (no documents transferred), so checking "is this huge?" first costs next to nothing even
 // when the answer turns out to be yes.
 const LARGE_EXPORT_WARN_AT = 5000;
+/** Price lines that could not be written yet (offline just after a receipt); no patient data. */
+const PRICE_QUEUE = 'opd-price-queue';
+const readPriceQueue = (): PriceLine[] => { try { const v = JSON.parse(localStorage.getItem(PRICE_QUEUE) ?? '[]') as unknown; return Array.isArray(v) ? v as PriceLine[] : []; } catch { return []; } };
+const writePriceQueue = (v: readonly PriceLine[]) => { try { if (v.length) localStorage.setItem(PRICE_QUEUE, JSON.stringify(v)); else localStorage.removeItem(PRICE_QUEUE); } catch { /* storage full: the prices are lost, the stock is not */ } };
 /** Reading every movement ever recorded (14,000+ rows by Dec 2026) takes longer than the 15 s an ordinary save is given. */
 const WHOLE_HISTORY_TIMEOUT_MS = 90000;
 /** Everything one person can leave half-done on a shared device — cleared at every kind of sign-out, so the next person never saves someone else's numbers. */
@@ -491,6 +496,8 @@ export interface AppCtx {
    * Resolves the trimmed text on confirm, null on cancel. Used directly by screens (unlike
    * confirmAsync, which only AppContext's own actions call internally). */
   promptAsync: (message: string) => Promise<string | null>;
+  /** the app's own yes/no sheet */
+  confirmAsync: (message: string) => Promise<boolean>;
   /** Answers the currently-shown in-app prompt dialog (state.promptDialog) — see
    * PromptDialog.tsx. */
   respondPrompt: (v: string | null) => void;
@@ -610,6 +617,7 @@ export interface AppCtx {
   addRecvMany: (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined; src?: string | undefined; settle?: number | undefined; advance?: string | undefined; no?: string | undefined }[], title?: string) => Promise<boolean>;
   slipReceivedBefore: (recvNo: string, names: readonly string[]) => Promise<number>;
   refreshAdvances: () => Promise<void>;
+  loadMedPrices: () => Promise<MedPrices[]>;
   closeAdvance: (id: string) => void;
   /** Marks the whole receipt as goods received before their real slip, or takes the mark off. */
   setRecvAdvance: (on: boolean) => void;
@@ -1824,7 +1832,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // doc comment for why a real background push isn't possible on this static site.
   useEffect(() => {
     if (state.authStatus !== 'signedIn' || !state.dbReady || !notifyEnabled) return;
-    const activeLots = state.lots.filter((l) => l.qty > 0 && state.meds.some((m) => m.id === l.medId && m.active));
+    const active = new Map(state.meds.filter((m) => m.active).map((m) => [m.id, m]));
+    // a drug without substock is received straight onto the shelf: its lots are there
+    const activeLots = [...state.lots.filter((l) => active.has(l.medId)), ...state.floorLots.filter((l) => { const m = active.get(l.medId); return !!m && !usesSubstock(m); })].filter((l) => l.qty > 0);
     // Bug fix (consistency): matches the aging report's own "หมดอายุแล้ว" bucket boundary (`<=
     // hi` with hi=0) — a lot expiring TODAY is already counted as expired there, but this
     // notification used `< 0`, so a lot that just crossed into "expired" on the report could
@@ -1835,7 +1845,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const expiredCount = activeLots.filter((l) => l.exp != null && daysUntil(l.exp) <= 0).length;
     const nearCount = activeLots.filter((l) => { if (l.exp == null) return false; const d = daysUntil(l.exp); return d > 0 && d < state.expiryWarnDays; }).length;
     void maybeNotifyExpiring(nearCount, expiredCount);
-  }, [state.authStatus, state.dbReady, state.meds, state.lots, state.expiryWarnDays, notifyEnabled]);
+  }, [state.authStatus, state.dbReady, state.meds, state.lots, state.floorLots, state.expiryWarnDays, notifyEnabled]);
 
   // Same shape as the expiry check above, independent topic/opt-in (see utils/notify.ts) —
   // counts active substock-backed meds (see usesSubstock()) at/below their own Min. noSubstock
@@ -3042,7 +3052,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state, patch, toast, confirmAsync]);
 
   /** Several lines at once, from the requisition tracker: the same checks as one-by-one adding, asked as a single question. */
-  const addRecvMany = useCallback(async (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined; src?: string | undefined; settle?: number | undefined; advance?: string | undefined; no?: string | undefined }[], title = 'รับตามใบเบิก'): Promise<boolean> => {
+  const addRecvMany = useCallback(async (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined; src?: string | undefined; settle?: number | undefined; advance?: string | undefined; no?: string | undefined; price?: { p: number; k: number } | undefined; company?: string | undefined; slipDate?: string | undefined }[], title = 'รับตามใบเบิก'): Promise<boolean> => {
     const asAdvance = lines.some((l) => l.advance !== undefined);
     if (state.recvItems.some((it) => (it.advance !== undefined) !== asAdvance)) { toast(asAdvance ? 'ใบรับมีรายการปกติค้างอยู่ — กดรับเข้าหรือลบออกก่อน แล้วค่อยเพิ่มของที่มาก่อนใบจริง' : 'ใบรับมีของที่รับล่วงหน้าค้างอยู่ — กดรับเข้าหรือลบออกก่อน แล้วค่อยเพิ่มใบนี้'); return false; }
     const items: RecvItem[] = [];
@@ -3051,7 +3061,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const m = state.meds.find((x) => x.id === l.medId && x.active);
       if (!m || !(l.qty > 0 || (l.settle ?? 0) > 0)) continue;
       const exp = l.exp != null && Number.isFinite(l.exp) ? l.exp : undefined;
-      items.push({ medId: m.id, name: m.name, unit: m.unit, lotNo: l.lotNo, exp, qty: l.qty, ...(l.src ? { src: l.src } : {}), ...(l.settle ? { settle: l.settle } : {}), ...(l.advance !== undefined ? { advance: l.advance } : {}), ...(l.no ? { no: l.no } : {}) });
+      items.push({ medId: m.id, name: m.name, unit: m.unit, lotNo: l.lotNo, exp, qty: l.qty, ...(l.src ? { src: l.src } : {}), ...(l.settle ? { settle: l.settle } : {}), ...(l.advance !== undefined ? { advance: l.advance } : {}), ...(l.no ? { no: l.no } : {}), ...(l.price ? { price: l.price } : {}), ...(l.company ? { company: l.company } : {}), ...(l.slipDate ? { slipDate: l.slipDate } : {}) });
       if (!(l.qty > 0)) continue;
       const f: Finding[] = [];
       const par = usesSubstock(m) ? m.parSub : m.parFloor;
@@ -3180,6 +3190,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch { /* non-critical */ }
   }, [state.meds, patch]);
 
+  const medPricesCache = useRef<{ at: number; rows: MedPrices[] } | null>(null);
+  /** Prices are written after the stock, on their own: a receipt must never fail over them. What could not be written waits on this device for the next try. */
+  const savePrices = useCallback(async (rows: readonly (readonly [RecvItem, string, number])[]) => {
+    const today = isoDate(Date.now());
+    const lines: PriceLine[] = rows.flatMap(([it, t, q]) => (it.price && it.price.p > 0 && it.advance === undefined ? [{
+      medId: it.medId, name: it.name, unit: it.unit,
+      point: { t, d: it.slipDate || today, ...(it.no ? { no: it.no } : {}), p: it.price.p, k: it.price.k, q, ...(it.company ? { c: it.company } : {}), ...(it.lotNo ? { lot: it.lotNo } : {}), ...(it.exp != null ? { e: isoDate(it.exp) } : {}) },
+    }] : []));
+    const waiting = readPriceQueue();
+    if (!lines.length && !waiting.length) return;
+    const all = [...waiting, ...lines];
+    writePriceQueue(all);
+    try { for (let i = 0; i < all.length; i += 200) await withTimeout(addPricePoints(all.slice(i, i + 200))); const done = new Set(all.map((x) => JSON.stringify(x))); writePriceQueue(readPriceQueue().filter((x) => !done.has(JSON.stringify(x)))); medPricesCache.current = null; } catch { /* stays in the queue */ }
+  }, []);
+  useEffect(() => { if (state.dbReady && state.authStatus === 'signedIn' && readPriceQueue().length) void savePrices([]); }, [state.dbReady, state.authStatus, savePrices]);
+  /** Every drug's price history, read once and kept until a receipt adds to it. */
+  const loadMedPrices = useCallback(async (): Promise<MedPrices[]> => {
+    const kept = medPricesCache.current;
+    if (kept && Date.now() - kept.at < 10 * 60000) return kept.rows;
+    const rows = await withTimeout(fetchMedPrices());
+    medPricesCache.current = { at: Date.now(), rows };
+    return rows;
+  }, []);
+
   const commitReceive = useCallback(guardOnce('receive', async () => {
     // Real-world request: every role (including tech) now receives from the central
     // warehouse directly — short-staffed right now, no one to wait on for approval. The
@@ -3234,6 +3268,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         else toastErr(e, 'หักยอดรับล่วงหน้าของ ' + it.name + ' ไม่สำเร็จ ลองกดบันทึกอีกครั้ง');
         return;
       }
+      void savePrices([[it, '', it.settle!]]); // the goods came earlier; their price came with this slip
       settledRows.push({ name: it.name, sub: 'หักจากที่รับล่วงหน้า · lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.settle!) + ' ' + it.unit, medId: asMedId(it.medId) });
       // Written down at once, so pressing save again after a dropped connection does not settle the line a second time.
       const { settle: _done, ...rest } = it; void _done;
@@ -3261,6 +3296,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // was before that fix. Set the moment a group's transaction throws; surfaced in the outer
     // catch's toast if still set when it fires.
     let failedMedName: string | null = null;
+    const movedBy = new Map<RecvItem, string>();
     try {
       // Bug fix (phantom stock): the missingMed check above only guards against state.meds (the
       // client cache) already being stale by the time this screen was opened — but the
@@ -3370,6 +3406,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (it.exp != null) b.set(floorLotRef(floorLotDocId(asMedId(it.medId), it.lotNo, it.exp)), shelfLot(it.medId, it.lotNo, it.exp, it.qty), { merge: true });
             const noSubBoxLabel = m?.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
             const txr = newTxRef();
+            movedBy.set(it, txr.id);
             if (it.advance !== undefined) b.set(newAdvanceRef(), newAdvance(it, txr.id));
             b.set(txr, {
               type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: 'floor',
@@ -3419,6 +3456,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               for (const it of g.items) {
                 const boxLabel = m?.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
                 const txr = newTxRef();
+                movedBy.set(it, txr.id); // the last attempt's id is the one that is saved
                 if (it.advance !== undefined) trx.set(newAdvanceRef(), newAdvance(it, txr.id));
                 trx.set(txr, {
                   type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: 'substock',
@@ -3437,6 +3475,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (firstFailure) throw firstFailure.reason;
       }
       void noteReceiptsAgainstRounds(committedItems.map((it) => ({ medId: it.medId, qty: it.qty })));
+      void savePrices(committedItems.map((it) => [it, movedBy.get(it) ?? '', it.qty] as const));
       hapticSuccess();
       if (settledRows.length || items.some((it) => it.advance !== undefined)) void refreshAdvances();
       setState((st) => ({
@@ -3449,7 +3488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // same partial-progress behavior commitReconcile's own catch block already surfaces this
       // way (see its own comment). `committed` counts cart ROWS (items), not groups, so this
       // matches what the person actually typed in, not an internal implementation detail.
-      if (committedItems.length) { void noteReceiptsAgainstRounds(committedItems.map((it) => ({ medId: it.medId, qty: it.qty }))); setState((st) => ({ ...st, recvItems: st.recvItems.filter((it) => !committedItems.includes(it)) })); }
+      if (committedItems.length) { void savePrices(committedItems.map((it) => [it, movedBy.get(it) ?? '', it.qty] as const)); void noteReceiptsAgainstRounds(committedItems.map((it) => ({ medId: it.medId, qty: it.qty }))); setState((st) => ({ ...st, recvItems: st.recvItems.filter((it) => !committedItems.includes(it)) })); }
       toastErr(e, 'บันทึกใบรับไม่สำเร็จ' + (failedMedName ? ' (ยา: ' + failedMedName + ')' : '') + (committed > 0 ? ' — รับเข้าไปแล้ว ' + committed + ' รายการ (ตัดออกจากรายการนี้ให้แล้ว กดบันทึกซ้ำจะส่งเฉพาะรายการที่เหลือ) ตรวจสอบก่อนลองใหม่' : ' ลองใหม่อีกครั้ง'));
     }
   }), [state.recvItems, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, noteReceiptsAgainstRounds, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast]);
@@ -3876,7 +3915,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           trx.set(newTxRef(), mk('substock', -qty, 'ยกเลิกรับเข้า หัก lot ' + rlot!.lotLabel + ' ' + nf(qty) + ' ' + tx.unit));
         }
       });
-      if (isReceive) void unnoteReceiptAgainstRound(medId, qty, tx.ts);
+      if (isReceive) { void unnoteReceiptAgainstRound(medId, qty, tx.ts); if (tx.note?.includes('ใบคลัง')) voidPricePoint(medId, tx.id).then(() => { medPricesCache.current = null; }, () => { /* no price was kept for it */ }); }
       if (adv) void refreshAdvances();
       hapticSuccess();
       toast('ยกเลิก' + kind + 'แล้ว · ' + tx.name + ' ' + nf(qty) + ' ' + tx.unit);
@@ -4271,7 +4310,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // export button for all three in favor of their own date-range-scoped export
     // (exportDailyMetricsCsv / exportUsageHistoryCsv / exportStockAsOfCsv) — but the map still
     // needs every ReportTab key to satisfy state.reportTab's type below.
-    const names = { aging: 'stock_aging.csv', category: 'stock_by_category.csv', turn: 'turnover.csv', disc: 'discrepancy_log.csv', insights: 'usage_insights.csv', exec: 'executive_summary.csv', kpi: 'kpi_metrics.csv', usage: 'usage_history.csv', stockasof: 'stock_as_of.csv', returns: 'drug_returns.csv', rdash: 'returns_dashboard.csv', replenish: 'floor_refills.csv', refcheck: 'refill_vs_dispensed.csv', parsim: 'par_backtest.csv' };
+    const names = { aging: 'stock_aging.csv', category: 'stock_by_category.csv', turn: 'turnover.csv', disc: 'discrepancy_log.csv', insights: 'usage_insights.csv', exec: 'executive_summary.csv', kpi: 'kpi_metrics.csv', usage: 'usage_history.csv', stockasof: 'stock_as_of.csv', returns: 'drug_returns.csv', rdash: 'returns_dashboard.csv', replenish: 'floor_refills.csv', refcheck: 'refill_vs_dispensed.csv', parsim: 'par_backtest.csv', prices: 'drug_prices.csv' };
     // Bug fix (report accuracy): ReportScreen.tsx dropped OPD/IPD ward tabs a while back ("reports
     // always cover the whole formulary" — see its own comment) and every on-screen computation
     // there (aging/category/turn/insights/exec/disc) reads straight from state.meds.filter(active)
@@ -7252,37 +7291,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const isSpreadsheet = /\.xlsx?$/i.test(file.name);
     reader.onload = async () => {
       let raw: RawUsageRow[];
-      let skipped = 0;
       let zeroRows = 0;
-      let parseExtra: Pick<NonNullable<AppState['hosxpFileInfo']>, 'sheetsRead' | 'sheetsIgnored' | 'repeatedHeaders' | 'totalsIgnored' | 'fractional'> = {};
+      let parseExtra: Pick<NonNullable<AppState['hosxpFileInfo']>, 'sheetsRead' | 'sheetsIgnored' | 'repeatedHeaders' | 'totalsIgnored' | 'fractional' | 'unread' | 'totals' | 'missingNos'> = {};
       let fileDateRange: { from: string; to: string } | null = null;
       try {
         if (isSpreadsheet) {
           const parsed = await parseHosxpUsageWorkbook(reader.result as ArrayBuffer);
           raw = parsed.rows;
-          skipped = parsed.skipped;
           zeroRows = parsed.zeroRows;
           fileDateRange = parsed.dateRange;
-          parseExtra = { sheetsRead: parsed.sheetsRead, sheetsIgnored: parsed.sheetsIgnored, repeatedHeaders: parsed.repeatedHeaders, totalsIgnored: parsed.totalsIgnored, fractional: parsed.fractional };
+          parseExtra = { sheetsRead: parsed.sheetsRead, sheetsIgnored: parsed.sheetsIgnored, repeatedHeaders: parsed.repeatedHeaders, totalsIgnored: parsed.totalsIgnored, fractional: parsed.fractional, unread: parsed.unread, totals: parsed.totals, missingNos: parsed.missingNos };
         } else {
           // Bytes, not readAsText: a Thai "CSV (ANSI)" (Windows-874) must not be read as UTF-8 (every name would turn to ���).
           const text = decodeTextBytes(reader.result as ArrayBuffer);
           const table = parseHosxpUsageCsvTable(text);
           if (table) {
             raw = table.rows;
-            skipped = table.skipped;
             zeroRows = table.zeroRows;
             fileDateRange = table.dateRange;
-            parseExtra = { sheetsRead: table.sheetsRead, sheetsIgnored: table.sheetsIgnored, repeatedHeaders: table.repeatedHeaders, totalsIgnored: table.totalsIgnored, fractional: table.fractional };
+            parseExtra = { sheetsRead: table.sheetsRead, sheetsIgnored: table.sheetsIgnored, repeatedHeaders: table.repeatedHeaders, totalsIgnored: table.totalsIgnored, fractional: table.fractional, unread: table.unread, totals: table.totals, missingNos: table.missingNos };
           } else {
             const parsed = parseUsageCsvTextWithSkipped(text);
             raw = parsed.rows;
-            skipped = parsed.skipped;
+            parseExtra = { unread: parsed.unread };
           }
         }
       } catch (e) {
         console.error('hosxp reconcile file parse failed:', e);
-        toast('อ่านไฟล์นี้ไม่สำเร็จ — ตรวจสอบว่าเป็นไฟล์ Excel (.xls/.xlsx) จาก HOSxP หรือ CSV ที่ไม่เสียหาย');
+        toast(e instanceof HosxpFormatError ? e.message : 'อ่านไฟล์นี้ไม่สำเร็จ — ตรวจสอบว่าเป็นไฟล์ Excel (.xls/.xlsx) จาก HOSxP หรือ CSV ที่ไม่เสียหาย');
         return;
       }
       if (!raw.length) { toast('ไม่พบข้อมูลที่อ่านได้ในไฟล์นี้'); return; }
@@ -7311,16 +7347,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         hosxpRows: rows, hosxpConfirmFuzzy: false, hosxpDateConfirmed: false, hosxpCoveredFrom: coveredFrom, hosxpCoveredTo: coveredTo, hosxpText: '', hosxpAppliedRowIndexes: [],
         hosxpFileInfo: { name: file.name, rowCount: rows.length, totalQty, dateRange: fileDateRange, zeroRows, ...parseExtra, fingerprint: rows.length + ':' + totalQty + ':' + (rows[0]?.name ?? '') },
       });
-      // Bug fix (silent data loss): a malformed line (no comma, empty/unparseable qty cell) used
-      // to be dropped with zero trace — nothing here distinguished "this file had exactly N
-      // rows" from "this file had more, and some were silently unreadable". Only worth
-      // mentioning when it actually happened.
-      toast('อ่านไฟล์ ' + file.name + ' แล้ว ' + rows.length + ' รายการ'
-        + (zeroRows > 0 ? ' (ไฟล์ระบุจำนวน 0 อีก ' + zeroRows + ' รายการ = ไม่ได้จ่าย)' : '')
-        + (skipped > 0 ? ' (ข้าม ' + skipped + ' แถวที่อ่านไม่ได้)' : '')
-        + (staleFileRange ? ' · ไฟล์ระบุวันที่ ' + staleFileRange.from + ' ซึ่งเก่ากว่าวันเริ่มใช้แอป — ไม่ใช้วันที่ในไฟล์ ให้เลือกวันที่เอง' : '')
-        + (fileDateRange ? ' · ไฟล์ระบุวันที่ ' + fileDateRange.from + (fileDateRange.to !== fileDateRange.from ? ' ถึง ' + fileDateRange.to : '') : nameDayOk ? ' · ไฟล์ไม่ระบุวันที่ในเนื้อหา — ใส่วันที่ ' + nameDay + ' ตามชื่อไฟล์ให้ก่อน กรุณาตรวจและยืนยันวันที่' : ' · ไฟล์ไม่ระบุวันที่ — ตรวจช่วงวันที่เองให้ถูกต้อง')
-        + ' — ตรวจสอบรายการด้านล่างก่อนตัดยอด');
+      // What could not be read, the zero rows and the file's date all stay on the screen (see ReconcileStatusCard); only what does not is said here.
+      toast('อ่านไฟล์แล้ว ' + nf(rows.length) + ' รายการ' + (staleFileRange ? ' · วันที่ในไฟล์ (' + thRangeLabelIso(staleFileRange.from, staleFileRange.to) + ') เก่ากว่าวันเริ่มใช้แอป ให้เลือกวันที่เอง' : ''));
     };
     reader.readAsArrayBuffer(file);
   }, [state.meds, state.txs, patch, toast]);
@@ -7485,16 +7513,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'ตัดยอดหน้างานจากไฟล์ "' + fileInfo.name + '" (' + nf(fileInfo.rowCount) + ' รายการ)',
         rangeReadback,
         ...rangeWarnings,
+        ...hosxpReadWarnings(fileInfo).map((w) => '⚠ ' + w),
         ...(countedRows > 0 ? ['✓ นับหน้างานหลังช่วงนี้แล้ว ' + nf(countedRows) + ' ตัว — ไม่ตัดซ้ำ (เก็บจำนวนจ่ายไว้ในสถิติ)'] : []),
-        'ใช่ไหม?',
       ];
       const mismatch = !!fileInfo.dateRange && (fileInfo.dateRange.from !== state.hosxpCoveredFrom || fileInfo.dateRange.to !== state.hosxpCoveredTo);
       if (fileInfo.dateRange) {
         const fr = fileInfo.dateRange;
         const frLabel = fr.from === fr.to ? thDate(new Date(fr.from + 'T00:00:00+07:00').getTime()) : thDate(new Date(fr.from + 'T00:00:00+07:00').getTime()) + ' ถึง ' + thDate(new Date(fr.to + 'T00:00:00+07:00').getTime());
-        lines.push(mismatch
-          ? '⚠ วันที่ที่ไฟล์ระบุไว้เอง (' + frLabel + ') ไม่ตรงกับช่วงที่เลือกไว้ — ถ้าตัดผิดวัน ยอดหน้างานจะเพี้ยน'
-          : '✓ วันที่ที่ไฟล์ระบุ (' + frLabel + ') ตรงกับช่วงที่เลือก');
+        if (mismatch) lines.push('⚠ วันที่ที่ไฟล์ระบุไว้เอง (' + frLabel + ') ไม่ตรงกับช่วงที่เลือกไว้ — ถ้าตัดผิดวัน ยอดหน้างานจะเพี้ยน');
       } else {
         lines.push('ℹ ไฟล์นี้ไม่ได้ระบุวันที่ไว้ในตัวไฟล์ — ตรวจสอบช่วงวันที่ด้านบนให้ตรงกับรายงานที่ดึงมาก่อน');
       }
@@ -7503,16 +7529,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .map((e) => ({ e, r: parseHosxpDayReport(e.note, e.ts) }))
         .find((x) => x.r && x.r.fingerprint === fileInfo.fingerprint);
       if (dup) lines.push('⚠ ไฟล์นี้เหมือนกับไฟล์ที่เคยตัดยอดไปแล้วเมื่อ ' + thDate(dup.e.ts) + ' (ช่วง ' + dup.r!.fromIso + ' ถึง ' + dup.r!.toIso + ') — น่าจะแนบซ้ำ');
-      if (!(await confirmAsync(lines.join('\n')))) return;
+      if (!(await confirmAsync(lines.join('\n') + '\nใช่ไหม?'))) return;
     }
-    let applied = 0, skipped = 0, zeroQty = 0, alreadyDone = 0;
+    let applied = 0, skipped = 0, zeroQty = 0, alreadyDone = 0, cutUnits = 0, alreadyUnits = 0;
+    const leftOut: import('../types').HosxpLeftOut[] = [];
     const resultEntries: import('../types').ReconcileResult['entries'] = [];
     const resultClamped: import('../types').ReconcileResult['clamped'] = [];
     const resultFileName = state.hosxpFileInfo?.name ?? null;
     const resultFrom = state.hosxpCoveredFrom, resultTo = state.hosxpCoveredTo;
     const buildResult = (): import('../types').ReconcileResult => ({
       at: Date.now(), from: resultFrom, to: resultTo, fileName: resultFileName, applied, alreadyDone, zeroQty,
-      skipped: [...skippedNames], clamped: resultClamped, entries: resultEntries, undone: false,
+      skipped: [...skippedNames], leftOut: [...leftOut], units: { rows: rows.length, file: rows.reduce((n, r) => n + r.qty, 0), cut: cutUnits, already: alreadyUnits, left: leftOut.reduce((n, r) => n + r.qty, 0) }, clamped: resultClamped, entries: resultEntries, undone: false,
     });
     patch({ reconcileProgress: { done: 0, total: rows.length }, reconcileResult: null });
     // Bug fix (debugging gap — real incident, 2026-10-30): a failure here used to surface as a
@@ -7575,13 +7602,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // landed for real in an earlier (failed-partway) attempt on this SAME loaded batch
           // (see appliedIdx's own doc comment above) — counted toward `applied` for an accurate
           // final summary, but never re-run through runTx, which would double-deduct it.
-          if (appliedIdx.has(rowIdx)) { applied++; return; }
+          if (appliedIdx.has(rowIdx)) { applied++; cutUnits += r.qty; return; }
           if (r.qty <= 0) { zeroQty++; return; }
           // Delta mode: subtract what this med's same-range reconcile already took (shared across the med's rows).
           if (deltaMode && (r.match.kind === 'exact' || r.match.kind === 'fuzzy')) {
             const have = priorByMed.get(r.match.medId) || 0;
             const consume = Math.min(have, r.qty);
-            if (consume > 0) priorByMed.set(r.match.medId, have - consume);
+            if (consume > 0) { priorByMed.set(r.match.medId, have - consume); alreadyUnits += consume; }
             if (consume >= r.qty) { alreadyDone++; appliedIdx.add(rowIdx); patch({ hosxpAppliedRowIndexes: Array.from(appliedIdx) }); return; }
             r = { ...r, qty: r.qty - consume };
           }
@@ -7593,7 +7620,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!m) {
             // Switched-off / not-in-app drugs are skipped by design (ReconcileScreen shows them as "ข้ามอัตโนมัติ") — they must not
             // be logged as "จับคู่ไม่ได้", or the unmatched audit + "ยาที่หลุดบ่อย" panel would list the same IV fluids every day.
-            if (r.match.kind === 'none' && autoSkipReason(meds, state.hosxpIgnoredNames, r.name)) return;
+            const why = r.match.kind === 'none' ? autoSkipReason(meds, state.hosxpIgnoredNames, r.name) : null;
+            leftOut.push({ name: r.name, qty: r.qty, why: why ?? 'skipped' });
+            if (why) return;
             skipped++; skippedNames.push(r.name); return;
           }
           // Bug fix (data integrity): tx-log write folded into the same transaction as the floor
@@ -7645,7 +7674,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             failedDebug = 'medId=' + m.id + ' reportedQty=' + r.qty + ' floorBefore=' + before + ' floorAfter=' + after;
             throw e;
           }
-          applied++;
+          applied++; cutUnits += r.qty;
           resultEntries.push({ medId: m.id, name: m.name, txId, deducted: before - after, reported: r.qty, unit: m.unit, ...(counted ? { counted: true as const } : {}) });
           if (!counted && before - after < r.qty) resultClamped.push({ name: m.name, reported: r.qty, deducted: before - after, unit: m.unit });
           // Recorded (and persisted — see hosxpAppliedRowIndexes' own doc comment) immediately,
@@ -7755,14 +7784,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // keeps zero_qty (the file said 0: nothing dispensed that day, a legitimate explanation) and
       // records the covered range, so each calendar day can later say exactly why a med got no cut.
       const allMissEntries = hosxpMissReasons(meds, rows);
-      if (allMissEntries.length || skippedNames.length || state.hosxpFileInfo) {
+      if (allMissEntries.length || leftOut.length || state.hosxpFileInfo) {
         await logAudit({
           type: 'hosxp_day_report',
           note: 'ตัดยอด HOSxP ' + state.hosxpCoveredFrom + '..' + state.hosxpCoveredTo + ' · ยาปกติจ่ายแต่ไม่ถูกตัด ' + allMissEntries.length + ' รายการ · ชื่อในไฟล์จับคู่ไม่ได้ ' + skippedNames.length + ' รายการ\n'
             + state.hosxpCoveredFrom + '..' + state.hosxpCoveredTo + '\n'
             + allMissEntries.map((e) => '[' + e.reason.kind + '] ' + e.med.name).join(' | ') + '\n'
             + skippedNames.join(' | ') + '\n'
-            + (state.hosxpFileInfo?.fingerprint ?? ''),
+            + (state.hosxpFileInfo?.fingerprint ?? '') + '\n'
+            + leftOutNote(leftOut),
         });
       }
       patch({ hosxpRows: null, hosxpText: '', hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: buildResult() });
@@ -7772,11 +7802,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // since it's a different reason (nothing to deduct, not a matching failure).
       if (applied > 0) hapticSuccess();
       toast(
-        'ตัดยอดหน้างานตามไฟล์แล้ว ' + applied + ' รายการ'
+        'ตัดยอดแล้ว ' + applied + ' รายการ'
         + (skipped ? ' · ข้าม ' + skipped + ' รายการที่จับคู่ไม่ได้' : '')
-        + (zeroQty ? ' · ' + zeroQty + ' รายการจำนวน 0 (ไม่ตัดยอด)' : '')
         + (alreadyDone ? ' · ' + alreadyDone + ' รายการเคยตัดครบแล้ว (ไม่ตัดซ้ำ)' : '')
-        + ' — บันทึกลง discrepancy log'
       );
       // Real-world request: "อยากให้รันอัตโนมัติหลักจากแนบไฟล์การใช้ยาจาก hosxp" (ตามด้วย "ให้ admin
       // และเภสัชกรเป็นคนตัดยอด") — fire-and-forget, AFTER the toast above (never delays the
@@ -7929,7 +7957,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (e) {
         console.error('usage file parse failed:', e);
-        toast('อ่านไฟล์นี้ไม่สำเร็จ — ตรวจสอบว่าเป็นไฟล์ Excel (.xls/.xlsx) จาก HOSxP หรือ CSV ที่ไม่เสียหาย');
+        toast(e instanceof HosxpFormatError ? e.message : 'อ่านไฟล์นี้ไม่สำเร็จ — ตรวจสอบว่าเป็นไฟล์ Excel (.xls/.xlsx) จาก HOSxP หรือ CSV ที่ไม่เสียหาย');
         return;
       }
       if (!raw.length) { toast('ไม่พบข้อมูลที่อ่านได้ในไฟล์นี้'); return; }
@@ -8649,7 +8677,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state.historyFrom, state.historyTo, patch, toast, toastErr]);
 
   const value = useMemo<AppCtx>(() => ({
-    state, myProfile, theme, toggleTheme, sub, fefo, fefoFloor, userName, roleLabel, roleLabelOf, warn, toast, respondConfirm, promptAsync, respondPrompt, applyUpdate, dismissUpdate, checkForUpdateNow, dismissIdleWarning,
+    state, myProfile, theme, toggleTheme, sub, fefo, fefoFloor, userName, roleLabel, roleLabelOf, warn, toast, respondConfirm, confirmAsync, promptAsync, respondPrompt, applyUpdate, dismissUpdate, checkForUpdateNow, dismissIdleWarning,
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify, go, back, setFormDirty, confirmLeaveIfDirty,
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
@@ -8657,7 +8685,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    refreshAdvances, closeAdvance, setRecvAdvance, slipReceivedBefore, addRecvMany, setLotExpiry, goReceiveTracker,
+    refreshAdvances, loadMedPrices, closeAdvance, setRecvAdvance, slipReceivedBefore, addRecvMany, setLotExpiry, goReceiveTracker,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

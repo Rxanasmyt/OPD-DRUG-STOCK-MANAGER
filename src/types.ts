@@ -591,11 +591,23 @@ export interface RecvItem {
   settle?: number | undefined;
   /** Received before the real slip exists: the number of the advance slip ('' when there is none). Kept on the line itself so a restored receipt still knows. */
   advance?: string | undefined;
+  /** What the slip charged for one pack and how many of the app's units are in it, the maker's code, and the slip's own date: kept as the drug's price history. */
+  price?: { p: number; k: number } | undefined; company?: string | undefined; slipDate?: string | undefined;
   /** Slip number the line was read from. On the line, not only in the form: two slips can share one receipt, and a restored receipt keeps it. */
   no?: string | undefined;
 }
 
 /** Goods received before the warehouse's own acceptance ("จ่ายก่อนตรวจรับ"): in stock already, the real slip still to come. Collection `advances`. */
+/** One lot received from the central warehouse, as its slip charged it. Short names: a drug collects these for years in one document. */
+export interface PricePoint {
+  /** the movement it came in with ('' when the goods had already been received ahead of the slip) */ t: string;
+  /** date of the slip, ISO */ d: string; no?: string;
+  /** baht for one pack */ p: number; /** units in the pack */ k: number; /** units received */ q: number;
+  /** maker's code */ c?: string; lot?: string; /** expiry, ISO */ e?: string;
+}
+/** medPrices/{medId}. Not Med.price: that is the selling price from HOSxP, about twice what the warehouse charges (checked on the slip of 25 Dec 2026). */
+export interface MedPrices { medId: string; name: string; unit: string; points: PricePoint[]; /** movements that were cancelled afterwards */ void?: string[] }
+
 export interface Advance {
   id: string; medId: string; name: string; unit: string; qty: number; settled: number; open: boolean; slip: string;
   /** the lot the units were booked under until their real lot is known */ lotNo: string;
@@ -657,7 +669,7 @@ export type Screen =
   | 'report' | 'labels' | 'settings' | 'more' | 'count' | 'reconcile' | 'admin' | 'meds' | 'substockcard';
 
 export type AdjType = 'adjust' | 'return' | 'damaged' | 'expired';
-export type ReportTab = 'aging' | 'turn' | 'disc' | 'insights' | 'category' | 'exec' | 'kpi' | 'usage' | 'stockasof' | 'returns' | 'rdash' | 'replenish' | 'refcheck' | 'parsim';
+export type ReportTab = 'aging' | 'turn' | 'disc' | 'insights' | 'category' | 'exec' | 'kpi' | 'usage' | 'stockasof' | 'returns' | 'rdash' | 'replenish' | 'refcheck' | 'parsim' | 'prices';
 
 /**
  * One durable, append-only record of a drug's REAL total qty/value for one usage-import
@@ -888,6 +900,9 @@ export type ReconcileGapDay =
 export type DayMissKind = 'zero_qty' | 'not_in_file' | 'ambiguous' | 'unknown';
 export type ReconcileMonthStatus = 'attached' | 'partial' | 'missing' | 'weekend' | 'today' | 'future';
 /** One calendar day on ReconcileScreen's month calendar. */
+/** A HOSxP line that is not deducted: the drug is switched off, an admin said it is not tracked, it is not in the app, or a person skipped it. */
+export interface HosxpLeftOut { name: string; qty: number; why: 'inactive' | 'ignored' | 'unregistered' | 'skipped' }
+
 export interface ReconcileResult {
   at: number;
   from: string;
@@ -897,6 +912,10 @@ export interface ReconcileResult {
   alreadyDone: number;
   zeroQty: number;
   skipped: string[];
+  /** Every line of the file that took nothing off any shelf, and why — so the day can still be explained when somebody asks a week later. */
+  leftOut?: HosxpLeftOut[];
+  /** Amounts in the file: everything = what this and earlier runs deducted for these days + what was left out. */
+  units?: { rows: number; file: number; cut: number; already: number; left: number };
   /** Drugs where the floor held LESS than the file reported — only the part that existed was deducted. */
   clamped: { name: string; reported: number; deducted: number; unit: string }[];
   /** One entry per real deduction — the data the "ย้อนการตัดยอด" button replays in reverse. */
@@ -918,6 +937,8 @@ export interface ReconcileMonthDay {
   missing: { med: Med; reason: DayMissKind }[];
   /** Raw HOSxP file names from the run covering this day that matched NO med in the app. */
   unmatchedNames: string[];
+  /** what that day's file held and the app did not deduct (undefined for days reconciled before the app kept it) */
+  leftOut?: HosxpLeftOut[] | undefined;
   /** Evidence on whether that day's file looked COMPLETE (set for attached/partial days only) — see
    * assessFileCompleteness() (selectors.ts). A HOSxP file lists only dispensed drugs, so "no row" can't
    * by itself tell "not dispensed" from "file incomplete"; this compares the day with its own usual pattern. */
@@ -1132,7 +1153,7 @@ export interface AppState {
   reconcileProgress: { done: number; total: number } | null;
   /** What the LAST commitReconcile actually did — kept on screen (not a vanishing toast) until dismissed or a new file loads. */
   reconcileResult: ReconcileResult | null;
-  hosxpFileInfo: { name: string; rowCount: number; totalQty: number; dateRange: { from: string; to: string } | null; zeroRows?: number; sheetsRead?: number; sheetsIgnored?: number; repeatedHeaders?: number; totalsIgnored?: number; fractional?: { name: string; qty: number }[]; fingerprint: string } | null;
+  hosxpFileInfo: { name: string; rowCount: number; totalQty: number; dateRange: { from: string; to: string } | null; zeroRows?: number; sheetsRead?: number; sheetsIgnored?: number; repeatedHeaders?: number; totalsIgnored?: number; fractional?: { name: string; qty: number }[]; fingerprint: string; /** lines with a drug or an amount that could not be read, as printed */ unread?: string[]; /** the file's own "รวม" rows against what was read */ totals?: { ok: number; wrong: { stated: number; read: number } | null }; /** gaps in the file's "No." column */ missingNos?: number[] } | null;
 
   // Import usage totals from a file (a real HOSxP "รายงานการใช้ยา" export, .xls/.xlsx, or a
   // plain "ชื่อยา,จำนวน" CSV) to seed used30 — see suggestPar()/importUsageFile() in

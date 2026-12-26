@@ -8,6 +8,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { addDoc } from 'firebase/firestore';
 import { useApp } from './AppContext';
+import { parseHosxpDayReport } from './selectors';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { signInAs, fireCollection, hasListener, seedDoc, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
@@ -121,6 +122,9 @@ describe('commitReconcile — attached-file date verification', () => {
     const unmatched = logs.find((e) => e.type === 'hosxp_unmatched');
     // "Amoxicillin 500mg" resembles a tracked drug (Amoxicillin 250mg) → a real decision/skip; the IV fluid resembles nothing → silent by design.
     expect(unmatched?.note ?? '').not.toContain('D-5-N');
-    expect(logs.find((e) => e.type === 'hosxp_day_report')!.note).not.toContain('D-5-N');
+    const day = parseHosxpDayReport(logs.find((e) => e.type === 'hosxp_day_report')!.note, 1)!;
+    expect(day.unmatchedNames.join()).not.toContain('D-5-N');
+    // … but the day keeps every line that took nothing off a shelf, with the reason, so it can be answered later
+    expect(day.leftOut).toEqual([{ name: 'D-5-N (5+0.9) % ถุง (1,000 ml.)', qty: 8, why: 'unregistered' }, { name: 'Amoxicillin 500mg แคปซูล', qty: 4, why: 'skipped' }]);
   });
 });

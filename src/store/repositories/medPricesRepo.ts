@@ -1,0 +1,24 @@
+import { arrayUnion, collection, doc, getDocs, updateDoc, writeBatch, type DocumentReference } from 'firebase/firestore';
+import { db } from '../../firebase';
+import type { MedPrices, PricePoint } from '../../types';
+
+/** What the central warehouse charged for a drug, one line per lot received (see MedPrices in types.ts). One document per drug, only ever added to. */
+const medPricesCollection = () => collection(db, 'medPrices');
+const medPricesRef = (medId: string): DocumentReference => doc(db, 'medPrices', medId);
+
+export interface PriceLine { medId: string; name: string; unit: string; point: PricePoint }
+
+/** Adding the same line twice changes nothing (arrayUnion), so a retry is always safe. */
+export async function addPricePoints(lines: readonly PriceLine[]): Promise<void> {
+  const byMed = new Map<string, PriceLine[]>();
+  for (const l of lines) byMed.set(l.medId, [...(byMed.get(l.medId) ?? []), l]);
+  const batch = writeBatch(db);
+  for (const [medId, ls] of byMed) batch.set(medPricesRef(medId), { name: ls[0]!.name, unit: ls[0]!.unit, points: arrayUnion(...ls.map((l) => l.point)) }, { merge: true });
+  await batch.commit();
+}
+/** A receipt was cancelled: its line stays in the document, marked as not counting. */
+export const voidPricePoint = (medId: string, txId: string): Promise<void> => updateDoc(medPricesRef(medId), { void: arrayUnion(txId) });
+export async function fetchMedPrices(): Promise<MedPrices[]> {
+  const snap = await getDocs(medPricesCollection());
+  return snap.docs.map((d) => ({ ...(d.data() as Omit<MedPrices, 'medId'>), medId: d.id }));
+}

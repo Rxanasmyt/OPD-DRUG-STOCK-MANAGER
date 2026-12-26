@@ -39,20 +39,20 @@ describe('ReconcileScreen — guided flow', () => {
     const user = await setup('AMLODIPINE 10 mg tablet film,40');
     const status = await screen.findByTestId('reconcile-status');
     expect(status).toHaveAttribute('data-ready', '0');
-    expect(status).toHaveTextContent('ยังมี 1 รายการที่ต้องตัดสินใจ');
+    expect(status).toHaveTextContent('ต้องตัดสินใจอีก 1 รายการ');
     expect(screen.getByTestId('reconcile-stepper').querySelector('[aria-current="step"]')).toHaveTextContent('2. แก้รายการ');
 
     await user.click(screen.getByTestId('accept-safe-all'));
     await waitFor(() => expect(screen.getByTestId('reconcile-status')).toHaveAttribute('data-ready', '1'));
     expect(screen.getByTestId('reconcile-status')).toHaveTextContent('พร้อมตัดยอด');
-    expect(screen.getByTestId('reconcile-status')).toHaveTextContent(/40\s*หน่วยที่จะตัด/);
+    expect(screen.getByTestId('reconcile-status')).toHaveTextContent(/จะตัดยอด\s*1\s*รายการ\s*40 หน่วย/);
     expect(screen.getByTestId('reconcile-stepper').querySelector('[aria-current="step"]')).toHaveTextContent('3. ตรวจสรุป');
   });
 
   it('warns BEFORE commit when the floor cannot cover the file, then keeps a persistent result with the clamp and an undo', async () => {
     const user = await setup('AMLODIPINE 10 mg เม็ด,150', 100);
-    await screen.findByText(/ยอดหน้างานมีแค่ 100 เม็ด แต่ไฟล์จ่าย 150/);
-    expect(screen.getByTestId('reconcile-status')).toHaveTextContent(/1\s*ยอดหน้างานไม่พอ/);
+    expect(await screen.findByTestId('short-row')).toHaveTextContent('ชั้นมี 100 · ขาด 50 เม็ด');
+    expect(screen.getByRole('tab', { name: 'ชั้นมีไม่พอ (1)' })).toHaveAttribute('aria-selected', 'true');
 
     await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
     const result = await screen.findByTestId('reconcile-result');
@@ -78,11 +78,10 @@ describe('ReconcileScreen — guided flow', () => {
 
   it('counting a short drug from here and coming back: no shortage any more, and nothing is taken off the fresh count', async () => {
     await setup('AMLODIPINE 10 mg เม็ด,150', 100);
-    await screen.findByText(/ยอดหน้างานมีแค่ 100 เม็ด แต่ไฟล์จ่าย 150/);
+    expect(await screen.findByTestId('short-row')).toHaveTextContent('ชั้นมี 100 · ขาด 50 เม็ด');
     fireCollection('meds', [{ ...MED, floor: 80, lastCountTs: Date.now() }]);
-    expect(await screen.findByTestId('counted-note')).toHaveTextContent('1 รายการนับหน้างานหลังช่วงนี้แล้ว — ไม่ตัดซ้ำ');
-    expect(screen.queryByText(/ยอดหน้างานมีแค่/)).toBeNull();
-    expect(screen.getByTestId('reconcile-status')).toHaveTextContent(/0\s*หน่วยที่จะตัด/);
+    expect(await screen.findByTestId('counted-note')).toHaveTextContent('1 รายการนับหน้างานหลังวันนั้นแล้ว — ไม่ตัดซ้ำ');
+    expect(screen.queryByTestId('short-row')).toBeNull();
   });
 
   it('blocks the commit until a far-above-normal quantity is acknowledged', async () => {

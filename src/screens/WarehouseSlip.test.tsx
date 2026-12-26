@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites } from '../test-utils/firebaseTestDouble';
 
 const med = (id: string, name: string, whCode: string, o = {}) => ({ id, code: 'MED-' + id, name, whCode, unit: 'เม็ด', dosageForm: 'เม็ด', price: 3, had: false, active: true, parSub: 9000, parFloor: 100, floor: 40, bin: 'A' + id, used30: 0, usedPrev30: 0, volatility: 0, ...o });
 const MEDS = [med('1', 'Testazole 400 mg', '9100001'), med('2', 'Demopril 10 mg', '9100099'), med('3', 'Demopril 25 mg', '9100002'), med('4', 'Oldazine 5 mg', '9100004', { active: false })];
@@ -52,6 +52,34 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     const lots = w.filter((x) => 'lotNo' in x.data).map((x) => [x.data.medId, x.data.lotNo, x.data.qty, x.data.exp]).sort();
     expect(lots).toEqual([['1', 'T1', 350, Date.UTC(2028, 4, 25)], ['1', 'T2', 60, Date.UTC(2028, 7, 1)], ['2', 'D1', 1000, Date.UTC(2029, 4, 29)]]);
     expect(w.find((x) => x.data.type === 'receive_from_central' && x.data.medId === '2')!.data.note).toBe('ใบเบิก 7099001 · lot D1 exp 29 พ.ค. 72 · ใบคลัง 2x500 · ANB001 · คลังเหลือ lot นี้ 3 แพ็ค');
+  });
+
+  it('keeps what the warehouse charged, the maker, lot and expiry of every line, apart from the selling price', async () => {
+    await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 2 รายการ'));
+    fireEvent.click(screen.getByTestId('slip-add'));
+    await screen.findByTestId('recv-cart');
+    fireEvent.click(screen.getByRole('button', { name: 'รับเข้า substock' }));
+    const saved = () => getLastBatchWrites().filter((w) => w.path === 'medPrices/1');
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0]!.data!.points).toEqual([expect.objectContaining({ no: '7099001', p: 140, k: 70, q: 350, c: 'ADV', lot: 'T1', e: '2028-05-25' }), expect.objectContaining({ p: 140, k: 70, q: 70, lot: 'T2' })]);
+    expect(getAllTransactionLogs().flatMap((l) => l.writes).some((w) => w.path === 'meds/1' && 'price' in w.data)).toBe(false);
+    await waitFor(() => expect(localStorage.getItem('opd-price-queue')).toBeNull());
+  });
+  it('says what became dearer or cheaper since the last slip', async () => {
+    seedCollection('medPrices', [{ id: '1', name: 'Testazole 400 mg', unit: 'เม็ด', points: [{ t: 'x', d: '2026-11-02', no: '7000001', p: 125, k: 70, q: 700 }] }]);
+    await open(); attach(CSV.split('\n').slice(0, 2).join('\n'));
+    expect(await screen.findByTestId('slip-prices')).toHaveTextContent('ขึ้น 1 · ลง 0');
+    fireEvent.click(screen.getByTestId('slip-ready'));
+    expect(screen.getByTestId('slip-row')).toHaveTextContent('▲ ราคาขึ้น 12%');
+    expect(screen.getByTestId('slip-row')).toHaveTextContent('บริษัท ADV · 140.00 บาท/แพ็ค');
+  });
+  it('a file that was not read whole cannot be received before somebody compared it with the paper', async () => {
+    await open(); attach(CSV.split('\n').slice(0, 3).join('\n') + '\nรายการรวม,4,รายการ,มูลค่ารวม,"1,090.00"');
+    expect(await screen.findByText(/อ่านได้ 2 รายการ แต่ท้ายใบบอก 4 รายการ/)).toBeInTheDocument();
+    expect(screen.getByTestId('slip-add')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('slip-checked'));
+    expect(screen.getByTestId('slip-add')).toBeEnabled();
   });
 
   it('a drug the warehouse sends in one large container: asks how many bottles it was divided into, and books that', async () => {

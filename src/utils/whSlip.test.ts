@@ -1,7 +1,7 @@
 // The warehouse slip ("ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง"): layout copied from a real one, every drug, lot and figure invented.
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { matchSlipRow, otherForm, slipKey, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
+import { matchSlipRow, otherForm, pdfItemsToLines as toLines, slipKey, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
 import type { Med } from '../types';
 
 const HEAD = [['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง'], ['หน่วยงาน', 'ห้องจ่ายยา', 'เลขที่ใบเบิก', '7099001'], ['วันที่ใบเบิก', '5 มกราคม 2570'], ['รหัสเวชภัณฑ์', 'ชื่อเวชภัณฑ์', 'จำนวนจ่าย', 'ราคา', 'มูลค่า', 'วันหมดอายุ', 'บริษัท', 'LotNo', 'คงเหลือ']];
@@ -154,5 +154,53 @@ describe('the dosage form on the slip', () => {
   it('takes the app\'s own name, letter for letter, without asking — unless two drugs carry it', () => {
     expect(matchSlipRow(row('Testophine 10 mg. เม็ด'), [amp, tab], {})).toMatchObject({ state: 'ok', med: { id: 't' } });
     expect(matchSlipRow(row('Testophine 10 mg. เม็ด'), [tab, med('t2', tab.name)], {}).state).not.toBe('ok');
+  });
+});
+
+describe('the last four columns are read by where they stand', () => {
+  const HEADING = ['รหัสเวชภัณฑ์', 'ชื่อเวชภัณฑ์', 'จำนวนจ่าย', 'ราคา', 'มูลค่า', 'วันหมดอายุ', 'บริษัท', 'LotNo', 'คงเหลือ'];
+  const four = (r: { exp: string; company: string; lot: string; left: number | null }) => [r.exp, r.company, r.lot, r.left];
+  // Told apart by looks, a blank company made "gpo001" the lot and "LOT 7" became company "LOT", lot "7": wrong without a word of warning.
+  const CASES: [string[], [string, string, string, number | null]][] = [
+    [['25/5/2571', '', 'LOT 7', '6'], ['2028-05-25', '', 'LOT 7', 6]],
+    [['25/5/2571', 'gpo001', '', '0'], ['2028-05-25', 'gpo001', '', 0]],
+    [['', '', 'ABC123', ''], ['', '', 'ABC123', null]],
+    [['', 'ADV', '12-05-26', '4'], ['', 'ADV', '12-05-26', 4]],
+    [['25/5/2571', 'ADV001', 'AE 26', ''], ['2028-05-25', 'ADV001', 'AE 26', null]],
+    [['25/5/2571', 'องค์การ', '1611', '-'], ['2028-05-25', 'องค์การ', '1611', null]],
+  ];
+  const row = (t: string[], i: number) => [String(9100001 + i), 'Testazole ' + (i + 1) + ' mg tab', '5 X 70', '140.00', '700.00', ...t];
+  it('in a spreadsheet, blanks included', () => {
+    const d = parseSlipLines([HEADING, ...CASES.map(([t], i) => row(t, i))]);
+    expect(d.rows.map(four)).toEqual(CASES.map(([, want]) => want));
+    expect(d.rows.some((r) => r.unsure)).toBe(false);
+  });
+  it('in a spreadsheet whose heading is missing or stands beside the data, from the rows that are complete', () => {
+    const full = row(['1/2/2571', 'ADV001', 'L1', '3'], 90);
+    for (const head of [[], ['รหัสเวชภัณฑ์', 'ชื่อเวชภัณฑ์', 'จำนวนจ่าย', 'ราคา', 'มูลค่า', '', 'วันหมดอายุ', '', 'บริษัท', 'LotNo', 'คงเหลือ']]) {
+      expect(parseSlipLines([head, full, ...CASES.map(([t], i) => row(t, i))]).rows.slice(1).map(four)).toEqual(CASES.map(([, want]) => want));
+    }
+  });
+  it('says so when it cannot know which column is which', () => {
+    expect(parseSlipLines([['9100001 Testazole 5mg 2 X 10 5.00 10.00 1/2/2571 ADV L1 3']]).rows[0]).toMatchObject({ lot: 'L1', company: 'ADV', unsure: true });
+  });
+  it('a file that writes the month first is read that way throughout, not only where the day gives it away', () => {
+    const d = parseSlipLines([HEADING, row(['5/25/2028', 'ADV', 'L1', '1'], 0), row(['5/6/2028', 'ADV', 'L2', '1'], 1)]);
+    expect(d.rows.map((r) => r.exp)).toEqual(['2028-05-25', '2028-05-06']);
+    expect(parseSlipLines([HEADING, row(['5/6/2028', 'ADV', 'L2', '1'], 1)]).rows[0]!.exp).toBe('2028-06-05');
+  });
+  // x positions of a real sheet; every piece is one text run as the PDF reader hands it out
+  const at = (str: string, x: number, y: number, width = str.length * 5) => ({ str, transform: [10, 0, 0, 10, x, y], width });
+  const X = [24, 106, 225, 290, 337, 381, 443, 487, 536];
+  const head = HEADING.map((h, i) => at(h, X[i]!, 700, 26));
+  const memo = () => ({});
+  it('in a PDF, where a blank leaves no trace in the text', () => {
+    const items = CASES.flatMap(([t], i) => { const y = 680 - i * 20, [code, name] = row(t, i); return [at(code!, 29, y), at(name!, 70, y), at('5', 229, y), at('X', 237, y), at('70', 249, y), at('140.00', 296, y, 28), at('700.00', 350, y, 28), ...[at(t[0]!, 384, y), at(t[1]!, 445, y, 30), at(t[2]!, 490, y, 34), at(t[3]!, 561, y)].filter((p) => p.str)]; });
+    expect(parseSlipLines(toLines([...head, ...items], memo())).rows.map(four)).toEqual(CASES.map(([, want]) => want));
+  });
+  it('in a PDF, two neighbouring cells handed out as one run, and a quantity and lot broken over two lines by a narrow column', () => {
+    const items = [at('9100001', 29, 680), at('Testazole 5', 70, 680), at('10 X', 229, 680), at('5.00', 296, 680, 20), at('500.00 25/5/2571', 345, 680, 84), at('ADV001', 443, 680), at('0889-', 490, 680), at('6', 561, 680),
+      at('mg tab', 70, 669), at('10', 235, 669), at('68-10', 490, 669)];
+    expect(parseSlipLines(toLines([...head, ...items], memo())).rows).toEqual([expect.objectContaining({ code: '9100001', name: 'Testazole 5 mg tab', packs: 10, pack: 10, price: 5, value: 500, exp: '2028-05-25', company: 'ADV001', lot: '0889-68-10', left: 6 })]);
   });
 });

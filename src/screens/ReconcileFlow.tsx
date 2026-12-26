@@ -2,8 +2,8 @@
 // glance whether the file is ready to deduct, a progress bar for the (deliberately one-by-one) commit, and
 // a persistent result card with an undo button. No data logic lives here. Styles: `.rc-*` in styles.css.
 import { useState, type ReactNode } from 'react';
-import type { ReconcileResult } from '../types';
-import { Glyph } from '../components/Glyph';
+import type { HosxpLeftOut, ReconcileResult } from '../types';
+import { Glyph, iconText } from '../components/Glyph';
 import { nf, thRangeLabelIso } from '../utils/format';
 
 export const STEPS = ['แนบไฟล์', 'แก้รายการ', 'ตรวจสรุป', 'ตัดยอด'] as const;
@@ -36,46 +36,65 @@ export function ReconcileStepper({ step, onStep }: { step: 1 | 2 | 3 | 4; onStep
   );
 }
 
-function Tile({ n, label, warn }: { n: string; label: string; warn?: boolean }) {
+export interface SumLine {
+  key: string; label: string; rows: number; units: number; tone: 'cut' | 'done' | 'left' | 'todo';
+  /** the lines behind the figure, with the reason, opened by a tap */
+  items?: { name: string; qty: number; why?: string }[]; testid?: string;
+}
+
+/** Everything in the file = what is deducted + what is not, and why. The one place that proves no line was dropped: the lines must add up to the file. */
+export function FileSum({ rows, units, lines }: { rows: number; units: number; lines: SumLine[] }) {
+  const [open, setOpen] = useState('');
+  const shown = lines.filter((l) => l.rows > 0);
+  const adds = shown.reduce((n, l) => n + l.rows, 0) === rows && Math.abs(shown.reduce((n, l) => n + l.units, 0) - units) < 0.5;
   return (
-    <div className="rc-tile" data-warn={warn ? '1' : '0'}>
-      <div className="rc-tile-n">{n}</div>
-      <div className="rc-tile-l">{label}</div>
+    <div className="rc-sum" data-testid="file-sum" data-adds={adds ? '1' : '0'}>
+      <div className="rc-sum-row rc-sum-all"><span>ในไฟล์</span><b>{nf(rows)}</b><i>รายการ</i><em>{nf(units)} หน่วย</em></div>
+      {shown.map((l) => (
+        <div key={l.key} data-testid={l.testid}>
+          {l.items?.length ? (
+            <button type="button" className="rc-sum-row" data-tone={l.tone} aria-expanded={open === l.key} onClick={() => setOpen(open === l.key ? '' : l.key)}>
+              <span>{l.label} <u>{open === l.key ? 'ซ่อน' : 'ดูรายชื่อ'}</u></span><b>{nf(l.rows)}</b><i>รายการ</i><em>{nf(l.units)} หน่วย</em>
+            </button>
+          ) : (
+            <div className="rc-sum-row" data-tone={l.tone}><span>{l.label}</span><b>{nf(l.rows)}</b><i>รายการ</i><em>{nf(l.units)} หน่วย</em></div>
+          )}
+          {open === l.key && l.items && <ul className="rc-sum-list">{l.items.map((x, k) => <li key={k}><span>{x.name}{x.why ? <small>{x.why}</small> : null}</span><b>{nf(x.qty)}</b></li>)}</ul>}
+        </div>
+      ))}
+      {!adds && <div className="rc-sum-bad" role="alert">ยอดรวมไม่ลงตัวกับไฟล์ — อย่าเพิ่งตัดยอด แจ้งผู้ดูแลระบบ</div>}
     </div>
   );
 }
+export const LEFT_OUT_WHY: Record<HosxpLeftOut['why'], string> = { inactive: 'ปิดใช้งานในแอป', ignored: 'ตั้งไว้ว่าไม่ตามสต็อก', unregistered: 'ไม่มียานี้ในแอป', skipped: 'กดข้าม' };
 
-export function ReconcileStatusCard({ matched, needDecision, totalUnits, shortCount, alreadyCount, totalRows, ready, onGoFix, rangeLabel, unusualCount = 0, unusualPending = 0, dateBlocked = false }: {
-  matched: number; needDecision: number; totalUnits: number; shortCount: number; alreadyCount: number; totalRows: number;
-  unusualCount?: number; unusualPending?: number; dateBlocked?: boolean;
-  ready: boolean; onGoFix: () => void; rangeLabel: string | null;
+/** Ready or not, for which day, and whether the file adds up — one card, so nothing else on the screen has to say it again. */
+export function ReconcileStatusCard({ needDecision, ready, onGoFix, date, unusualPending = 0, dateBlocked = false, warnings, children }: {
+  needDecision: number; unusualPending?: number; dateBlocked?: boolean;
+  ready: boolean; onGoFix: () => void;
+  /** the days the file is deducted for, with its own "แก้วันที่" */ date: ReactNode;
+  /** what makes the file doubtful (see hosxpReadWarnings) */ warnings: string[];
+  /** <FileSum> and the details */ children: ReactNode;
 }) {
   const title = ready ? 'พร้อมตัดยอด'
-    : dateBlocked ? 'ยืนยันวันที่ของไฟล์ก่อน — ยังไม่แน่ใจว่าเป็นไฟล์ของวันที่ต้องตัด'
-      : needDecision > 0 ? 'ยังมี ' + nf(needDecision) + ' รายการที่ต้องตัดสินใจ'
+    : dateBlocked ? 'ยืนยันวันที่ของไฟล์ก่อน'
+      : needDecision > 0 ? 'ต้องตัดสินใจอีก ' + nf(needDecision + unusualPending) + ' รายการ'
         : unusualPending > 0 ? 'ยืนยันตัวเลขที่สูงผิดปกติ ' + nf(unusualPending) + ' รายการ'
           : 'ยังตัดยอดไม่ได้ — ตรวจช่วงวันที่';
   return (
-    <div data-testid="reconcile-status" data-ready={ready ? '1' : '0'} role="status" className="rc-status">
-      <div className="rc-status-head">
+    <div data-testid="reconcile-status" data-ready={ready ? '1' : '0'} className="rc-status">
+      <div className="rc-status-head" role="status">
         <div className="rc-status-icon" aria-hidden="true">{ready ? '✓' : '!'}</div>
-        <div style={{ minWidth: 0 }}>
-          <div className="rc-status-title">{ready ? '✓ ' : '⚠ '}{title}</div>
-          {rangeLabel && <div style={{ fontSize: 12, opacity: 0.92, marginTop: 1 }}>ช่วงวันที่ {rangeLabel}</div>}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="rc-status-title">{title}</div>
+          <div className="rc-status-date">{date}</div>
         </div>
+        {!ready && !dateBlocked && (needDecision > 0 || unusualPending > 0) && <button type="button" className="rc-status-link" onClick={onGoFix}>ไปแก้ ↓</button>}
       </div>
-      <div className="rc-tiles">
-        <Tile n={nf(totalRows)} label="รายการในไฟล์" />
-        <Tile n={nf(matched)} label="จับคู่ได้" />
-        <Tile n={nf(totalUnits)} label="หน่วยที่จะตัด" />
-        {needDecision > 0 && <Tile n={nf(needDecision)} label="ต้องตัดสินใจ" warn />}
-        {alreadyCount > 0 && <Tile n={nf(alreadyCount)} label="เคยตัดแล้ว (ไม่ตัดซ้ำ)" />}
-        {shortCount > 0 && <Tile n={nf(shortCount)} label="ยอดหน้างานไม่พอ" warn />}
-        {unusualCount > 0 && <Tile n={nf(unusualCount)} label="ตัวเลขสูงผิดปกติ" warn />}
+      <div className="rc-status-body">
+        {warnings.length > 0 && <div className="rc-warn" role="alert" data-testid="file-warnings">{warnings.map((w) => <div key={w}>{iconText('⚠ ')}{w}</div>)}<small>เทียบกับรายงานใน HOSxP ก่อนตัดยอด หรือดึงไฟล์ใหม่</small></div>}
+        {children}
       </div>
-      {!ready && (needDecision > 0 || unusualPending > 0 || dateBlocked) && (
-        <button type="button" className="rc-status-link" onClick={onGoFix}>ไปแก้รายการที่ค้างอยู่ ↓</button>
-      )}
     </div>
   );
 }
@@ -121,14 +140,15 @@ export function ShortfallList({ result, countedAt, onCount, onPrint, pairs, onCo
   );
 }
 
-export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress, shortfall }: {
+export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress, shortfall, next }: {
   result: ReconcileResult; onUndo: () => void; onDismiss: () => void; busy: boolean;
   /** undo in progress (one transaction per drug — 150 rows take about a minute) */
   progress?: { done: number; total: number } | null | undefined;
   /** <ShortfallList>, in place of the plain list of clamped drugs */
   shortfall?: ReactNode;
+  /** where the day goes on from here */
+  next?: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
   const range = thRangeLabelIso(result.from, result.to);
   return (
     <div data-testid="reconcile-result" className="rc-result" data-undone={result.undone ? '1' : '0'}>
@@ -141,36 +161,20 @@ export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress,
         <button type="button" onClick={onDismiss} aria-label="ปิดสรุปผล" style={{ border: 0, background: 'rgba(255,255,255,.2)', color: '#fff', fontSize: 18, borderRadius: 999, minWidth: 38, minHeight: 38 }}>×</button>
       </div>
       <div className="rc-result-body">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          <span className="rc-pill" style={{ background: 'var(--green-tint)', color: 'var(--green)' }}>ตัดแล้ว {nf(result.applied)} รายการ</span>
-          {result.alreadyDone > 0 && <span className="rc-pill">เคยตัดครบแล้ว {nf(result.alreadyDone)}</span>}
-          {result.zeroQty > 0 && <span className="rc-pill">จำนวน 0 (ไม่ตัด) {nf(result.zeroQty)}</span>}
-          {result.skipped.length > 0 && <span className="rc-pill" style={{ background: 'var(--amber-bg)', color: 'var(--amber-ink)' }}>ข้าม {nf(result.skipped.length)}</span>}
-          {result.clamped.length > 0 && <span className="rc-pill" style={{ background: 'var(--red-bg)', color: 'var(--red)' }}>ยอดไม่พอ {nf(result.clamped.length)}</span>}
-          {result.entries.some((e) => e.counted) && <span className="rc-pill">นับไว้แล้ว ไม่ตัดซ้ำ {nf(result.entries.filter((e) => e.counted).length)}</span>}
-        </div>
+        {result.units && !result.undone ? (
+          <FileSum rows={result.units.rows} units={result.units.file} lines={[
+            { key: 'cut', label: '✓ ตัดยอดแล้ว', rows: result.applied, units: result.units.cut, tone: 'cut', items: result.entries.map((e) => ({ name: e.name, qty: e.reported, why: e.counted ? 'นับไว้แล้ว ไม่ตัดซ้ำ' : e.deducted < e.reported ? 'ชั้นมีแค่ ' + nf(e.deducted) + ' ' + e.unit : '' })) },
+            { key: 'done', label: 'เคยตัดไปแล้ว ไม่ตัดซ้ำ', rows: result.alreadyDone, units: result.units.already, tone: 'done' },
+            { key: 'left', label: 'ไม่ได้ตัด', rows: result.leftOut?.length ?? 0, units: result.units.left, tone: 'left', items: (result.leftOut ?? []).map((x) => ({ name: x.name, qty: x.qty, why: LEFT_OUT_WHY[x.why] })) },
+            { key: 'zero', label: 'จำนวน 0', rows: result.zeroQty, units: 0, tone: 'done' },
+          ]} />
+        ) : <span className="rc-pill">ตัดไว้ {nf(result.applied)} รายการ</span>}
+        {next && !result.undone && next}
         {result.clamped.length > 0 && !result.undone && shortfall}
         {result.clamped.length > 0 && !shortfall && (
           <div style={{ marginTop: 10, background: 'var(--red-bg)', color: 'var(--red)', borderRadius: 11, padding: '9px 11px', fontSize: 12, lineHeight: 1.6 }}>
             <b>ยอดหน้างานไม่พอ — ตัดได้เท่าที่มี (ตรวจนับ/เติมยา):</b>
             {result.clamped.map((c) => <div key={c.name}>• {c.name}: ไฟล์จ่าย {nf(c.reported)} แต่ตัดได้ {nf(c.deducted)} {c.unit}</div>)}
-          </div>
-        )}
-        {result.skipped.length > 0 && (
-          <div style={{ marginTop: 10, background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 11, padding: '9px 11px', fontSize: 12, lineHeight: 1.6 }}>
-            <b>ข้าม (ไม่ได้ตัดยอด):</b>
-            {result.skipped.slice(0, 8).map((n) => <div key={n}>• {n}</div>)}
-            {result.skipped.length > 8 && <div>และอีก {result.skipped.length - 8} รายการ</div>}
-          </div>
-        )}
-        {result.entries.length > 0 && (
-          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ marginTop: 8, border: 0, background: 'transparent', color: 'var(--green)', fontWeight: 700, fontSize: 12.5, padding: '6px 0', minHeight: 38 }}>
-            {open ? 'ซ่อนรายการที่ตัด ▲' : 'ดูรายการที่ตัดทั้งหมด (' + result.entries.length + ') ▾'}
-          </button>
-        )}
-        {open && (
-          <div style={{ maxHeight: 260, overflowY: 'auto', fontSize: 12, lineHeight: 1.7 }}>
-            {result.entries.map((e) => <div key={e.txId + e.medId} style={{ display: 'flex', gap: 8 }}><span style={{ flex: 1, minWidth: 0 }}>{e.name}</span><span style={{ flex: 'none', fontWeight: 700 }}>−{nf(e.deducted)} {e.unit}</span></div>)}
           </div>
         )}
         {busy && progress && <div style={{ marginTop: 10 }}><ReconcileProgress done={progress.done} total={progress.total} undo /></div>}

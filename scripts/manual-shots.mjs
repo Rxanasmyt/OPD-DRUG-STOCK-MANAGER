@@ -92,6 +92,17 @@ await demo((d) => {
   for (const [path, data] of Object.entries(d.dispensed)) D.seedDoc(path, data);
   for (const [cat, data] of Object.entries(d.rounds)) D.seedDoc('whRequestRounds/' + cat, data);
 }, { meds, lots, floorLots, txs, users, returnsToday, returnsHistory: returnsHistory(), dispensed: dispensedHistory(), rounds: requestRounds });
+// 💰 what the warehouse charged before (invented prices and makers): read once and kept, so it is there from the start
+await page.evaluate(() => {
+  const day = (n) => new Date(Date.now() - n * 86400000 + 7 * 3600000).toISOString().slice(0, 10);
+  const med = (id, k, unit, name, ps) => ({ id, name, unit, points: ps.map(([n, p, c], i) => ({ t: id + i, d: day(n), no: '70' + (120 - n), p, k, q: k * 4, c, lot: 'L' + n, e: day(n - 500) })) });
+  window.__demo.seedCollection('medPrices', [
+    med('m1', 100, 'เม็ด', 'AMLODIPINE', [[92, 42, 'DEMO-A'], [61, 42, 'DEMO-A'], [33, 45, 'DEMO-B'], [4, 51, 'DEMO-B']]),
+    med('m2', 1000, 'เม็ด', 'PARACETAMOL', [[92, 310, 'DEMO-C'], [33, 295, 'DEMO-C'], [4, 268, 'DEMO-A']]),
+    med('m3', 500, 'เม็ด', 'METFORMIN', [[61, 180, 'DEMO-B'], [4, 180, 'DEMO-B']]),
+    med('m6', 100, 'แคปซูล', 'AMOXICILLIN', [[4, 96, 'DEMO-C']]),
+  ]);
+});
 await page.waitForTimeout(1200);
 await shot('02-home');
 
@@ -132,18 +143,17 @@ await page.waitForSelector('[data-testid=reconcile-status]');
 const scrollMain = (y) => page.evaluate((v) => { document.querySelector('main').scrollTop = v; }, y);
 await page.waitForTimeout(4200); // let the toast fade out
 await scrollMain(0); await shot('05-hosxp-attached');
-await scrollMain(560); await shot('05b-hosxp-fix');
+await page.evaluate(() => document.getElementById('reconcile-fix-area').scrollIntoView({ block: 'start' })); await shot('05b-hosxp-fix');
 const accept = page.locator('[data-testid=accept-safe-all]');
 if (await accept.count()) { await accept.first().click(); await page.waitForTimeout(600); }
 await scrollMain(0);
 await page.waitForTimeout(4200);
-await scrollMain(300); await shot('05c-hosxp-status');
 // resolve the leftover unknown row (skip it), acknowledge the unusual quantity → ready
 const skipBtn = page.locator('[data-testid=file-row-fixer] button:has-text("ไม่ต้อง")');
 if (await skipBtn.count()) { await skipBtn.first().click(); await page.waitForTimeout(500); }
 const ack = page.locator('[data-testid=ack-unusual] input[type=checkbox]');
 if (await ack.count()) { await ack.first().check(); await page.waitForTimeout(400); }
-await scrollMain(300); await page.waitForTimeout(300);
+await scrollMain(0); await page.waitForTimeout(300);
 await shot('06-hosxp-ready');
 await page.click('.rc-commit-btn');
 await page.waitForTimeout(700);
@@ -311,6 +321,10 @@ await page.evaluate(() => { // invented figures, one drug per kind of result
 });
 await page.getByRole('button', { name: '⚖️ เบิกเข้าชั้น เทียบ จ่ายจริง' }).click(); await page.waitForTimeout(1300);
 await page.locator('.rc-chips button', { hasText: 'ทั้งหมด' }).click(); await page.waitForTimeout(600); await scrollMain(230); await shot('15h-refill-check');
+// --- 💰 ราคายาและบริษัท (invented prices and makers)
+await more('รายงานและ Export');
+if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
+await page.getByRole('button', { name: '💰 ราคายาและบริษัท' }).click(); await page.waitForTimeout(1200); await scrollMain(230); await shot('15i-prices');
 // --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
 await more('รายงานและ Export');
 if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
