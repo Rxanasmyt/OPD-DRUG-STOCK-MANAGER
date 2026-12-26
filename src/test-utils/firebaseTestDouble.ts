@@ -130,9 +130,10 @@ export function getAllTransactionLogs(): TrxLog[] {
 // commit, not per individual trx.get()/update() call, so a real regression here has to be able
 // to fail a transaction based on WHAT it tried to write, not WHEN it ran. One-shot — clears
 // itself the moment it fires, same convention as vitest's own mockRejectedValueOnce.
-let failTransactionCommitForPathPrefix: string | null = null;
-export function failNextTransactionCommitWritingPathPrefix(pathPrefix: string) {
-  failTransactionCommitForPathPrefix = pathPrefix;
+// `times`: a real refusal refuses every time; what goes through utils/sendOnce is tried once more by itself, so failing it for good takes 2.
+let failTransactionCommitForPathPrefix: string | null = null, failTimes = 1;
+export function failNextTransactionCommitWritingPathPrefix(pathPrefix: string, times = 1) {
+  failTransactionCommitForPathPrefix = pathPrefix; failTimes = times;
 }
 
 // Same idea as lastTransactionWrites, for writeBatch() — AppContext's non-transactional bulk/
@@ -301,7 +302,7 @@ vi.mock('firebase/firestore', () => ({
       set: vi.fn((target: { path: string }, data: Record<string, unknown>) => { writes.push({ kind: 'set', path: target.path, data }); }),
     });
     if (failTransactionCommitForPathPrefix && writes.some((w) => w.path.startsWith(failTransactionCommitForPathPrefix!))) {
-      failTransactionCommitForPathPrefix = null;
+      if (--failTimes <= 0) failTransactionCommitForPathPrefix = null;
       throw Object.assign(new Error('simulated rules rejection (test double)'), { code: 'permission-denied' });
     }
     return result;

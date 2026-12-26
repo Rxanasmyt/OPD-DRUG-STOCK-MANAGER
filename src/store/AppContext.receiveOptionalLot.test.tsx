@@ -14,7 +14,7 @@ import { useApp } from './AppContext';
 import { asMedId } from '../types';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import {
-  signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites, getLastBatchWrites,
+  signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites,
 } from '../test-utils/firebaseTestDouble';
 
 const MED = {
@@ -97,8 +97,8 @@ describe('addRecv — optional lot/exp regression', () => {
     await user.click(screen.getByRole('button', { name: 'add' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
     await user.click(screen.getByRole('button', { name: 'commit-receive' }));
-    await waitFor(() => expect(getLastBatchWrites().some((w) => w.path === 'meds/m1')).toBe(true));
-    const shelf = getLastBatchWrites().filter((w) => w.path.startsWith('floorLots/'));
+    await waitFor(() => expect(getLastTransactionWrites().find((w) => w.path === 'meds/m1')?.data).toEqual({ floor: 35 })); // both lines in one step
+    const shelf = getLastTransactionWrites().filter((w) => w.path.startsWith('floorLots/'));
     expect(shelf.map((w) => [w.path, w.data?.lotNo, w.data?.exp])).toEqual([['floorLots/m1__B7__' + EXP, 'B7', EXP]]);
   });
 });

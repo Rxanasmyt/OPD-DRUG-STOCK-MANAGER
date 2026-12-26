@@ -12,6 +12,13 @@ describe('ReconcileResultCard — undo progress', () => {
     render(<ReconcileResultCard result={res} busy progress={{ done: 40, total: 151 }} onUndo={() => {}} onDismiss={() => {}} />);
     expect(screen.getByTestId('reconcile-progress')).toHaveTextContent('กำลังย้อนการตัดยอด — ย้อนแล้ว 40/151 รายการ · อย่าปิดหน้านี้');
   });
+  it('a run that stopped is not called finished, and does not send anybody on to the next job', () => {
+    render(<ReconcileResultCard result={{ ...res, applied: 61, units: { rows: 201, file: 900, cut: 300, already: 0, left: 0 }, todo: { rows: 140, units: 600 } }} busy={false} progress={null} onUndo={() => {}} onDismiss={() => {}} next={<b>เติมหน้างาน</b>} />);
+    const card = screen.getByTestId('reconcile-result');
+    expect(card).toHaveTextContent('ยังตัดไม่ครบ — เหลืออีก 140 รายการ');
+    expect(card).not.toHaveTextContent('ตัดยอดเสร็จแล้ว'); expect(card).not.toHaveTextContent('เติมหน้างาน'); expect(card).not.toHaveTextContent('ไม่ลงตัว');
+    expect(screen.queryByRole('button', { name: 'ปิดสรุปผล' })).toBeNull(); // closing it would lose what undo needs
+  });
   it('no bar when idle', () => {
     render(<ReconcileResultCard result={res} busy={false} progress={null} onUndo={() => {}} onDismiss={() => {}} />);
     expect(screen.queryByTestId('reconcile-progress')).toBeNull();

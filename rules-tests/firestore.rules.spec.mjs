@@ -481,3 +481,17 @@ test('advances: handing borrowed goods back — lot, waiting line and ledger row
   }));
   assert.equal((await getDoc(doc(d, 'lots/loan'))).data().qty, 30);
 });
+test('a line sent again after a lost answer is booked once: the row is looked for under its own id, and eight lines fit one transaction', async () => {
+  const d = as('tech1'), me = (await getDoc(doc(d, 'users/tech1'))).data().name, ids = Array.from({ length: 8 }, (_, i) => 'once' + i);
+  await env.withSecurityRulesDisabled(async (ctx) => { for (const id of ids) await setDoc(doc(ctx.firestore(), 'meds', id), { ...MED, code: id, name: id, floor: 10, noSubstock: true }); });
+  const row = (id) => ({ type: 'receive_from_central', name: id, medId: id, qty: 5, unit: 'เม็ด', from: 'คลังยาใหญ่', to: 'floor', note: 'ใบเบิก 7', by: me, ts: 1 });
+  const send = () => runTransaction(d, async (t) => {
+    const seen = await Promise.all(ids.map((id) => t.get(doc(d, 'txs', 'k' + id))));
+    ids.forEach((id, i) => { if (seen[i].exists()) return; t.set(doc(d, 'floorLots', id + '_A'), { medId: id, lotNo: 'A', exp: 1893456000000, qty: increment(5) }, { merge: true }); t.set(doc(d, 'txs', 'k' + id), row(id)); t.update(doc(d, 'meds', id), { floor: increment(5) }); });
+  });
+  await assertSucceeds(send()); await assertSucceeds(send()); // the second try finds the rows and does nothing
+  for (const id of ids) assert.equal((await getDoc(doc(d, 'meds', id))).data().floor, 15);
+  // without looking first it is refused, not booked twice
+  await assertFails(runTransaction(d, async (t) => { t.update(doc(d, 'meds', ids[0]), { floor: increment(5) }); t.set(doc(d, 'txs', 'k' + ids[0]), row(ids[0])); }));
+  assert.equal((await getDoc(doc(d, 'meds', ids[0]))).data().floor, 15);
+});

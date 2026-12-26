@@ -2464,3 +2464,24 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .adm-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 2px 13px; font-size: 13.5px; color: var(--muted); } .adm-sum b { font-family: var(--font-display); font-size: 26px; line-height: 1.1; color: var(--ink); } .adm-sum span { padding: 2px 10px; border-radius: 99px; background: var(--bg-subtle); font-size: 12.5px; }
 /* what a tap scrolls to on รับเข้า stops below the pinned tabs, not underneath them */
 .ws, .rd, [data-testid='recv-cart'], [data-testid='requisition-tracker'] { scroll-margin-top: 72px; }
+/* attaching: files that wait, files that cannot be used, and the sheet that comes up when a file is dragged over the window */
+.aq { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 0 0 12px; padding: 9px 12px; border-radius: 13px; background: var(--green-tint); color: var(--ink); font-size: 13px; animation: pageIn .24s var(--ease-out); }
+.aq > b { color: var(--green); }
+.aq > span { display: inline-flex; align-items: center; max-width: 100%; padding: 0 2px 0 11px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-card); }
+.aq i { min-width: 0; max-width: 210px; font-style: normal; font-size: 12.5px; }
+.aq button, .aq-bad > button { flex: none; width: 34px; height: 34px; border: 0; background: transparent; color: var(--muted); font-size: 18px; }
+.aq-bad { display: flex; gap: 9px; align-items: flex-start; margin: 0 0 12px; padding: 10px 6px 10px 12px; border: 1px solid rgba(var(--red-rgb), .4); border-radius: 13px; background: var(--red-bg); color: var(--red); animation: pageIn .24s var(--ease-out); }
+.aq-bad > div { flex: 1; min-width: 0; display: grid; gap: 6px; } .aq-bad p { margin: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; } .aq-bad p b { display: block; } .aq-bad p span { color: var(--ink); }
+.da { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 22px; background: rgba(0, 60, 58, .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); pointer-events: none; animation: fade .14s ease-out; }
+.da > div { display: grid; justify-items: center; gap: 8px; width: min(460px, 100%); padding: 34px 26px; border: 2.5px dashed var(--green); border-radius: 26px; background: var(--bg-card); color: var(--green); text-align: center; animation: pop .22s var(--ease-out); }
+.da b { font-size: 20px; } .da span { color: var(--ink); font-size: 14px; line-height: 1.6; }
+.da-look { position: fixed; left: 14px; right: 14px; width: fit-content; margin: 0 auto; top: calc(14px + env(safe-area-inset-top, 0px)); z-index: 400; display: flex; align-items: center; gap: 9px; padding: 10px 17px; border-radius: 99px; background: var(--bg-card); color: var(--ink); font-size: 14px; font-weight: 600; box-shadow: var(--shadow-md); animation: fade .18s ease-out; }
+.da-look i, .rc-drop[data-busy='1'] .rc-drop-title::before { content: ''; width: 16px; height: 16px; border: 2.5px solid rgba(var(--green-rgb), .25); border-top-color: var(--green); border-radius: 50%; animation: spin .7s linear infinite; }
+.rc-drop[data-busy='1'] .rc-drop-title::before { display: inline-block; margin-right: 8px; vertical-align: -3px; }
+@media (prefers-reduced-motion: reduce) { .da, .da > div, .da-look, .aq, .aq-bad { animation: none; } }
+.grow-end { height: 1px; }
+.nw { border: 1.5px solid var(--amber); } .nw span { display: grid; } .nw small { font-weight: 500; font-size: 12.5px; color: var(--muted); } .nw i { border-color: rgba(200, 130, 0, .25); border-top-color: var(--amber); }
+.rc-result[data-stopped='1'] .rc-result-head { background: linear-gradient(120deg, #a35c00, #7c4300); }
+.rc-stop { margin: 7px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
+/* a button that floats over the list stays solid while it works: faded, the rows showed through its text */
+.rcv-stick:disabled { opacity: 1 !important; filter: saturate(.5) brightness(.96); }

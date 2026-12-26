@@ -192,7 +192,6 @@ export default function LabelsScreen() {
     ? activeMeds
         .filter((m) => binCodesOf(m).some((c) => binInRange(c, pickerRange)))
         .sort((a, b) => Math.min(...binCodesOf(a).map(binSortKey)) - Math.min(...binCodesOf(b).map(binSortKey)))
-        .slice(0, 200)
     : pickerQ
     ? findDrugs(activeMeds.map((m) => ({ m, name: m.name, code: m.code, bin: binOf(m) })), pickerQuery, 20).map((x) => x.m) // only the shelf code of the chosen side (OPD/IPD) counts
     : [];

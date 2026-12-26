@@ -46,7 +46,7 @@ describe('a HOSxP run that stopped half-way and is continued', () => {
     act(() => { app.setHosxpText('Amoxicillin 500mg,10\nParacetamol 500mg,8'); });
     await act(async () => { await app.processHosxp(); });
     act(() => { app.setHosxpCoveredFrom(day); app.setHosxpCoveredTo(day); });
-    failNextTransactionCommitWritingPathPrefix('meds/b');
+    failNextTransactionCommitWritingPathPrefix('meds/b', 2);
     act(() => { void app.commitReconcile(); });
     if (before.length) await user.click(await screen.findByRole('button', { name: /ยืนยัน|ตกลง/ }));
     await waitFor(() => expect(app.state.hosxpAppliedRowIndexes).toEqual([0]));
@@ -57,14 +57,67 @@ describe('a HOSxP run that stopped half-way and is continued', () => {
     return getAllTransactionLogs().flatMap((t) => t.writes).filter((w) => w.path === 'meds/b' && 'floor' in w.data).map((w) => w.data.floor);
   }
   it('still deducts only the part above what an earlier file of that day took', async () => {
-    // the earlier file took 5 of b; this one says 8 → 3 more (attempt that failed, then the one that worked)
-    expect(await run([COVER('b', 5, day)], [COVER('b', 5, day), COVER('a', 10, day)])).toEqual([97, 97]);
+    // the earlier file took 5 of b; this one says 8 → 3 more (refused twice, then the one that worked)
+    expect(await run([COVER('b', 5, day)], [COVER('b', 5, day), COVER('a', 10, day)])).toEqual([97, 97, 97]);
   });
   it('does not deduct a drug again when the save that looked failed had in fact been saved', async () => {
-    expect(await run([], [COVER('a', 10, day), COVER('b', 8, day)])).toEqual([92]); // only the first attempt's write
+    expect(await run([], [COVER('a', 10, day), COVER('b', 8, day)])).toEqual([92, 92]); // only the first run's two tries
   });
   it('deducts the rest in full when nothing was taken before', async () => {
-    expect(await run([], [COVER('a', 10, day)])).toEqual([92, 92]);
+    expect(await run([], [COVER('a', 10, day)])).toEqual([92, 92, 92]);
+  });
+});
+
+describe('saved, but the answer never came back', () => {
+  const rows = () => getAllTransactionLogs().flatMap((t) => t.writes).filter((w) => w.path.startsWith('txs/'));
+  const landed = () => { for (const w of rows()) seedDoc(w.path, w.data); }; // the server has them after all
+  const quiet = async (k: string) => waitFor(() => expect(app.state.busy[k]).toBeFalsy());
+
+  it('HOSxP: the line is found under its own id, deducted once, and still in the list that undo gives back', async () => {
+    await boot([med('a', { floor: 100, name: 'Amoxicillin 500mg' }), med('b', { floor: 100, name: 'Paracetamol 500mg' })], [], [], 'pharm');
+    act(() => { app.setHosxpText('Amoxicillin 500mg,10\nParacetamol 500mg,8'); });
+    await act(async () => { await app.processHosxp(); });
+    seedDoc('txs/' + app.state.hosxpKey + 'r1', { type: 'reconcile_hosxp', medId: 'b', qty: -8 });
+    act(() => { void app.commitReconcile(); });
+    await waitFor(() => expect(app.state.hosxpRows).toBeNull());
+    expect(rows().map((w) => w.data.medId)).toEqual(['a']);
+    expect(app.state.reconcileResult!.entries.map((e) => [e.medId, e.deducted])).toEqual([['a', 10], ['b', 8]]);
+  });
+  it('HOSxP: a run that stops says how much is left, and the finished one can be undone from the first line on', async () => {
+    await boot([med('a', { floor: 100, name: 'Amoxicillin 500mg' }), med('b', { floor: 100, name: 'Paracetamol 500mg' })], [], [], 'pharm');
+    act(() => { app.setHosxpText('Amoxicillin 500mg,10\nParacetamol 500mg,8'); });
+    await act(async () => { await app.processHosxp(); });
+    failNextTransactionCommitWritingPathPrefix('meds/b', 2);
+    act(() => { void app.commitReconcile(); });
+    await waitFor(() => expect(app.state.reconcileResult?.todo).toEqual({ rows: 1, units: 8 }));
+    await quiet('reconcile');
+    act(() => { void app.commitReconcile(); });
+    await waitFor(() => expect(app.state.hosxpRows).toBeNull());
+    expect(app.state.reconcileResult!.todo).toBeUndefined();
+    expect(app.state.reconcileResult!.entries.map((e) => e.medId)).toEqual(['a', 'b']);
+  });
+  it('refill: pressing again finishes without moving the drugs a second time', async () => {
+    await boot([med('a')], [lot('1', 'a', 500)]);
+    seedCollection('lots', [lot('1', 'a', 500)]); seedDoc('lots/1', lot('1', 'a', 500));
+    act(() => { app.setCartQty(asMedId('a'), '40'); });
+    failNextTransactionCommitWritingPathPrefix('meds/a', 2);
+    await act(async () => { await app.commitTransfer(); });
+    expect(app.state.cart).toEqual({ a: 40 });
+    landed(); const n = getAllTransactionLogs().length;
+    await act(async () => { await app.commitTransfer(); });
+    expect(getAllTransactionLogs()).toHaveLength(n);
+    expect(app.state.screen).toBe('done'); expect(app.state.cart).toEqual({});
+  });
+  it('receipt: pressing again adds nothing to a lot that already has the goods', async () => {
+    await boot([med('a')]);
+    await act(async () => { await app.addRecvMany([{ medId: asMedId('a'), qty: 30, lotNo: 'L1' }]); });
+    failNextTransactionCommitWritingPathPrefix('lots/', 2);
+    await act(async () => { await app.commitReceive(); });
+    expect(app.state.recvItems).toHaveLength(1);
+    landed(); const before = getAllTransactionLogs().flatMap((t) => t.writes).length;
+    await act(async () => { await app.commitReceive(); });
+    expect(getAllTransactionLogs().flatMap((t) => t.writes)).toHaveLength(before);
+    expect(app.state.screen).toBe('done'); expect(app.state.recvItems).toEqual([]);
   });
 });
 

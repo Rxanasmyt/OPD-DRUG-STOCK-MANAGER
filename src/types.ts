@@ -578,6 +578,8 @@ export interface AuditEntry {
 }
 
 export interface RecvItem {
+  /** This line's transaction id, fixed before it is first sent: sent again after a lost answer, it is still received once. */
+  rid?: string | undefined;
   medId: string;
   name: string;
   unit: string;
@@ -923,6 +925,8 @@ export interface ReconcileResult {
   /** One entry per real deduction — the data the "ย้อนการตัดยอด" button replays in reverse. */
   entries: { medId: string; name: string; txId: string; deducted: number; reported: number; unit: string; /** shelf counted after the covered days → left alone on purpose */ counted?: true }[];
   undone: boolean;
+  /** Stopped before the end of the file: this many lines are still to be deducted. */
+  todo?: { rows: number; units: number };
 }
 
 /** An admin's note that a working day WAS reconciled even though the history has no import under its date. Never changes stock or any statistic. */
@@ -1146,6 +1150,10 @@ export interface AppState {
   // NEW file/paste always starts clean — and persisted alongside hosxpRows itself so this survives
   // a tab crash/reload mid-retry, not just an in-memory retry in the same session.
   hosxpAppliedRowIndexes: number[];
+  /** Fixed when the file is attached: line n of it is booked under the transaction id <key>r<n>, so a line sent twice is still booked once. */
+  hosxpKey: string | null;
+  /** the connection dropped while something is being saved; it goes on by itself when the signal is back */
+  netWait: number;
   /** What the currently-loaded HOSxP FILE says about itself — used to verify it is the right
    * day's file before it deducts stock (commitReconcile's pre-commit confirm + ReconcileScreen's
    * verification card). null when the rows came from somewhere with no file (the legacy paste
@@ -1157,6 +1165,13 @@ export interface AppState {
   /** What the LAST commitReconcile actually did — kept on screen (not a vanishing toast) until dismissed or a new file loads. */
   reconcileResult: ReconcileResult | null;
   hosxpFileInfo: { name: string; rowCount: number; totalQty: number; dateRange: { from: string; to: string } | null; zeroRows?: number; sheetsRead?: number; sheetsIgnored?: number; repeatedHeaders?: number; totalsIgnored?: number; fractional?: { name: string; qty: number }[]; fingerprint: string; /** lines with a drug or an amount that could not be read, as printed */ unread?: string[]; /** the file's own "รวม" rows against what was read */ totals?: { ok: number; wrong: { stated: number; read: number } | null }; /** gaps in the file's "No." column */ missingNos?: number[] } | null;
+
+  /** Attached files waiting their turn (several days or several slips picked at once). In memory only: a File cannot be stored. */
+  attachQueue: { door: 'hosxp' | 'slip'; file: File }[];
+  /** what is being looked at right now: 'sort' = which screen does it belong to, 'hosxp' = being read */
+  attachBusy: 'sort' | 'hosxp' | null;
+  /** files that could not be used, with the reason; stays until acknowledged */
+  attachNotes: { name: string; why: string }[];
 
   medsFocusId: MedId | null;
   substockFocusId: MedId | null;

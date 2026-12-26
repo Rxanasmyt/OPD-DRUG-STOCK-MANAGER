@@ -67,6 +67,8 @@ export default defineConfig({
         // columns) that the same page shows in a browser.
         orientation: 'any',
         start_url: '.',
+        // Android, installed app: a slip or a HOSxP file is shared straight from LINE to the app (public/sw-custom.js takes it in)
+        share_target: { action: 'share-target', method: 'POST', enctype: 'multipart/form-data', params: { files: [{ name: 'files', accept: ['application/pdf', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv', '.pdf', '.xls', '.xlsx', '.csv'] }] } },
         scope: '.',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -91,6 +93,8 @@ export default defineConfig({
         // pre-warmed, which is the right tradeoff for two large, not-everyone-uses-them chunks.
         globIgnores: ['**/xlsx-*.js', '**/UsageCharts-*.js', '**/pdf-*.js', 'ocr/**', 'manual/**'],
         cleanupOutdatedCaches: true,
+        // The file readers are not precached (above), but once fetched they stay on the device: the next attachment starts at once, also on a poor connection.
+        runtimeCaching: [{ urlPattern: /\/assets\/(?:xlsx|pdf)[^/]*\.m?js$/, handler: 'CacheFirst', options: { cacheName: 'file-readers', expiration: { maxEntries: 8 } } }],
         // Adds a notificationclick handler (public/sw-custom.js) to the generated service
         // worker — generateSW mode doesn't expose a way to write custom SW logic directly, but
         // importScripts runs this file in the same worker. Needed so tapping the "ยาใกล้หมดอายุ"

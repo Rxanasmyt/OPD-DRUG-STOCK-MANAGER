@@ -417,7 +417,7 @@ describe('commitReconcile — floor-lot FEFO deduction regression', () => {
 
     // This time the real deduction's OWN transaction (the one writing to meds/) is the one
     // rejected — a different failure point than the other two regressions in this block.
-    failNextTransactionCommitWritingPathPrefix('meds/');
+    failNextTransactionCommitWritingPathPrefix('meds/', 2);
 
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
 

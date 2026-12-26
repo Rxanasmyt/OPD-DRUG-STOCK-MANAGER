@@ -326,7 +326,8 @@ export async function readSlipFile(file: { name: string; arrayBuffer: () => Prom
     pdfjs.GlobalWorkerOptions.workerSrc = worker;
     const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
     const memo = {};
-    for (let p = 1; p <= Math.min(pdf.numPages, 60); p++) {
+    if (pdf.numPages > 60) throw new SlipError('ไฟล์นี้ยาว ' + pdf.numPages + ' หน้า เกิน 60 หน้าที่แอปอ่านได้ — ตรวจว่าเป็นใบเบิกจากคลังใบเดียว');
+    for (let p = 1; p <= pdf.numPages; p++) {
       const page = await pdf.getPage(p);
       lines.push(...pdfItemsToLines((await page.getTextContent()).items as { str: string; transform: number[]; width: number }[], memo));
     }
@@ -334,13 +335,10 @@ export async function readSlipFile(file: { name: string; arrayBuffer: () => Prom
     if (!lines.length) throw new SlipError('ไฟล์ PDF นี้เป็นภาพสแกน ไม่มีตัวอักษรให้อ่าน — ขอไฟล์ที่ออกจากโปรแกรมคลังโดยตรง (PDF หรือ Excel)');
   } else if (/\.(jpe?g|png|heic|webp)$/i.test(file.name)) {
     throw new SlipError('ยังอ่านรูปถ่ายไม่ได้ — ขอไฟล์ PDF หรือ Excel ที่ออกจากโปรแกรมคลัง');
-  } else if (/\.(csv|txt)$/i.test(file.name)) {
-    const { decodeTextBytes, splitCsvRows } = await import('./usageImport');
-    lines = splitCsvRows(decodeTextBytes(buf));
   } else {
-    const XLSX = await import('xlsx');
-    const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
-    for (const n of wb.SheetNames) lines.push(...XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: '' }));
+    // the same careful opening as the HOSxP file: a web page or Windows-874 text saved as .xls must not be guessed at by the spreadsheet reader
+    const { sheetsOf } = await import('./usageImport');
+    lines = (await sheetsOf(buf)).flat();
   }
   const doc = parseSlipLines(lines);
   if (!doc.rows.length) throw new SlipError('ไม่พบรายการยาในไฟล์นี้ — ต้องเป็นใบเบิกเวชภัณฑ์จากคลังที่มีช่อง “จำนวนจ่าย” แบบ 5 X 70');

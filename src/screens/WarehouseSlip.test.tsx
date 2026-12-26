@@ -127,9 +127,24 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
   });
 
   it('says why a file cannot be used and leaves the button there', async () => {
-    await open(); attach('ชื่อยา,จำนวน\nA,5');
-    expect(await screen.findByRole('alert')).toHaveTextContent('ไม่พบรายการยาในไฟล์นี้');
+    await open(); attach('สวัสดี\nไม่ใช่ใบเบิก');
+    expect(await screen.findByRole('alert')).toHaveTextContent('slip.csvไม่พบตารางยาจาก HOSxP หรือใบเบิกจากคลังในไฟล์นี้');
     expect(screen.getByTestId('slip-drop')).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'ปิดข้อความนี้' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('opens several slips one after another, and shows what is still waiting', async () => {
+    await open();
+    const file = (no: string, lot: string) => { const t = `ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง,,เลขที่ใบเบิก,${no}\n9100001,Testazole 400mg tab 400mg,5 X 70,140.00,700.00,25/5/2571,ADV,${lot},6\nรายการรวม,1,รายการ,มูลค่ารวม,700.00`, f = new File([t], no + '.csv'); Object.defineProperty(f, 'arrayBuffer', { value: async () => { const u = new TextEncoder().encode(t); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); } }); return f; };
+    fireEvent.change(screen.getByTestId('slip-file'), { target: { files: [file('7099011', 'A1'), file('7099012', 'A2'), file('7099013', 'A3')] } });
+    expect(await screen.findByText('ใบเบิก 7099011')).toBeInTheDocument();
+    expect(screen.getByTestId('attach-queue')).toHaveTextContent('รอคิวอีก 2 ไฟล์');
+    fireEvent.click(screen.getByRole('button', { name: 'เอา 7099012.csv ออกจากคิว' }));
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('slip-add'));
+    expect(await screen.findByText('ใบเบิก 7099013')).toBeInTheDocument();
+    expect(screen.queryByTestId('attach-queue')).toBeNull();
+    expect(screen.getByTestId('recv-cart')).toHaveTextContent('lot A1');
   });
 });
 

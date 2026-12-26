@@ -4,7 +4,6 @@ import type { Advance } from '../../types';
 
 /** Goods received before the real slip (see Advance in types.ts). Only open lines are ever read, a handful at a time. */
 const advancesCollection = () => collection(db, 'advances');
-export const newAdvanceRef = (): DocumentReference => doc(advancesCollection());
 export const advanceRef = (id: string): DocumentReference => doc(db, 'advances', id);
 /** The line that one receipt opened, whatever its state now. */
 export async function fetchAdvancesByTx(txId: string): Promise<Advance[]> {

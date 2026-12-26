@@ -51,7 +51,7 @@ describe('commitTransfer — unexpected-failure toast names the cart\'s meds', (
     // Rejects the whole shared transaction for a reason that isn't missing-med/insufficient
     // (the two cases that already have their own specific toasts) — the exact scenario the old
     // flat fallback gave zero information about.
-    failNextTransactionCommitWritingPathPrefix('meds/');
+    failNextTransactionCommitWritingPathPrefix('meds/', 2);
 
     await user.click(screen.getByRole('button', { name: 'confirm-transfer' }));
 
@@ -115,7 +115,7 @@ describe('commitReceive — unexpected-failure toast names the failing med', () 
     // Each med now commits as its own separate transaction (see the per-group transaction
     // budget regression above) — reject only the one writing lot-m2, so the toast must name
     // medB specifically, not medA (which committed fine) or nothing at all.
-    failNextTransactionCommitWritingPathPrefix('lots/lot-m2');
+    failNextTransactionCommitWritingPathPrefix('lots/lot-m2', 2);
 
     await user.click(screen.getByRole('button', { name: 'commit-receive' }));
 

@@ -1,4 +1,5 @@
 import { isRealUnit } from '../utils/format';
+import { useGrowing } from '../utils/useGrowing';
 import { hosxpNameKey } from '../store/selectors';
 import { NearSpelling } from '../components/SearchNotes';
 import { drugSearch } from '../utils/drugSearch';
@@ -284,7 +285,7 @@ function IncompleteQuickFix({ med, missing }: { med: Med; missing: MissingField[
   );
 }
 
-/** One row of the formulary list. Memoised: opening/closing the edit sheet, typing in search or a toast used to re-render all (up to 150) heavy rows; now only rows
+/** One row of the formulary list. Memoised: opening/closing the edit sheet, typing in search or a toast used to re-render all heavy rows; now only rows
  * whose own med / stock / editing flag changed re-render (measured with 600 meds: edit-open 600 ms → see CHANGELOG). All callbacks come from one stable `actions` object. */
 interface MedRowActions { ref: (id: string, el: HTMLDivElement | null) => void; hold: (id: MedId) => void; edit: (id: MedId) => void; toggle: (id: MedId) => void; del: (id: MedId) => void }
 const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, incompleteOnly, actions }: {
@@ -415,11 +416,7 @@ export default function MedsScreen() {
     setWardTab('all');
     setCatTab('all');
     // Bug fix: this used to clear the search box instead — with a 585-item formulary and the
-    // list below capped to the first 150 (alphabetically sorted) results, a scanned med whose
-    // name sorts past position 150 would never actually render, so editingId pointed at a row
-    // that flat-out didn't exist in the DOM: no edit panel, nothing to scroll to, same silent
-    // failure as the ward-tab bug above just via a different mechanism. Narrowing the search
-    // to the med's own name guarantees it's the only (or first) match, always inside the cap.
+    // list drawn a screenful at a time, a drug far down is not on the page yet; its own name as the search puts it first.
     setQ(target ? target.name : '');
     setAddOpen(false);
     setEditingId(id);
@@ -587,6 +584,7 @@ export default function MedsScreen() {
       .map((c) => ({ id: c.id, label: c.label, items: meds.filter((m) => categoryOf(m) === c.id) }))
       .filter((g) => g.items.length > 0)
     : null), [catTab, meds]);
+  const [shownN, moreRows] = useGrowing(meds.length, [filter, wardTab, catTab, q].join('|'), 12, 24, listRef);
 
   const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 
@@ -807,13 +805,13 @@ export default function MedsScreen() {
             here would just be noise. groups (when present) determines display order, which
             is DRUG_CATEGORIES' own order rather than plain alphabetical. */}
         {(groups ? groups.flatMap((g) => g.items.map((m, i) => ({ m, header: i === 0 ? g : null }))) : meds.map((m) => ({ m, header: null })))
-          .slice(0, 150)
+          .slice(0, shownN)
           .map(({ m, header }) => {
           return <MedRow key={m.id} m={m} header={header} subQ={sub(m.id)} isEditing={editingId === m.id} parOneOnly={parOneOnly} incompleteOnly={incompleteOnly} actions={rowActions} />;
         })}
         {meds.length === 0 && <EmptyState icon="💊" title="ไม่พบยาที่ค้นหา" sub="ลองเปลี่ยนคำค้นหา หรือสลับตัวกรองสถานะ/หอผู้ป่วยด้านบน" />}
       </div>
-      {meds.length > 150 && <div className="muted" style={{ fontSize: 11.5, textAlign: 'center', marginTop: 10 }}>แสดง 150 รายการแรก — ค้นหาชื่อยาเพื่อหารายการอื่น</div>}
+      {moreRows}
 
       {/* Bug fix (reported live: "จะแก้ไขรายการยาแต่ขึ้นแบบนี้ใช้ยากมาก" — screenshot showed the
           edit sheet rendering as a small clipped box overlapping the list instead of a real
