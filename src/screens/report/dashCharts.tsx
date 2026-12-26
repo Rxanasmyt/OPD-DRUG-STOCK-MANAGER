@@ -81,3 +81,41 @@ export function WeekdayBars({ days }: { days: { dow: number; label: string; coun
     </div>
   );
 }
+
+/** One bar per month. */
+export function Columns({ data, label, color = '#0a8f8b' }: { data: { label: string; value: number }[]; /** what the bars are, read out with their numbers */ label: string; color?: string }) {
+  const W = 320; const H = 150; const padB = 28; const padT = 18;
+  const max = Math.max(1, ...data.map((d) => Math.max(0, d.value)));
+  const bw = Math.min(34, (W - 10) / data.length - 6);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label + ': ' + data.map((d) => d.label + ' ' + nf(d.value)).join(', ')} style={{ display: 'block' }}>
+      {data.map((d, i) => {
+        const slot = (W - 10) / data.length; const x = 5 + slot * i + (slot - bw) / 2;
+        const h = Math.max(d.value > 0 ? 2 : 0, (Math.max(0, d.value) / max) * (H - padB - padT));
+        return (
+          <g key={d.label + i}>
+            <rect x={x} y={H - padB - h} width={bw} height={h} rx={4} fill={color} opacity={d.value === max ? 1 : 0.55} className="dash-col" style={{ animationDelay: i * 40 + 'ms' }} />
+            {/* 11px (was 8.5): the chart is ~330px wide, so SVG units ≈ CSS px. At 11px a value like "15,406" is ~38px wide, so every bar can only carry its
+                value when its slot is wide enough (≤7 bars); with more bars (12 months) only the tallest one is labelled instead of overlapping neighbours. */}
+            {d.value > 0 && (slot >= 42 || d.value === max) && <text x={x + bw / 2} y={H - padB - h - 4} fontSize={11} textAnchor="middle" fill="currentColor">{nf(d.value)}</text>}
+            <text x={x + bw / 2} y={H - 10} fontSize={11} textAnchor="middle" fill="currentColor" opacity={0.75}>{d.label}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** A name, its number and its share as a bar. */
+export function BarRow({ label, value, share, color, sub }: { label: string; value: string; share: number; color: string; sub?: string | undefined }) {
+  return (
+    <div style={{ marginBottom: 11 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+        <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{label}</span>
+        <span style={{ fontSize: 13, fontWeight: 800 }}>{value}</span>
+      </div>
+      {sub && <div className="muted" style={{ fontSize: 11 }}>{sub}</div>}
+      <div className="dash-bar-track"><div className="dash-bar-fill" style={{ width: Math.max(2, Math.min(100, share)) + '%', background: color }} /></div>
+    </div>
+  );
+}

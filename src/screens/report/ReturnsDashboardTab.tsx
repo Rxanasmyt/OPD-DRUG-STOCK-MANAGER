@@ -9,16 +9,16 @@ import { categoryLabel } from '../../data/categories';
 import { computeReturnRates, pctText, MIN_DISPENSED_QTY, type DispensedMonth } from '../../utils/returnRates';
 import { EmptyState } from '../../components/EmptyState';
 import { SkeletonList } from '../../components/Skeleton';
-import { chip, ExecStat } from './shared';
+import { ExecStat } from './shared';
+import { PeriodPicker } from './PeriodPicker';
 import HospitalCrest from '../../components/HospitalCrest';
 import { takeDashDeepLink } from '../../utils/deepLink';
-import { Donut, TrendArea, WeekdayBars } from './dashCharts';
+import { BarRow, Columns, Donut, TrendArea, WeekdayBars } from './dashCharts';
 import {
-  byWeekday, dailySeries, defaultPeriod, fetchSpan, insightsOf, WEEKDAYS_TH, returnPatterns, labelOf, listPeriods, monthShortTh, monthsOf, pctChange, periodKey, previousPeriod, rangeOf, samePointEnd, shortLabelOf, summarize, yearAgoPeriod,
-  type Period, type PeriodKind, type PeriodSummary,
+  byWeekday, dailySeries, defaultPeriod, fetchSpan, insightsOf, WEEKDAYS_TH, returnPatterns, labelOf, monthShortTh, monthsOf, pctChange, previousPeriod, rangeOf, samePointEnd, shortLabelOf, summarize, yearAgoPeriod,
+  type Period, type PeriodSummary,
 } from '../../utils/returnsDashboard';
 
-const KINDS: [PeriodKind, string][] = [['month', 'รายเดือน'], ['quarter', 'รายไตรมาส'], ['fy', 'ปีงบประมาณ']];
 const PALETTE = ['#02B0AE', '#7C4DFF', '#FF7043', '#FFB300', '#EC407A', '#26A69A', '#5C6BC0', '#90A4AE'];
 const cache = new Map<string, DrugReturnRecord[]>();
 const dispensedCache = new Map<string, DispensedMonth[]>();
@@ -42,42 +42,6 @@ function DeltaChip({ cur, prev, label }: { cur: number; prev: number | null; lab
   const d = prev != null && prev > 0 ? pctChange(cur, prev) : null;
   if (d == null) return <span className="dash-hero-chip dash-hero-chip--none">{label}: —</span>;
   return <span className="dash-hero-chip" data-dir={d >= 0 ? 'up' : 'down'}>{d >= 0 ? '▲' : '▼'} {Math.abs(d)}% <small>{label}</small></span>;
-}
-
-function Columns({ data, color = '#0a8f8b' }: { data: { label: string; value: number }[]; color?: string }) {
-  const W = 320; const H = 150; const padB = 28; const padT = 18;
-  const max = Math.max(1, ...data.map((d) => Math.max(0, d.value)));
-  const bw = Math.min(34, (W - 10) / data.length - 6);
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="กราฟมูลค่าคืนยาตามช่วงเวลา" style={{ display: 'block' }}>
-      {data.map((d, i) => {
-        const slot = (W - 10) / data.length; const x = 5 + slot * i + (slot - bw) / 2;
-        const h = Math.max(d.value > 0 ? 2 : 0, (Math.max(0, d.value) / max) * (H - padB - padT));
-        return (
-          <g key={d.label + i}>
-            <rect x={x} y={H - padB - h} width={bw} height={h} rx={4} fill={color} opacity={d.value === max ? 1 : 0.55} className="dash-col" style={{ animationDelay: i * 40 + 'ms' }} />
-            {/* 11px (was 8.5): the chart is ~330px wide, so SVG units ≈ CSS px. At 11px a value like "15,406" is ~38px wide, so every bar can only carry its
-                value when its slot is wide enough (≤7 bars); with more bars (12 months) only the tallest one is labelled instead of overlapping neighbours. */}
-            {d.value > 0 && (slot >= 42 || d.value === max) && <text x={x + bw / 2} y={H - padB - h - 4} fontSize={11} textAnchor="middle" fill="currentColor">{nf(d.value)}</text>}
-            <text x={x + bw / 2} y={H - 10} fontSize={11} textAnchor="middle" fill="currentColor" opacity={0.75}>{d.label}</text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-function BarRow({ label, value, share, color, sub }: { label: string; value: string; share: number; color: string; sub?: string | undefined }) {
-  return (
-    <div style={{ marginBottom: 11 }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-        <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{label}</span>
-        <span style={{ fontSize: 13, fontWeight: 800 }}>{value}</span>
-      </div>
-      {sub && <div className="muted" style={{ fontSize: 11 }}>{sub}</div>}
-      <div className="dash-bar-track"><div className="dash-bar-fill" style={{ width: Math.max(2, Math.min(100, share)) + '%', background: color }} /></div>
-    </div>
-  );
 }
 
 export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses, toast, nowMs = Date.now() }: { fetchRecords: (from: string, to: string) => Promise<DrugReturnRecord[]>; fetchDispensed?: ((months: string[]) => Promise<DispensedMonth[]>) | undefined; /** baht written off as ยาเสีย / ยาหมดอายุ in [from, to] (ISO dates) */ fetchLosses?: ((from: string, to: string) => Promise<{ damaged: number; expired: number }>) | undefined; toast: (t: string) => void; nowMs?: number }) {
@@ -146,7 +110,6 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
 
   const range = rangeOf(period);
   const partial = range.to > today;
-  const options = useMemo(() => listPeriods(period.kind, nowYm), [period.kind, nowYm]);
   const copyLink = async () => { try { await navigator.clipboard.writeText(dashboardLink(period)); toast('คัดลอกลิงก์แล้ว — ผู้เปิดต้องล็อกอินแอปก่อน'); } catch { toast('คัดลอกไม่ได้ — คัดลอกลิงก์จากแถบที่อยู่ของเบราว์เซอร์'); } };
   const catTotal = cur ? Math.max(1, cur.byCategory.reduce((s, g) => s + Math.max(0, g.value), 0)) : 1;
   const maxMed = cur ? Math.max(1, ...cur.topMeds.map((m) => Math.max(0, m.value))) : 1;
@@ -163,16 +126,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
 
   return (
     <div className="dash-print-root" data-testid="returns-dash">
-      <div className="no-print" style={{ display: 'flex', gap: 6, marginBottom: 10 }} role="tablist" aria-label="ช่วงเวลา">
-        {KINDS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={period.kind === k} data-testid={'dash-kind-' + k} className="chip" style={{ ...chip(period.kind === k), flex: '1 1 0', minWidth: 0, padding: '9px 2px', fontSize: 12.5, whiteSpace: 'nowrap', textAlign: 'center' }} onClick={() => setPeriod(defaultPeriod(k, nowYm))}>{label}</button>
-        ))}
-      </div>
-      <div className="no-print" style={{ marginBottom: 12 }}>
-        <select aria-label="เลือกช่วงเวลา" data-testid="dash-period" value={period.key} onChange={(e) => setPeriod({ kind: period.kind, key: e.target.value })} style={{ width: '100%', minHeight: 44, border: '1px solid var(--border)', borderRadius: 9, padding: '8px 10px', fontSize: 14, background: 'var(--bg-card)', color: 'var(--ink)' }}>
-          {options.map((o) => <option key={o.key} value={o.key}>{shortLabelOf(o)}{o.key === periodKey(o.kind, nowYm).key ? ' (ปัจจุบัน)' : ''}</option>)}
-        </select>
-      </div>
+      <PeriodPicker period={period} onPick={setPeriod} nowMs={nowMs} />
 
       {/* paper only: the same letterhead as every other printed form (utils/printDoc.ts) */}
       <div className="dash-print-head" data-testid="dash-print-head" aria-hidden="true">
@@ -323,7 +277,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
                 <div className="dash-card-h"><span>{iconText('📈 แนวโน้มมูลค่ายาคืน (บาท)')}</span><small>{period.kind === 'month' ? 'รายวัน' : 'รายเดือน'}</small></div>
                 {period.kind === 'month'
                   ? (trend.length > 1 ? <TrendArea points={trend} label={'มูลค่ายาคืนรายวัน ' + labelOf(period)} /> : <div className="muted" style={{ fontSize: 12 }}>ข้อมูลยังไม่พอวาดแนวโน้ม</div>)
-                  : <Columns data={series} />}
+                  : <Columns data={series} label="กราฟมูลค่าคืนยาตามช่วงเวลา" />}
               </div>
 
               {busiest && (

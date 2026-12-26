@@ -10,7 +10,7 @@ import {
 import { auth, db, usernameToEmail, normalizeUsername, USERNAME_RE } from '../firebase';
 import { COUNTED_TAG, countedFromNote } from '../utils/countNote';
 import type {
-  ReconcileAck, AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, PendingReceive, Ward, DailyMetrics, UsageHistoryRecord, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
+  ReconcileAck, AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, PendingReceive, Ward, DailyMetrics, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
 } from '../types';
 import { asMedId } from '../types';
 import type { Advance, MedPrices } from '../types';
@@ -18,7 +18,6 @@ import { seedInitialData } from '../data/seedFirestore';
 import { subscribeRecentAuditLog, appendAuditLogEntry, auditRef, queryAllAuditLog, queryAuditLogByDateRange } from './repositories/auditLogRepo';
 import { usernameRef } from './repositories/usernamesRepo';
 import { fetchDailyMetricsByDateRange } from './repositories/dailyMetricsRepo';
-import { fetchUsageHistoryByPeriod } from './repositories/usageHistoryRepo';
 import { fetchParAdjustmentsSince, addParAdjustmentRecord, newParAdjustmentRef } from './repositories/parAdjustmentsRepo';
 import { fetchDrugReturnsByDateRange, drugReturnRef } from './repositories/returnsRepo';
 import { assessCount, assessTransfer, assessReceive, describeFindings, summarizeFlagged, type Finding } from '../utils/entryGuard';
@@ -799,10 +798,8 @@ export interface AppCtx {
    * scripts/collect-daily-metrics.mjs for what populates this collection and how. */
   fetchDailyMetrics: (fromDate: string, toDate: string) => Promise<DailyMetrics[]>;
   exportDailyMetricsCsv: (rows: DailyMetrics[]) => Promise<void>;
-  /** fromDate/toDate are inclusive ISO (YYYY-MM-DD) bounds matched against each record's
-   * periodFrom — see UsageHistoryRecord in types.ts (nothing writes new ones since 3.420.0). */
-  fetchUsageHistory: (fromDate: string, toDate: string) => Promise<UsageHistoryRecord[]>;
-  exportUsageHistoryCsv: (records: UsageHistoryRecord[]) => Promise<void>;
+  /** Every HOSxP deduction that can cover these days (inclusive ISO bounds), cancelled ones with their cancellation. See utils/dispensedReport.ts. */
+  fetchDispensing: (fromDate: string, toDate: string) => Promise<import('../utils/dispensedReport').DispenseRow[]>;
   /** sinceMs: only records adjusted at/after this ms epoch — see ParAdjustmentRecord in
    * types.ts and applyOnePar/applyAllSuggested for what populates this collection and how. */
   fetchParAdjustments: (sinceMs: number) => Promise<ParAdjustmentRecord[]>;
@@ -6847,25 +6844,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await downloadCsv([header, ...body], 'kpi_' + (rows[0]?.date || '') + '_ถึง_' + (rows[rows.length - 1]?.date || '') + '.csv');
   }, []);
 
-  // ---------- usage history (per-drug qty/value by import period) ----------
-  // Same "plain one-shot fetch, not a live listener" reasoning as fetchDailyMetrics right above:
-  // a historical report over a caller-chosen range doesn't need to re-render mid-view, and this
-  // collection can grow into the thousands of docs (one per matched med per import) — nothing
-  // this screen does should hold it all in a permanent onSnapshot.
-  const fetchUsageHistory = useCallback(async (fromDate: string, toDate: string): Promise<UsageHistoryRecord[]> => {
-    return withTimeout(fetchUsageHistoryByPeriod(fromDate, toDate));
-  }, []);
-
-  const exportUsageHistoryCsv = useCallback(async (records: UsageHistoryRecord[]) => {
-    const header = ['เดือน', 'ชื่อยา', 'หมวดยา', 'จำนวนที่ใช้', 'มูลค่า (บาท)', 'ช่วงที่นำเข้า'];
-    const sorted = records.slice().sort((a, b) => a.periodFrom.localeCompare(b.periodFrom) || a.medName.localeCompare(b.medName));
-    const body = sorted.map((r) => [r.monthKey, r.medName, categoryLabel(r.category), r.qty, Math.round(r.value), r.periodFrom + ' – ' + r.periodTo]);
-    await downloadCsv([header, ...body], 'usage_history_' + (sorted[0]?.periodFrom || '') + '_ถึง_' + (sorted[sorted.length - 1]?.periodTo || '') + '.csv');
+  // ---------- what was dispensed ("สถิติการใช้ยา") ----------
+  // From the packed history: a whole fiscal year is about 25 documents plus the rows written since last night, not 40,000 rows. A file is deducted after the
+  // days it covers, sometimes weeks after when it had been forgotten, hence the month added at the end.
+  const fetchDispensing = useCallback(async (fromDate: string, toDate: string) => {
+    const until = new Date(toDate + 'T00:00:00+07:00').getTime() + 36 * DAY;
+    return (await withTimeout(loadTxRows(new Date(fromDate + 'T00:00:00+07:00').getTime(), until > Date.now() ? Infinity : until), 45000)).filter((r) => r.type === 'reconcile_hosxp');
   }, []);
 
   // ---------- par-adjustment outcomes ("ติดตามผลหลังปรับ par ว่านิ่งจริงไหม" — see
   // ParAdjustmentRecord's own doc comment in types.ts) ----------
-  // Same "plain one-shot fetch, not a live listener" shape as fetchUsageHistory right above —
+  // Same "plain one-shot fetch, not a live listener" shape as fetchDailyMetrics above —
   // this screen (ReportScreen.tsx's insights tab) only needs a snapshot the moment it opens.
   const fetchParAdjustments = useCallback(async (sinceMs: number): Promise<ParAdjustmentRecord[]> => {
     return withTimeout(fetchParAdjustmentsSince(sinceMs));
@@ -6873,7 +6862,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ---------- คืนยา (drug returns) — see DrugReturnRecord's own doc comment in types.ts ----------
   // Same "plain one-shot fetch over a caller-chosen range, not a live listener" shape as
-  // fetchUsageHistory/fetchDailyMetrics above.
+  // fetchDailyMetrics above.
   const fetchDrugReturns = useCallback(async (fromDate: string, toDate: string): Promise<import('../types').DrugReturnRecord[]> => {
     // Cancelled returns count negative so the report nets them out (see utils/returnReasons.ts).
     return netReturnRecords(await withTimeout(fetchDrugReturnsByDateRange(fromDate, toDate)));
@@ -8763,7 +8752,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory, recomputeUsageStats, analyzeWeekdayUsage, updateGlobalSettings,
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
     goSubstockCardFor, startLateTransfer, startLateTransferBulk, openLookup, closeLookup, goMedsFor, goCountFor, goCountList, clearCountFocus, setSubstockFocusId,
-    fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
+    fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchDispensing, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
     setHosxpText, processHosxp, processHosxpFile, attachFiles, nextHosxpFile, takeSlipFile, dropQueued, clearAttachNotes, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
     openScanSearch, closeQr, qrDecoded, qrManual, setQrCode, setQrManualReason, startHadScan,
     confirmScanAndNext, confirmScanAndStop, cancelScanConfirm,
