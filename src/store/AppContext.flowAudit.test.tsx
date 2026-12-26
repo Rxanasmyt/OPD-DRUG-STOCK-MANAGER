@@ -68,11 +68,14 @@ describe('a HOSxP run that stopped half-way and is continued', () => {
   });
 });
 
+/** What is stored under a key, without its timestamp (whose digits can look like any quantity). */
+const saved = (key: string): unknown => { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as { value: unknown }).value : null; };
+
 describe('work not saved yet', () => {
   it('comes back for the same person after the automatic sign-out, and is never seen by the next one', async () => {
     await boot([med('a')]);
     act(() => { app.setCountInput(asMedId('a'), '12'); });
-    await waitFor(() => expect(localStorage.getItem('opd-count-u1')).toContain('12'));
+    await waitFor(() => expect(saved('opd-count-u1')).toEqual({ floor: { a: '12' }, sub: {} }));
     act(() => { (app.logout as (k?: string) => void)('keep-drafts'); });
     act(() => { fireAuth(null); }); // Firebase answers a moment later: the cleared screen must not have been saved over the draft in between
     await waitFor(() => expect(app.state.authStatus).toBe('signedOut'));
@@ -90,7 +93,7 @@ describe('work not saved yet', () => {
     act(() => { fireAuth(null); });
     await signInAs('u2', { role: 'tech', name: 'อีกคน', username: 'other' });
     expect(app.state.cart).toEqual({});
-    expect(localStorage.getItem('opd-cart-u2') ?? '').not.toContain('40');
+    expect(saved('opd-cart-u2') ?? {}).toEqual({});
   });
 });
 
