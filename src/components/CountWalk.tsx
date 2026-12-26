@@ -70,7 +70,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
   const diff = m ? qty - sys : 0;
   const warn = m && has ? assessCount({ name: m.name, unit: m.unit, scope: loc, counted: qty, system: sys, other: loc === 'sub' ? m.floor : subQty(state, m.id), par: loc === 'sub' ? m.parSub : m.parFloor, ...(loc === 'floor' ? { pack: m.packSize } : {}) })[0] : undefined;
   const busy = !!m && !!state.busy[(loc === 'sub' ? 'subCount:' : 'count:') + m.id];
-  const commit = (v?: number) => { if (!m || busy) return; saving.current = { id: m.id, diff: v === undefined ? diff : v - sys }; void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, true, v); };
+  const commit = (v?: number) => { if (!m || busy) return; saving.current = { id: m.id, diff: v === undefined ? diff : v - sys }; void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, true, v, !!forReq); };
   const save = () => { if (has) commit(); };
   const sh = m ? shortages.get(m.id) : undefined;
   const doneN = list.filter(isDone).length;

@@ -1,7 +1,7 @@
 // The warehouse slip ("ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง"): layout copied from a real one, every drug, lot and figure invented.
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { matchSlipRow, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
+import { matchSlipRow, slipKey, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
 import type { Med } from '../types';
 
 const HEAD = [['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง'], ['หน่วยงาน', 'ห้องจ่ายยา', 'เลขที่ใบเบิก', '7099001'], ['วันที่ใบเบิก', '5 มกราคม 2570'], ['รหัสเวชภัณฑ์', 'ชื่อเวชภัณฑ์', 'จำนวนจ่าย', 'ราคา', 'มูลค่า', 'วันหมดอายุ', 'บริษัท', 'LotNo', 'คงเหลือ']];
@@ -84,6 +84,12 @@ it('pdfItemsToLines: one baseline is one line; a wide gap starts a new cell', ()
 describe('matchSlipRow', () => {
   const meds = [med('a10', 'Amitriptyline 10 mg. เม็ด', { whCode: '14' }), med('a25', 'AMITRIPTYLINE 25 mg. เม็ด', { whCode: '9100013' }), med('cpm', 'CPM -(PL) 4 mg. เม็ด', { whCode: '9100059' }), med('off', 'Morphine 10 mg', { whCode: '9100164', active: false }), med('nacl', 'NaCl tab 300 mg', { whCode: '9100244' }), med('bic', 'SODIUM BICARBONATE 300 mg', { whCode: '9100244' }), med('kh', 'ขมิ้นชัน 500 mg. แค็บซูล', { whCode: '77' })];
   const m = (code: string, name: string, known = {}) => matchSlipRow({ code, name }, meds, known);
+  it('remembers a pair by name when the slip prints no code', () => {
+    const row = { code: '', name: 'Amitriptyline  25 mg' };
+    expect(matchSlipRow(row, meds).state).toBe('pick');
+    expect(matchSlipRow(row, meds, { [slipKey(row)]: 'a25' })).toMatchObject({ state: 'ok', med: { id: 'a25' } });
+    expect(matchSlipRow({ code: '', name: 'Amitriptyline 10 mg' }, meds, { [slipKey(row)]: 'a25' }).state).toBe('pick'); // another strength is another name
+  });
   it('a pair confirmed for one drug does not take the line of another that shares the code', () => {
     expect(m('9100244', 'Sodium Bicarbonate 300mg tab 300mg', { '9100244': 'nacl' }).med!.id).toBe('bic');
     expect(m('9100244', 'NaCl tab 300mg', { '9100244': 'nacl' }).med!.id).toBe('nacl');

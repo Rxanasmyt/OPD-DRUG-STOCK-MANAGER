@@ -5,7 +5,7 @@ import { drugSearch } from '../utils/drugSearch';
 import { readDraft, writeDraft } from '../utils/draft';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
 import { bulkOf, reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
-import { advanceLot, matchSlipRow, packMeaning, readSlipFile, sameStrength, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
+import { advanceLot, matchSlipRow, packMeaning, readSlipFile, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import type { Med } from '../types';
 
 /** Decisions made on one line. `as`: which reading of "12 X 5" is right when the price does not fit. */
@@ -76,12 +76,12 @@ export function WarehouseSlip() {
   const choose = (row: SlipRow, i: number, med: Med) => {
     setFinding(null);
     setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if (j === i || sameItem(r, row)) choice[j] = { ...(choice[j] ?? {}), med: med.id, skip: false }; }); return { ...k, choice }; });
-    if (row.code && sameStrength(row.name, med.name)) { const n = { ...known, [row.code]: med.id }; setKnown(n); try { localStorage.setItem(KNOWN, JSON.stringify(n)); } catch { /* just not remembered */ } }
+    if ((row.code || row.name) && sameStrength(row.name, med.name)) { const n = { ...known, [slipKey(row)]: med.id }; setKnown(n); try { localStorage.setItem(KNOWN, JSON.stringify(n)); } catch { /* just not remembered */ } }
   };
 
   const unchoose = (row: SlipRow, i: number) => {
     setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if ((j === i || sameItem(r, row)) && choice[j]) { const { med: _m, ...rest } = choice[j]!; void _m; choice[j] = rest; } }); return { ...k, choice }; });
-    const { [row.code]: _gone, ...rest } = known; void _gone; setKnown(rest); try { localStorage.setItem(KNOWN, JSON.stringify(rest)); } catch { /* nothing to undo */ }
+    const { [slipKey(row)]: _gone, ...rest } = known; void _gone; setKnown(rest); try { localStorage.setItem(KNOWN, JSON.stringify(rest)); } catch { /* nothing to undo */ }
     setFinding({ i, q: '' });
   };
 
@@ -234,7 +234,7 @@ export function WarehouseSlip() {
           {openOk && ready.map((r) => (
             <div key={r.i} className="ws-row" data-testid="slip-row">
               <input type="checkbox" className="ws-tick" checked={!!r.c.seen} aria-label={'นับของจริงแล้ว ' + r.med!.name + ' lot ' + r.row.lot} onChange={(e) => set(r.i, { seen: e.target.checked })} />
-              <div><b>{r.med!.name}</b><small>{lotLine(r.row)}</small><span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[r.row.code]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>จับคู่เอง · เปลี่ยนยา</button>}{r.qty !== r.full && !r.bulk && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}</span></div>
+              <div><b>{r.med!.name}</b><small>{lotLine(r.row)}</small><span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[slipKey(r.row)]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>จับคู่เอง · เปลี่ยนยา</button>}{r.qty !== r.full && !r.bulk && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}</span></div>
               <label><input value={r.c.qty ?? String(r.full)} inputMode="numeric" aria-label={'จำนวนรับ ' + r.med!.name + ' lot ' + r.row.lot} onFocus={(e) => e.currentTarget.select()} onChange={(e) => set(r.i, { qty: digitsOnly(e.target.value), seen: true })} /><small className="clip1">{r.med!.unit}</small></label>
               <button type="button" aria-label={'ไม่รับ ' + r.med!.name + ' lot ' + r.row.lot} onClick={() => set(r.i, { skip: true })}>✕</button>
             </div>

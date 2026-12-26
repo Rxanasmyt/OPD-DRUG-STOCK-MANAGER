@@ -168,14 +168,18 @@ export const advanceLot = (slip: string): string => (ADVANCE_LOT + ' ' + slip.tr
 export type SlipState = 'ok' | 'check' | 'pick' | 'off';
 export interface SlipMatch { state: SlipState; med: Med | null; why: string; ideas: Med[] }
 
+/** What a confirmed pair is remembered under: the code, or the name of a drug the slip prints no code for (vaccines and a few others) — those were asked about on every slip. */
+export const slipKey = (row: Pick<SlipRow, 'code' | 'name'>): string => row.code || 'ชื่อ ' + row.name.replace(/\s+/g, ' ').trim().toLowerCase();
+
 /** Which drug in the app a slip line is. The code alone is not trusted: on the first real slip (25 Dec 2026) two codes pointed at another strength of the
  * same drug (10 mg on paper, 25 mg in the app). `known` holds pairs somebody already confirmed. */
 export function matchSlipRow(row: Pick<SlipRow, 'code' | 'name'>, meds: readonly Med[], known: Readonly<Record<string, string>> = {}): SlipMatch {
-  const k = known[row.code] ? meds.find((m) => m.id === known[row.code] && m.active && sameStrength(row.name, m.name)) : undefined;
+  const pair = known[slipKey(row)];
+  const k = pair ? meds.find((m) => m.id === pair && m.active && sameStrength(row.name, m.name)) : undefined;
   const like = (m: Med) => nameLikeness(row.name, m.name);
   // The hospital's own list prints one code for two drugs in places (NaCl tab and Sodium bicarbonate, both 300 mg): a pair confirmed for one of them must not
   // take the other's line.
-  if (k && !meds.some((m) => m.active && m.id !== k.id && requisitionCodeOf(m) === row.code && sameStrength(row.name, m.name) && like(m) > like(k))) return { state: 'ok', med: k, why: '', ideas: [] };
+  if (k && !(row.code && meds.some((m) => m.active && m.id !== k.id && requisitionCodeOf(m) === row.code && sameStrength(row.name, m.name) && like(m) > like(k)))) return { state: 'ok', med: k, why: '', ideas: [] };
   const ideas = () => meds.filter((m) => m.active).map((m) => ({ m, s: like(m) + (sameStrength(row.name, m.name) ? 0.35 : 0), l: like(m) })).filter((x) => x.l >= 0.5).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.m);
   const coded = row.code ? meds.filter((m) => requisitionCodeOf(m) === row.code) : [];
   const live = coded.filter((m) => m.active).sort((a, b) => like(b) - like(a));
