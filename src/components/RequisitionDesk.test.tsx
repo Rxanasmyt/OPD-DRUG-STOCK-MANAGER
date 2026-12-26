@@ -75,7 +75,7 @@ describe('requisition day', () => {
     const syrup = med('qs', 'Syrupine 100 mg/5ml ขวด', { unit: 'ขวด', noSubstock: true, parFloor: 39, floor: 4, packSize: 500 });
     await open([oil, syrup], null);
     fireEvent.click(within(screen.getByTestId('req-liquid')).getByRole('button', { name: 'หรือพิมพ์ใบตรวจนับ' }));
-    expect(check.mock.calls[0]![0].find((r) => r.name === oil.name)).toMatchObject({ qty: null, unit: 'ขวด (450 ml)' });
+    expect(check.mock.calls[0]![0].find((r) => r.name === 'OLIVE OIL')).toMatchObject({ qty: null, unit: 'ขวด (450 ml)' }); // the container to count, not the 30 ml bottle
     fireEvent.click(screen.getByTestId('req-issue-liquid'));
     expect(await screen.findByTestId('issue-bigbox')).toHaveTextContent('1 กล่องใหญ่กว่า Max 1 ตัว — ดูว่าขนาดกล่องถูกไหมSyrupine 100 mg/5ml ขวดขาด 35 · ขอ 1 กล่อง (500 ขวด)');
     fireEvent.click(screen.getByTestId('issue-go'));

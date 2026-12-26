@@ -2767,7 +2767,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const rows = requisitionMeds(state.meds, category).filter((m) => !bulkOf(m)).map((m) => { const s = usesSubstock(m); return { bin: s ? (m.binSub || '') : binDisplayAll(m), name: m.name, unit: m.unit, packSize: m.packSize, code: requisitionCodeOf(m) ?? '', qty: s ? subQty(state, m.id) : m.floor, shelf: !s, counted: reqCountFresh(m, Date.now()) }; });
     if (!rows.length) { toast('หมวดนี้ยังไม่มีรายการยา'); return; }
     const hand = sheetHandRows(state.meds, category).map((so) => ({ bin: '', name: so.name.trim(), unit: so.unit, packSize: undefined, code: so.whCode, qty: null, shelf: false, counted: false }));
-    const large = requisitionMeds(state.meds, category).flatMap((m) => { const b = bulkOf(m); return b ? [{ bin: '', name: m.name, unit: b.unit, packSize: undefined, code: requisitionCodeOf(m) ?? '', qty: null, shelf: false, counted: false }] : []; });
+    const large = requisitionMeds(state.meds, category).flatMap((m) => { const b = bulkOf(m); return b ? [{ bin: '', name: b.strength !== undefined ? (reqNameParts(m.name, m.unit).name + ' ' + b.strength).trim() : m.name, unit: b.unit, packSize: undefined, code: requisitionCodeOf(m) ?? '', qty: null, shelf: false, counted: false }] : []; });
     if (!printRequisitionCheckSheet([...rows, ...hand, ...large], { title: reqCategoryLabel(category).replace(/^\S+\s/, ''), printedBy: userName() })) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
 

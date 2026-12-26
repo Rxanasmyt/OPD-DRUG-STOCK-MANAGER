@@ -87,6 +87,7 @@ describe('ใบตรวจนับก่อนเบิก', () => {
     const at = ['>ห้อง substock (3', '>Three.', '>Eleven.', '>NoBin.', '>ชั้นหน้างาน', '>Shelf.', '>แอปไม่มียอด', '>Zero.'].map((x) => html.indexOf(x));
     expect(at.every((x) => x > 0)).toBe(true);
     expect(at).toEqual(at.slice().sort((a, b) => a - b));
+    expect(html).toContain('นับเป็น</span> <b>เม็ด</b>'); // no balance: says what to count it in
     expect([...html.matchAll(/<td class="no">(\d+)</g)].map((m) => m[1])).toEqual(['1', '2', '3', '4', '5']);
   });
 });

@@ -40,6 +40,7 @@ const BASE = `
   h2 { margin: 4mm 0 0; font-size: 11.5pt; font-weight: 700; break-after: avoid; } h2 + table, h2 + .s + table { margin-top: 1mm; }
   .sg { display: grid; gap: 7mm 12mm; margin-top: 10mm; break-inside: avoid; text-align: center; font-size: 10.5pt; line-height: 1.6; }
   .sg i { display: block; width: 100%; max-width: 60mm; margin: 0 auto 1mm; border-bottom: 1.2pt dotted #111; } .sg small { display: block; font-size: 9.5pt; }
+  .sheet { padding: 0 0.25mm; } /* the outer rule of a full-width table was cut in half at the edge of the printable area */
   .sgr { break-before: avoid; } .sgr td { border: 0; padding: 0; font-weight: 400; }
   @media screen { body { background: #e8e8e8; padding: 8mm; } .sheet { background: #fff; padding: 10mm; margin: 0 auto; max-width: 210mm; box-shadow: 0 0 0 1px #ccc; } }
   @media screen and (max-width: 700px) { body { padding: 0; } .sheet { padding: 5mm; } .lh { grid-template-columns: 1fr; } .lh .facts { text-align: center; } .lh .org { justify-content: center; } }

@@ -918,15 +918,15 @@ export function printRequisitionCheckSheet(rows: ReqCheckRow[], meta: { title: s
     { label: 'แอปไม่มียอด — นับแล้วเขียนในใบขอเบิกเอง', rows: rows.filter((r) => r.qty === null) },
   ].filter((g) => g.rows.length > 0);
   let n = 0;
-  const line = (r: ReqCheckRow) => `<tr><td class="no">${++n}</td><td class="c b">${e(r.bin || '—')}</td><td class="c nw s">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="r"><b>${r.qty === null ? '—' : num(r.qty)}</b>${r.qty === null ? '' : ' ' + unitOf(r.unit).replace(/\s*\(.*$/, '')}${inBoxes(r)}</td><td class="c">${r.counted ? '✓' : '☐'}</td><td></td></tr>`;
+  const line = (r: ReqCheckRow) => `<tr><td class="no">${++n}</td><td class="c b${(r.bin || '').length > 7 ? ' long' : ''}">${e(r.bin || '—')}</td><td class="c nw s">${e(r.code || '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="r">${r.qty === null ? `<span class="s">นับเป็น</span> <b>${unitOf(r.unit)}</b>` : `<b>${num(r.qty)}</b> ${unitOf(r.unit).replace(/\s*\(.*$/, '')}${inBoxes(r)}`}</td><td class="c">${r.counted ? '✓' : '☐'}</td><td></td></tr>`;
   const body = groups.map((g) => (groups.length > 1 || g.rows[0]!.qty === null || g.rows[0]!.shelf ? `<tr class="grp"><td colspan="7">${g.label} (${g.rows.length} รายการ)</td></tr>` : '')
     + g.rows.slice().sort((a, b) => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th')).map(line).join('')).join('');
   return printDoc({
     title: 'ใบตรวจนับก่อนเบิก — ยา' + meta.title, banner: 'ใช้ในห้องยาเท่านั้น ไม่ใช่ใบขอเบิก — ไม่ต้องส่งคลัง', printedBy: meta.printedBy, facts: ['จำนวน ' + rows.length + ' รายการ เรียงตามชั้น'],
     sub: 'ยอดตรงให้ติ๊ก ☐ · ไม่ตรงให้เขียนจำนวนที่นับได้ แล้วแก้ในแอปก่อนออกใบขอเบิก',
     css: `
-  td { height: 6.3mm; padding-top: 0.5mm; padding-bottom: 0.5mm; } .sg { margin-top: 9mm; }`,
-    body: `<table><thead><tr><th class="no">ที่</th><th style="width:17mm">ชั้น</th><th style="width:16mm">รหัสยา</th><th>รายการยา</th><th style="width:44mm">ยอดในแอป</th><th style="width:12mm">ตรง</th><th style="width:28mm">นับได้จริง</th></tr></thead><tbody>${body}</tbody></table>`,
+  td { height: 5.5mm; padding-top: 0.2mm; padding-bottom: 0.2mm; line-height: 1.2; } .nm { font-size: 10pt; line-height: 1.15; } .long { font-size: 8.5pt; padding-left: 0; padding-right: 0; white-space: nowrap; } .sg { margin-top: 7mm; line-height: 1.35; }`,
+    body: `<table><thead><tr><th class="no">ที่</th><th style="width:18mm">ชั้น</th><th style="width:14mm">รหัสยา</th><th>รายการยา</th><th style="width:42mm">ยอดในแอป</th><th style="width:9mm">ตรง</th><th style="width:28mm">นับได้จริง</th></tr></thead><tbody>${body}</tbody></table>`,
     signers: [{ role: 'ผู้ตรวจนับ' }, { role: 'ผู้แก้ยอดในระบบ' }],
   });
 }
