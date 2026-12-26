@@ -30,6 +30,8 @@ function mockFirebase({ meds, txs }) {
 async function run(setup) {
   vi.resetModules();
   const calls = mockFirebase(setup);
+  calls.autoPar = vi.fn(setup.autoPar ?? (async () => '')); // tested on its own: src/autoParScript.test.ts
+  vi.doMock('./auto-par.mjs', () => ({ runAutoPar: calls.autoPar }));
   await import('./recompute-usage-stats.mjs');
   await vi.waitFor(() => expect(calls.settings).not.toBeNull(), { timeout: 3000 });
   return calls;
@@ -57,6 +59,16 @@ describe('recompute-usage-stats.mjs — what gets written to each med', () => {
     expect(w.used30).toBe(33);
     expect(w.usedPrev30).toBe(50);
     expect(w.dispenseDays30).toBe(2);
+  });
+
+  it('runs the automatic Min/Max last, on the covered days; its failure turns the job red but the usage figures are saved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const calls = await run({ meds: [med], txs: [fwd(-10, 1)], autoPar: async () => { throw new Error('boom'); } });
+    await vi.waitFor(() => expect(process.exitCode).toBe(1));
+    process.exitCode = undefined;
+    expect(calls.settings).toMatchObject({ usageStatsRecomputedAt: NOW });
+    expect(calls.updates.some((u) => u.path === 'meds/a' && u.data.used30 === 10)).toBe(true);
+    expect(calls.autoPar.mock.calls[0][1]).toEqual([bkk(NOW - DAY)]);
   });
 
   it('prefers reportedQty (the real HOSxP amount) over the floor-clamped qty', async () => {

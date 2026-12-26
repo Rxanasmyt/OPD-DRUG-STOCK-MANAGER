@@ -282,6 +282,8 @@ export interface Med {
   /** Like demandP95ByWindow but over ~6 months and windows 1…30 business days (utils/demandWindows.ts demandP95Long); absent until ~3 months of
    * history. suggestPar() keeps the substock par ≥ the figure for the substock cycle. */
   demandP95Long?: number[] | undefined;
+  /** Min/Max/par set by the team for a reason the usage figures cannot see (shelf space, a coming change): the weekly automatic update leaves this drug alone. */
+  parLocked?: boolean | undefined;
   /** What really left the substock per CALENDAR day, whatever the route: from the requisition sheets (Oct–Dec 2026) and, once the app's own counts reach
    * far enough, from utils/substockOutflow.ts. `at` = the count it was measured up to. Raises the suggested substock Max, never lowers it. */
   outflow?: { perDay: number; at: number } | undefined;
@@ -693,6 +695,9 @@ export interface UsageHistoryRecord {
   monthKey: string; // periodFrom's 'YYYY-MM' — see the limitation note above
 }
 
+/** meta/settings.autoParLast */
+export interface AutoParRun { at: number; changed: number; up: number; down: number; limited: number; /** set when the HOSxP figures were too incomplete to size anything from */ problem?: string }
+
 /**
  * One durable record of a par change applied from suggestPar (applyOnePar/applyAllSuggested,
  * AppContext.tsx) — "ติดตามผลหลังปรับ par ว่านิ่งจริงไหม". `logAudit`'s 'par_updated' entries
@@ -715,7 +720,10 @@ export interface ParAdjustmentRecord {
   used30AtAdjust: number;
   usedPrev30AtAdjust: number;
   adjustedAt: number; // ms epoch
-  adjustedBy: string; // userName() at adjust time
+  adjustedBy: string; // userName() at adjust time; AUTO_PAR_BY for the weekly automatic update
+  /** shelf Min before / after — the weekly automatic update only */
+  beforeMin?: number;
+  afterMin?: number;
 }
 
 /**
@@ -1196,6 +1204,10 @@ export interface AppState {
   // scripts/recompute-usage-stats.mjs job, whichever ran last. null means neither has ever run.
   // SettingsScreen uses this to warn when the numbers behind every par suggestion are stale.
   usageStatsRecomputedAt: number | null;
+  /** The weekly automatic Min/Max/par update (utils/autoPar.ts, run by scripts/recompute-usage-stats.mjs) — meta/settings.autoPar, on unless switched off. */
+  autoPar: boolean;
+  /** What its last run did, or why it held back. null = has not run yet. */
+  autoParLast: AutoParRun | null;
   // Real-world request (follow-up): "ให้จำนวนยาที่เบิกจากคลังมีจำนวนตามความเหมาะสม...ไม่น้อยเกินไป"
   // — parSubCoverDays above is a number an admin types once and rarely revisits; if the REAL
   // central-warehouse requisition lead time runs longer than that (staffing changes, a busier

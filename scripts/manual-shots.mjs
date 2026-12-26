@@ -260,6 +260,16 @@ await nav('เพิ่มเติม'); await shot('10-more');
 for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมดอายุ'], ['12-count', 'นับสต็อกหน้างาน และ substock'], ['14-par', 'par อัตโนมัติ'], ['15-report', 'รายงานและ Export'], ['16-substockcard', 'บัตรคุมยา'], ['17-labels', 'ระบบฉลาก QR'], ['18-admin', 'จัดการผู้ใช้'], ['19-meds', 'จัดการรายการยา']]) {
   await more(label); await shot(id);
 }
+// --- ปรับ Min/Max อัตโนมัติทุกสัปดาห์: รายการที่ปรับรอบล่าสุด
+{
+  const at = Date.now() - 864e5, rows = [[0, 320, 400, 160, 200, 1500, 1500], [2, 700, 800, 380, 450, 2600, 3000], [3, 1100, 800, 600, 500, 2400, 2400], [4, 420, 500, 230, 290, 1700, 2000]];
+  await page.evaluate(({ recs, last }) => { window.__demo.seedCollection('parAdjustments', recs); window.__demo.fireDoc('meta/settings', { autoParLast: last }); }, {
+    recs: rows.map(([i, beforeFloor, afterFloor, beforeMin, afterMin, beforeSub, afterSub]) => ({ id: 'ap' + i, medId: meds[i].id, medName: meds[i].name, category: 'c', beforeFloor, afterFloor, beforeMin, afterMin, beforeSub, afterSub, used30AtAdjust: 1, usedPrev30AtAdjust: 1, adjustedAt: at, adjustedBy: 'ระบบอัตโนมัติ' })),
+    last: { at, changed: 4, up: 3, down: 1, limited: 0 },
+  });
+  await more('par อัตโนมัติ'); await page.getByRole('button', { name: 'ดูรายการที่ปรับ' }).click(); await page.waitForTimeout(500);
+  await page.evaluate(() => document.querySelector('[data-testid=auto-par]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(400); await shot('14b-auto-par');
+}
 // --- ใส่วันหมดอายุ (ยาเสีย / ยาหมดอายุ → ยาหมดอายุ)
 await more('ยาเสีย / ยาหมดอายุ'); await page.locator('.adj-type[data-type=expired]').click(); await page.waitForTimeout(500);
 if (await page.locator('.xf-in select').count() === 0) await page.locator('.xf-tools .chip:has-text("ไม่รู้วันทั้งหมด")').click();

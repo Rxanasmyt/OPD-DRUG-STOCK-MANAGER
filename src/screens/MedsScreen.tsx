@@ -147,6 +147,8 @@ interface MedFormValues {
   parFloor: string;
   floorMin: string;
   subMin: string;
+  /** the weekly automatic update leaves this drug's Min/Max/par alone — Med.parLocked */
+  parLocked: boolean;
   ward: Ward;
   noSubstock: boolean;
   volatility: string;
@@ -181,14 +183,14 @@ function blankForm(): MedFormValues {
   // one-day-dose pulls straight off the OPD shelf), so a brand-new med should start there and
   // let someone opt OUT (untick "เลิกใช้ร่วมกัน") for the minority that genuinely need separate
   // stock, rather than opting in every single time.
-  return { name: '', dosageForm: '', unit: '', price: '', had: false, fridge: false, bin: '', parSub: '', parFloor: '', floorMin: '', subMin: '', ward: 'opd', noSubstock: false, volatility: '1.10', shared: true, binIpd: '', binSub: '', category: '', packSize: '', route: '', hosxpAliases: '', whCode: '', reqCategory: '' };
+  return { name: '', dosageForm: '', unit: '', price: '', had: false, fridge: false, bin: '', parSub: '', parFloor: '', floorMin: '', subMin: '', parLocked: false, ward: 'opd', noSubstock: false, volatility: '1.10', shared: true, binIpd: '', binSub: '', category: '', packSize: '', route: '', hosxpAliases: '', whCode: '', reqCategory: '' };
 }
 
 function formFromMed(m: Med): MedFormValues {
   return {
     name: m.name, dosageForm: m.dosageForm, unit: m.unit, price: m.price ? String(m.price) : '',
     // Min: blank = still automatic (a pre-filled DEFAULT used to be saved as an explicit Min by any unrelated edit, then went stale when Max changed)
-    had: m.had, fridge: !!m.fridge, bin: m.bin, parSub: String(m.parSub), parFloor: String(m.parFloor), floorMin: typeof m.floorMin === 'number' && m.floorMin <= m.parFloor ? String(m.floorMin) : '', subMin: typeof m.subMin === 'number' ? String(m.subMin) : '',
+    had: m.had, fridge: !!m.fridge, bin: m.bin, parSub: String(m.parSub), parFloor: String(m.parFloor), floorMin: typeof m.floorMin === 'number' && m.floorMin <= m.parFloor ? String(m.floorMin) : '', subMin: typeof m.subMin === 'number' ? String(m.subMin) : '', parLocked: !!m.parLocked,
     ward: wardOf(m), noSubstock: !!m.noSubstock, volatility: m.volatility.toFixed(2),
     shared: isSharedMed(m), binIpd: m.binIpd || '', binSub: m.binSub || '', category: m.category || '',
     packSize: m.packSize ? String(m.packSize) : '', route: m.route || '',
@@ -857,7 +859,7 @@ export default function MedsScreen() {
                 // to close the sheet right after firing updateMedFull regardless of outcome, so
                 // a failure (network error, permission check) lost every edited field with only
                 // a toast to show for it. Now only closes once the save actually confirms success.
-                const ok = await updateMedFull(m.id, { name: v.name, dosageForm: v.dosageForm, unit: v.unit, price: parseFloat(v.price) || 0, had: v.had, fridge: v.fridge, bin: v.bin, binSub: v.binSub || undefined, parSub: parseInt(v.parSub, 10) || 0, parFloor: parseInt(v.parFloor, 10) || 0, floorMin: v.floorMin.trim() === '' ? undefined : parseInt(v.floorMin, 10) || 0, subMin: v.subMin.trim() === '' ? undefined : parseInt(v.subMin, 10) || 0, ward: v.shared ? 'opd' : v.ward, noSubstock: v.noSubstock, volatility: parseFloat(v.volatility) || 1.1, shared: v.shared, binIpd: v.shared ? v.binIpd : undefined, category: v.category || undefined, packSize: parseInt(v.packSize, 10) || undefined, route: v.route || undefined, hosxpAliases: parseHosxpAliases(v.hosxpAliases, v.name), whCode: v.whCode.trim() || undefined, reqCategory: v.reqCategory || undefined }, editBaselineRef.current);
+                const ok = await updateMedFull(m.id, { name: v.name, dosageForm: v.dosageForm, unit: v.unit, price: parseFloat(v.price) || 0, had: v.had, fridge: v.fridge, bin: v.bin, binSub: v.binSub || undefined, parSub: parseInt(v.parSub, 10) || 0, parFloor: parseInt(v.parFloor, 10) || 0, floorMin: v.floorMin.trim() === '' ? undefined : parseInt(v.floorMin, 10) || 0, subMin: v.subMin.trim() === '' ? undefined : parseInt(v.subMin, 10) || 0, parLocked: v.parLocked, ward: v.shared ? 'opd' : v.ward, noSubstock: v.noSubstock, volatility: parseFloat(v.volatility) || 1.1, shared: v.shared, binIpd: v.shared ? v.binIpd : undefined, category: v.category || undefined, packSize: parseInt(v.packSize, 10) || undefined, route: v.route || undefined, hosxpAliases: parseHosxpAliases(v.hosxpAliases, v.name), whCode: v.whCode.trim() || undefined, reqCategory: v.reqCategory || undefined }, editBaselineRef.current);
                 if (ok) setEditingId(null);
               }}
               // ยาชื่อเดียวกันที่แยกรายการไว้คนละ ward (คนละ Firestore doc ตามหลักการออกแบบ
@@ -948,9 +950,11 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
    * "เพิ่มยาใหม่" form (a brand-new med has no real floor/substock history to project from yet). */
   currentDaysLeft?: number | null;
 }) {
-  const { setFormDirty } = useApp();
+  const { state, setFormDirty } = useApp();
   const [v, setV] = useState<MedFormValues>(initial);
   const set = <K extends keyof MedFormValues>(k: K, val: MedFormValues[K]) => setV((s) => ({ ...s, [k]: val }));
+  // A Min/Max typed by hand is a decision the figures cannot see: lock it, or the next weekly update would quietly undo it.
+  const setPar = (k: 'parSub' | 'parFloor' | 'floorMin', raw: string) => setV((s) => ({ ...s, [k]: digitsOnly(raw), ...(explainMed && state.autoPar ? { parLocked: true } : {}) }));
   // Bug fix: tapping a different bottom-nav tab while this form was open (e.g. a reflex tap on
   // "หน้าหลัก") used to unmount it instantly with zero warning — every field typed so far just
   // vanished. go() (AppContext.tsx) now asks for confirmation first whenever this is true.
@@ -1230,11 +1234,11 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       <div className="grid-2" style={{ marginBottom: 9 }}>
         <label>
           <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>par substock</span>
-          <input value={v.parSub} onChange={(e) => set('parSub', digitsOnly(e.target.value))} inputMode="numeric" disabled={v.noSubstock} style={{ ...inputStyle, ...(v.noSubstock ? { background: 'var(--bg-subtle)', color: 'var(--muted)' } : {}) }} />
+          <input value={v.parSub} onChange={(e) => setPar('parSub', e.target.value)} inputMode="numeric" disabled={v.noSubstock} style={{ ...inputStyle, ...(v.noSubstock ? { background: 'var(--bg-subtle)', color: 'var(--muted)' } : {}) }} />
         </label>
         <label>
           <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.max, fontWeight: 700 }}>par หน้างาน (Max — เติมขึ้นถึงจุดนี้)</span>
-          <input value={v.parFloor} onChange={(e) => set('parFloor', digitsOnly(e.target.value))} inputMode="numeric" style={inputStyle} />
+          <input value={v.parFloor} onChange={(e) => setPar('parFloor', e.target.value)} inputMode="numeric" style={inputStyle} />
         </label>
       </div>
       {!v.noSubstock && (
@@ -1251,7 +1255,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       )}
       <label style={{ display: 'block', marginBottom: 9 }}>
         <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.min, fontWeight: 700 }}>จุดต่ำสุดต้องเติม (Min)</span>
-        <input value={v.floorMin} onChange={(e) => set('floorMin', digitsOnly(e.target.value))} placeholder={parFloorNum > 0 ? 'ว่างไว้ = ' + nf(floorMinOf({ parFloor: parFloorNum } as Med)) + ' (50% ของ Max ปัดเป็นเลขลงตัว)' : 'ว่างไว้ = 50% ของ Max'} inputMode="numeric" style={inputStyle} />
+        <input value={v.floorMin} onChange={(e) => setPar('floorMin', e.target.value)} placeholder={parFloorNum > 0 ? 'ว่างไว้ = ' + nf(floorMinOf({ parFloor: parFloorNum } as Med)) + ' (50% ของ Max ปัดเป็นเลขลงตัว)' : 'ว่างไว้ = 50% ของ Max'} inputMode="numeric" style={inputStyle} />
         <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>ต่ำกว่าจุดนี้คือของจริงที่ต้องเติมตอนเช้า — คนละจุดกับ Max เพราะอัตราการใช้ OPD/IPD ไม่เท่ากัน แม้ยารหัสเดียวกันก็ตั้ง Min-Max ต่างกันได้ตามชั้นวางจริง</div>
         {minExceedsMax && (
           <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 9, padding: '8px 10px', marginTop: 6 }}>
@@ -1259,6 +1263,12 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           </div>
         )}
       </label>
+      {explainMed && state.autoPar && (
+        <label data-testid="par-lock" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 9, padding: '10px 12px', borderRadius: 11, background: v.parLocked ? 'var(--amber-bg)' : 'var(--bg-subtle)', cursor: 'pointer' }}>
+          <input type="checkbox" checked={v.parLocked} onChange={(e) => set('parLocked', e.target.checked)} style={{ width: 20, height: 20, flex: 'none', marginTop: 1 }} />
+          <span style={{ fontSize: 12.5, lineHeight: 1.5 }}><b>ล็อก Min/Max ตัวนี้</b><span className="muted" style={{ display: 'block', fontSize: 11 }}>{v.parLocked ? 'ระบบจะไม่ปรับให้ ใช้ตัวเลขที่ทีมตั้งไว้จนกว่าจะปลดล็อก' : 'ระบบปรับให้เองทุกสัปดาห์ตามการใช้จริง ถ้าแก้ตัวเลขเอง จะล็อกให้'}</span></span>
+        </label>
+      )}
       {explainMed && <ParExplain med={explainMed} />}
       <FormSec s={sections[3]!} />
       <label style={{ display: 'block', marginBottom: 9 }}>
