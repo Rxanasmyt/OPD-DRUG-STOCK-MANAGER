@@ -197,14 +197,23 @@ export function floorMinOf(m: Med): number {
  * isAwaitingDelivery(). */
 export const WH_ROUND_DAYS = 14;
 export const WH_LEAD_DAYS = 7;
-/** Default substock Min as a fraction of par: ≈ lead time (7 d) + ~3–4 days safety, out of a par of 21 d × the volatility buffer par already
- * carries (≈ 1.2–1.3) → about 40%. Per-drug override: Med.subMin. */
+/** Default substock Min as a fraction of par for a drug without usage history: ≈ lead time (7 d) + ~3–4 days safety, out of a par of 21 d × the
+ * volatility buffer par already carries (≈ 1.2–1.3) → about 40%. Per-drug override: Med.subMin. */
 export const SUB_MIN_FRACTION = 0.4;
+/** Days the substock Min covers: the 7-day wait for a delivery + 3 spare (of the 24 the Max covers, the other 14 are the requisition round). */
+export const SUB_MIN_DAYS = WH_LEAD_DAYS + 3;
+/** A usage-based substock Min never goes above this share of par: closer to par it would read "ต่ำกว่า Min" right after a delivery. */
+export const SUB_MIN_CAP = 0.6;
 
-/** "Min" of the substock stage (see Med.subMin): a stored number ≤ parSub is honoured, otherwise SUB_MIN_FRACTION (40%) of parSub, rounded like
- * the shelf Min and never 0 for a par ≥ 1 (an empty substock is always below Min). */
+/** "Min" of the substock stage (see Med.subMin): a stored number ≤ parSub is honoured; otherwise what SUB_MIN_DAYS of busy use take (from the HOSxP
+ * history), or SUB_MIN_FRACTION (40%) of parSub while a drug has no such history. Never 0 for a par ≥ 1 (an empty substock is always below Min). */
 export function subMinOf(m: Med): number {
   if (typeof m.subMin === 'number' && m.subMin <= m.parSub) return m.subMin;
+  const busy = m.demandP95ByWindow?.[Math.round(SUB_MIN_DAYS * 5 / 7) - 1];
+  if (usesSubstock(m) && m.parSub > 0 && m.used30 > 0 && busy != null) {
+    const use = Math.min(roundStep(Math.max(busy, parDailyRate(m) * (WEEKDAYS_PER_30_DAYS / 30) * SUB_MIN_DAYS)), Math.floor(m.parSub * SUB_MIN_CAP));
+    return Math.max(1, Math.min(m.parSub - 1, Math.max(use, m.parFloor > 0 ? floorMinOf(m) : 0)));
+  }
   const raw = (m.parSub || 0) * SUB_MIN_FRACTION;
   if (raw <= 0) return 0;
   const step = raw >= 500 ? 100 : raw >= 100 ? 10 : raw >= 10 ? 5 : 1;
@@ -1094,6 +1103,11 @@ export function parSuggestionDailyRate(m: Med): number {
   const recent = m.used30 > 0 && typeof m.recentDailyRate === 'number' && Number.isFinite(m.recentDailyRate) ? m.recentDailyRate : 0;
   return Math.max(monthlyDailyRate(m), recent);
 }
+/** parSuggestionDailyRate held under the 90th percentile of a real dispensing day, so one huge dispense cannot inflate every number sized from it. */
+export function parDailyRate(m: Med): number {
+  const raw = parSuggestionDailyRate(m);
+  return m.peakDayP90Qty != null ? Math.min(raw, m.peakDayP90Qty) : raw;
+}
 /** The month-based part of parSuggestionDailyRate (before the recent-10-days override). */
 export function monthlyDailyRate(m: Med): number {
   if (!(m.usedPrev30 > 0)) return dailyUsageRate(m);
@@ -1814,9 +1828,11 @@ export interface ParBreakdown {
   dayP90: number | null; p90Max: number | null; p90Min: number | null;
   /** from Med.demandP95Long: P95 really used over the substock cycle — null until ~3 months of history */
   historySub: number | null;
+  /** Med.outflow (what really left the substock) × the substock cover days × OUTFLOW_BUFFER, when it raised the warehouse-facing Max — null otherwise */
+  outflowMax: number | null;
   /** the warehouse sheet's Max when it raised the figure above what usage alone gives (sheetMinimumOf) — null when it changed nothing */
   sheetMin: number | null; usageMax: number;
-  floorDrivenBy: 'average' | 'peak' | 'history' | 'p90'; subDrivenBy: 'average' | 'peak' | 'floor' | 'history';
+  floorDrivenBy: 'average' | 'peak' | 'history' | 'p90' | 'outflow'; subDrivenBy: 'average' | 'peak' | 'floor' | 'history' | 'outflow';
   rawMin: number; minBy: 'usage' | 'half-of-max';
 }
 
@@ -1826,16 +1842,21 @@ export const SHEET_MIN_COVER_DAYS = 90;
 // "ใช้ค่าแนะนำทั้งหมด" can never undo it. It counts when
 //   (a) the med's own Max already sits at or above the sheet's — once the team has taken the sheet's figure, one quiet month (or an emergency drug's single use,
 //       which alone would suggest Max 1) must not pull it back under; or
-//   (b) the sheet's figure would be used up within SHEET_MIN_COVER_DAYS at the last two months' rate.
-// Set the Max below the sheet's by hand on a slow mover and neither holds: that is how the team overrides it.
+//   (b) the sheet's figure would be used up within SHEET_MIN_COVER_DAYS at the last two months' rate — then the team's own lower Max is the minimum.
+// It only ever stops a Max from going down: the team sizes the substock for 24 days of use, so the sheet alone never raises one above what is set.
 /** The minimum the warehouse sheet puts under this med's suggested Max, or null when none applies. */
 export function sheetMinimumOf(m: Med): number | null {
   const sheet = SHEET_MAX[m.id]?.max ?? 0;
   if (!(sheet > 0) || bulkOf(m)) return null; // counted in another unit
-  if ((usesSubstock(m) ? m.parSub : m.parFloor) >= sheet) return sheet;
+  const current = usesSubstock(m) ? m.parSub : m.parFloor;
+  if (current >= sheet) return sheet;
   const daily = ((m.used30 || 0) + (m.usedPrev30 || 0)) / 60;
-  return sheet <= daily * SHEET_MIN_COVER_DAYS ? sheet : null;
+  return current > 0 && sheet <= daily * SHEET_MIN_COVER_DAYS ? current : null;
 }
+/** Med.outflow is a plain average: over 24 days the busiest real stretch ran 1.24 × the average one (HOSxP history, Oct–Dec 2026). */
+export const OUTFLOW_BUFFER = 1.25;
+/** Largest "round" number (steps of 100 / 10 / 1) not above v. */
+const roundDownStep = (v: number): number => { const step = v >= 500 ? 100 : v >= 100 ? 10 : 1; return Math.floor(v / step) * step; };
 
 export function suggestPar(m: Med, floorCoverDays: number, subCoverDays: number): { floor: number; sub: number; min: number } | null {
   const b = parBreakdown(m, floorCoverDays, subCoverDays);
@@ -1868,7 +1889,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // peak clamp — while the exported parSuggestionDailyRate() (the "~N หน่วย/วัน" badge elsewhere)
   // deliberately stays UNCAPPED, since that badge's whole job is showing the honest recent rate,
   // not the par-sizing-safe one.
-  const daily = m.peakDayP90Qty != null ? Math.min(rawDaily, m.peakDayP90Qty) : rawDaily;
+  const daily = parDailyRate(m);
   // Bug fix: a med with no substock stage (usesSubstock() false — see Med.noSubstock) skips
   // straight from the central-warehouse to the OPD/IPD shelf; its shelf stock has to survive
   // the full ~2-week central-warehouse refill cycle (subCoverDays) on its own, not the short
@@ -1910,7 +1931,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // A missing/NaN stored volatility (legacy or malformed doc) must not poison every number below with NaN.
   const effectiveVolatility = Math.max(Number.isFinite(m.volatility) ? m.volatility : 1, autoVolatilityFloor);
   // Real-world request (follow-up): "ไม่ให้ต้องเบิกยาฉุกเฉินจากคลังบ่อย" — every factor above is
-  // still a FORECAST; recentStockoutDays30 (Med, see its own doc comment) is real GROUND TRUTH
+  // still a FORECAST; recentStockoutDays30 (Med, see its own doc comment — real ones only since 3.413) is GROUND TRUTH
   // that a forecast already failed — this drug's floor stock actually ran dry for real, repeatedly,
   // no matter what any formula said was "enough" at the time. STOCKOUT_FEEDBACK_MIN_DAYS matches
   // ReportScreen's own recurringStockouts() threshold (3+ real days = a genuine recurring pattern,
@@ -1978,7 +1999,10 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // a no-substock shelf lives off the warehouse cycle (calendar days → × 5/7).
   const hist = Array.isArray(m.demandP95ByWindow) && m.demandP95ByWindow.length >= DEMAND_WINDOW_MAX ? m.demandP95ByWindow : null;
   const histWindow = Math.min(DEMAND_WINDOW_MAX, Math.max(1, Math.round(usesSubstock(m) ? floorDays : floorDays * 5 / 7)));
-  const historyMax = hist && hist[histWindow - 1]! > 0 ? boxRound(hist[histWindow - 1]!) : null;
+  const longWindow = Math.max(1, Math.round(subCoverDays * 5 / 7));
+  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX && longWindow <= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
+  const busyShelf = Math.max(hist?.[histWindow - 1] ?? 0, usesSubstock(m) ? 0 : long?.[longWindow - 1] ?? 0); // a shelf-only drug lives the substock's cycle: ~6 months count too
+  const historyMax = busyShelf > 0 ? boxRound(busyShelf) : null;
   const historyMin = hist && hist[1]! > 0 ? hist[1]! : null;
   // Real-world request: "เกณฑ์ไหนถึงจะดีที่สุด" — a substock-backed shelf also holds P90 of one real business day × its cover days, and is refilled
   // before less than P90 × 2 is left: every day until the next top-up treated as a busy one (Med.demandDayP90, utils/demandWindows.ts).
@@ -1997,8 +2021,6 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // Full-chain replay on the real history (see EMERGENCY_SAFETY): without any emergency requisition, days without stock for patients 27 → 11
   // (10 → 4 drugs) over 15 business days; together with safety 1.0, emergency requisitions 73 → 39 (15 days) and 105 → 48 (20 days) with days
   // without stock for patients 3 → 2; substock +10 %.
-  const longWindow = Math.max(1, Math.round(subCoverDays * 5 / 7));
-  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX && longWindow <= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
   const subFromShort = !long && hist && longWindow <= DEMAND_WINDOW_MAX ? hist[longWindow - 1]! : null;
   const subP95 = long ? long[longWindow - 1]! : subFromShort;
   const historySub = subP95 != null && subP95 > 0 ? boxRound(subP95) : null;
@@ -2037,14 +2059,21 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // …capped at 70 % of Max: a Min right under Max means a tiny refill every morning. Replayed out-of-sample the 70 % cap kept the same shelf
   // stockout days (19 / 13) as no cap, with 7 % fewer refills; 60 % started losing stockout days again.
   const minHist = historyMin != null && floor > 1 ? Math.max(minModel, Math.min(floor - 1, historyMin, Math.round(floor * HISTORY_MIN_CAP))) : minModel;
-  const min = p90Min != null && floor > 1 ? Math.max(minHist, Math.min(floor - 1, p90Min)) : minHist;
+  const minBusy = p90Min != null && floor > 1 ? Math.max(minHist, Math.min(floor - 1, p90Min)) : minHist;
+  // The same 70 % cap on the final figure (METFORMIN: Min 9,500 under Max 10,500 asked for a small refill every single morning). Replayed on days the
+  // figures had not seen, 3-day shelf: same shelf stockout days with and without the cap, fewer refills with it.
+  const min = usesSubstock(m) && floor >= 4 ? Math.max(1, Math.min(minBusy, roundDownStep(floor * HISTORY_MIN_CAP))) : minBusy;
   // The sheet's minimum goes on last and on the Max the warehouse requisition is sized from (par substock, or the shelf Max of a med with no substock): Min stays usage-based.
-  const usageMax = usesSubstock(m) ? sub : floor;
+  // What really left the substock (requisitions + refills) raises that same Max where HOSxP sees less than was used; never lowers it.
+  const hosxpMax = usesSubstock(m) ? sub : floor;
+  const flow = m.outflow && m.outflow.perDay > 0 && !bulkOf(m) ? boxRound(m.outflow.perDay * subCoverDays * OUTFLOW_BUFFER) : 0;
+  const outflowMax = flow > hosxpMax ? flow : null;
+  const usageMax = outflowMax ?? hosxpMax;
   const sheet = opts.ignoreSheet ? null : sheetMinimumOf(m);
   const sheetMin = sheet != null && sheet > usageMax ? sheet : null;
   return {
-    floor: sheetMin != null && !usesSubstock(m) ? sheetMin : floor, sub: sheetMin != null ? Math.max(sub, sheetMin) : sub, min,
-    sheetMin, usageMax,
+    floor: usesSubstock(m) ? floor : sheetMin ?? usageMax, sub: Math.max(sub, sheetMin ?? 0, outflowMax ?? 0), min,
+    sheetMin, usageMax, outflowMax,
     used30: m.used30, usedPrev30: m.usedPrev30 > 0 ? m.usedPrev30 : 0,
     monthlyRule: rawDaily > monthlyDailyRate(m) ? 'recent' : !(m.usedPrev30 > 0) ? 'single' : (m.used30 * 0.7 + m.usedPrev30 * 0.3) >= (m.used30 + m.usedPrev30) / 2 ? 'blend' : 'average',
     rawDaily, daily, cappedByP90: m.peakDayP90Qty != null && rawDaily > m.peakDayP90Qty, p90: m.peakDayP90Qty ?? null,
@@ -2053,8 +2082,8 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
     weekdayFactor, weekdayEffective, shelfBuffer, criticalityFactor, stockoutBoost,
     avgFloor, avgSub, peakFloor,
     historyMax, historyMin, dayP90, p90Max, p90Min, historySub,
-    floorDrivenBy: p90Max != null && p90Max > Math.max(avgFloor, peakFloor, historyMax ?? 0) ? 'p90' : historyMax != null && historyMax > Math.max(avgFloor, peakFloor) ? 'history' : peakFloor > avgFloor ? 'peak' : 'average',
-    subDrivenBy: historySub != null && sub === historySub && historySub > Math.max(avgSub, peakFloor, usesSubstock(m) ? floor : 0) ? 'history' : !usesSubstock(m) ? 'average' : sub === floor && floor > Math.max(avgSub, peakFloor) ? 'floor' : peakFloor > avgSub ? 'peak' : 'average',
+    floorDrivenBy: outflowMax != null && !usesSubstock(m) ? 'outflow' : p90Max != null && p90Max > Math.max(avgFloor, peakFloor, historyMax ?? 0) ? 'p90' : historyMax != null && historyMax > Math.max(avgFloor, peakFloor) ? 'history' : peakFloor > avgFloor ? 'peak' : 'average',
+    subDrivenBy: outflowMax != null && usesSubstock(m) ? 'outflow' : historySub != null && sub === historySub && historySub > Math.max(avgSub, peakFloor, usesSubstock(m) ? floor : 0) ? 'history' : !usesSubstock(m) ? 'average' : sub === floor && floor > Math.max(avgSub, peakFloor) ? 'floor' : peakFloor > avgSub ? 'peak' : 'average',
     rawMin, minBy: minBasis < floor && !(peakFloor > avgFloor) ? 'usage' : 'half-of-max',
   };
 }

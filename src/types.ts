@@ -282,6 +282,9 @@ export interface Med {
   /** Like demandP95ByWindow but over ~6 months and windows 1…30 business days (utils/demandWindows.ts demandP95Long); absent until ~3 months of
    * history. suggestPar() keeps the substock par ≥ the figure for the substock cycle. */
   demandP95Long?: number[] | undefined;
+  /** What really left the substock per CALENDAR day, whatever the route: from the requisition sheets (Oct–Dec 2026) and, once the app's own counts reach
+   * far enough, from utils/substockOutflow.ts. `at` = the count it was measured up to. Raises the suggested substock Max, never lowers it. */
+  outflow?: { perDay: number; at: number } | undefined;
   // Real-world request (follow-up): "แทนที่ volatility (พิมพ์มือ) ด้วยค่าคำนวณจากความแปรปรวนจริง" —
   // `volatility` above has always been a number an admin TYPES by hand (clampVolatility()'s own
   // doc comment, AppContext.tsx/selectors.ts), with nothing but their own impression of "how
@@ -315,7 +318,8 @@ export interface Med {
   // crosses a real-recurrence threshold (see its own comment) — a drug that keeps running out for
   // real, no matter how "sufficient" the forecast said it was, is evidence no formula should be
   // allowed to argue with. Optional — unset (or cleared back to undefined) whenever a med has had
-  // no real floor stockout in the last 30 days.
+  // no real floor stockout in the last 30 days. A shelf at 0 in the app on days HOSxP kept dispensing the drug as usual is a wrong record, not a
+  // stockout, and is left out (realStockoutDays in that script).
   recentStockoutDays30?: number | undefined;
   // Real-world request: "อยากให้มีระบบตรวจชื่อยาจากใบ hosxp และชื่อยาจากแอพที่แม่นยำมากกว่านี้" —
   // matchHosxpMed() (selectors.ts) is deliberately conservative (exact match after whitespace/

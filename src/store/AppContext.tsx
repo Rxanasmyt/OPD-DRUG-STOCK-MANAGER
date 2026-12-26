@@ -58,6 +58,7 @@ import type { RouteType } from '../data/routes';
 import { REQ_SIGNERS, type ReqSigners, type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
 import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, type WhRequestRound, type WhRequestRoundLine, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
+import { substockOutflow, OUTFLOW_LOOKBACK_DAYS, type OutflowRow } from '../utils/substockOutflow';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { withTimeout, TimeoutError } from '../utils/timeout';
@@ -5236,11 +5237,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const drugsPerDay = new Map<string, number>();
       byKeyDay.forEach((dm) => dm.forEach((q, iso) => { if (q > 0) drugsPerDay.set(iso, (drugsPerDay.get(iso) ?? 0) + 1); }));
       const calendar = usableCalendar(Array.from(coveredBDays).sort(), drugsPerDay);
+      const outflows = substockOutflow(snap.docs.map((d) => ({ ...(d.data() as Omit<OutflowRow, 'id'>), id: d.id })), now);
       const targets = state.meds.filter((m) => m.active);
       let analyzed = 0;
       let patterned = 0;
       let peaksFound = 0;
-      const writes: { id: string; weekday?: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined; peak?: { qty: number; date: string; p90: number; cv?: number } | 'clear' | undefined; hist?: number[] | 'clear' | undefined; rec?: number | 'clear' | undefined; p90?: number | 'clear' | undefined; long?: number[] | 'clear' | undefined }[] = [];
+      const writes: { id: string; weekday?: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined; peak?: { qty: number; date: string; p90: number; cv?: number } | 'clear' | undefined; hist?: number[] | 'clear' | undefined; rec?: number | 'clear' | undefined; p90?: number | 'clear' | undefined; long?: number[] | 'clear' | undefined; flow?: { perDay: number; at: number } | 'clear' | undefined }[] = [];
       for (const m of targets) {
         const key = dupNames.has(m.name) ? 'id:' + m.id : 'name:' + m.name;
         let weekday: { factor: number; day: number; occ: number; pattern: number[] } | 'clear' | undefined;
@@ -5343,7 +5345,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const longW: number[] | 'clear' | undefined = long
           ? (JSON.stringify(long) !== JSON.stringify(m.demandP95Long ?? null) ? long : undefined)
           : (m.demandP95Long ? 'clear' : undefined);
-        if (weekday || peak || histW || recW !== undefined || p90W !== undefined || longW) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW, p90: p90W, long: longW });
+        // what left the substock by any route: the app's own figure once there is one; until then the one from the requisition sheets stays while it is recent
+        const of = usesSubstock(m) ? outflows.get(m.id) : undefined;
+        const flowW = of ? (of.perDay !== m.outflow?.perDay ? of : undefined) : m.outflow && now - m.outflow.at > OUTFLOW_LOOKBACK_DAYS * DAY ? 'clear' as const : undefined;
+        if (weekday || peak || histW || recW !== undefined || p90W !== undefined || longW || flowW) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW, p90: p90W, long: longW, flow: flowW });
       }
       if (!writes.length) {
         if (!opts?.silent) toast(analyzed > 0
@@ -5374,6 +5379,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           else if (typeof w.p90 === 'number') fields.demandDayP90 = w.p90;
           if (w.long === 'clear') fields.demandP95Long = deleteField();
           else if (w.long) fields.demandP95Long = w.long;
+          if (w.flow === 'clear') fields.outflow = deleteField();
+          else if (w.flow) fields.outflow = w.flow;
           batch.update(medRef(w.id), fields);
         });
         await withTimeout(batch.commit());

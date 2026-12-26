@@ -84,7 +84,7 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
   const src = readFileSync('scripts/collect-daily-metrics.mjs', 'utf8');
   const constOf = (name: string) => { const m = new RegExp('^const ' + name + ' = ([^;]+);', 'm').exec(src); if (!m) throw new Error('const ' + name + ' not found'); return m[1]!; };
   const names = ['usesSubstock', 'roundStep', 'roundToBoxOrStep', 'halfOfMaxRounded', 'floorMinOf', 'clampVolatility', 'monthlyDailyRate', 'parSuggestionDailyRate', 'sheetMinimumOf', 'suggestPar', 'parAnomalyCounts'];
-  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP', 'DEMAND_WINDOW_MAX', 'DEMAND_LONG_WINDOW_MAX', 'P90_HISTORY_CAP', 'SHEET_MIN_COVER_DAYS', 'BULK'];
+  const consts = ['WEEKDAYS_PER_30_DAYS', 'STOCKOUT_FEEDBACK_MIN_DAYS', 'STOCKOUT_FEEDBACK_FACTOR', 'SHELF_AUTO_VOLATILITY_CAP', 'DEMAND_WINDOW_MAX', 'DEMAND_LONG_WINDOW_MAX', 'P90_HISTORY_CAP', 'SHEET_MIN_COVER_DAYS', 'BULK', 'OUTFLOW_BUFFER'];
   // the script builds its sheet table from the CSV: evaluate that same line here, so its parsing is checked too
   const sheetLine = /^const SHEET_MAX = (.+);$/m.exec(src)![1]!.replace("readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'data', 'sheet-max.csv'), 'utf8')", 'csv');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
@@ -117,6 +117,7 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
     if (r() > 0.5) m.recentDailyRate = pick([0, 2, 40, 600]);
     if (r() > 0.4) { const base = pick([1, 8, 60, 400]); m.demandP95ByWindow = Array.from({ length: 20 }, (_, k) => Math.ceil(base * (k + 1) * (1 + r()))).map((v, k, a) => Math.max(v, k ? a[k - 1]! : 0)); }
     if (r() > 0.4) m.demandDayP90 = pick([0, 1, 15, 120, 900]);
+    if (r() > 0.7) m.outflow = { perDay: pick([0, 0.1, 4, 60, 900]), at: 1 };
     if (r() > 0.6) { const base = pick([2, 30, 300]); m.demandP95Long = Array.from({ length: 30 }, (_, k) => base * (k + 1)); }
     return m as unknown as Med;
   };
@@ -149,6 +150,20 @@ describe('scripts/collect-daily-metrics.mjs par suggestion + anomaly counts matc
   });
 });
 
+describe('scripts/recompute-usage-stats.mjs realStockoutDays: only real shortages earn the extra 30 %', () => {
+  const real = load('scripts/recompute-usage-stats.mjs', ['realStockoutDays']).realStockoutDays as unknown as (z: Set<string>, cal: string[], d: Map<string, number> | undefined) => number;
+  const cal = Array.from({ length: 40 }, (_, i) => '2026-11-' + String(i).padStart(2, '0'));
+  const every = (f: (i: number) => boolean) => new Map(cal.map((d, i) => [d, f(i) ? 5 : 0]));
+  const zeros = (from: number, to: number) => new Set(cal.slice(from, to));
+  it('a shelf at 0 in the app while HOSxP dispenses every day is a wrong record', () => { expect(real(zeros(10, 39), cal, every(() => true))).toBe(0); });
+  it('nothing dispensed on the days after a zero: a real shortage', () => { expect(real(zeros(20, 28), cal, every((i) => i <= 20 || i > 28))).toBe(8); });
+  it('a drug rarely used anyway proves nothing, and neither do one or two days', () => {
+    expect(real(zeros(20, 28), cal, every((i) => i === 3))).toBe(0);
+    expect(real(zeros(20, 22), cal, every((i) => i <= 20))).toBe(0);
+    expect(real(zeros(20, 28), cal, undefined)).toBe(0);
+  });
+});
+
 describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () => {
   const { subMinOf: scriptSubMin, isAwaitingDelivery: scriptAwaiting, whLeadDaysFromSamples: scriptLead } = load('scripts/notify-low-stock.mjs', ['subMinOf', 'floorMinOf', 'usesSubstock', 'isAwaitingDelivery', 'whLeadDaysFromSamples']) as { subMinOf: (m: Med) => number; isAwaitingDelivery: (t: number | undefined, now: number, lead?: number) => boolean; whLeadDaysFromSamples: (xs: number[]) => number };
   it('agrees for every par substock 0…1200 (+ larger) × unset / valid / too-high / zero / negative stored Min', () => {
@@ -164,6 +179,17 @@ describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () =
       }
     }
     expect(bad).toEqual([]);
+  });
+  it('agrees for drugs with a usage history (the Min is then 10 days of busy use)', () => {
+    const bad: string[] = []; let usage = 0;
+    for (const parSub of [0, 1, 2, 9, 60, 400, 2500]) for (const used30 of [0, 3, 90, 2000]) for (const usedPrev30 of [0, 40, 3000]) for (const busy of [undefined, 0, 6, 75, 1300])
+      for (const extra of [{}, { recentDailyRate: 50 }, { peakDayP90Qty: 4 }, { parFloor: 30, floorMin: 20 }, { parFloor: 300 }, { noSubstock: true }]) {
+        const m = { parSub, used30, usedPrev30, ...(busy !== undefined ? { demandP95ByWindow: Array.from({ length: 20 }, (_, i) => Math.round(busy * (i + 1) / 7)) } : {}), ...extra } as unknown as Med;
+        const a = scriptSubMin(m), b = subMinOf(m);
+        if (a !== b) bad.push(JSON.stringify(m) + ': script ' + a + ' vs app ' + b);
+        if (busy && used30 && parSub > 60) usage++;
+      }
+    expect(bad.slice(0, 5)).toEqual([]); expect(usage).toBeGreaterThan(100);
   });
   it('isAwaitingDelivery agrees (and the script keeps the same 7 + 2 day window)', () => {
     const NOW = 1_800_000_000_000;

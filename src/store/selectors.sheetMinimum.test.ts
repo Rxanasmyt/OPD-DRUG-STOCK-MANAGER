@@ -23,10 +23,11 @@ describe('sheet Max as the minimum of the suggested Max', () => {
     expect(sheetMinimumOf(m)).toBeNull();
     expect(suggestPar(m, 4, 24)).toEqual({ ...suggestPar({ ...m, id: 'not-on-sheet' } as Med, 4, 24) });
   });
-  it('a med below the sheet whose sheet Max is used up within 90 days is raised to it', () => {
-    const at = (monthly: number) => sheetMinimumOf(med({ parSub: 20, used30: monthly, usedPrev30: monthly }));
-    expect(at(34)).toBe(100); // 88 days
+  it('a med below the sheet whose sheet Max is used up within 90 days keeps its own Max: the sheet alone never raises one', () => {
+    const at = (monthly: number, parSub = 20) => sheetMinimumOf(med({ parSub, used30: monthly, usedPrev30: monthly }));
+    expect(at(34)).toBe(20); // 88 days
     expect(at(33)).toBeNull(); // 91 days
+    expect(at(34, 0)).toBeNull(); // no Max set yet: nothing to keep
   });
   it('never lowers a suggestion that is already above the sheet', () => {
     const m = med({ parSub: 100, used30: 900, usedPrev30: 900 });

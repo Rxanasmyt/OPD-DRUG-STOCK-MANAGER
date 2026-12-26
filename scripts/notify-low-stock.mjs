@@ -52,10 +52,19 @@ function whLeadDaysFromSamples(samples) {
   if (xs.length < 3) return 7;
   return Math.max(1, Math.ceil(xs[Math.max(0, Math.ceil(0.9 * xs.length) - 1)]));
 }
-// Same as selectors.ts subMinOf(): the substock "Min" (Med.subMin, default 40% of parSub, never 0 for a par >= 1) — below it an EMERGENCY requisition
+// Same as selectors.ts subMinOf(): the substock "Min" (Med.subMin, else 10 days of busy use, else 40% of parSub, never 0 for a par >= 1) — below it an EMERGENCY requisition
 // should be prepared. Marked 🚨 inside the "ต่ำกว่า par" section of the LINE report.
 function subMinOf(m) {
   if (typeof m.subMin === 'number' && m.subMin <= m.parSub) return m.subMin;
+  const busy = m.demandP95ByWindow?.[6];
+  if (usesSubstock(m) && m.parSub > 0 && m.used30 > 0 && busy != null) {
+    const step = (v) => { const st = v >= 500 ? 100 : v >= 100 ? 10 : 1; return Math.max(st, Math.ceil(v / st) * st); };
+    const perMonth = m.usedPrev30 > 0 ? Math.max(m.used30 * 0.7 + m.usedPrev30 * 0.3, (m.used30 + m.usedPrev30) / 2) : m.used30;
+    const bdays = 30 * (5 / 7) * (1 - 18 / (365 * (5 / 7))); // working days in 30 days (selectors.ts WEEKDAYS_PER_30_DAYS)
+    const rate = Math.min(Math.max(perMonth / bdays, Number.isFinite(m.recentDailyRate) ? m.recentDailyRate : 0), m.peakDayP90Qty ?? Infinity);
+    const use = Math.min(step(Math.max(busy, rate * (bdays / 30) * 10)), Math.floor(m.parSub * 0.6));
+    return Math.max(1, Math.min(m.parSub - 1, Math.max(use, (m.parFloor || 0) > 0 ? floorMinOf(m) : 0)));
+  }
   const raw = (m.parSub || 0) * 0.4;
   if (raw <= 0) return 0;
   const step = raw >= 500 ? 100 : raw >= 100 ? 10 : raw >= 10 ? 5 : 1;
