@@ -136,6 +136,11 @@ export function daysUntil(ms: number): number {
 /** Thai fiscal year (ปีงบประมาณ) — runs Oct-Sep, named for the Buddhist-era year it ends in.
  * The substock card (บัตรคุมสต็อกยา) is always kept per fiscal year on the paper original, so
  * every place that shows or prints one needs this same number. */
+/** Days in a date range, both ends included (one day → 1). */
+export function inclusiveDays(fromIso: string, toIso: string): number {
+  return Math.max(1, Math.round((Date.parse(toIso + 'T00:00:00Z') - Date.parse(fromIso + 'T00:00:00Z')) / 86400000) + 1);
+}
+
 export function fiscalYear(ms: number = Date.now()): number {
   const { y, m } = bangkokParts(ms);
   const buddhistYear = y + 543;

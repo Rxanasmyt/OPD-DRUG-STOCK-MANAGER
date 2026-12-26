@@ -2,7 +2,7 @@ import { Glyph } from '../components/Glyph';
 import { iconText } from '../components/Glyph';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
+import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, minFromSuggestion, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
 import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
@@ -91,7 +91,7 @@ export default function SettingsScreen() {
   const minSuggestedDiffCount = useMemo(() => meds.filter((m) => {
     if (m.parLocked) return false;
     const s = suggestPar(m, state.parFloorCoverDays, effSubCoverDays);
-    return !!s && s.min !== floorMinOf(m);
+    return !!s && minFromSuggestion(m, s.min) !== floorMinOf(m);
   }).length, [meds, state.parFloorCoverDays, effSubCoverDays]);
 
   // Real-world request: Min/Max/par substock are hand-typed numbers — an extra/missing zero,

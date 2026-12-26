@@ -40,7 +40,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, monthlyDaySplits, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -260,6 +260,19 @@ function numOr(raw: Record<string, unknown>, key: string, fallback: number): num
 // (no documents transferred), so checking "is this huge?" first costs next to nothing even
 // when the answer turns out to be yes.
 const LARGE_EXPORT_WARN_AT = 5000;
+/** Reading every movement ever recorded (14,000+ rows by Dec 2026) takes longer than the 15 s an ordinary save is given. */
+const WHOLE_HISTORY_TIMEOUT_MS = 90000;
+/** Everything one person can leave half-done on a shared device — cleared at every kind of sign-out, so the next person never saves someone else's numbers. */
+const CLEARED_WORK: Partial<AppState> = {
+  cart: {},
+  search: '', filter: 'low', wardFilter: 'all',
+  recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
+  adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
+  qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
+  countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
+  usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
+  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, doneKind: null, doneRows: [],
+};
 async function confirmLargeExport(
   confirmAsync: (message: string) => Promise<boolean>,
   queries: Query<DocumentData>[],
@@ -270,7 +283,7 @@ async function confirmLargeExport(
     if (total <= LARGE_EXPORT_WARN_AT) return true;
     return confirmAsync(
       'ข้อมูลที่จะดึงมีทั้งหมดประมาณ ' + nf(total) + ' รายการ — การดึงข้อมูลขนาดนี้อาจใช้เวลานาน'
-      + 'และกินหน่วยความจำมากบนมือถือหรือเบราว์เซอร์ที่เชื่อมต่อช้า ต้องการดำเนินการต่อหรือไม่?'
+      + ' และใช้โควต้าอ่านข้อมูลฟรีของวันนี้ราว ' + nf(Math.min(100, Math.ceil(total / 500))) + '% (โควต้าเต็มแล้วแอปจะโหลดข้อมูลใหม่ไม่ได้จนถึงบ่าย 3 โมง) ต้องการดำเนินการต่อหรือไม่?'
     );
   } catch {
     // A failed pre-flight count shouldn't block an export that might still succeed on its own —
@@ -1096,6 +1109,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         patch({
           authStatus: 'signedOut', myUid: null, role: null, screen: 'login', navStack: [],
           meds: [], lots: [], floorLots: [], txs: [], users: [], authLog: [], pendingReceives: [], pending: 0, dbReady: false,
+          ...CLEARED_WORK, // a sign-out nobody pressed (password reset, account removed) must not hand this work to the next person either
         });
         setMyProfile(null);
         setMonitoringUser(null, null);
@@ -1240,7 +1254,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // already intentionally emptied back out since).
   const restoredForUid = useRef<string | null>(null);
   useEffect(() => {
-    if (!state.myUid || restoredForUid.current === state.myUid) return;
+    if (!state.myUid) { restoredForUid.current = null; return; } // signing in again in the same tab restores again
+    if (restoredForUid.current === state.myUid) return;
     restoredForUid.current = state.myUid;
     const cart = readPersisted<Record<string, number>>(cartStorageKey(state.myUid));
     const recvItems = readPersisted<RecvItem[]>(recvStorageKey(state.myUid));
@@ -1829,7 +1844,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // med isn't a เติมหน้างาน action at all (see ReceiveScreen's warehouse-request list instead).
   useEffect(() => {
     if (state.authStatus !== 'signedIn' || !state.dbReady || !lowStockNotifyEnabled) return;
-    const floorMeds = state.meds.filter((m) => m.active && usesSubstock(m));
+    const floorMeds = state.meds.filter((m) => m.active && usesSubstock(m) && !isOnStockHold(m));
     const belowMinCount = floorMeds.filter((m) => m.floor < floorMinOf(m)).length;
     const urgentCount = floorMeds.filter(isUrgentLow).length;
     void maybeNotifyLowStock(belowMinCount, urgentCount);
@@ -2071,18 +2086,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // data. Resets every ephemeral form/filter/selection field a screen can leave populated;
   // deliberately leaves meds/lots/txs/users (repopulated by the same live listeners regardless
   // of who's signed in) and settings like expiryWarnDays/device untouched.
-  const logout = useCallback(() => {
+  const logout = useCallback((keepDrafts?: unknown) => {
     signOut(auth);
-    patch({
-      cart: {}, authUsername: '', authPassword: '',
-      search: '', filter: 'low', wardFilter: 'all',
-        recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-      adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
-      qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
-      countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
-      usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
-      labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, doneKind: null, doneRows: [],
-    });
+    // `myUid: null` in the same update keeps the saved drafts (cart, counts, receipt) out of reach of the "save what is on screen" effects, which would
+    // otherwise store the cleared screen over them.
+    patch({ ...CLEARED_WORK, authUsername: '', authPassword: '', ...(keepDrafts === 'keep-drafts' ? { myUid: null } : {}) });
   }, [patch]);
   const setDevice = useCallback((d: 'phone' | 'tablet') => patch({ device: d }), [patch]);
 
@@ -2155,8 +2163,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           logAudit({ type: 'idle_logout', note: 'ไม่มีการใช้งานเกิน ' + state.idleLogoutMinutes + ' นาที' }),
           new Promise<void>((resolve) => window.setTimeout(resolve, 3000)),
         ]).finally(() => {
-          logout();
-          toast('ออกจากระบบอัตโนมัติ เนื่องจากไม่มีการใช้งานเป็นเวลานาน');
+          logout('keep-drafts');
+          toast('ออกจากระบบอัตโนมัติ เนื่องจากไม่มีการใช้งานเป็นเวลานาน — ที่กรอกค้างไว้ยังอยู่ เข้าระบบด้วยบัญชีเดิมภายใน 8 ชั่วโมง');
         });
       } else {
         const shouldWarn = idleMs >= warnAtMs;
@@ -2339,7 +2347,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // queue up OPD items too, or vice versa. Respects whatever ward tab is currently open;
       // 'all' (no ward filter applied) fills everything, matching the old behavior.
       st.meds.forEach((m) => {
-        if (!matchesWard(m, st.wardFilter)) return;
+        if (!m.active || !usesSubstock(m) || !matchesWard(m, st.wardFilter)) return; // same drugs as the list on screen: a switched-off or no-substock drug with a leftover lot must not slip into the cart
         // Bug fix (user-reported): a med flagged isOnStockHold() ("ยาขาดชั่วคราว") would still
         // get silently queued into the cart here if it happened to have any leftover substock
         // — same gap TransferScreen's own list had (see its `meds` filter's own comment).
@@ -2375,7 +2383,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState((st) => {
       const cart = { ...st.cart };
       st.meds.forEach((m) => {
-        if (!matchesWard(m, st.wardFilter)) return;
+        if (!m.active || !usesSubstock(m) || !matchesWard(m, st.wardFilter)) return;
         if (isOnStockHold(m)) return;
         if (isUrgentLow(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
       });
@@ -2388,7 +2396,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState((st) => {
       const cart = { ...st.cart };
       st.meds.forEach((m) => {
-        if (!matchesWard(m, st.wardFilter)) return;
+        if (!m.active || !matchesWard(m, st.wardFilter)) return;
         if (needsPreGapTopUp(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
       });
       return { ...st, cart, filter: 'pregap' };
@@ -2952,7 +2960,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const cartNames = ids.map((id) => meds.find((x) => x.id === id)?.name || id).join(', ');
       toastErr(e, 'เติมหน้างานไม่สำเร็จ' + (cartNames ? ' (รายการ: ' + cartNames + ')' : '') + ' ลองใหม่อีกครั้ง');
     }
-  }), [state.cart, state.meds, userName, toast, toastErr, guardOnce]);
+  }), [state.cart, state.meds, state.txs, userName, toast, toastErr, guardOnce, confirmAsync, runTx]);
 
   // ---------- receive ----------
   const setRecvNo = useCallback((v: string) => patch({ recvNo: v }), [patch]);
@@ -3640,6 +3648,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // search+tap on every single commit, several times a shift, with no safety benefit: only
       // qty/reason/note actually need clearing between adjustments, not which med is selected.
       patch({ adjQty: '', adjReason: '', adjNote: '' });
+      if (after < before) void trimFloorLotsTo(m.id, after); // the expiry notes of the shelf must not add up to more than what is left on it
       hapticSuccess();
       toast('บันทึกแล้ว · ' + m.name + ' ' + (appliedQty > 0 ? '+' : appliedQty < 0 ? '−' : '') + nf(Math.abs(appliedQty)) + ' ' + m.unit);
     } catch (e) {
@@ -3794,6 +3803,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       + (isTransfer ? '\nระบบจะคืนยาจากหน้างานกลับ substock (lot เดิม) · ต้องมียาหน้างานเหลืออยู่ครบ' : '\nระบบจะหักยอดที่รับเข้าออกจาก' + (toFloorReceive ? 'หน้างาน' : ' substock (lot เดิม)') + ' · ต้องยังไม่ถูกเติม/ใช้ไป')
       + '\nบันทึกเป็นรายการ "ยกเลิก" (ประวัติเดิมไม่ถูกลบ)'
     ))) return;
+    // The live list may not have the reversal yet (another device, or a slow connection that DID save the first press): ask the server, only this drug's rows since the move.
+    try {
+      const since = (await withTimeout(fetchTxsByNameSince(tx.name, tx.ts))).docs.map((d) => d.data() as { type: string; reason?: string; note?: string });
+      if (cancelledMoveIds(since, isReversalReason).has(tx.id)) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return; }
+    } catch { toast('ตรวจประวัติไม่สำเร็จ (ออฟไลน์?) — ยังไม่ได้ยกเลิก ลองใหม่อีกครั้ง'); return; }
     const now = Date.now();
     const rsn = REVERSAL_PREFIX + kind;
     const mk = (loc: 'floor' | 'substock', q: number, detail: string) => ({ type: 'count' as const, name: tx.name, medId, qty: q, unit: tx.unit, reason: rsn, note: '#' + tx.id + ' · ' + detail, loc, by: userName(), ts: now });
@@ -3812,7 +3826,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (isTransfer) {
           if (floor < qty) throw new Error('moved-on:หน้างานเหลือ ' + nf(floor) + ' น้อยกว่าที่เติมไป ' + nf(qty));
           const plan: { flId: string; flQty: number; lotNo: string | undefined; exp: number | undefined; subId: string | null; subQty: number; take: number }[] = [];
-          for (const t of takes!) {
+          // two substock lots with the same name and expiry read back as one: planned separately, the second write would overwrite the first and lose units
+          const merged = new Map<string, NonNullable<typeof takes>[number]>();
+          for (const t of takes!) { const k = t.lotLabel + '|' + t.expText; const g = merged.get(k); merged.set(k, g ? { ...g, take: g.take + t.take } : t); }
+          for (const t of merged.values()) {
             const ref = matchLots(t.lotLabel, t.expText)[0];
             if (!ref && t.expText !== 'ไม่ทราบวันหมดอายุ') throw new Error('lot-missing:' + t.lotLabel);
             const lotNo = ref ? ref.lotNo : (t.lotLabel === 'ไม่ระบุ lot' ? undefined : t.lotLabel);
@@ -4320,7 +4337,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const types = ['adjust', 'return', 'damaged', 'expired', 'count', 'reconcile_hosxp'];
       let rows: (string | number)[][];
       try {
-        const snap = await withTimeout(getDocs(txsQuery));
+        const snap = await withTimeout(getDocs(txsQuery), WHOLE_HISTORY_TIMEOUT_MS);
         rows = snap.docs
           .map((d) => d.data() as { type: string; ts: number; name: string; qty: number; unit: string; loc?: string; reason?: string; note?: string; by: string; medId?: string })
           .filter((x) => types.indexOf(x.type) >= 0)
@@ -4460,7 +4477,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const [txSnap, auditSnap] = await withTimeout(Promise.all([
         getDocs(allReportsTxsQuery),
         getDocs(allReportsAuditQuery),
-      ]));
+      ]), WHOLE_HISTORY_TIMEOUT_MS);
       const txDocs = txSnap.docs.map((d) => d.data() as {
         type: string; ts: number; name: string; qty: number; unit: string; loc?: string;
         reason?: string; note?: string; by: string; from?: string; to?: string;
@@ -4782,10 +4799,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // usage statistics yet (suggestPar() returns null for those — same "never suggest off no data"
   // guard every other suggestion flow in this file already respects), leaving its Min untouched
   // rather than guessing.
-  // suggestPar()'s Min is sized against the SUGGESTED Max; applied on its own it can land at/above the med's
-  // CURRENT Max (then floorMinOf() ignores it and falls back — the toast said "set" but the effective Min was a
-  // different number, and the same rows were re-listed every run). Keep it strictly below the current Max.
-  const minFromSuggestion = (m: Med, sugMin: number): number => (sugMin < m.parFloor || m.parFloor <= 1 ? sugMin : defaultFloorMin(m.parFloor));
   const setAllMinSuggested = useCallback(guardOnce('setAllMinSuggested', async () => {
     if (!canEditMeds) return;
     const effSub = effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays);
@@ -5090,16 +5103,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
       const targets = state.meds.filter((m) => m.active);
-      for (let i = 0; i < targets.length; i += 400) {
-        const batch = writeBatch(db);
-        targets.slice(i, i + 400).forEach((m) => {
-          const used30 = dupNames.has(m.name) ? (curById[m.id] || 0) : (curByName[m.name] || 0);
-          const usedPrev30 = dupNames.has(m.name) ? (prevById[m.id] || 0) : (prevByName[m.name] || 0);
-          const dispenseDays30 = dupNames.has(m.name) ? (curDaysById[m.id]?.size || 0) : (curDaysByName[m.name]?.size || 0);
+      // Only drugs whose figures moved are written: every written drug is one more read on every device that has the app open (Firestore's daily free quota).
+      const changed = targets.map((m) => ({
+        m,
+        used30: dupNames.has(m.name) ? (curById[m.id] || 0) : (curByName[m.name] || 0),
+        usedPrev30: dupNames.has(m.name) ? (prevById[m.id] || 0) : (prevByName[m.name] || 0),
+        dispenseDays30: dupNames.has(m.name) ? (curDaysById[m.id]?.size || 0) : (curDaysByName[m.name]?.size || 0),
           // A cancelled reconcile (reversal: negative contribution) landing in a window where its original is NOT (original 31–60 days ago, reversal now) could
           // push a window total below 0 — never write a negative usage rate (suggestPar would read it as "no usage" / garbage).
-          batch.update(medRef(m.id), { used30: Math.max(0, Math.round(used30)), usedPrev30: Math.max(0, Math.round(usedPrev30)), dispenseDays30 });
-        });
+      })).map((x) => ({ ...x, used30: Math.max(0, Math.round(x.used30)), usedPrev30: Math.max(0, Math.round(x.usedPrev30)) }))
+        .filter((x) => x.used30 !== x.m.used30 || x.usedPrev30 !== x.m.usedPrev30 || x.dispenseDays30 !== x.m.dispenseDays30);
+      for (let i = 0; i < changed.length; i += 400) {
+        const batch = writeBatch(db);
+        changed.slice(i, i + 400).forEach(({ m, used30, usedPrev30, dispenseDays30 }) => { batch.update(medRef(m.id), { used30, usedPrev30, dispenseDays30 }); });
         await withTimeout(batch.commit());
       }
       // Real-world request: "used30 ไม่มีการคำนวณใหม่อัตโนมัติ...ไม่มีสัญญาณเตือนว่าข้อมูลเก่าแค่ไหน
@@ -5751,6 +5767,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       hosxpAliases: input.hosxpAliases && input.hosxpAliases.length ? input.hosxpAliases : deleteField(),
       whCode: input.whCode && input.whCode.trim() ? input.whCode.trim() : deleteField(),
       reqCategory: input.reqCategory ? input.reqCategory : deleteField(),
+      ...(before && before.name !== name ? { prevNames: [...new Set([...(before.prevNames ?? []), before.name])].filter((n) => n !== name).slice(-9) } : {}),
     };
     try {
       await withTimeout(updateDoc(medRef(medId), patch));
@@ -5758,7 +5775,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toast('บันทึกข้อมูล ' + name + ' แล้ว');
       return true;
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ'); return false; }
-  }), [canEditMeds, state.meds, logAudit, toast, toastErr, guardOnce, confirmAsync]);
+  }), [canEditMeds, state.meds, state.lots, logAudit, toast, toastErr, guardOnce, confirmAsync]);
 
   // Merges a still-separate OPD/IPD ward pair (same name — see the "ยาตัวเดียวกันที่วางทั้งสอง
   // ชั้น" note in MedsScreen) into one pooled record, for the real workflow at this hospital:
@@ -6033,15 +6050,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // deleting real, just-arrived stock lots along with the med doc. Re-check live floor +
       // live lot quantities right before actually deleting, using the same lot docs about to
       // be deleted, so this can't silently discard stock that arrived after the check above.
-      const [medSnap, lotSnap] = await withTimeout(Promise.all([
+      const [medSnap, lotSnap, shelfSnap] = await withTimeout(Promise.all([
         getDoc(medRef(medId)),
         fetchLotsByMedId(medId),
+        fetchFloorLotsByMedId(medId),
       ]));
       const liveFloor = (medSnap.data() as { floor?: number } | undefined)?.floor ?? 0;
       const liveLotQty = lotSnap.docs.reduce((s, d) => s + ((d.data() as { qty?: number }).qty ?? 0), 0);
       if (liveFloor > 0 || liveLotQty > 0) { toast('ลบไม่ได้ — มียอดคงเหลือเข้ามาระหว่างนี้ (หน้างานหรือ substock) ต้องปรับยอด/ตัดออกให้เป็น 0 ก่อน'); return; }
       const batch = writeBatch(db);
       lotSnap.docs.forEach((d) => batch.delete(d.ref));
+      shelfSnap.docs.forEach((d) => batch.delete(d.ref)); // its shelf lots too, or they stay behind without a drug
       batch.delete(medRef(medId));
       await withTimeout(batch.commit());
       logAudit({ type: 'med_deleted', note: 'ลบยา ' + m.name + ' (' + m.code + ') ออกจากระบบถาวร' });
@@ -6189,7 +6208,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const typed = await promptAsync('พิมพ์ RESET (ตัวพิมพ์ใหญ่) เพื่อยืนยันการลบประวัติธุรกรรมทั้งหมดถาวร — พิมพ์อย่างอื่นหรือกดยกเลิกเพื่อไม่ทำอะไรเลย');
     if (typed !== 'RESET') { toast('ยกเลิก — ไม่ได้พิมพ์ยืนยันตรงตามที่กำหนด ไม่มีอะไรถูกลบ'); return; }
     try {
-      const snap = await withTimeout(fetchAllTxs());
+      const snap = await withTimeout(fetchAllTxs(), WHOLE_HISTORY_TIMEOUT_MS);
       const rows = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
       try {
         await snapshotBeforeDelete('txs', rows);
@@ -6505,9 +6524,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // `(x.active || x.mergedInto !== med.id)` — must match that exactly.
     const mergedFromIds = new Set(state.meds.filter((x) => x.id !== m.id && x.name === m.name && x.mergedInto === m.id && !x.active).map((x) => x.id));
     const hasNameTwin = state.meds.some((x) => x.id !== m.id && x.name === m.name && !mergedFromIds.has(x.id));
-    const snap = await withTimeout(mode === 'full' ? fetchTxsByName(m.name) : fetchTxsByNameSince(m.name, Date.now() - LEDGER_RECENT_DAYS * DAY));
+    const snap = await withTimeout(mode === 'full' ? fetchTxsByName(m.name, m.prevNames) : fetchTxsByNameSince(m.name, Date.now() - LEDGER_RECENT_DAYS * DAY, m.prevNames));
     const rows = snap.docs
-      .map((d) => d.data() as { type: string; ts: number; qty: number; note?: string; by: string; loc?: string; medId?: string })
+      .map((d) => d.data() as { name?: string; type: string; ts: number; qty: number; note?: string; by: string; loc?: string; medId?: string })
+      .filter((x) => x.name === undefined || x.name === m.name || x.medId === m.id) // under an earlier name only this drug's own rows count
       // Bug-guard: 'count' is logged for BOTH floor counts (loc:'floor', commitCount) and
       // substock counts (loc:'substock', commitSubCount) — without this loc check, a floor
       // count would wrongly appear on this substock ledger the moment 'count' was added to
@@ -6556,9 +6576,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // `(x.active || x.mergedInto !== med.id)` — must match that exactly.
     const mergedFromIds = new Set(state.meds.filter((x) => x.id !== m.id && x.name === m.name && x.mergedInto === m.id && !x.active).map((x) => x.id));
     const hasNameTwin = state.meds.some((x) => x.id !== m.id && x.name === m.name && !mergedFromIds.has(x.id));
-    const snap = await withTimeout(mode === 'full' ? fetchTxsByName(m.name) : fetchTxsByNameSince(m.name, Date.now() - LEDGER_RECENT_DAYS * DAY));
+    const snap = await withTimeout(mode === 'full' ? fetchTxsByName(m.name, m.prevNames) : fetchTxsByNameSince(m.name, Date.now() - LEDGER_RECENT_DAYS * DAY, m.prevNames));
     const rows = snap.docs
-      .map((d) => d.data() as { type: string; ts: number; qty: number; note?: string; by: string; loc?: string; to?: string; medId?: string })
+      .map((d) => d.data() as { name?: string; type: string; ts: number; qty: number; note?: string; by: string; loc?: string; to?: string; medId?: string })
+      .filter((x) => x.name === undefined || x.name === m.name || x.medId === m.id)
       // receive_from_central needs its own guard unlike the rest: a med WITH substock has this
       // type land at substock (to:'substock'), not floor — only the noSubstock case (to:'floor')
       // belongs here. Every other type in FLOOR_LEDGER_TYPES is only ever logged against floor
@@ -6869,7 +6890,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       hapticSuccess();
       if (!quiet) toast(m.name + ' — ' + note); // นับทีละตัว shows the result itself: a toast would lie over the next drug's buttons
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }), [state.countInputs, state.meds, userName, toast, toastErr, patch, guardOnce, confirmAsync, trimFloorLotsTo, confirmCountPlace, noteCountPlace]);
+  }), [state.countInputs, state.meds, state.lots, userName, toast, toastErr, patch, guardOnce, confirmAsync, runTx, trimFloorLotsTo, confirmCountPlace, noteCountPlace]);
 
   // Batch version of commitCount() for a real cycle count: someone walks the shelf typing
   // numbers into 20-40 rows, then commits the lot in one tap. Deliberately NOT one big
@@ -6960,7 +6981,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? 'บันทึกแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + failed + ' รายการ: ' + failedNames.slice(0, 5).join(', ')
         + (failedNames.length > 5 ? ' และอีก ' + (failedNames.length - 5) + ' รายการ' : '') + ' (ยังค้างอยู่ในหน้าจอ ลองกดบันทึกอีกครั้ง)'
       : 'บันทึกครบ ' + ok + ' รายการ' + (diffs > 0 ? ' · มีส่วนต่าง ' + diffs + ' รายการ (ดูได้ใน Discrepancy log)' : ' · ตรงกับระบบทุกรายการ'));
-  }), [state.countInputs, state.meds, toast, patch, guardOnce, confirmAsync, trimFloorLotsTo, confirmCountPlace, noteCountPlace]);
+  }), [state.countInputs, state.meds, state.lots, userName, toast, patch, guardOnce, confirmAsync, runTx, trimFloorLotsTo, confirmCountPlace, noteCountPlace]);
 
   // ---------- substock count ----------
   const setSubCountInput = useCallback((medId: MedId, v: string) => patch((st) => ({ subCountInputs: { ...st.subCountInputs, [medId]: digitsOnly(v) } })), [patch]);
@@ -7384,13 +7405,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Re-attaching a file for a range that was ALREADY reconciled (a corrected/re-pulled export, or a
     // plain double attach): per med, only the part the file reports ABOVE what that range already took
     // is deducted — meds already deducted are never taken twice. See priorReconcileByMed.
-    let priorByMed = new Map<string, number>();
-    if (!isResuming) {
-      try { priorByMed = await fetchPriorReconcile(state.hosxpCoveredFrom, state.hosxpCoveredTo); }
-      catch (e) { toastErr(e, 'ตรวจประวัติการตัดยอดของช่วงวันที่นี้ไม่สำเร็จ — ยังไม่ตัดยอด (กันตัดซ้ำ) ลองใหม่อีกครั้ง'); return; }
-    }
+    // Continuing an interrupted run needs it just as much: a corrected file that stopped half-way still has rows that an EARLIER file already took,
+    // and the row that "failed" on a slow connection may in fact have been saved. What this run's own finished rows used up is taken off first.
+    let priorByMed: Map<string, number>;
+    try { priorByMed = await fetchPriorReconcile(state.hosxpCoveredFrom, state.hosxpCoveredTo); }
+    catch (e) { toastErr(e, 'ตรวจประวัติการตัดยอดของช่วงวันที่นี้ไม่สำเร็จ — ยังไม่ตัดยอด (กันตัดซ้ำ) ลองใหม่อีกครั้ง'); return; }
+    if (isResuming) priorByMed = priorLeftAfter(priorByMed, rows, appliedIdx);
     const deltaMode = priorByMed.size > 0;
-    if (deltaMode && !(await confirmAsync(
+    if (deltaMode && !isResuming && !(await confirmAsync(
       'ช่วงวันที่ ' + state.hosxpCoveredFrom + (state.hosxpCoveredTo !== state.hosxpCoveredFrom ? ' ถึง ' + state.hosxpCoveredTo : '') + ' เคยตัดยอด HOSxP ไปแล้ว (' + priorByMed.size + ' รายการยา) — ระบบจะตัดเฉพาะส่วนที่ไฟล์นี้จ่ายมากกว่าที่เคยตัดไว้ (ยาที่ตัดไปแล้วจะไม่ถูกตัดซ้ำ) ดำเนินการต่อหรือไม่?'
     ))) return;
     if (alreadyRanToday && !deltaMode && !(await confirmAsync(
@@ -7779,7 +7801,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       patch({ reconcileProgress: null, ...(resultEntries.length ? { reconcileResult: buildResult() } : {}) });
       toastErr(e, 'ประมวลผลไม่สำเร็จ' + (failedMedName ? ' (ยา: ' + failedMedName + ')' : '') + (applied > 0 ? ' — ตัดยอดไปแล้ว ' + applied + ' รายการก่อนเกิดปัญหา ตรวจสอบก่อนลองใหม่' : ' ลองใหม่อีกครั้ง') + (failedDebug ? ' [' + failedDebug + ']' : ''));
     }
-  }), [state.hosxpRows, state.hosxpConfirmFuzzy, state.hosxpCoveredFrom, state.hosxpCoveredTo, state.hosxpAppliedRowIndexes, state.hosxpFileInfo, state.hosxpDateConfirmed, state.hosxpIgnoredNames, state.meds, state.txs, fetchPriorReconcile, userName, logAudit, toast, toastErr, patch, guardOnce, confirmAsync, recomputeUsageStats, analyzeWeekdayUsage]);
+  }), [state.hosxpRows, state.hosxpConfirmFuzzy, state.hosxpCoveredFrom, state.hosxpCoveredTo, state.hosxpAppliedRowIndexes, state.hosxpFileInfo, state.hosxpDateConfirmed, state.hosxpIgnoredNames, state.meds, state.txs, state.authLog, state.lastReconcileFetched, fetchPriorReconcile, runTx, userName, logAudit, toast, toastErr, patch, guardOnce, confirmAsync, recomputeUsageStats, analyzeWeekdayUsage]);
 
   // Real-world request: "ป้องกันการหลุดยาที่มีในระบบแต่ไม่ได้ถูกตัดจำนวนยา และป้องกันการหลุดวันที่
   // ยังไม่ได้แนบไฟล์" — ReconcileScreen's own notDeductedLatestDay only ever checks the single
@@ -8484,7 +8506,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .then(() => analyzeWeekdayUsage({ silent: true }))
         .catch((e) => console.error('Auto recompute after reconcile undo failed:', e));
     }
-  }), [state.reconcileResult, confirmAsync, runTx, userName, patch, toast]);
+  }), [state.reconcileResult, confirmAsync, runTx, userName, patch, toast, toastErr, guardOnce, recomputeUsageStats, analyzeWeekdayUsage]);
 
   const fetchDemandSeries = useCallback(async (days: number) => {
     const now = Date.now();
@@ -8580,7 +8602,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const [auditSnap, txSnap] = await withTimeout(Promise.all([
         getDocs(auditQuery),
         getDocs(auditTxsQuery),
-      ]));
+      ]), WHOLE_HISTORY_TIMEOUT_MS);
       all = [
         ...auditSnap.docs.map((d) => d.data() as Entry),
         ...txSnap.docs.map((d) => d.data() as { type: string; by: string; ts: number; name?: string; note?: string })

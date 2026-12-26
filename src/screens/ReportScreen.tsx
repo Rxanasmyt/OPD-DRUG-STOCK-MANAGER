@@ -1,5 +1,5 @@
-import { unknownExpiry } from '../store/selectors';
-import { hasRealExp } from '../utils/format';
+import { missedReconcileDays, unknownExpiry } from '../store/selectors';
+import { hasRealExp, inclusiveDays } from '../utils/format';
 import { iconText } from '../components/Glyph';
 import { useApp } from '../store/AppContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -291,7 +291,7 @@ export default function ReportScreen() {
   // sum into NaN the moment one old day's doc is included.
   const kpiDamagedLossSum = kpiSum((r) => r.damagedLossValue ?? 0);
   const kpiExpiredLossSum = kpiSum((r) => r.expiredLossValue ?? 0);
-  const kpiReconcileMissedDays = kpiRows.filter((r) => !r.reconciledToday).length;
+  const kpiReconcileMissedDays = missedReconcileDays(kpiRows, isoDate(Date.now()));
   // Rate (not a stored/averaged percentage) recomputed from the latest day's raw counts — a
   // rate averaged across days would be wrong the moment usedMedCount itself changes day to day.
   const kpiStockoutRatePct = kpiLast && kpiLast.usedMedCount > 0 ? (kpiLast.stockoutCount / kpiLast.usedMedCount) * 100 : null;
@@ -421,10 +421,7 @@ export default function ReportScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.reportTab]);
   const replByMed = useMemo(() => {
-    const fromMs = new Date(replFrom + 'T00:00:00+07:00').getTime();
-    const toMs = new Date(replTo + 'T23:59:59.999+07:00').getTime();
-    const totalDays = Math.max(1, Math.round((toMs - fromMs) / DAY) + 1);
-    return replenishByMed(replRecords, meds, totalDays);
+    return replenishByMed(replRecords, meds, inclusiveDays(replFrom, replTo));
   }, [replRecords, meds, replFrom, replTo]);
   // Same footer-matches-rows rounding convention catTotalValue/usageTotalValue/rtnTotalValue
   // above already use — summing the already-rounded per-row values the table itself displays.

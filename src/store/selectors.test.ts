@@ -1,8 +1,9 @@
+import { inclusiveDays } from '../utils/format';
 import { describe, it, expect } from 'vitest';
 import type { AppState, Med, Lot, Tx, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord } from '../types';
 import { asMedId } from '../types';
 import {
-  wardOf, matchesWard, binFor, binDisplayAll, floorMinOf, isUrgentLow, needsWarehouseRequest,
+  wardOf, matchesWard, binFor, binDisplayAll, floorMinOf, isUrgentLow, missedReconcileDays, needsWarehouseRequest,
   lastReconcileDateIso, subQty, usageAnomalies, dailyUsageRate,
   daysOfStockLeft, fefoLot, toneFor, subTone, roundStep, suggestTransferQty, matchHosxpMed, suggestPar, parBreakdown,
   categoryOf, categoryStats, parAnomaliesFor, packStep, isOnStockHold, routeOf, effectiveRouteOf,
@@ -2177,5 +2178,29 @@ describe('account display names', () => {
     expect(activityForUser(map, { name: 'ภก.อัสมา', previousNames: ['อัสมา', 'อัสมา คำเจริญ'] })).toEqual({ logins: 3, actions: 14, lastActionTs: 900 });
     expect(activityForUser(map, { name: 'ไม่มีใคร' })).toBeUndefined();
     expect(activityForUser(map, { name: 'คนอื่น' })).toEqual({ logins: 9, actions: 9, lastActionTs: 1 });
+  });
+});
+
+describe('found in the flow audit of 26 Dec 2026', () => {
+  it('days without a reconcile count working days only, and not today', () => {
+    // Fri 18 · Sat 19 · Sun 20 · Mon 21 · Tue 22 (today) December 2026; Friday was done
+    const rows = ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'].map((date, i) => ({ date, reconciledToday: i === 0 }));
+    expect(missedReconcileDays(rows, '2026-12-22')).toBe(1);
+  });
+  it('a one-day range is one day, so "times per day" is not halved', () => {
+    expect(inclusiveDays('2026-12-22', '2026-12-22')).toBe(1);
+    expect(inclusiveDays('2026-11-23', '2026-12-22')).toBe(30);
+  });
+  it('an empty shelf with no Max set yet is not "urgent": urgent is always a part of "below Min"', () => {
+    expect(isUrgentLow(med({ parFloor: 0, floor: 0 }))).toBe(false);
+    expect(isUrgentLow(med({ parFloor: 1, floor: 0 }))).toBe(true);
+    for (const parFloor of [0, 1, 2, 5, 40, 300]) for (let floor = 0; floor <= parFloor; floor++) {
+      const m = med({ parFloor, floor });
+      if (isUrgentLow(m)) expect(m.floor).toBeLessThan(floorMinOf(m));
+    }
+  });
+  it('Min 1 on a shelf for one unit is right, not an error; Min 2 on a shelf for two still is one', () => {
+    expect(parAnomaliesFor(med({ parFloor: 1, floorMin: 1 }), 4, 28).map((a) => a.code)).not.toContain('min_ge_max');
+    expect(parAnomaliesFor(med({ parFloor: 2, floorMin: 2 }), 4, 28).map((a) => a.code)).toContain('min_ge_max');
   });
 });

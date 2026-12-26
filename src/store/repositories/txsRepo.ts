@@ -55,13 +55,16 @@ export function fetchAllTxs() {
   return getDocs(txsCollection());
 }
 
+/** A row keeps the drug's name of its day, so a renamed drug is looked up under its earlier names too (same index either way). */
+const byNames = (name: string, prevNames: readonly string[] | undefined) => (prevNames?.length ? where('name', 'in', [name, ...prevNames.filter((n) => n !== name)]) : where('name', '==', name));
+
 /** Every txs doc logged against one med's name — fetchSubstockLedger()/fetchFloorLedger() each
  * build their own running-balance ledger from this (matched by name, not medId, since this
  * collection predates medId on every tx row — see their own OPD/IPD name-twin comments). Only
  * their own 'full' mode (an explicit "load full history" action) uses this unbounded form —
  * their default 'recent' mode uses fetchTxsByNameSince below instead. */
-export function fetchTxsByName(name: string) {
-  return getDocs(query(txsCollection(), where('name', '==', name)));
+export function fetchTxsByName(name: string, prevNames?: readonly string[]) {
+  return getDocs(query(txsCollection(), byNames(name, prevNames)));
 }
 
 /** Every txs doc logged against one med's name, at or after `sinceMs` — the bounded counterpart
@@ -77,8 +80,8 @@ export function fetchTxsByName(name: string) {
  * AppContext.tsx) regardless of how many years of history a long-running, high-turnover med has
  * accumulated — a medication filled daily for years can carry thousands of rows, all re-read in
  * full every time anyone just glances at its card. */
-export function fetchTxsByNameSince(name: string, sinceMs: number) {
-  return getDocs(query(txsCollection(), where('name', '==', name), where('ts', '>=', sinceMs)));
+export function fetchTxsByNameSince(name: string, sinceMs: number, prevNames?: readonly string[]) {
+  return getDocs(query(txsCollection(), byNames(name, prevNames), where('ts', '>=', sinceMs)));
 }
 
 /** Every txs doc logged strictly after `dateMs` — fetchStockAsOf()'s own point-in-time

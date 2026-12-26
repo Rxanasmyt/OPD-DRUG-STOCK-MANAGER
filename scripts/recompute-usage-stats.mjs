@@ -336,7 +336,9 @@ async function main() {
     const dispenseDays30 = dupNames.has(m.name) ? (curDaysById[m.id]?.size || 0) : (curDaysByName[m.name]?.size || 0);
     // A cancelled reconcile (reversal: negative contribution) landing in a window where its original is NOT could push a total below 0 — never write a
     // negative usage rate (same clamp as recomputeUsageStats() in src/store/AppContext.tsx).
-    batch.update(db.collection('meds').doc(m.id), { used30: Math.max(0, Math.round(used30)), usedPrev30: Math.max(0, Math.round(usedPrev30)), dispenseDays30, ...shortFieldsOf(m) });
+    const figures = { used30: Math.max(0, Math.round(used30)), usedPrev30: Math.max(0, Math.round(usedPrev30)), dispenseDays30, ...shortFieldsOf(m) };
+    if (Object.entries(figures).every(([k, v]) => v === m[k])) continue; // unchanged: a write would cost one read on every open device
+    batch.update(db.collection('meds').doc(m.id), figures);
     opsInBatch++;
     written++;
     if (opsInBatch >= 400) {
