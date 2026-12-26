@@ -195,6 +195,10 @@ export function floorMinOf(m: Med): number {
  * after the request is sent. With par = 21 days of cover the stock of a normally-used drug is ~half of par at request time and keeps falling
  * until the delivery lands, so a plain "% of par" cannot tell a normal cycle from a real shortage on its own — see isBelowSubMin()/
  * isAwaitingDelivery(). */
+/** The Min that "ตั้ง Min ตามอัตราการใช้จริง" writes. suggestPar()'s Min is sized against the SUGGESTED Max; on its own it could land at or above the drug's
+ * current Max (floorMinOf() then ignores it), so it is kept strictly below. Shared by the button's count and the action itself. */
+export const minFromSuggestion = (m: Med, sugMin: number): number => (sugMin < m.parFloor || m.parFloor <= 1 ? sugMin : defaultFloorMin(m.parFloor));
+
 export const WH_ROUND_DAYS = 14;
 export const WH_LEAD_DAYS = 7;
 /** Default substock Min as a fraction of par for a drug without usage history: ≈ lead time (7 d) + ~3–4 days safety, out of a par of 21 d × the
@@ -294,9 +298,11 @@ export function isPreGapDay(now: number): boolean {
  * TransferScreen, so a short-staffed team can knock out just the truly urgent subset on a busy
  * day instead of either doing everything below Min at once or guessing which ones matter most.
  * Same threshold DeficitBadge's `urgent` prop already used inline — pulled out here so the
- * chip filter, the fillUrgent() bulk action, and the badge all agree on one definition. */
+ * chip filter, the fillUrgent() bulk action, and the badge all agree on one definition.
+ * Always one of the drugs below Min: an empty shelf with no Max set yet (Min 0) is not "urgent" — 8 such drugs stood in the list on 26 Dec 2026. */
 export function isUrgentLow(m: Med): boolean {
-  return m.floor <= floorMinOf(m) * 0.5;
+  const min = floorMinOf(m);
+  return m.floor < min && m.floor <= min * 0.5;
 }
 
 /** Whether `m` belongs on the "ควรเบิกจากคลังใหญ่" central-warehouse request — same rule
@@ -769,6 +775,10 @@ export function leadTimeTrend(rows: DailyMetrics[], recentDays = 7): LeadTimeTre
   return { recentAvgHours, priorAvgHours, changePct, degraded: changePct >= LEAD_TIME_DEGRADED_THRESHOLD };
 }
 
+/** Working days without a HOSxP reconcile. A weekend or holiday has no file of its own (the next one covers it), and today's may still come. */
+export const missedReconcileDays = (rows: readonly Pick<DailyMetrics, 'date' | 'reconciledToday'>[], todayIso: string): number =>
+  rows.filter((r) => !r.reconciledToday && r.date < todayIso && isWorkingDay(r.date)).length;
+
 export interface RecurringStockout { med: Med; dayCount: number; totalDays: number }
 
 /** Real-world request: "เตือนเมื่อขาดสต็อกจริงซ้ำๆ" — a single day's dailyMetrics.stockoutCount
@@ -929,7 +939,7 @@ export function parAnomaliesFor(m: Med, floorCoverDays: number, subCoverDays: nu
   // surfacing bad STORED data for an admin to fix, so it must read the raw m.floorMin field
   // directly — never through the same function that's deliberately designed to hide it from
   // everyday display/computation.
-  if (m.parFloor > 0 && typeof m.floorMin === 'number' && m.floorMin >= m.parFloor) {
+  if (m.parFloor > 0 && typeof m.floorMin === 'number' && m.floorMin >= m.parFloor && !(m.parFloor === 1 && m.floorMin === 1)) { // a shelf for one unit can only be refilled when it is empty: Min 1 is right there, and also the default
     out.push({ med: m, code: 'min_ge_max', severity: 'error', note: 'Min (' + nf(m.floorMin) + ') ≥ Max (' + nf(m.parFloor) + ') — ตั้งจุดเติม (Min) เท่ากับหรือสูงกว่าความจุชั้น (Max)' });
   }
   // A substock-backed med whose substock par can't even refill its own shelf to Max once —
@@ -2269,6 +2279,18 @@ export function priorReconcileByMed(txs: readonly Tx[], from: string, to: string
   }
   for (const [k, v] of out) if (v <= 0) out.delete(k);
   return out;
+}
+/** What an earlier run of the same days still covers once this file's own finished rows are taken off — for a run that stopped half-way. Without it, the
+ * rows still to do would be deducted in full although an earlier file (or a save that only LOOKED failed) already took them. */
+export function priorLeftAfter(prior: ReadonlyMap<string, number>, rows: readonly { qty: number; match: HosxpMatch }[], applied: ReadonlySet<number>): Map<string, number> {
+  const left = new Map(prior);
+  for (const i of applied) {
+    const r = rows[i];
+    if (!r || (r.match.kind !== 'exact' && r.match.kind !== 'fuzzy')) continue;
+    const n = (left.get(r.match.medId) ?? 0) - r.qty;
+    if (n > 0) left.set(r.match.medId, n); else left.delete(r.match.medId);
+  }
+  return left;
 }
 
 export type HosxpDateStatus = 'verified' | 'off_schedule' | 'mismatch' | 'unreadable';

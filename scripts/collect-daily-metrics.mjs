@@ -160,7 +160,7 @@ function parAnomalyCounts(meds, floorCoverDays, subCoverDays) {
   for (const m of meds) {
     if (!m.active) continue;
     // RAW stored Min on purpose (selectors.ts parAnomaliesFor): floorMinOf() hides a Min >= Max, and surfacing that bad data is this check's whole job.
-    if (m.parFloor > 0 && typeof m.floorMin === 'number' && m.floorMin >= m.parFloor) errors++;
+    if (m.parFloor > 0 && typeof m.floorMin === 'number' && m.floorMin >= m.parFloor && !(m.parFloor === 1 && m.floorMin === 1)) errors++;
     if (usesSubstock(m) && m.parFloor > 0 && m.parSub > 0 && m.parSub < m.parFloor) errors++;
     if (usesSubstock(m) && m.parSub > 0 && typeof m.subMin === 'number' && m.subMin >= m.parSub) errors++;
     if (m.used30 > 0 && m.parFloor === 0) errors++;
@@ -252,7 +252,7 @@ async function main() {
     if (!isOnStockHold(m)) {
       if (floor < min) lowStockCount++;
       // <= matches selectors.ts's isUrgentLow() exactly (a med at exactly half its Min is urgent).
-      if (floor <= min * 0.5) urgentLowCount++;
+      if (floor < min && floor <= min * 0.5) urgentLowCount++;
     }
     // "อัตราขาดสต็อกจริง" — genuinely out (not just below its reorder point) while actually in
     // real use, see DailyMetrics.stockoutCount's own doc comment for why this is distinct from

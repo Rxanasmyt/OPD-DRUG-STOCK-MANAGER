@@ -5,7 +5,7 @@ import { useApp } from '../store/AppContext';
 import { printCountSheet } from '../utils/print';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
-import { missingReconcileDays, subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
+import { missingReconcileDays, subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, priorReconcileByMed, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateCheck, inactiveMatchesFor, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
@@ -101,10 +101,10 @@ export default function ReconcileScreen() {
   const reconcileRows = useMemo(() => {
     const running = new Map<string, number>();
     // Same range already reconciled → only the part above what it took is deducted (see commitReconcile).
-    const isResumingNow = appliedRowSet.size > 0 && appliedRowSet.size < (state.hosxpRows || []).length;
     const live = priorReconcileByMed(state.txs, state.hosxpCoveredFrom, state.hosxpCoveredTo);
-    const priorLeft = isResumingNow ? new Map<string, number>() : new Map(live);
-    if (!isResumingNow && fetchedPrior && fetchedPrior.key === priorKey) for (const [k, v] of fetchedPrior.map) priorLeft.set(k, Math.max(priorLeft.get(k) || 0, v));
+    const prior = new Map(live);
+    if (fetchedPrior && fetchedPrior.key === priorKey) for (const [k, v] of fetchedPrior.map) prior.set(k, Math.max(prior.get(k) || 0, v));
+    const priorLeft = priorLeftAfter(prior, state.hosxpRows || [], appliedRowSet); // the rows this run has finished no longer count as "taken before"
     return (state.hosxpRows || []).map((r, idx) => {
       const med = r.match.kind === 'exact' || r.match.kind === 'fuzzy' ? medById(r.match.medId) : undefined;
       if (appliedRowSet.has(idx)) {

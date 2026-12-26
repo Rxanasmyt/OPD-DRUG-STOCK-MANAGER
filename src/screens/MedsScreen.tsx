@@ -626,16 +626,14 @@ export default function MedsScreen() {
           <button className="chip" style={chip(filter === 'active')} onClick={() => reorder(() => setFilter('active'))}>ใช้งานอยู่</button>
           <button className="chip" style={chip(filter === 'inactive')} onClick={() => reorder(() => setFilter('inactive'))}>ปิดใช้งาน</button>
           <button className="chip" style={chip(filter === 'all')} onClick={() => reorder(() => setFilter('all'))}>ทั้งหมด</button>
-          {/* Diagnostic filter, only shown when there's actually something to find — see
-              parOneCount's doc comment above for exactly why a match here always means someone
-              explicitly typed Min=1 (never floorMinOf()'s own auto-default). */}
+          {/* Only shown when there is something to find — see parOneCount above. */}
           {parOneCount > 0 && (
             <button
               className="chip"
-              style={{ border: parOneOnly ? '1px solid var(--amber)' : '1px solid var(--border)', background: parOneOnly ? 'var(--amber)' : 'var(--bg-card)', color: parOneOnly ? 'var(--ink-soft)' : 'var(--amber-ink)' }}
+              style={chip(parOneOnly)}
               onClick={() => reorder(() => setFilter(parOneOnly ? 'active' : 'parOne'))}
             >
-              {iconText('⚠ Max=Min=1 (')}{parOneCount})
+              Max 1 หน่วย ({parOneCount})
             </button>
           )}
           {onHoldCount > 0 && (
@@ -760,11 +758,9 @@ export default function MedsScreen() {
       </BottomSheet>
 
       {parOneOnly && (
-        <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, marginBottom: 10, background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '9px 11px' }}>
-          ยา {parOneCount} รายการนี้มีจุดต่ำสุด (Min) เท่ากับจุดสูงสุด (Max) พอดี = 1 หน่วย — เกิดจากมีคนกรอก
-          "Min" เป็น 1 ไว้ตรงๆ (ไม่ใช่ค่า default อัตโนมัติ ซึ่งกรณี Max=1 ระบบจะคำนวณ Min เริ่มต้นให้เป็น 0
-          เสมอ) อาจเป็นเพราะยาตัวนั้นใช้น้อยมากจริง หรือกรอกไว้ตอนที่ยังไม่มีสถิติการใช้แม่นพอ — แตะยา
-          แต่ละตัวด้านล่างเพื่อดู/แก้ Max-Min ได้เลย
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10, background: 'var(--bg-subtle)', borderRadius: 10, padding: '9px 11px' }}>
+          ยา {parOneCount} รายการนี้วางบนชั้นได้ 1 หน่วย (Max 1) จึงแจ้งเติมเมื่อชั้นหมด (Min 1) — ปกติสำหรับยาที่ใช้น้อยมาก
+          ถ้ายาตัวไหนใช้บ่อยกว่านั้น แตะเพื่อเพิ่ม Max
         </div>
       )}
       {onHoldOnly && (

@@ -337,6 +337,8 @@ export interface Med {
   // until an admin adds one; matchHosxpMed() treats a missing/empty list exactly as before this
   // field existed.
   hosxpAliases?: string[] | undefined;
+  /** Names this drug had before it was renamed (newest last, at most 9): movements keep the name of their day, so the stock cards look these up too. */
+  prevNames?: string[] | undefined;
   // Real-world request: before this app, ใบเบิกยา (the requisition sent to คลังยาใหญ่) came from
   // a Google Sheet that listed each drug's own CENTRAL-WAREHOUSE code — a different number from
   // this app's own auto-generated `code` (MED-0001, ..., internal-only — printed on shelf-label
