@@ -46,7 +46,7 @@ import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
 import { encodeQr, parseQr } from '../utils/qr';
 import { shortLabelName } from '../utils/labelName';
-import { printLabelSheet, printPickListSheet, printRequisitionCheckSheet, printExecutiveSummarySheet, type PickListRow, type PrintLabel, type ExecSummaryStat, type ExecSummaryRow } from '../utils/print';
+import { printLabelSheet, printPickListSheet, printReplenishSheet, printRequisitionCheckSheet, printExecutiveSummarySheet, type PickListRow, type ReplenishRow, type PrintLabel, type ExecSummaryStat, type ExecSummaryRow } from '../utils/print';
 import { parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDateFromFilename, type RawUsageRow } from '../utils/usageImport';
 import { LOCS, FRIDGE_LOCS } from '../data/locations';
 import { binCompare } from '../utils/binRange';
@@ -2394,20 +2394,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // fill cart, meant to be carried while walking the substock shelves so nobody has to
   // re-read the app screen-by-screen mid-walk (or worse, re-estimate by eye, the exact habit
   // this whole cart/fillAll flow exists to replace).
+  /** One drug on a fill sheet: where to pick it, where it goes, how much. `short`: what the shelf still lacks after this pick because substock has no more — not
+   * the few units left out by picking whole boxes, which used to be printed as "substock ไม่พอ" although there was plenty. */
+  const replenishRow = (m: Med, qty: number): ReplenishRow => {
+    const need = Math.max(0, m.parFloor - m.floor), have = subQty(state, m.id);
+    return { bin: binDisplayAll(m), from: m.binSub ?? '', fromQty: have, name: m.name, unit: m.unit, packSize: m.packSize, min: floorMinOf(m), max: m.parFloor, have: m.floor, qty, short: have < need ? Math.max(0, need - qty) : 0, route: effectiveRouteOf(m) };
+  };
+
   const printPickList = useCallback(() => {
     const ids = Object.keys(state.cart);
     if (!ids.length) { toast('ยังไม่มีรายการในตะกร้า — เติมจำนวนหรือกด "เติมตาม par ทั้งหมด" ก่อน'); return; }
-    // Bug fix: this used to pick one side of a shared med's shelf code via state.wardFilter —
-    // dead ever since the OPD/IPD ward tab UI was removed (nothing sets it away from 'all'
-    // any more), so it silently always showed the OPD-side bin and never mentioned a shared
-    // med's separate IPD shelf spot at all. binDisplayAll() shows both codes when they differ.
     const rows = ids
       .map((id) => state.meds.find((m) => m.id === id))
       .filter((m): m is Med => !!m)
-      .map((m) => ({ bin: binDisplayAll(m), name: m.name, qty: state.cart[m.id], unit: m.unit }));
-    const ok = printPickListSheet(rows, 'ใบจัดยาเติมชั้น', 'จัดทำตามรายการที่คัดเลือกไว้ในระบบเติมหน้างาน', undefined, { printedBy: userName() });
+      .map((m) => replenishRow(m, state.cart[m.id] ?? 0));
+    const ok = printReplenishSheet(rows, { cart: true, printedBy: userName() });
     toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
-  }, [state.cart, state.meds, toast, userName]);
+  }, [state, toast, userName]);
 
   // The daily version of the above — "วันนี้ต้องเติมอะไรบ้าง" printed straight from current
   // floor-vs-Min numbers, with zero dependence on the cart. A จพ.เภสัช doing the morning walk
@@ -2423,93 +2426,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // the main pick rows below whenever it happened to have leftover substock — same gap
     // TransferScreen's own list had. It belongs in the separate "ยาขาดชั่วคราว" section only
     // (see heldMeds below), never mixed into today's actionable checklist.
-    const items = state.meds.filter((m) => m.active && usesSubstock(m) && m.floor < floorMinOf(m) && !isOnStockHold(m));
-    // Every active, substock-backed med currently below its own Min — held or not — so the
-    // early-return message below can tell "genuinely nothing to do" apart from "the only
-    // things below Min right now are all on hold" (see heldMeds below).
-    const heldMeds = state.meds.filter((m) => m.active && isOnStockHold(m) && usesSubstock(m) && m.floor < floorMinOf(m));
-    if (!items.length && !heldMeds.length) { toast('วันนี้ไม่มีรายการที่ต่ำกว่าจุดต้องเติม (Min) — ยังไม่ต้องเติมหน้างาน'); return; }
-    const rows = items
-      .map((m) => {
-        const need = Math.max(0, m.parFloor - m.floor);
-        const qty = suggestTransferQty(state, m);
-        const subBalance = subQty(state, m.id);
-        // Bug fix (real-world report): "ยาที่ต้องเติมหน้างาน แต่ไม่มียาใน substock ก็ให้ขึ้นในใบเติม
-        // หน้างาน แต่ให้มีหมายเหตุไว้ว่า substock เป็น 0 เพื่อที่จะแก้ไขปัญหาที่ยาขาดครับ" — a med with
-        // zero substock balance got qty === 0 from suggestTransferQty's own min-with-substock cap,
-        // and the old `.filter((r) => r.qty > 0)` further down then dropped the row from the sheet
-        // entirely. That silently hid exactly the meds most in need of attention (nothing at all to
-        // even partially fill) instead of flagging the shortage, so whoever reads the sheet never
-        // learned there was a problem to escalate. The row stays now (filter removed below); this
-        // note takes priority over the plain partial-shortfall note since "nothing to pick" is the
-        // more severe case of the same underlying problem. noteCritical marks it for a stronger
-        // (red, not amber) look on the printed sheet — see print.ts.
-        const zeroSubNote = subBalance <= 0 ? 'substock เป็น 0 — ต้องเบิกคลังใหญ่' : undefined;
-        // suggestTransferQty caps at what's actually in substock — flag it on the sheet
-        // itself when that cap bit, so picking every row here still won't quietly leave the
-        // shelf under par; the person carrying this sheet should know to also flag it for
-        // the next "เบิกจากคลังใหญ่" run instead of assuming the job's done.
-        const shortNote = !zeroSubNote && qty < need ? 'substock ไม่พอ ขาดอีก ' + nf(need - qty) + ' ' + reqUnit(m.unit).replace(/\s*\(.*$/, '') : undefined;
-        // Bug fix: qty here is suggestTransferQty()'s result — capped at whatever substock
-        // actually has, which is NOT guaranteed to be a whole number of boxes (unlike
-        // printWarehouseRequestList, which rounds its own qty up to a packStep multiple first).
-        // boxBreakdownLabel() shows the exact split (e.g. "1x30 + 17 เม็ด" for 47 units out of a
-        // 30-unit box) instead of ever rounding it away into a misleading whole-box count. Returns
-        // undefined when qty is 0 (the zero-substock case above), so boxNote naturally drops out.
-        const boxLabel = boxBreakdownLabel(m, qty);
-        const boxNote = boxLabel && m.packSize && qty % m.packSize ? 'หยิบ ' + boxLabel : undefined; // whole boxes are already said in the quantity column
-        const note = [boxNote, zeroSubNote || shortNote].filter(Boolean).join(' · ') || undefined;
-        const noteCritical = zeroSubNote != null;
-        // Real-world request: this sheet already says where the qty is headed (bin, the floor
-        // shelf) but gave no clue where to physically go pick it from — add the substock shelf
-        // code (Med.binSub) so the person walking the floor also knows where in substock to go.
-        // Real-world request: "ใบเติมหน้างานประจำ และใบเบิกจากคลังให้แยกประเภทยากิน ยาฉีดด้วยครับ" —
-        // same route-grouping reasoning as TransferScreen's own screen list (see its "Real-world
-        // request" comment): walking between the oral shelf and the locked injectable cabinet
-        // with one unsorted printed sheet is the exact confusion that already got fixed on
-        // screen. effectiveRouteOf() (not the plain explicit-only routeOf()) so a printed sheet
-        // groups correctly from day one too, not just once someone manually confirms every drug.
-        //
-        // Real-world request: "ไม่มีจำนวนยาใน substock...อยากให้จำนวนที่แสดงโชว์จำนวนเป็นกล่องเป็น
-        // หลัก แล้วเขียนกำกับว่า กี่กล่อง กี่เม็ด" — first reused printWarehouseRequestList's exact
-        // Par/คงเหลือ/boxes columns with the substock-focused meaning (par = substock's own
-        // target, curBalance = substock's current balance).
-        //
-        // Real-world follow-up: "อาจจะไม่ต้อง มี par substock แต่ต้องมี min max ของชั้นวางยา...ขอดู
-        // ทั้ง 3 ค่า (Min, Max, คงเหลือปัจจุบัน) ครบที่สุด แต่ต้องเพิ่มคอลัมน์ใหม่อีก 1 คอลัมน์...
-        // แต่ปรับให้อ่านง่ายเหมาะสม" — this sheet is about the FLOOR shelf (items below floor Min,
-        // filled toward floor Max), so its own Min/Max/current is the more directly relevant
-        // context than substock's own par/current. Packs all 3 numbers into the same 2 columns
-        // without a genuinely new one: `par` (a string here — see its own doc comment in print.ts)
-        // carries "Min / Max" together, `curBalance` carries the floor's current qty — exactly
-        // why this row is on the list in the first place (below Min), displayed alongside where
-        // it's headed.
-        //
-        // Real-world follow-up (2): "ช่วยเพิ่มว่ายาใน substock ก่อนจะหยิบมีคงเหลือเท่าไร เพื่อเป็น
-        // การเช็ค substock ไปในตัว" — the pick-from shelf code (pickBin) alone didn't say whether
-        // there's actually enough THERE to cover `qty`; pickBinQty prints as a small secondary
-        // line under it (print.ts), so checking substock happens for free while reading the
-        // sheet, not a separate lookup.
-        const par = nf(floorMinOf(m)) + ' / ' + nf(m.parFloor);
-        const curBalance = m.floor;
-        const boxes = m.packSize && m.packSize > 1 ? Math.floor(qty / m.packSize) : 0;
-        return { bin: binDisplayAll(m), name: m.name, qty, unit: m.unit, note, noteCritical, pickBin: m.binSub || undefined, pickBinQty: subBalance, route: effectiveRouteOf(m), par, curBalance, boxes };
-      });
-    // Bug fix: this used to filter out rows whose qty landed at 0 (zero substock — see
-    // zeroSubNote above), then bail out entirely with a toast if that emptied the list. Every
-    // row here already comes from `items`, which is already "below floor Min" — a zero-qty row
-    // is exactly the one that most needs to stay visible (with its own note) rather than
-    // disappear, so there is no longer a case where `rows` is empty while `items` isn't.
-    const heldRows = heldMeds.map((m) => ({
-      name: m.name,
-      reason: m.outOfStockReason || '—',
-      since: thDate(m.outOfStockSince as number),
-      expectedReturn: m.outOfStockExpectedReturn ? thDate(m.outOfStockExpectedReturn) : undefined,
-    }));
-    // par's label overridden to "Min / Max" to match the string this sheet's own rows now pack
-    // into it (floor's own Min/Max, not a plain number) — see the rows' own `par` comment above.
-    const colLabels = { bin: 'ชั้น', qty: 'จำนวนที่ต้องหยิบ', pickBin: 'หยิบจาก (substock)', par: 'Min / Max' };
-    const ok = printPickListSheet(rows, 'ใบเติมหน้างานประจำวัน', 'รายการยาที่มีปริมาณต่ำกว่าจุดสั่งเติมขั้นต่ำ (Min) ประจำวันที่จัดพิมพ์เอกสาร', colLabels, { printedBy: userName() }, undefined, heldRows);
+    const low = state.meds.filter((m) => m.active && m.floor < floorMinOf(m));
+    const items = low.filter((m) => usesSubstock(m) && !isOnStockHold(m));
+    // Received straight onto the shelf: nothing to pick, but a low shelf all the same. They were left off, so the sheet looked complete when it was not.
+    const direct = low.filter((m) => !usesSubstock(m) && !isOnStockHold(m));
+    const heldMeds = low.filter((m) => isOnStockHold(m));
+    if (!low.length) { toast('วันนี้ไม่มีรายการที่ต่ำกว่าจุดต้องเติม (Min) — ยังไม่ต้องเติมหน้างาน'); return; }
+    // A drug whose substock is empty stays on the sheet with quantity 0 (real request: "ก็ให้ขึ้นในใบเติมหน้างาน … เพื่อที่จะแก้ไขปัญหาที่ยาขาด");
+    // printReplenishSheet lists those apart from the ones to pick.
+    const ok = printReplenishSheet(items.map((m) => replenishRow(m, suggestTransferQty(state, m))), {
+      direct: direct.map((m) => replenishRow(m, 0)),
+      held: heldMeds.map((m) => ({ name: m.name, reason: m.outOfStockReason || '—' })),
+      printedBy: userName(),
+    });
     toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { docHtml, printDoc } from './printDoc';
-import { printExecutiveSummarySheet, printKpiReportSheet, printPickListSheet, printRequisitionCheckSheet, type ReqCheckRow } from './print';
+import { printExecutiveSummarySheet, printKpiReportSheet, printPickListSheet, printReplenishSheet, printRequisitionCheckSheet, type ReplenishRow, type ReqCheckRow } from './print';
 import type { DailyMetrics } from '../types';
 afterEach(() => vi.restoreAllMocks());
 
@@ -89,5 +89,27 @@ describe('ใบตรวจนับก่อนเบิก', () => {
     expect(at).toEqual(at.slice().sort((a, b) => a - b));
     expect(html).toContain('นับเป็น</span> <b>เม็ด</b>'); // no balance: says what to count it in
     expect([...html.matchAll(/<td class="no">(\d+)</g)].map((m) => m[1])).toEqual(['1', '2', '3', '4', '5']);
+  });
+});
+
+describe('ใบเติมหน้างาน', () => {
+  const row = (name: string, p: Partial<ReplenishRow> = {}): ReplenishRow => ({ bin: 'A1', from: 'S1', fromQty: 500, name, unit: 'เม็ด', min: 50, max: 200, have: 10, qty: 130, short: 0, route: 'oral', ...p });
+  const html = (rows: ReplenishRow[], o: Partial<Parameters<typeof printReplenishSheet>[1]> = {}) => {
+    let out = '';
+    vi.spyOn(window, 'open').mockReturnValue({ document: { open() {}, write: (h: string) => { out = h; }, close() {} } } as unknown as Window);
+    expect(printReplenishSheet(rows, { printedBy: 'ก', ...o })).toBe(true);
+    return out;
+  };
+  it('numbers only what can be picked; empty substock and drugs without one follow in lists of their own', () => {
+    const h = html([row('Pickme.', { packSize: 60, short: 50 }), row('Empty.', { qty: 0, fromQty: 0 })], { direct: [row('Syrup.', { qty: 0, have: 3 })], held: [{ name: 'Held.', reason: 'รอบริษัท' }] });
+    expect([...h.matchAll(/<td class="no">(\d+)</g)].map((m) => m[1])).toEqual(['1']);
+    expect(h).toContain('2 กล่อง + 10 <span class="s">(130 เม็ด)</span>'); expect(h).toContain('ยังขาด 50');
+    const at = ['>Pickme.', 'substock เป็น 0 — ต้องเบิกคลังใหญ่ 1 รายการ', '>Empty.', 'ไม่มี substock — รับจากคลังใหญ่ขึ้นชั้นโดยตรง 1 รายการ', '>Syrup.', 'ยาขาดชั่วคราว 1 รายการ', '>Held.'].map((x) => h.indexOf(x));
+    expect(at.every((x) => x > 0)).toBe(true); expect(at).toEqual(at.slice().sort((a, b) => a - b));
+    expect(h).toContain('<i>3 / 50</i>'); expect(h).toContain('หยิบ 1 · ต้องรับจากคลัง 2 รายการ');
+  });
+  it('the sheet for drugs chosen on screen says where to pick and how many boxes too', () => {
+    const h = html([row('Chosen.', { packSize: 100, qty: 200 })], { cart: true });
+    expect(h).toContain('<h1>ใบจัดยาเติมชั้น</h1>'); expect(h).toContain('<b>S1</b>'); expect(h).toContain('2 กล่อง <span class="s">(200 เม็ด)</span>'); expect(h).not.toContain('class="nil"');
   });
 });

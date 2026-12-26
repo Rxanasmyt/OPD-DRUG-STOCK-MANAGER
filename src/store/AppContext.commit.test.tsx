@@ -86,7 +86,7 @@ import {
 // can be exercised (and its arguments inspected) without a DOM popup.
 vi.mock('../utils/print', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/print')>();
-  return { ...actual, printLabelSheet: vi.fn(() => true), printPickListSheet: vi.fn(() => true) };
+  return { ...actual, printLabelSheet: vi.fn(() => true), printPickListSheet: vi.fn(() => true), printReplenishSheet: vi.fn(() => true) };
 });
 
 const MED = {
@@ -1816,18 +1816,18 @@ describe('printTodayReplenishList — substock pick-location regression', () => 
     // printPickListSheet's mock call history accumulates across every it() in this file (the
     // test double's own listeners/doc-store get reset between tests, but vi.fn() call history
     // does not), so index by what's newly appended by THIS test's own click, not calls[0].
-    const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    const callsBefore = vi.mocked(printModule.printReplenishSheet).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-today-replenish' }));
-    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
-    const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
+    await waitFor(() => expect(vi.mocked(printModule.printReplenishSheet).mock.calls.length).toBeGreaterThan(callsBefore));
+    const rows = vi.mocked(printModule.printReplenishSheet).mock.calls[callsBefore][0];
     const row = rows.find((r) => r.name === REPL_MED.name);
     // Without the fix, pickBin was never set at all — the sheet only ever said where the stock
     // was headed (bin, the floor shelf), never where to physically go pick it from.
-    expect(row?.pickBin).toBe(REPL_MED.binSub);
+    expect(row?.from).toBe(REPL_MED.binSub);
     expect(row?.bin).toBe(REPL_MED.bin);
     // Real-world follow-up: "ช่วยเพิ่มว่ายาใน substock ก่อนจะหยิบมีคงเหลือเท่าไร เพื่อเป็นการเช็ค
     // substock ไปในตัว" — the substock balance at pickBin, not just its location.
-    expect(row?.pickBinQty).toBe(REPL_LOT.qty);
+    expect(row?.fromQty).toBe(REPL_LOT.qty);
   });
 
   // Regression for a real request: "ใบเติมหน้างานประจำ และใบเบิกจากคลังให้แยกประเภทยากิน ยาฉีด
@@ -1841,10 +1841,10 @@ describe('printTodayReplenishList — substock pick-location regression', () => 
     await waitFor(() => expect(hasListener('lots')).toBe(true));
     fireCollection('lots', [REPL_LOT]);
 
-    const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    const callsBefore = vi.mocked(printModule.printReplenishSheet).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-today-replenish' }));
-    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
-    const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
+    await waitFor(() => expect(vi.mocked(printModule.printReplenishSheet).mock.calls.length).toBeGreaterThan(callsBefore));
+    const rows = vi.mocked(printModule.printReplenishSheet).mock.calls[callsBefore][0];
     expect(rows.find((r) => r.name === REPL_MED.name)?.route).toBe('oral');
   });
 });
@@ -1859,7 +1859,7 @@ const REPL_BOXED_MED = {
 };
 
 describe('printTodayReplenishList — box-breakdown note format regression', () => {
-  it.each([[500, undefined], [70, 'หยิบ 1x60 + 10 เม็ด · substock ไม่พอ ขาดอีก 50 เม็ด']])('says nothing extra about whole boxes (the quantity column does); with %i in substock the odd tablets and the shortfall are spelled out', async (subQty, note) => {
+  it.each([[500, 120, 0], [70, 70, 50]])('with %i in substock: picks %i, and only what substock cannot cover (%i) is said to be missing', async (subQty, qty, short) => {
     const user = userEvent.setup();
     renderWithApp(<PrintTodayReplenishHarness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -1869,12 +1869,12 @@ describe('printTodayReplenishList — box-breakdown note format regression', () 
     // Deficit 120 (parFloor 130 - floor 10), packSize 60 → rounds to nearest box (2x60=120).
     fireCollection('lots', [{ id: 'lot-replbox-1', medId: REPL_BOXED_MED.id, qty: subQty, lotNo: 'RB1', exp: Date.now() + 300 * 86400000 }]);
 
-    const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    const callsBefore = vi.mocked(printModule.printReplenishSheet).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-today-replenish' }));
-    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
-    const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
+    await waitFor(() => expect(vi.mocked(printModule.printReplenishSheet).mock.calls.length).toBeGreaterThan(callsBefore));
+    const rows = vi.mocked(printModule.printReplenishSheet).mock.calls[callsBefore][0];
     const row = rows.find((r) => r.name === REPL_BOXED_MED.name);
-    expect(row?.note).toBe(note);
+    expect(row).toMatchObject({ qty, short, packSize: 60 });
   });
 });
 
@@ -1888,7 +1888,23 @@ const REPL_ZEROSUB_MED = {
 };
 
 describe('printTodayReplenishList — zero-substock regression', () => {
-  it('still lists a below-Min med with empty substock, flagged with a critical note instead of being dropped', async () => {
+  it('lists a drug with no substock apart when its shelf is below Min, and leaves out one that is not low', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<PrintTodayReplenishHarness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [REPL_ZEROSUB_MED, { ...REPL_ZEROSUB_MED, id: 'syr', name: 'Low syrup', noSubstock: true }, { ...REPL_ZEROSUB_MED, id: 'ok', name: 'Full syrup', noSubstock: true, floor: 90 }]);
+    await waitFor(() => expect(hasListener('lots')).toBe(true));
+    fireCollection('lots', []);
+    const before = vi.mocked(printModule.printReplenishSheet).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'print-today-replenish' }));
+    await waitFor(() => expect(vi.mocked(printModule.printReplenishSheet).mock.calls.length).toBeGreaterThan(before));
+    const [rows, opts] = vi.mocked(printModule.printReplenishSheet).mock.calls[before]!;
+    expect(rows.map((r) => r.name)).toEqual([REPL_ZEROSUB_MED.name]);
+    expect(opts.direct!.map((r) => r.name)).toEqual(['Low syrup']);
+  });
+
+  it('still lists a below-Min med with empty substock, with nothing to pick, instead of being dropped', async () => {
     const user = userEvent.setup();
     renderWithApp(<PrintTodayReplenishHarness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -1897,17 +1913,15 @@ describe('printTodayReplenishList — zero-substock regression', () => {
     await waitFor(() => expect(hasListener('lots')).toBe(true));
     fireCollection('lots', []); // nothing in substock at all
 
-    const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    const callsBefore = vi.mocked(printModule.printReplenishSheet).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-today-replenish' }));
-    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
-    const rows = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore][0];
+    await waitFor(() => expect(vi.mocked(printModule.printReplenishSheet).mock.calls.length).toBeGreaterThan(callsBefore));
+    const rows = vi.mocked(printModule.printReplenishSheet).mock.calls[callsBefore][0];
     const row = rows.find((r) => r.name === REPL_ZEROSUB_MED.name);
     // Without the fix this row didn't exist at all (filtered out for qty === 0).
     expect(row).toBeDefined();
     expect(row?.qty).toBe(0);
-    expect(row?.pickBinQty).toBe(0);
-    expect(row?.note).toContain('substock เป็น 0');
-    expect(row?.noteCritical).toBe(true);
+    expect(row?.fromQty).toBe(0);
   });
 });
 
@@ -2312,12 +2326,12 @@ describe('printTodayReplenishList / printWarehouseRequestList — stock-hold exc
     await waitFor(() => expect(hasListener('lots')).toBe(true));
     fireCollection('lots', []); // nothing in substock — the genuinely-can't-do-anything case
 
-    const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    const callsBefore = vi.mocked(printModule.printReplenishSheet).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-today-replenish' }));
-    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
-    const call = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore];
+    await waitFor(() => expect(vi.mocked(printModule.printReplenishSheet).mock.calls.length).toBeGreaterThan(callsBefore));
+    const call = vi.mocked(printModule.printReplenishSheet).mock.calls[callsBefore];
     const rows = call[0];
-    const heldRows = call[6] as { name: string; reason: string }[] | undefined;
+    const heldRows = call[1].held;
     expect(rows.find((r) => r.name === HELD_REPL_MED.name)).toBeUndefined();
     expect(heldRows?.find((r) => r.name === HELD_REPL_MED.name)?.reason).toBe('คลังปิดสิ้นปีงบ');
   });
@@ -2334,12 +2348,12 @@ describe('printTodayReplenishList / printWarehouseRequestList — stock-hold exc
     await waitFor(() => expect(hasListener('lots')).toBe(true));
     fireCollection('lots', [{ id: 'lot-held-repl', medId: HELD_REPL_MED.id, code: 'LOT-H', lotNo: 'H', qty: 200, exp: Date.now() + 300 * 86400000 }]);
 
-    const callsBefore = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    const callsBefore = vi.mocked(printModule.printReplenishSheet).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'print-today-replenish' }));
-    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(callsBefore));
-    const call = vi.mocked(printModule.printPickListSheet).mock.calls[callsBefore];
+    await waitFor(() => expect(vi.mocked(printModule.printReplenishSheet).mock.calls.length).toBeGreaterThan(callsBefore));
+    const call = vi.mocked(printModule.printReplenishSheet).mock.calls[callsBefore];
     const rows = call[0];
-    const heldRows = call[6] as { name: string; reason: string }[] | undefined;
+    const heldRows = call[1].held;
     expect(rows.find((r) => r.name === HELD_REPL_MED.name)).toBeUndefined();
     expect(heldRows?.find((r) => r.name === HELD_REPL_MED.name)?.reason).toBe('คลังปิดสิ้นปีงบ');
   });
