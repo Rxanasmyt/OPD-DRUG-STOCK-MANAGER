@@ -191,8 +191,7 @@ export interface Med {
   // weekdayPeakFactor is how many times higher that drug's real busiest weekday is than its own
   // weekly average (1.0 = genuinely flat across weekdays — no adjustment), computed by
   // analyzeWeekdayUsage() (AppContext.tsx) from real reconcile_hosxp tx history (the only source
-  // with a real per-dispense date — see UsageHistoryRecord's own doc comment on why the
-  // "แนบไฟล์" bulk usage-period import can never support this). Optional and NEVER a guess from
+  // with a real per-dispense date). Optional and NEVER a guess from
   // thin data — analyzeWeekdayUsage() only ever sets this for a med with enough real weekday
   // occurrences to trust (see its own MIN_OCCURRENCES_PER_WEEKDAY), and only applies it to FLOOR
   // par — substock's much longer ~2-week requisition cycle already naturally absorbs a single
@@ -676,45 +675,6 @@ export type Screen =
 export type AdjType = 'adjust' | 'return' | 'damaged' | 'expired';
 export type ReportTab = 'aging' | 'turn' | 'disc' | 'insights' | 'category' | 'exec' | 'kpi' | 'usage' | 'stockasof' | 'returns' | 'rdash' | 'replenish' | 'refcheck' | 'parsim' | 'prices';
 
-/**
- * HISTORY ONLY: the usage-file import that wrote these was removed in 3.420.0 (never used); nothing writes new ones. Kept for the report that reads them.
- * One durable, append-only record of a drug's REAL total qty/value for one usage-import
- * period — written alongside Med.used30 every time the import committed
- * a HOSxP usage file, but never overwritten by a later import the way used30 is. Real-world
- * request: "เก็บสถิติการใช้ยาแต่ละวัน...รายงานประจำไตรมาส/เดือน/ปีงบประมาณ...Top 100" — used30 alone
- * has no memory of any period before the most recent import, so there was no way to look back
- * at what a drug actually used last quarter/month/fiscal-year once a newer import ran. This
- * collection is that memory: one doc per (med, import period), queryable by date range.
- *
- * Important limitation: the source HOSxP file has no per-dispense date column at all — just one
- * qty total for the whole period the pharmacist declares. True
- * day-of-week usage patterns are not derivable from this import flow at all for that reason (no
- * per-dispense date exists in the source file to begin with — see analyzeWeekdayUsage() in
- * AppContext.tsx, which instead mines the real daily reconcile_hosxp tx history for that).
- *
- * System-analysis follow-up: a period spanning more than one calendar month (a whole quarter
- * imported in one file) USED TO be counted wholly under its start month's `monthKey`, distorting
- * monthly-trend reports. The import wrote one record PER CALENDAR MONTH the
- * declared period actually spans, each carrying only that
- * month's own day-weighted share of the real total qty/value — `periodFrom`/`periodTo`/
- * `periodDays` below still describe the FULL original declared period on every split record
- * (what was actually imported, for traceability), only `monthKey`/`qty`/`value` differ per
- * split. A same-month import (the common case) still writes exactly one record, unchanged.
- */
-export interface UsageHistoryRecord {
-  medId: string;
-  medName: string; // snapshot at import time — survives a later rename/deactivation of the med
-  unit: string; // m.unit snapshot — a bare qty number means nothing without it (เม็ด vs ขวด vs ml)
-  category: string; // categoryOf(m) snapshot at import time — a DRUG_CATEGORIES id (see data/categories.ts)
-  qty: number; // this record's own month-prorated share of the real total
-  value: number; // this record's own prorated qty * m.price, snapshot at import time
-  periodFrom: string; // ISO YYYY-MM-DD, inclusive — the FULL declared import period (not this split's own sub-range)
-  periodTo: string; // ISO YYYY-MM-DD, inclusive — the FULL declared import period (not this split's own sub-range)
-  periodDays: number; // the FULL declared import period's day count (not this split's own day count)
-  importedAt: number; // ms epoch, when this record was committed
-  monthKey: string; // periodFrom's 'YYYY-MM' — see the limitation note above
-}
-
 /** meta/settings.autoParLast */
 export interface AutoParRun { at: number; changed: number; up: number; down: number; limited: number; /** set when the HOSxP figures were too incomplete to size anything from */ problem?: string }
 
@@ -724,7 +684,7 @@ export interface AutoParRun { at: number; changed: number; up: number; down: num
  * already existed but are free-text notes, not structured per-med before/after numbers, so
  * there was no way to later ask "did THIS specific change actually calm down, or is this drug
  * still swinging?". Written once per med per apply — never updated/deleted, same append-only
- * shape as usageHistory/txs. See parAdjustmentOutcomes() (selectors.ts) for how this gets
+ * shape as txs. See parAdjustmentOutcomes() (selectors.ts) for how this gets
  * turned into a "ยังผันผวนอยู่ / นิ่งดีแล้ว" verdict.
  */
 export interface ParAdjustmentRecord {

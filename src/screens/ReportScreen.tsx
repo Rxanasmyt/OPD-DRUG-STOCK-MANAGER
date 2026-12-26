@@ -3,12 +3,12 @@ import { hasRealExp, inclusiveDays } from '../utils/format';
 import { iconText } from '../components/Glyph';
 import { useApp } from '../store/AppContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { subQty, daysUntil, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, topUsageByMed, usageByCategory, usageByMonth, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes, discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed } from '../store/selectors';
-import { nf, isoDate, fiscalYearStartIso, DAY } from '../utils/format';
+import { subQty, daysUntil, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes, discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed } from '../store/selectors';
+import { nf, isoDate, DAY } from '../utils/format';
 import { fetchLossTxs } from '../store/repositories/txsRepo';
 import { takeReturnsDeepLink } from '../utils/deepLink';
 import { monthRange, type ReturnsView } from '../utils/returnsSummary';
-import type { DailyMetrics, UsageHistoryRecord, ParAdjustmentRecord, DrugReturnRecord, Tx, MedId } from '../types';
+import type { DailyMetrics, ParAdjustmentRecord, DrugReturnRecord, Tx, MedId } from '../types';
 import { TABS, REPORT_NAMES, AGING_BUCKETS, DISC_TYPES } from './report/shared';
 import { ExecTab } from './report/ExecTab';
 import { AgingTab } from './report/AgingTab';
@@ -30,7 +30,7 @@ import { ReturnsDashboardTab } from './report/ReturnsDashboardTab';
 export default function ReportScreen() {
   const {
     state, setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary, goSubstockCardFor, fetchExecTxsThisMonth,
-    fetchDailyMetrics, exportDailyMetricsCsv, fetchUsageHistory, exportUsageHistoryCsv, fetchParAdjustments, fetchStockAsOf, exportStockAsOfCsv, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, userName, toast,
+    fetchDailyMetrics, exportDailyMetricsCsv, fetchParAdjustments, fetchStockAsOf, exportStockAsOfCsv, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, userName, toast,
     pickAdjType, go,
   } = useApp();
   // ยาเสีย + ยาหมดอายุ in baht for the returns dashboard's "นำกลับมาใช้ได้ เทียบกับ สูญเสีย" card (current list price; reversals net out by sign)
@@ -305,50 +305,6 @@ export default function ReportScreen() {
     return totalHours / totalApproved;
   })();
 
-  // ---------- 📈 สถิติการใช้ยา (usage tab) ----------
-  // Real-world request: "เก็บสถิติการใช้ยาแต่ละวัน...รายงานประจำไตรมาส/เดือน/ปีงบประมาณ...Top 100"
-  // — same "own date range + fetched rows, local to this screen" shape as the kpi tab right
-  // above (a bounded historical query, not part of the always-live global state). Defaults to
-  // the current fiscal year (ต.ค.–ปัจจุบัน) since that's the period a pharmacy actually reports
-  // against, not a rolling 30 days.
-  const [usageFrom, setUsageFrom] = useState(() => fiscalYearStartIso(Date.now()));
-  const [usageTo, setUsageTo] = useState(() => isoDate(Date.now()));
-  const [usageRecords, setUsageRecords] = useState<UsageHistoryRecord[]>([]);
-  const [usageLoading, setUsageLoading] = useState(false);
-  const [usageLoaded, setUsageLoaded] = useState(false);
-  const [usageRankBy, setUsageRankBy] = useState<'value' | 'qty'>('value');
-  // Same "last request wins" ref-counter guard as kpiReqId above — see its own comment for why.
-  const usageReqId = useRef(0);
-  const loadUsage = () => {
-    const reqId = ++usageReqId.current;
-    setUsageLoading(true);
-    fetchUsageHistory(usageFrom, usageTo).then((records) => {
-      if (reqId !== usageReqId.current) return;
-      setUsageRecords(records); setUsageLoaded(true);
-    }).catch((e) => {
-      // Bug fix (resilience audit): same gap as loadKpi above — no .catch meant a fetch
-      // failure here silently left this tab empty forever with no toast.
-      if (reqId !== usageReqId.current) return;
-      toast((e as Error)?.message || 'โหลดสถิติการใช้ยาไม่สำเร็จ ลองเปิดแท็บนี้ใหม่อีกครั้ง');
-      setUsageLoaded(false);
-    }).finally(() => { if (reqId === usageReqId.current) setUsageLoading(false); });
-  };
-  useEffect(() => {
-    if (state.reportTab === 'usage' && !usageLoaded) loadUsage();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.reportTab]);
-  const usageTopMeds = useMemo(() => topUsageByMed(usageRecords, usageRankBy, 100), [usageRecords, usageRankBy]);
-  const usageCategoryRows = useMemo(() => usageByCategory(usageRecords), [usageRecords]);
-  const usageMonthRows = useMemo(() => usageByMonth(usageRecords), [usageRecords]);
-  const usageTotalQty = usageRecords.reduce((s, r) => s + r.qty, 0);
-  // Bug fix (report accuracy, audit finding): same class of mismatch catTotalValue above was
-  // already fixed for — summing RAW per-row values and rounding only the final sum can disagree
-  // with what a reader gets by adding up the rounded values actually shown in the Top 100 table
-  // (TopUsageByMed rows display nf(r.value), i.e. Math.round each). Summing already-rounded
-  // values guarantees the footer matches the rows a reader can actually see adding up.
-  const usageTotalValue = usageRecords.reduce((s, r) => s + Math.round(r.value), 0);
-  const usageMedCount = usageTopMeds.length;
-
   // ---------- ↩️ รายงานคืนยา (returns tab) ----------
   // Real-world request: "สามารถดึงรายงานข้อมูลยาคืนได้ทุกช่วง เพื่อนำข้อมูลไปวิเคราะห์ต่อได้" —
   // same "own date range + fetched rows, local to this screen" shape as the usage tab above.
@@ -516,7 +472,7 @@ export default function ReportScreen() {
           กำลังดู: <b>{TABS.find(([k]) => k === state.reportTab)?.[1]}</b>
         </div>
         {/* "kpi"/"usage"/"stockasof" each have their own date-scoped export below
-            (exportDailyMetricsCsv / exportUsageHistoryCsv / exportStockAsOfCsv on their own
+            (exportDailyMetricsCsv / the tab's own CSV / exportStockAsOfCsv on their own
             fetched rows) — the generic exportReportCsv here only ever knows how to export
             whatever's in state right now, which doesn't make sense for a historical range. */}
         {state.reportTab !== 'kpi' && state.reportTab !== 'usage' && state.reportTab !== 'stockasof' && state.reportTab !== 'returns' && state.reportTab !== 'rdash' && state.reportTab !== 'replenish' && state.reportTab !== 'refcheck' && state.reportTab !== 'parsim' && state.reportTab !== 'prices' && (
@@ -599,15 +555,7 @@ export default function ReportScreen() {
           />
         )}
 
-        {state.reportTab === 'usage' && (
-          <UsageTab
-            usageFrom={usageFrom} setUsageFrom={setUsageFrom} usageTo={usageTo} setUsageTo={setUsageTo}
-            usageRecords={usageRecords} usageLoading={usageLoading} usageLoaded={usageLoaded} loadUsage={loadUsage}
-            usageRankBy={usageRankBy} setUsageRankBy={setUsageRankBy} usageTopMeds={usageTopMeds}
-            usageCategoryRows={usageCategoryRows} usageMonthRows={usageMonthRows} usageTotalQty={usageTotalQty}
-            usageTotalValue={usageTotalValue} usageMedCount={usageMedCount} exportUsageHistoryCsv={exportUsageHistoryCsv}
-          />
-        )}
+        {state.reportTab === 'usage' && <UsageTab />}
 
         {state.reportTab === 'rdash' && <ReturnsDashboardTab fetchRecords={fetchDrugReturns} fetchDispensed={fetchDispensedMonths} fetchLosses={fetchLosses} toast={toast} />}
 

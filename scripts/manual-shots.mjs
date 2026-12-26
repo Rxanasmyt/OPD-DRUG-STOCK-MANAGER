@@ -330,6 +330,15 @@ await page.locator('.rc-chips button', { hasText: 'ทั้งหมด' }).cli
 await more('รายงานและ Export');
 if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
 await page.getByRole('button', { name: '💰 ราคายาและบริษัท' }).click(); await page.waitForTimeout(1200); await scrollMain(230); await shot('15i-prices');
+// --- 📈 สถิติการใช้ยา (invented figures: one file a day, more on weekdays)
+await more('รายงานและ Export');
+if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
+await page.evaluate(() => {
+  const D = 86400000, rows = [], per = { m1: 100, m2: 300, m3: 173, m4: 87, m5: 113, m6: 93 }, today = Math.floor((Date.now() + 7 * 3600000) / D);
+  for (let n = 1; n <= 85; n++) { const iso = new Date((today - n) * D).toISOString().slice(0, 10), wd = new Date((today - n) * D).getUTCDay(); for (const [id, q] of Object.entries(per)) rows.push({ id: 'us' + n + id, type: 'reconcile_hosxp', medId: id, name: id, qty: -Math.round(q * (wd === 0 || wd === 6 ? 0.35 : 1.2 + ((n * 7) % 5) / 12)), coveredFrom: iso, coveredTo: iso, unit: 'เม็ด', by: 'x', ts: Date.now() - (n - 1) * D - 3600000 }); }
+  window.__demo.seedCollection('txs', rows);
+});
+await page.getByRole('button', { name: '📈 สถิติการใช้ยา' }).click(); await page.waitForSelector('[data-testid=usage-row]'); await page.waitForTimeout(1200); await shot('15j-usage');
 // --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
 await more('รายงานและ Export');
 if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');

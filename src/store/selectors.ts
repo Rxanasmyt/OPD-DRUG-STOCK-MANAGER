@@ -10,7 +10,7 @@ export const HISTORY_MIN_CAP = 0.7;
 export const P90_HISTORY_CAP = 1.25;
 import { formClash, isTablet, measureClash } from '../utils/drugForm';
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
-import type { AppState, User, FileCompleteness, HosxpLeftOut, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, UsageHistoryRecord, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
+import type { AppState, User, FileCompleteness, HosxpLeftOut, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
 import { hasRealExp, DAY, daysUntil, isoDate, nf } from '../utils/format';
 import { UNCATEGORIZED, DRUG_CATEGORIES, categoryLabel } from '../data/categories';
@@ -571,43 +571,6 @@ export function usageAnomalies(meds: Med[], threshold = 0.4): UsageAnomaly[] {
     .sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct));
 }
 
-export interface UsageHistoryAgg { medId: string; medName: string; unit: string; category: string; qty: number; value: number }
-
-/** Sums every UsageHistoryRecord for the same drug across however many import periods were
- * fetched (see fetchUsageHistory, AppContext.tsx), ranked by qty or value, for the "Top 100
- * ยาที่ใช้มากที่สุด" report. Pure aggregation — the caller already decided the date range by
- * what it fetched; this never re-filters by date itself. Summing `qty` is safe here (unlike in
- * usageByCategory/usageByMonth below) because every record grouped under one medId always
- * shares the same real-world unit — there's no cross-unit mixing to warn about. */
-export function topUsageByMed(records: UsageHistoryRecord[], by: 'qty' | 'value' = 'qty', limit = 100): UsageHistoryAgg[] {
-  const byId = new Map<string, UsageHistoryAgg>();
-  for (const r of records) {
-    const cur = byId.get(r.medId);
-    if (cur) { cur.qty += r.qty; cur.value += r.value; }
-    else byId.set(r.medId, { medId: r.medId, medName: r.medName, unit: r.unit, category: r.category, qty: r.qty, value: r.value });
-  }
-  return Array.from(byId.values()).sort((a, b) => b[by] - a[by]).slice(0, limit);
-}
-
-export interface CategoryUsageAgg { category: string; qty: number; value: number }
-
-/** Same idea as topUsageByMed but grouped by drug category (categoryOf()'s id — see
- * data/categories.ts) instead of by individual drug — "ใช้ยากลุ่มไหนเยอะ". Sorted by value since
- * that's the more actionable "ต้องเตรียมงบ/สต็อกยากลุ่มไหน" signal — unlike topUsageByMed's `qty`
- * (always one drug, one real unit), this `qty` sums across however many DIFFERENT drugs/units
- * share a category (tablets + ml + vials...), so it's not a real physical quantity — a caller
- * displaying it must label it "(คละหน่วย)" same as the rest of this app already does for any
- * cross-drug qty sum (see ReportScreen.tsx's kpi tab). `value` (บาท) has no such problem. */
-export function usageByCategory(records: UsageHistoryRecord[]): CategoryUsageAgg[] {
-  const byCat = new Map<string, CategoryUsageAgg>();
-  for (const r of records) {
-    const cur = byCat.get(r.category);
-    if (cur) { cur.qty += r.qty; cur.value += r.value; }
-    else byCat.set(r.category, { category: r.category, qty: r.qty, value: r.value });
-  }
-  return Array.from(byCat.values()).sort((a, b) => b.value - a.value);
-}
-
 export interface CategoryDiscAgg { category: string; count: number; byType: Partial<Record<TxType, number>> }
 
 /** Real-world request: "หมวดไหนเสียบ่อยผิดปกติ (อาจบ่งชี้ปัญหา process ไม่ใช่แค่สุ่ม)" — the
@@ -616,8 +579,7 @@ export interface CategoryDiscAgg { category: string; count: number; byType: Part
  * drug category to surface a pattern a reader skimming one row at a time would never notice.
  * `rows` should be the discrepancy-type rows BEFORE the user's own type/search filter (this is a
  * pattern-insight over the whole recent dataset, not whatever slice they currently have picked),
- * same "pure aggregation, caller decides the input range" shape as topUsageByMed/usageByCategory
- * above. A row's medId is trusted when present; an untagged older row only gets attributed by
+ * same "pure aggregation, caller decides the input range" shape as dispensedReport (utils). A row's medId is trusted when present; an untagged older row only gets attributed by
  * name when that name is unambiguous (no live twin) — same "incomplete-but-correct beats
  * complete-but-wrong" disambiguation fetchStockAsOf (AppContext.tsx) already uses, rather than
  * risk crediting the wrong category when two active meds share a name (see Ward/wardOf). */
@@ -691,24 +653,6 @@ export function repeatAdrReturns(rows: Tx[], meds: Med[]): AdrReturnAgg[] {
   return Array.from(byMed.values())
     .filter((a) => a.count >= 2)
     .sort((a, b) => b.count - a.count || b.lastTs - a.lastTs);
-}
-
-export interface MonthUsageAgg { monthKey: string; qty: number; value: number }
-
-/** Groups by monthKey — one UsageHistoryRecord was written PER CALENDAR MONTH a multi-month import spanned, each carrying
- * only that month's own day-weighted share of the real total qty/value, so this sum is already a
- * genuine per-month figure — not the old "whole quarter dumped under its start month" distortion.
- * Sorted chronologically ('YYYY-MM' sorts correctly as a plain string). Same cross-unit caveat on
- * `qty` as usageByCategory above — a month mixes every drug imported that month, so only `value`
- * (บาท) is a real, addable number; `qty` must be labeled "(คละหน่วย)" if shown. */
-export function usageByMonth(records: UsageHistoryRecord[]): MonthUsageAgg[] {
-  const byMonth = new Map<string, MonthUsageAgg>();
-  for (const r of records) {
-    const cur = byMonth.get(r.monthKey);
-    if (cur) { cur.qty += r.qty; cur.value += r.value; }
-    else byMonth.set(r.monthKey, { monthKey: r.monthKey, qty: r.qty, value: r.value });
-  }
-  return Array.from(byMonth.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
 }
 
 export interface LeadTimeTrend {

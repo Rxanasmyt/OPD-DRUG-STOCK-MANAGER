@@ -31,9 +31,9 @@ export default defineConfig({
       },
     },
     // Investigated as a real-world request ("ขนาดไฟล์แอพเริ่มใหญ่"): checked every chunk rollup's
-    // default 500 kB warning was flagging. xlsx/UsageCharts (both ~400 kB) are ALREADY their own
-    // lazy chunks loaded only on first real use (see the globIgnores comment below) — not part of
-    // the initial load at all, so they were never the problem the warning seemed to suggest. The
+    // default 500 kB warning was flagging. xlsx (~400 kB) is ALREADY its own
+    // lazy chunk loaded only on first real use (see the globIgnores comment below) — not part of
+    // the initial load at all, so it was never the problem the warning seemed to suggest. The
     // one real chunk over 500 kB is vendor-firebase (~790 kB) above, and it imports only the 3
     // Firebase subpackages this app actually uses (app/auth/firestore — no analytics/storage/
     // messaging pulled in by accident) — splitting it further would only fragment the one-time
@@ -81,17 +81,9 @@ export default defineConfig({
         // Single-page app with no server API to worry about — cache-first for the
         // build output, always revalidate in the background on each load.
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
-        // Bug fix (audit finding — performance): without this, every first-time install
-        // downloaded all 40 build chunks in the background, including the xlsx (~143 kB gzip —
-        // only needed by Settings' usage-file import / Reconcile / exportAllReports) and
-        // UsageCharts/recharts (~113 kB gzip — only needed by ReportScreen's "📈 สถิติการใช้ยา"
-        // tab) chunks, regardless of whether that person's role or workflow ever touches either
-        // feature. Both are already lazy-loaded via dynamic import() at the JS level (see
-        // AppContext.tsx's `await import('xlsx')` and ReportScreen.tsx's `lazy(() =>
-        // import('./UsageCharts'))`) — excluding them from the SW's eager precache just means a
-        // genuinely first-time use of either feature fetches over the network instead of being
-        // pre-warmed, which is the right tradeoff for two large, not-everyone-uses-them chunks.
-        globIgnores: ['**/xlsx-*.js', '**/UsageCharts-*.js', '**/pdf-*.js', 'ocr/**', 'manual/**'],
+        // Left out of the first download of a new device: the file readers (xlsx ~143 kB gzip, pdf) — not every role attaches files, and they are fetched and
+        // kept on first use (runtimeCaching below).
+        globIgnores: ['**/xlsx-*.js', '**/pdf-*.js', 'ocr/**', 'manual/**'],
         cleanupOutdatedCaches: true,
         // The file readers are not precached (above), but once fetched they stay on the device: the next attachment starts at once, also on a poor connection.
         runtimeCaching: [{ urlPattern: /\/assets\/(?:xlsx|pdf)[^/]*\.m?js$/, handler: 'CacheFirst', options: { cacheName: 'file-readers', expiration: { maxEntries: 8 } } }],
