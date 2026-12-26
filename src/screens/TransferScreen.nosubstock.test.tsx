@@ -26,7 +26,8 @@ async function boot() {
 
 describe('TransferScreen — meds without substock', () => {
   it('lists them with the usual info and a รับเข้า button instead of a cart stepper', async () => {
-    await boot();
+    const user = await boot();
+    await user.click(await screen.findByRole('button', { name: /ต่ำกว่า Min/ }));
     await screen.findByText(NOSUB.name);
     expect(screen.getByText(/ไม่มี substock \(รับเข้าขึ้นหน้างานตรง\)/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'รับเข้า ' + NOSUB.name })).toBeInTheDocument();
@@ -35,14 +36,15 @@ describe('TransferScreen — meds without substock', () => {
   });
   it('counts them under "ต่ำกว่า Min" but "เติมตาม par" never puts them in the cart', async () => {
     const user = await boot();
+    await user.click(await screen.findByRole('button', { name: /ต่ำกว่า Min \(2\)/ }));
     await screen.findByText(NOSUB.name);
-    await screen.findByText(/ต่ำกว่า Min \(2\)/);
     await user.click(screen.getByRole('button', { name: /เติมตาม p/ }));
     await waitFor(() => expect(screen.getByTestId('cart').textContent).toContain('m1'));
     expect(screen.getByTestId('cart').textContent).not.toContain('m2');
   });
   it('the รับเข้า button opens the receive screen for that med', async () => {
     const user = await boot();
+    await user.click(await screen.findByRole('button', { name: /ต่ำกว่า Min/ }));
     await user.click(await screen.findByRole('button', { name: 'รับเข้า ' + NOSUB.name }));
     await waitFor(() => expect(screen.getByTestId('screen').textContent).toBe('receive'));
     expect(screen.getByTestId('recv').textContent).toBe('m2');

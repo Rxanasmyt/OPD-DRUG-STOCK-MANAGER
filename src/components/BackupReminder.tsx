@@ -1,7 +1,8 @@
-// Admin-only red banner: "การสำรองข้อมูลอัตโนมัติไม่ได้รันมา > 36 ชม." — read from meta/backupStatus (stamped by the daily
+// Admin-only notice on Home: "การสำรองข้อมูลอัตโนมัติไม่ได้รันมา > 36 ชม." — read from meta/backupStatus (stamped by the daily
 // backup workflow after a verified backup). Missing stamp = say nothing (cannot tell "not deployed yet" from "broken").
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/AppContext';
+import { SystemNotice } from './SystemNotice';
 import { fetchBackupStatus } from '../store/repositories/metaRepo';
 
 export const BACKUP_STALE_MS = 36 * 60 * 60 * 1000;
@@ -23,13 +24,10 @@ export default function BackupReminder() {
   if (ageH * 3600000 <= BACKUP_STALE_MS) return null;
   const days = Math.floor(ageH / 24);
   return (
-    <div className="rr-banner" data-level="overdue" role="alert" data-testid="backup-reminder">
-      <span className="rr-ico" aria-hidden="true">🛟</span>
-      <div className="rr-txt">
-        <b>การสำรองข้อมูลอัตโนมัติไม่ได้รันมา {days >= 2 ? days + ' วัน' : Math.round(ageH) + ' ชั่วโมง'}</b>
-        <span>ตรวจที่ GitHub → Actions → “Firestore Backup” (อาจถูกปิดอัตโนมัติ/คีย์หมดอายุ) — ถ้าข้อมูลเสียตอนนี้จะกู้ได้เก่ากว่านี้</span>
-      </div>
-      <button type="button" className="rr-x" aria-label="ซ่อนข้อความนี้ในรอบนี้" onClick={() => { setHidden(true); try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch { /* ignore */ } }}>✕</button>
-    </div>
+    <SystemNotice
+      id="backup-reminder" title={'การสำรองข้อมูลอัตโนมัติไม่ได้รันมา ' + (days >= 2 ? days + ' วัน' : Math.round(ageH) + ' ชั่วโมง')}
+      how="เปิด GitHub → Actions → “Firestore Backup” แล้วกดรันใหม่ (อาจถูกปิดอัตโนมัติ หรือคีย์หมดอายุ) — ระหว่างนี้ถ้าข้อมูลเสีย จะกู้ได้ถึงวันที่สำรองล่าสุดเท่านั้น"
+      onHide={() => { setHidden(true); try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch { /* ignore */ } }}
+    />
   );
 }

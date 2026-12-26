@@ -185,7 +185,7 @@ export function WarehouseSlip() {
       {doubtful > 0 && <p className="ws-note" data-tone="amber" data-testid="slip-unsure"><Glyph e="⚠️" size={18} /> <span>ไฟล์นี้ไม่บอกชัดว่าช่องไหนคือ lot วันหมดอายุ หรือบริษัท {nf(doubtful)} บรรทัด — แตะ “ดูและแก้จำนวน” แล้วเทียบกับใบ (จำนวนยาอ่านได้ถูกต้อง)</span></p>}
       {whole === null && <p className="ws-note"><Glyph e="ℹ️" size={18} /> <span>ไฟล์นี้ไม่มียอดรวมให้เทียบ — นับจำนวนรายการเทียบกับใบกระดาษด้วย</span></p>}
 
-      {advance && <p className="ws-note" data-tone="amber" data-testid="slip-advance"><Glyph e="⏳" size={18} /> <span><b>ใบนี้จ่ายก่อนตรวจรับ</b> — รับเข้า substock ได้เลย แอปจดไว้ว่ารอใบจริง พอแนบใบจริงทีหลัง แอปจะถามแล้วหักส่วนที่รับไปแล้วให้ ยอดไม่ซ้ำ</span></p>}
+      {advance && <p className="ws-note" data-tone="amber" data-testid="slip-advance"><Glyph e="⏳" size={18} /> <span><b>ใบนี้จ่ายก่อนตรวจรับ</b> — รับเข้าใช้ได้เลย แอปแยกไว้ที่แท็บ “รอตรวจรับ” พอแนบใบจริง แอปหักส่วนที่รับไปแล้วให้ ยอดไม่ซ้ำ</span></p>}
       {!advance && state.advances === null && <p className="ws-note" data-tone="amber"><Glyph e="⚠️" size={18} /> <span>ยังตรวจไม่ได้ว่ามียาตัวไหนรับล่วงหน้าไว้แล้ว (เน็ตไม่ถึง) <button type="button" onClick={() => void refreshAdvances()}>ตรวจอีกครั้ง</button></span></p>}
 
       {left > 0 && <p className="ws-h" data-tone="red">ต้องตัดสินใจ {nf(left)} รายการ</p>}

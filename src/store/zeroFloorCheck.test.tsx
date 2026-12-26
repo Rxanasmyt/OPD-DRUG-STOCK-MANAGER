@@ -49,6 +49,7 @@ describe('zero-floor warnings in the screens', () => {
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [ZERO, OKM]);
     fireCollection('lots', []);
+    await user.click(await screen.findByRole('button', { name: 'ทั้งหมด' })); // the screen opens on what should be counted first
     await screen.findByText(OKM.name);
     await user.click(await screen.findByTestId('zero-chip'));
     await waitFor(() => expect(screen.queryByText(OKM.name)).not.toBeInTheDocument());

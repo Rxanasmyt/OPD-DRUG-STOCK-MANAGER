@@ -1,3 +1,4 @@
+import { Fold } from '../components/Fold';
 import { Glyph, iconText } from '../components/Glyph';
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -9,6 +10,7 @@ import { SearchInput } from '../components/SearchInput';
 import { QrCode } from '../components/QrCode';
 import { Badge } from '../components/Badge';
 import { BottomSheet } from '../components/BottomSheet';
+import { RETURN_LOAN, isLoanReturn } from '../utils/returnReasons';
 
 const ADMIN_TABS: [AdminTab, string][] = [['users', 'ผู้ใช้งาน'], ['audit', 'Audit log']];
 const ROLES: Role[] = ['pharm', 'tech', 'admin'];
@@ -18,7 +20,6 @@ const ROLE_BG: Record<Role, string> = { admin: 'var(--red-bg)', pharm: 'var(--gr
 // (see HomeScreen's toneGradient / report/shared.tsx's toneGradient) for the role-count stat
 // tiles below — these colors were never a severity scale here, just each role's own identity
 // color, so brightening them into a gradient doesn't change what they mean.
-const ROLE_GRADIENT: Record<Role, string> = { admin: 'linear-gradient(135deg, #3b6ea8, #234a78)', pharm: 'var(--grad-brand)', tech: 'var(--grad-amber)' };
 function initialsOf(name: string): string {
   const cleaned = name.replace(/^(ภญ\.|ภก\.|จพ\.|กภ\.|นาง|นางสาว|นาย)\s*/, '').trim();
   return (cleaned[0] || name[0] || '?').toUpperCase();
@@ -42,7 +43,8 @@ const TYPE_LABEL: Record<string, string> = {
 // commitCount (floor) and commitSubCount (substock) both log type:'count' — TYPE_LABEL alone
 // can't tell them apart (one key, one label), so this reads the row's loc too, the same
 // disambiguator fetchSubstockLedger's SUBSTOCK_LEDGER_TYPES filter uses for the same reason.
-function typeLabelOf(e: { type: string; loc?: string | undefined }): string {
+function typeLabelOf(e: { type: string; loc?: string | undefined; note?: string | undefined }): string {
+  if (isLoanReturn(e)) return RETURN_LOAN;
   if (e.type === 'count' && e.loc === 'substock') return 'นับสต็อก substock';
   return TYPE_LABEL[e.type] || e.type;
 }
@@ -210,24 +212,7 @@ export default function AdminScreen() {
       <div style={{ padding: '12px 14px 24px' }}>
         {state.adminTab === 'users' && (
           <>
-            <div className="grid-2 tablet-4 stagger" style={{ marginBottom: 16 }}>
-              {(['admin', 'pharm', 'tech'] as Role[]).map((r) => (
-                <div key={r} className="stat-tile" style={{ position: 'relative', overflow: 'hidden', border: 0, borderRadius: 16, padding: '12px 13px', background: ROLE_GRADIENT[r], boxShadow: 'var(--shadow-md)' }}>
-                  <div className="tile-sheen" />
-                  <div className="tile-shimmer" />
-                  <div style={{ fontSize: 12, color: 'rgba(255,255,255,.88)', marginBottom: 3 }}>{roleLabelOf(r)}</div>
-                  <div style={{ fontSize: 26, fontWeight: 700, lineHeight: 1, color: '#fff' }}>{countByRole(r)}</div>
-                  <div style={{ fontSize: 11.5, marginTop: 3, color: 'rgba(255,255,255,.72)' }}>บัญชี</div>
-                </div>
-              ))}
-              <div className="stat-tile" style={{ position: 'relative', overflow: 'hidden', border: 0, borderRadius: 16, padding: '12px 13px', background: 'var(--grad-brand)', boxShadow: 'var(--shadow-md)' }}>
-                <div className="tile-sheen" />
-                <div className="tile-shimmer" />
-                <div style={{ fontSize: 12, color: 'rgba(255,255,255,.88)', marginBottom: 3 }}>ทั้งหมด</div>
-                <div style={{ fontSize: 26, fontWeight: 700, lineHeight: 1, color: '#fff' }}>{approvedAll.length}</div>
-                <div style={{ fontSize: 11.5, marginTop: 3, color: 'rgba(255,255,255,.72)' }}>บัญชีที่ใช้งานอยู่</div>
-              </div>
-            </div>
+            <p className="adm-sum"><b>{approvedAll.length}</b> บัญชีที่ใช้งานอยู่{(['admin', 'pharm', 'tech'] as Role[]).filter((r) => countByRole(r) > 0).map((r) => <span key={r}>{roleLabelOf(r)} {countByRole(r)}</span>)}</p>
 
             {/* ชวนทีมเข้าระบบ — ก่อนหน้านี้ไม่มีทางไหนในแอพช่วยชวนคนอื่นเข้าระบบเลยนอกจากบอก URL
                 ปากเปล่า ปุ่มนี้ให้ลิงก์คัดลอกได้ + QR ให้สแกนตรงจากมือถือ ไปจบที่หน้า login เดิม
@@ -455,7 +440,8 @@ export default function AdminScreen() {
                     (not the red danger-zone block below) since this is read-only until the
                     person explicitly taps "ซ่อมแซม", unlike a reset that destroys data the
                     moment it's tapped. */}
-                <div style={{ fontSize: 13.5, fontWeight: 600, margin: '20px 2px 8px' }}>ตรวจสอบข้อมูลยา</div>
+                <div style={{ height: 14 }} />
+                <Fold title="เครื่องมือซ่อมและรีเซ็ต" value="ปกติไม่ต้องใช้" testid="admin-tools">
                 <div className="card" style={{ padding: 13, marginBottom: 12 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>ตรวจสอบและซ่อมแซมข้อมูลวันที่นับสต็อกที่เสีย</div>
                   <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 10 }}>
@@ -500,7 +486,6 @@ export default function AdminScreen() {
                   )}
                 </div>
 
-                <div style={{ fontSize: 13.5, fontWeight: 600, margin: '20px 2px 8px', color: 'var(--red)' }}>เครื่องมือระบบ — ใช้ด้วยความระมัดระวัง</div>
                 <div className="card" style={{ padding: 13, borderColor: 'var(--red)', marginBottom: 12 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>รีเซ็ตจำนวนยาทุกตัวเป็น 0</div>
                   <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 10 }}>
@@ -531,6 +516,7 @@ export default function AdminScreen() {
                     {state.busy['resetAllStockLedgers'] ? 'กำลังรีเซ็ต…' : 'รีเซ็ตบัตรสต็อกยาทุกตัว'}
                   </button>
                 </div>
+                </Fold>
               </>
             )}
           </>

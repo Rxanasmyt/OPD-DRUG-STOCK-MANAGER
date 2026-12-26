@@ -1,5 +1,5 @@
 // "ยังไม่ได้แนบไฟล์ HOSxP" — a banner under the header on every working screen when the daily file has not been attached,
-// so a forgotten day is noticed when the app is opened (not days later as silent drift in the floor numbers).
+// so a forgotten day is noticed when the app is opened (not days later as silent drift in the floor numbers). Not on Home: "แผนวันนี้" says it there.
 // 'due' (1 working day, from 08:00) is amber; 'overdue' (2+ working days) is red. Dismiss hides it for this session only.
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -28,7 +28,7 @@ export default function ReconcileReminder() {
       <span className="rr-ico" aria-hidden="true">{overdue ? '🚨' : '⏰'}</span>
       <div className="rr-txt">
         <b>{overdue ? 'ยังไม่ได้ตัดยอด HOSxP ' + r.missingWeekdays + ' วันทำการ' : r.lastMissingIso === isoDate(now - 86400000) ? 'ยังไม่ได้แนบไฟล์ HOSxP ของเมื่อวาน' : 'ยังไม่ได้แนบไฟล์ HOSxP ของวันทำการก่อนหยุด'}</b>
-        <span>{range} — ถ้าไม่ตัดยอด ตัวเลขหน้างานจะค่อยๆ เพี้ยนจากของจริง</span>
+        <span>{range}</span>
       </div>
       <button type="button" className="rr-go" onClick={() => go('reconcile')}>ตัดยอดเลย ›</button>
       <button type="button" className="rr-x" aria-label="ซ่อนข้อความนี้ในรอบนี้" onClick={() => { setDismissedFor(key); try { sessionStorage.setItem(DISMISS_KEY, key); } catch { /* private mode: just hide for now */ } }}>✕</button>

@@ -19,8 +19,8 @@ import { stockHoldDetail } from '../utils/format';
  * every time they're about to act on stock, for as long as it stays unresolved.
  *
  * UX (real screen at 390 px): opened by default the full list took ~280 px — most of the first screen — on Home, เติมหน้างาน and รับเข้า,
- * pushing the actual task below the fold every single visit. It now starts collapsed to ONE line that still names the drugs (up to 3 chips
- * + "+N"), so the reminder is never hidden, and expands with a short height animation (none under prefers-reduced-motion) for the details
+ * pushing the actual task below the fold every single visit. It now starts collapsed to ONE line that still names the drugs
+ * (as many as fit), so the reminder is never hidden, and expands with a short height animation (none under prefers-reduced-motion) for the details
  * and the admin's "ยกเลิกสถานะ" buttons. Local state: every visit starts collapsed again.
  */
 /** "เหตุผล · ขาดตั้งแต่ … · คาดว่าจะมีของ … (เลยกำหนดแล้ว)" — parts that are blank are left out instead of printing a stray "-". */
@@ -47,17 +47,11 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
         onClick={() => setCollapsed((v) => !v)}
         aria-expanded={!collapsed}
         data-testid="stock-hold-toggle"
-        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', border: 0, background: 'transparent', color: 'var(--red)', fontSize: 11.5, fontWeight: 600, textAlign: 'left', minHeight: 40 }}
+        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', border: 0, background: 'transparent', color: 'var(--red)', fontSize: 12.5, fontWeight: 600, textAlign: 'left', minHeight: 44 }}
       >
         <span style={{ flex: 'none', fontSize: 14 }} aria-hidden="true">{iconText('⏸')}</span>
-        <span style={{ flex: 1, minWidth: 0 }}>
-          ยาขาดชั่วคราว {held.length} รายการ — รอดำเนินการจัดหา
-          {collapsed && (
-            <span className="hold-chips">
-              {held.slice(0, 3).map((m) => <span key={m.id} className="hold-chip">{m.name}</span>)}
-              {held.length > 3 && <span className="hold-chip hold-chip--more">+{held.length - 3}</span>}
-            </span>
-          )}
+        <span className="hold-line">
+          <b>ยาขาดชั่วคราว {held.length} ตัว</b>{collapsed && <small> · {held.map((m, i) => <span key={m.id}>{i > 0 && ', '}<span>{m.name}</span></span>)}</small>}
         </span>
         <span style={{ flex: 'none', fontSize: 11 }} className={'hold-caret' + (collapsed ? '' : ' hold-caret--open')} aria-hidden="true">▾</span>
         <span className="sr-only">{collapsed ? 'ดูรายการ' : 'ย่อ'}</span>

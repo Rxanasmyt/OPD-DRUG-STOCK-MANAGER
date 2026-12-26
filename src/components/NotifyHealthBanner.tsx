@@ -1,8 +1,9 @@
-// Admin-only red banner on the home screen: "ระบบแจ้งเตือน LINE ไม่ได้ทำงาน…" — read from meta/notifyStatus, which every scheduled LINE
+// Admin-only notice on the home screen: "ระบบแจ้งเตือน LINE ไม่ได้ทำงาน…" — read from meta/notifyStatus, which every scheduled LINE
 // notifier stamps after each run (even a run that had nothing to send). Silent until the first stamp exists (cannot tell "not set up yet"
 // from "broken"). The weekday jobs run on public holidays too (cron knows no holidays), so > 4 days without a run really is a problem.
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/AppContext';
+import { SystemNotice } from './SystemNotice';
 import { fetchNotifyStatus, type NotifyStatus } from '../store/repositories/metaRepo';
 
 const DAY = 24 * 3600000;
@@ -42,13 +43,10 @@ export default function NotifyHealthBanner() {
   const problems = notifyProblems(status, Date.now());
   if (!problems.length) return null;
   return (
-    <div className="rr-banner" data-level="overdue" role="alert" data-testid="notify-health-banner">
-      <span className="rr-ico" aria-hidden="true">📵</span>
-      <div className="rr-txt">
-        <b>ระบบแจ้งเตือน LINE มีปัญหา</b>
-        <span>{problems.map((p) => p.label + ': ' + p.text).join(' · ')} — ตรวจที่ GitHub → Actions (อาจถูกปิดอัตโนมัติ/คีย์ MOPH หมดอายุ)</span>
-      </div>
-      <button type="button" className="rr-x" aria-label="ซ่อนข้อความนี้ในรอบนี้" onClick={() => { setHidden(true); try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch { /* ignore */ } }}>✕</button>
-    </div>
+    <SystemNotice
+      id="notify-health-banner" title="ระบบแจ้งเตือน LINE มีปัญหา"
+      how={problems.map((p) => p.label + ': ' + p.text).join(' · ') + ' — เปิด GitHub → Actions ดูรอบที่ล้ม (อาจถูกปิดอัตโนมัติ หรือคีย์ MOPH หมดอายุ)'}
+      onHide={() => { setHidden(true); try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch { /* ignore */ } }}
+    />
   );
 }

@@ -1,9 +1,11 @@
 // Attaching the warehouse's slip on รับเข้า: read, decide on the doubtful lines, into the receipt, saved as lots.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { updateDoc } from 'firebase/firestore';
 import ReceiveScreen from './ReceiveScreen';
 import ConfirmDialog from '../components/ConfirmDialog';
+import PromptDialog from '../components/PromptDialog';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites } from '../test-utils/firebaseTestDouble';
 
@@ -16,7 +18,7 @@ const CSV = `ใบเบิกเวชภัณฑ์/พัสดุ จา�
 9100004,Oldazine 5mg tab 5mg,1 X 100,50.00,50.00,29/5/2572,ANB001,O1,3
 รายการรวม,4,รายการ,มูลค่ารวม,"1,090.00"`;
 const attach = (text = CSV) => { const f = new File([text], 'slip.csv'); Object.defineProperty(f, 'arrayBuffer', { value: async () => { const u = new TextEncoder().encode(text); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); } }); fireEvent.change(screen.getByTestId('slip-file'), { target: { files: [f] } }); };
-function Leave() { const [on, setOn] = useState(true); return <>{on && <ReceiveScreen />}<ConfirmDialog /><button onClick={() => setOn(!on)}>ไปกลับ</button></>; }
+function Leave() { const [on, setOn] = useState(true); return <>{on && <ReceiveScreen />}<ConfirmDialog /><PromptDialog /><button onClick={() => setOn(!on)}>ไปกลับ</button></>; }
 async function open() {
   MEDS.forEach((m) => seedDoc('meds/' + m.id, m));
   renderWithApp(<Leave />);
@@ -195,14 +197,35 @@ describe('รับล่วงหน้า รอใบจริง', () => {
     expect(screen.getByTestId('slip-add')).toBeDisabled();
   });
 
-  it('lists what is still waiting and closes a line without touching stock', async () => {
+  it('รอตรวจรับ: which drug, how many, on which paper; accepting it by hand never touches stock', async () => {
     waiting({ settled: 40 }); await open();
-    const card = await screen.findByTestId('advances');
-    fireEvent.click(within(card).getByRole('button', { name: /รอใบจริง 1 รายการ/ }));
+    const tab = screen.getByTestId('recv-tab-wait');
+    await waitFor(() => expect(tab).toHaveTextContent('รอตรวจรับ1'));
+    fireEvent.click(tab);
+    const row = await screen.findByTestId('una-med');
+    expect(row).toHaveTextContent('Testazole 400 mg'); expect(row).toHaveTextContent('100 เม็ด'); expect(row).toHaveTextContent('OOC-20990101-001');
+    fireEvent.click(within(row).getByRole('button', { expanded: false }));
     expect(screen.getByTestId('advance-row')).toHaveTextContent('100 เม็ด (จาก 140) · OOC-20990101-001');
-    fireEvent.click(screen.getByRole('button', { name: 'ปิดรายการ Testazole 400 mg' }));
+    fireEvent.click(screen.getByRole('button', { name: 'ตรวจรับแล้ว Testazole 400 mg' }));
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: '7099002' } });
     fireEvent.click(await screen.findByRole('button', { name: /^(ยืนยัน|ตกลง)/ }));
-    await waitFor(() => expect(screen.queryByTestId('advances')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('una-med')).toBeNull());
+    expect(vi.mocked(updateDoc).mock.calls.slice(-1)[0]![1]).toMatchObject({ open: false, real: ['7099002'], closedNote: 'ใบเบิก 7099002' });
     expect(writes().some((w) => w.path.startsWith('lots/'))).toBe(false);
+  });
+
+  it('รอตรวจรับ: giving borrowed goods back takes them out of substock, provisional lot first, and ends the line', async () => {
+    waiting({ qty: 60, slip: '' , lotNo: 'รอใบ' }); seedDoc('advances/a1', record({ qty: 60, slip: '', lotNo: 'รอใบ' }));
+    seedCollection('lots', [{ id: 'L0', medId: '1', lotNo: 'รอใบ', qty: 50, loc: 'ชั้น bulk' }, { id: 'L1', medId: '1', lotNo: 'B', exp: 1893456000000, qty: 40, loc: 'ชั้น bulk' }]);
+    seedDoc('lots/L0', { medId: '1', lotNo: 'รอใบ', qty: 50 }); seedDoc('lots/L1', { medId: '1', lotNo: 'B', exp: 1893456000000, qty: 40 });
+    await open(); act(() => { fireCollection('lots', [{ id: 'L0', medId: '1', lotNo: 'รอใบ', qty: 50 }, { id: 'L1', medId: '1', lotNo: 'B', exp: 1893456000000, qty: 40 }]); });
+    fireEvent.click(screen.getByTestId('recv-tab-wait')); fireEvent.click(await screen.findByRole('tab', { name: 'ตามใบ' }));
+    expect(screen.getByTestId('una-slip')).toHaveTextContent('ยืม · ไม่มีใบ');
+    fireEvent.click(screen.getByRole('button', { name: 'คืนของ Testazole 400 mg' }));
+    expect(await screen.findByText(/substock: 90 → 30/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^(ยืนยัน|ตกลง)/ }));
+    await waitFor(() => expect(writes().find((w) => w.path === 'advances/a1')?.data).toMatchObject({ settled: 60, open: false }));
+    expect(writes().find((w) => w.path === 'lots/L0')!.data.qty).toBe(0); expect(writes().find((w) => w.path === 'lots/L1')!.data.qty).toBe(30);
+    expect(writes().find((w) => w.data.type === 'count')!.data).toMatchObject({ qty: -60, loc: 'substock', reason: '↩ ยกเลิกรายการคืน · คืนของที่ยืม (ยังไม่ผ่านตรวจรับ)', note: 'คืนของที่ยืม · ไม่มีเลขที่ใบ' });
   });
 });

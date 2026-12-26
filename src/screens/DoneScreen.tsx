@@ -22,7 +22,7 @@ export default function DoneScreen() {
   // successful commit, before the browser's offline event re-renders).
   const subLine = state.doneKind === 'recvPending'
     ? 'ยอดจะเข้าสต็อกก็ต่อเมื่อเภสัชกร/แอดมินกดอนุมัติในหน้า "รับยาเข้า" — รายการอยู่ในสถานะรออนุมัติแล้ว'
-    : 'บันทึกและ audit trail แล้ว';
+    : 'บันทึกเรียบร้อย ยอดเปลี่ยนทันทีทุกเครื่อง';
   // Both "รับเข้า" (คลังใหญ่ → substock) and "เติมหน้างาน" (substock → ชั้นจ่ายยา) move the
   // substock number — this is exactly what the paper บัตรคุมสต็อกยา tracks, kept per
   // ปีงบประมาณ. Show it live right here instead of making someone go check a separate screen.
@@ -69,6 +69,16 @@ export default function DoneScreen() {
           // reading from floor instead of substock.
           const showRow = showSubstock && !!m;
           const hasSub = m ? usesSubstock(m) : false;
+          // A long list (more than four drugs): one tidy line per drug, the whole line opens its card.
+          if (showRow && state.doneRows.length > 4) {
+            return (
+              <button key={i} type="button" className="done-row press-spring" data-testid="done-row" onClick={() => goSubstockCardFor(d.medId!)} aria-label={`ดูบัตรคุมยา ${d.name}`}>
+                <span className="dr-n"><b>{d.name}</b><small>{hasSub ? 'substock' : 'หน้างาน'} เหลือ <em>{nf(hasSub ? sub(d.medId!) : m!.floor)}</em></small></span>
+                <span className="dr-q">{d.qty}</span>
+                <i aria-hidden="true">›</i>
+              </button>
+            );
+          }
           return (
             <div key={i} style={{ padding: '10px 13px', borderBottom: '1px solid var(--border-soft)', animation: `fade .3s var(--ease-out) both`, animationDelay: `${Math.min(i, 6) * 40}ms` }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
@@ -78,12 +88,7 @@ export default function DoneScreen() {
               {showRow && (
                 <div style={{ marginTop: 7, paddingTop: 7, borderTop: '1px dashed var(--border-soft)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    {state.doneRows.length > 4 ? (
-                    <span className="muted" style={{ fontSize: 11.5 }}>
-                      {hasSub ? 'substock ตอนนี้ (real-time) ' : 'หน้างานตอนนี้ (real-time) '}
-                      <b style={{ color: 'var(--ink)', fontSize: 13 }}>{nf(hasSub ? sub(d.medId!) : m!.floor)}</b>
-                    </span>
-                    ) : <span className="muted" style={{ fontSize: 11.5 }}>ยอดตอนนี้ (real-time)</span>}
+                    <span className="muted" style={{ fontSize: 11.5 }}>ยอดตอนนี้</span>
                     {!isSingleItem && (
                       // Bug fix (audit finding — tap-target sweep): padding: 0 with no minHeight
                       // left this link well under the ≥44px convention used elsewhere in the app.
@@ -96,7 +101,7 @@ export default function DoneScreen() {
                       </button>
                     )}
                   </div>
-                  {state.doneRows.length <= 4 && <div style={{ margin: '4px 0 6px' }}><StockSnapshot compact med={m!} mode="view" qty={0} /></div>}
+                  <div style={{ margin: '4px 0 6px' }}><StockSnapshot compact med={m!} mode="view" qty={0} /></div>
                   {isSingleItem && <MedMiniCard medId={d.medId!} unit={m!.unit} hasSub={hasSub} />}
                 </div>
               )}

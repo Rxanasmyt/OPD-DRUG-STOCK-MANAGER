@@ -349,9 +349,10 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
         {/* only the exception is labelled: "ใช้งานอยู่" on every row of a list of active drugs said nothing */}
         {!m.active && <Badge flexNone size={11} padding="4px 8px" color="var(--muted)" bg="var(--bg-subtle)">ปิดใช้งาน</Badge>}
       </div>
-      {/* One row for the four actions: "ขาดชั่วคราว" had a full-width row of its own on every drug, a quarter of the card's height. */}
+      {/* Editing is the daily one; the other three (used 33 times in 60 days on 449 drugs) wait behind "อื่น ๆ" instead of standing on every row. */}
       <div className="med-acts">
         <button type="button" onClick={() => actions.edit(m.id)} data-kind="main" data-on={isEditing ? '1' : '0'}>{isEditing ? 'ปิดฟอร์มแก้ไข' : 'แก้ไขข้อมูล'}</button>
+        <details className="med-more"><summary aria-label={'อื่น ๆ ' + m.name}>อื่น ๆ</summary><div>
         <button
           type="button" onClick={() => actions.hold(m.id)} data-kind="hold" data-on={isOnStockHold(m) ? '1' : '0'}
           title={isOnStockHold(m) ? 'ยกเลิกขาดชั่วคราว' : 'ทำเครื่องหมายขาดชั่วคราว'} aria-label={isOnStockHold(m) ? 'ยกเลิกขาดชั่วคราว' : 'ทำเครื่องหมายขาดชั่วคราว'}
@@ -362,6 +363,7 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
         <button type="button" onClick={() => actions.del(m.id)} disabled={stockLeft} data-kind="del" title={stockLeft ? 'ยังมียอดคงเหลือ ต้องปรับยอดให้เป็น 0 ก่อน' : 'ลบถาวร'} aria-label="ลบถาวร">
           <Glyph e="bin" size={19} />
         </button>
+        </div></details>
       </div>
     </div>
   </div>

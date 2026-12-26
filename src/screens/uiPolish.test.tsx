@@ -1,7 +1,7 @@
 // UI polish round: clearer ring legend + highlighted to-do rows on Home; Receive shows a Thai date, a wrapping 🚨 badge and folds the print
 // block once the round is fully printed; Count uses the one-line info row.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import HomeScreen from './HomeScreen';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -28,6 +28,7 @@ describe('UI polish', () => {
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [{ ...base, id: 'm1', name: 'Emergency drug', floor: 5 }]); fireCollection('lots', [{ id: 'l1', medId: 'm1', lotNo: 'A', qty: 5, exp: Date.now() + 400 * 86400000 }]); fireCollection('pendingReceives', []);
     expect(await screen.findByTestId('recv-date')).toHaveTextContent(thDateWithWeekday(isoDate(Date.now())));
+    fireEvent.click(screen.getByTestId('recv-tab-order'));
     await waitFor(() => expect(screen.getByTestId('print-block')).not.toHaveAttribute('open'));
     const badge = await screen.findByTestId('below-submin');
     expect(badge.style.whiteSpace).not.toBe('nowrap');

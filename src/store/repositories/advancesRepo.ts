@@ -20,3 +20,8 @@ export async function fetchOpenAdvances(): Promise<Advance[]> {
   const snap = await getDocs(query(advancesCollection(), where('open', '==', true)));
   return snap.docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id })).filter((a) => a.open).sort((a, b) => a.ts - b.ts);
 }
+/** Lines that were settled, returned or closed since `ts`, newest first. */
+export async function fetchClosedAdvances(ts: number): Promise<Advance[]> {
+  const snap = await getDocs(query(advancesCollection(), where('closedTs', '>=', ts)));
+  return snap.docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id })).filter((a) => !a.open && (a.closedTs ?? 0) >= ts).sort((a, b) => (b.closedTs ?? 0) - (a.closedTs ?? 0));
+}

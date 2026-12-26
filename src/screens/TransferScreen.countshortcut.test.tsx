@@ -43,9 +43,10 @@ describe('เติมหน้างาน → นับ substock shortcut (ท
     return user;
   }
 
-  it('every row has a นับ substock button; it opens the substock tab with only that med and its box focused', async () => {
+  it('every row under Min has a นับ substock button; it opens the substock tab with only that med and its box focused', async () => {
     const user = await boot();
-    expect(screen.getByRole('button', { name: 'นับ substock ' + A.name })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /ต่ำกว่า Min/ })); // the screen opens on what can be refilled now; ALPHA has nothing in substock
+    expect(await screen.findByRole('button', { name: 'นับ substock ' + A.name })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'นับ substock ' + B.name }));
     const box = await screen.findByLabelText('จำนวนที่นับได้ ' + B.name);
     await waitFor(() => expect(screen.queryByLabelText('จำนวนที่นับได้ ' + A.name)).not.toBeInTheDocument());

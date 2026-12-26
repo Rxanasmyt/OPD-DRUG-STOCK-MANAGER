@@ -26,6 +26,7 @@ describe('ReceiveScreen — "ควรเบิกจากคลังใหญ
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', MANY_NEEDS_RECEIVE_MEDS);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []);
     fireCollection('pendingReceives', []);
 
@@ -43,6 +44,7 @@ describe('ReceiveScreen — "ควรเบิกจากคลังใหญ
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', MANY_NEEDS_RECEIVE_MEDS.slice(0, 5));
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []);
     fireCollection('pendingReceives', []);
 

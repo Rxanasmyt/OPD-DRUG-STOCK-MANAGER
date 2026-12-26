@@ -57,7 +57,7 @@ describe('TConfirmScreen — empty-cart dead end', () => {
 
   it('shows an explicit empty state (not a blank screen) once the last item is removed', async () => {
     const user = await setup();
-    await user.click(screen.getByRole('button', { name: 'ลบ' }));
+    await user.click(screen.getByRole('button', { name: /^ลบ / }));
     expect(screen.getByText('ตะกร้าว่างแล้ว')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /กลับไปเลือกยา/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /ยืนยันการเติมหน้างาน/ })).not.toBeInTheDocument();

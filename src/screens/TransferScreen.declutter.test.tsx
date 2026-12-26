@@ -24,6 +24,7 @@ describe('substock shortage banner', () => {
   it('says how many drugs under Min substock cannot fill, and lists them with the missing amount only when opened', async () => {
     const user = userEvent.setup();
     await setup([LOW, LOW2], [lot('low', 30), lot('low2', 999)]); // LOW wants 80, substock has 30
+    await user.click(await screen.findByRole('button', { name: /ต่ำกว่า Min/ }));
     const note = await screen.findByTestId('shortfall-note');
     expect(note.textContent).toContain('1 รายการ');
     expect(screen.queryByText(/ขาด 50/)).toBeNull();

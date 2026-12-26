@@ -38,15 +38,19 @@ function PaperPeek({ med, hasSub }: { med: Med; hasSub: boolean }) {
 }
 const PEEK_ROWS = 6;
 
-function StockCardPeek({ med, hasSub, defaultOpen }: { med: Med; hasSub: boolean; defaultOpen: boolean }) {
+function StockCardPeek({ med, hasSub, defaultOpen, onRemove }: { med: Med; hasSub: boolean; defaultOpen: boolean; onRemove: () => void }) {
   const [open, setOpen] = useState(defaultOpen);
   const [side, setSide] = useState<'floor' | 'sub'>('floor');
   return (
     <div data-testid="stock-card-peek" style={{ marginTop: 2 }}>
+      <div className="tc-foot">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="stock-card-toggle"
         style={{ border: 0, background: 'transparent', color: 'var(--green)', fontSize: 12, fontWeight: 700, padding: '6px 0', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6 }}>
         <Glyph e="card" size={16} /> บัตรคุมยา <span className={'hold-caret' + (open ? ' hold-caret--open' : '')} aria-hidden="true">▾</span>
       </button>
+      {/* the one destructive control on this screen: ≥ 40px tall, at the far end of the row's own foot line, away from the numbers */}
+      <button type="button" onClick={onRemove} className="tc-del" aria-label={`ลบ ${med.name}`}><Glyph e="bin" size={16} /> ลบ</button>
+      </div>
       <div className={'collapse-body' + (open ? ' collapse-body--open' : '')}>
         {open && (
           <div style={{ minHeight: 0 }}>
@@ -148,7 +152,7 @@ export default function TConfirmScreen() {
         </>
       ) : (
       <>
-      <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>ตัดจาก substock ตามหลัก FEFO (lot ที่หมดอายุก่อนถูกเลือกให้อัตโนมัติ) และเพิ่มเข้าหน้างาน</div>
+      <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>หยิบ lot ที่หมดอายุก่อนให้อัตโนมัติ · ตัวเลขใหญ่ = ยอดหลังเติม</div>
 
       <div className="card" style={{ overflow: 'hidden', marginBottom: 14 }}>
         {rows.map(({ id, m, used, qty, short }, i) => (
@@ -175,20 +179,13 @@ export default function TConfirmScreen() {
             </div>
             <div style={{ flex: 'none', textAlign: 'right' }}>
               <div style={{ fontSize: 15, fontWeight: 700 }}>{nf(qty)} {m.unit}</div>
-              {/* Bug fix (audit finding — tap target): this used to be `padding: '2px 0'` with
-                  no minHeight, rendering well under the app's own 40-44px convention (see
-                  AdjustScreen.tsx's own "ลบ" button on removeReturnCartItem, which already does
-                  this correctly) — a real mis-tap risk since this is the one destructive control
-                  on a screen whose whole purpose is reviewing a multi-item cart right before
-                  committing a real stock movement. */}
-              <button onClick={() => removeFromCart(id)} className="tc-del"><Glyph e="bin" size={16} /> ลบ</button>
             </div>
             {/* The last look before the stock really moves: shelf up / substock down by exactly this quantity, full row width. */}
             <div style={{ flex: '1 0 100%' }}><StockSnapshot compact med={m} mode="transfer" qty={qty} /></div>
             {/* Real-world request: "อยากให้หน้าตรวจสอบขึ้นใบสต็อคให้เห็นภาพบัตรการใช้ยาของตัวนั้นๆด้วย" — the drug's own stock card (latest movements,
                 with the running balance) right on the confirm screen: shelf (= its dispensing/usage history) or substock. Open by default for a
                 small cart (≤ 3 drugs); one tap for a bigger one, so a 20-drug cart does not fire 20 ledger reads at once. */}
-            <div style={{ flex: '1 0 100%' }}><StockCardPeek med={m} hasSub={usesSubstock(m)} defaultOpen={rows.length <= 3} /></div>
+            <div style={{ flex: '1 0 100%' }}><StockCardPeek med={m} hasSub={usesSubstock(m)} defaultOpen={rows.length <= 3} onRemove={() => removeFromCart(id)} /></div>
           </div>
         ))}
       </div>
@@ -211,8 +208,8 @@ export default function TConfirmScreen() {
         </button>
       )}
       {hadPending.length === 0 && (
-        <button onClick={commitTransfer} disabled={!!state.busy['transfer']} className="btn-primary" style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['transfer'] ? 0.7 : 1 }}>
-          {state.busy['transfer'] ? 'กำลังบันทึก…' : 'ยืนยันการเติมหน้างาน'}
+        <button onClick={commitTransfer} disabled={!!state.busy['transfer']} className={'btn-primary' + (rows.length > 3 ? ' rcv-stick' : '')} style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['transfer'] ? 0.7 : 1 }}>
+          {state.busy['transfer'] ? 'กำลังบันทึก…' : 'ยืนยันการเติมหน้างาน' + (rows.length > 3 ? ` ${rows.length} รายการ` : '')}
         </button>
       )}
       </>

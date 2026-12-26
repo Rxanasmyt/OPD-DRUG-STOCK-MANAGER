@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, seedDoc } from '../test-utils/firebaseTestDouble';
@@ -13,6 +13,7 @@ describe('Receive — สถานะรอบเบิก + รายการ�
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     // M036 (ALLOPURINOL) is on the old sheet but switched off here
     fireCollection('meds', [{ ...base, id: 'M036', name: 'ALLOPURINOL 100 mg', active: false }, { ...base, id: 'M029', name: 'Acyclovir 400 mg', active: true }]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []); fireCollection('pendingReceives', []);
     const round = await screen.findByTestId('requisition-round');
     expect(round).toHaveTextContent(/รอบเบิกที่ [12]|รอบที่ [12]/);
@@ -29,6 +30,7 @@ describe('Receive — สถานะรอบเบิก + รายการ�
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [{ ...base, id: 'M029', name: 'Acyclovir 400 mg', active: true }]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []); fireCollection('pendingReceives', []);
     await waitFor(() => expect(screen.getByTestId('requisition-round')).toHaveAttribute('data-tone', 'green'));
     expect(screen.getByTestId('requisition-round')).toHaveTextContent('ออกใบขอเบิกรอบที่');
@@ -41,6 +43,7 @@ describe('Receive — สถานะรอบเบิก + รายการ�
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [{ ...base, id: 'M029', name: 'Acyclovir 400 mg', active: true }]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []); fireCollection('pendingReceives', []);
     await waitFor(() => expect(screen.getByTestId('requisition-round')).toHaveTextContent('2/4 หมวด'));
     expect(screen.getByTestId('requisition-round')).toHaveAttribute('data-tone', 'amber');

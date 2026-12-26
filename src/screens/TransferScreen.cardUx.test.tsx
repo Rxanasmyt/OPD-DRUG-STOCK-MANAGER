@@ -31,8 +31,10 @@ describe('TransferScreen — card UX', () => {
     expect(screen.getByTestId('press-guide')).toHaveTextContent('กด + อีก 10 กล่อง ถึง Max');
     await user.click(screen.getByRole('button', { name: 'เพิ่มจำนวน ' + MED.name }));
     await waitFor(() => expect(screen.getByTestId('press-guide')).toHaveTextContent('กด + อีก 9 กล่อง'));
+    expect(screen.queryByTestId('tf-info-line')).toBeNull(); // reference figures wait behind รายละเอียด
+    await user.click(screen.getByRole('button', { name: /รายละเอียด/ }));
     expect(screen.getByTestId('tf-info-line')).toHaveTextContent('ซอง/วัน');
-    expect(screen.getByText(/FEFO/)).toHaveTextContent('ไม่ทราบวันหมดอายุ');
+    expect(screen.getByText(/หยิบ lot/)).toHaveTextContent('ไม่ทราบวันหมดอายุ');
     expect(screen.getByTestId('snap-sub-over')).toHaveTextContent('เกิน par');
   });
   it('says when Max is reached and warns when the cart goes past it', async () => {

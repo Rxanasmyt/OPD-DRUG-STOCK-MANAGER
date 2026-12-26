@@ -4,6 +4,7 @@ import type { Med } from '../types';
 import { boxBreakdownLabel } from '../store/selectors';
 import { nf, thShortDate } from '../utils/format';
 import { cardCellOf } from '../utils/cardAudit';
+import { RETURN_LOAN, isLoanReturn } from '../utils/returnReasons';
 
 export interface LedgerRow { ts: number; type: string; qty: number; note: string; by: string; balance: number }
 
@@ -54,6 +55,7 @@ export function labelFor(type: string, hasSub: boolean, note?: string): string {
   // A cancel (ยกเลิกการนับ / เติมหน้างาน / รับเข้า) is logged as a 'count' row whose note starts "#<id> · ย้อนยอด…/ยกเลิก…" —
   // it is a reversal, not a recount, so the card must not call it "นับสต็อกใหม่".
   if (type === 'count' && note && /^#[A-Za-z0-9]+ · (ย้อนยอด|ยกเลิก)/.test(note)) return 'ยกเลิกรายการ (ย้อนยอด)';
+  if (isLoanReturn({ type, note })) return RETURN_LOAN;
   if (type === 'count') return hasSub ? 'นับสต็อก substock ใหม่ (ปรับยอด)' : 'นับสต็อกหน้างานใหม่ (ปรับยอด)';
   return TYPE_META[type]?.label || type;
 }
@@ -98,7 +100,7 @@ export function PaperLedger({ rows, med, hasSub, yearLabel, minLines = PAPER_MIN
           {rows.map((r, i) => {
             const label = labelFor(r.type, hasSub, r.note);
             const text = label + (r.note ? ' — ' + r.note : '');
-            const src = label.startsWith('ยกเลิก') ? 'ยกเลิก' : SOURCE_SHORT[r.type] ?? label;
+            const src = label.startsWith('ยกเลิก') ? 'ยกเลิก' : label === RETURN_LOAN ? 'คืนของยืม' : SOURCE_SHORT[r.type] ?? label;
             const cell = cardCellOf(r, hasSub);
             return (
               <Fragment key={i}>

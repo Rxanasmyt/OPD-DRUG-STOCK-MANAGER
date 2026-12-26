@@ -6,7 +6,7 @@
 // has no such cap, so it rounds UP to a whole box — same rounding printWarehouseRequestList's
 // print sheet already uses. See ReceiveScreen.tsx's own boxRequestNote().
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
@@ -31,6 +31,7 @@ describe('ReceiveScreen — "ควรเบิกจากคลังใหญ
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [BOXED_MED, PLAIN_MED]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []);
     fireCollection('pendingReceives', []);
 

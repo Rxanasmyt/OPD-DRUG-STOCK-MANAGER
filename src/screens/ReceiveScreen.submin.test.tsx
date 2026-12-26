@@ -19,6 +19,7 @@ describe('Receive — substock Min', () => {
     // MID is deeper-ratio-wise LATER than LOW anyway; put MID first in the data so the sort (not insertion order) must do the work
     fireCollection('meds', [MID, LOW]);
     fireCollection('lots', [lot('a', 'm1', 100), lot('b', 'm2', 400)]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('pendingReceives', []);
     const badges = await screen.findAllByTestId('below-submin');
     expect(badges).toHaveLength(1);
@@ -35,6 +36,7 @@ describe('Receive — substock Min', () => {
       await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
       await waitFor(() => expect(hasListener('meds')).toBe(true));
       fireCollection('meds', [LOW]); fireCollection('lots', [lot('a', 'm1', 100)]); fireCollection('pendingReceives', []);
+      fireEvent.click(await screen.findByTestId('recv-tab-order'));
       return unmount;
     };
     const un1 = await run(3);
@@ -52,6 +54,7 @@ describe('Receive — substock Min', () => {
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     // substock 100 < Min 200, but it uses ~1 a day (used30 30) → 110 on hand lasts far beyond the next delivery
     fireCollection('meds', [{ ...LOW, used30: 30 }]); fireCollection('lots', [lot('a', 'm1', 100)]); fireCollection('pendingReceives', []);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     expect(await screen.findByTestId('below-min-ok')).toHaveTextContent('พอใช้ถึงรอบเบิก');
     expect(screen.queryByTestId('below-submin')).not.toBeInTheDocument();
   });
@@ -65,6 +68,7 @@ describe('Receive — an emergency worked out from a doubtful shelf number', () 
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [{ ...LOW, used30: 900, shortDays14: 4, shortQty14: 50, shortLastTs: Date.now() - 86400000 }, { ...MID, used30: 900 }]);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []); fireCollection('pendingReceives', []);
     await waitFor(() => expect(screen.getAllByTestId('below-submin')).toHaveLength(2));
     const chip = screen.getByTestId('count-before-order');

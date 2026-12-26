@@ -44,9 +44,13 @@ describe('คืนยา cart keeps its patient across screens', () => {
   });
 });
 
-describe('ContextBar on the คืนยา screen', () => {
-  it('says returned stock goes onto the หน้างาน shelf', () => {
-    render(<ContextBar screen="returns" wardFilter="all" adjType="return" doneKind={null} />);
+describe('ContextBar', () => {
+  it('names the place only where the screen itself does not', () => {
+    const { container, rerender } = render(<ContextBar screen="returns" adjType="return" doneKind={null} />);
+    expect(container).toBeEmptyDOMElement(); // the page says where returned drugs go
+    rerender(<ContextBar screen="adjust" adjType="expired" doneKind={null} />);
+    expect(screen.getByText(/กำลังทำงานที่ คลังย่อย Substock/)).toBeInTheDocument();
+    rerender(<ContextBar screen="tconfirm" adjType={null} doneKind={null} />);
     expect(screen.getByText(/กำลังทำงานที่ หน้างาน/)).toBeInTheDocument();
   });
 });

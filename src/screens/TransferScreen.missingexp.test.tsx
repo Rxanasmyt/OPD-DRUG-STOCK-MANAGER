@@ -4,6 +4,7 @@
 // "Invalid Date" instead of failing gracefully. See TransferScreen.tsx's own "Bug fix
 // (type-safety audit)" comment.
 import { describe, it, expect } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/react';
 import TransferScreen from './TransferScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -26,6 +27,7 @@ describe('TransferScreen — FEFO lot missing exp regression', () => {
     fireCollection('lots', [{ id: 'l1', medId: 'm1', lotNo: 'L1', qty: 20 }]);
 
     await screen.findByText(MED.name);
+    await userEvent.setup().click(screen.getByRole('button', { name: /รายละเอียด/ }));
     await screen.findByText(/ไม่ทราบวันหมดอายุ/);
     expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
   });

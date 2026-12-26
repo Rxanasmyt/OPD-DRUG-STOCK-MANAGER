@@ -26,7 +26,7 @@ import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds } f
 import { refillIntervalShares } from '../utils/refillIntervals';
 import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 import { handlePop, setScreenDepth } from '../utils/backStack';
-import { REVERSAL_PREFIX, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
+import { REVERSAL_PREFIX, RETURN_LOAN, RETURN_LOAN_REASON, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
 import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef } from './repositories/pendingReceivesRepo';
 import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
 import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMedId, fetchActiveFloorLotsByMedId } from './repositories/floorLotsRepo';
@@ -226,7 +226,10 @@ const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickL
 const shelfLot = (medId: string, lotNo: string | undefined, exp: number, qty: number) => ({ medId, ...(lotNo ? { lotNo } : {}), exp, qty: increment(qty) });
 
 /** Marks the transaction of goods received before their real slip; reverseMove looks for it. */
+/** What rows running side by side left at their own index, in the order of the file. */
+const inOrder = <T,>(at: T[]): T[] => at.filter(() => true);
 const ADVANCE_NOTE = 'รับล่วงหน้า รอใบจริง';
+/** a count-type row, so every ledger and the drift check read it as a correction of that place */
 const recvNoLabel = (no: string) => 'ใบเบิก ' + (no.trim() || 'ไม่ระบุเลขที่');
 
 // Bug fix (type-safety audit): every onSnapshot listener below used to cast a raw Firestore
@@ -270,13 +273,13 @@ const WHOLE_HISTORY_TIMEOUT_MS = 90000;
 /** Everything one person can leave half-done on a shared device — cleared at every kind of sign-out, so the next person never saves someone else's numbers. */
 const CLEARED_WORK: Partial<AppState> = {
   cart: {},
-  search: '', filter: 'low', wardFilter: 'all',
+  search: '', filter: 'auto', wardFilter: 'all',
   recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
   adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
   qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: null,
   usageDateFrom: '', usageDateTo: '', usageFileName: null, usageRows: null, usageConfirmFuzzy: false,
-  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, doneKind: null, doneRows: [],
+  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in', doneKind: null, doneRows: [],
 };
 async function confirmLargeExport(
   confirmAsync: (message: string) => Promise<boolean>,
@@ -404,7 +407,7 @@ function freshState(): AppState {
 
     screen: 'login', navStack: [], role: null, online: navigator.onLine, syncing: false, device: 'phone', pending: 0,
 
-    cart: {}, search: '', filter: 'low', wardFilter: 'all',
+    cart: {}, search: '', filter: 'auto', wardFilter: 'all',
 
 
     recvNo: '', recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [], advances: null,
@@ -424,7 +427,7 @@ function freshState(): AppState {
 
     medsFocusId: null,
     substockFocusId: null,
-    countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null,
+    countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in',
 
     adminTab: 'users', auditFilter: 'all',
     historyFrom: '', historyTo: '', historyResults: null, historyLoading: false, historyTruncated: false,
@@ -614,11 +617,14 @@ export interface AppCtx {
   refreshWhRequested: (force?: boolean) => Promise<void>;
   setLotExpiry: (lotId: LotId, v: { exp: number; qty: number; lotNo?: string | undefined }) => Promise<boolean | undefined>;
   goReceiveTracker: (which: 'overdue' | null) => void;
+  setRecvTab: (tab: AppState['recvTab']) => void;
   addRecvMany: (lines: { medId: string; qty: number; lotNo?: string | undefined; exp?: number | undefined; src?: string | undefined; settle?: number | undefined; advance?: string | undefined; no?: string | undefined }[], title?: string) => Promise<boolean>;
   slipReceivedBefore: (recvNo: string, names: readonly string[]) => Promise<number>;
   refreshAdvances: () => Promise<void>;
   loadMedPrices: () => Promise<MedPrices[]>;
   closeAdvance: (id: string) => void;
+  /** borrowed goods went back to where they came from: out of substock, no longer owed */
+  returnAdvance: (id: string) => void;
   /** Marks the whole receipt as goods received before their real slip, or takes the mark off. */
   setRecvAdvance: (on: boolean) => void;
   addToReturnCart: () => Promise<void>;
@@ -2982,7 +2988,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [patch, state.meds]);
   const goReceiveFor = useCallback((medId: MedId) => {
     const m = state.meds.find((x) => x.id === medId);
-    setState((st) => ({ ...st, screen: 'receive', navStack: pushNav(st.navStack, st.screen), recvMed: medId, recvSearch: m ? m.name : '', recvLot: '', recvExp: '', recvQty: '' }));
+    setState((st) => ({ ...st, screen: 'receive', recvTab: 'in', navStack: pushNav(st.navStack, st.screen), recvMed: medId, recvSearch: m ? m.name : '', recvLot: '', recvExp: '', recvQty: '' }));
   }, [state.meds]);
   const setRecvLot = useCallback((v: string) => patch({ recvLot: v }), [patch]);
   const setRecvExp = useCallback((v: string) => patch({ recvExp: v }), [patch]);
@@ -3041,7 +3047,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const adv = state.recvItems.find((it) => it.advance !== undefined)?.advance; // the receipt is already marked "before its slip"
     const item: RecvItem = { medId: m.id, name: m.name, unit: m.unit, lotNo: lotNo || (adv !== undefined ? advanceLot(adv) : undefined), exp: expMs, qty: q, ...(adv !== undefined ? { advance: adv } : {}) };
     patch((st) => ({
-      recvItems: [...st.recvItems, item], recvLot: '', recvExp: '', recvQty: '', recvSearch: '',
+      recvTab: 'in', recvItems: [...st.recvItems, item], recvLot: '', recvExp: '', recvQty: '', recvSearch: '',
       // scanNext: real-world request, same reasoning as ScanConfirmSheet's "ยืนยัน · สแกนตัวต่อไป"
       // — receiving a whole delivery is naturally a run of items, so going straight back into the
       // camera after confirming this one saves reopening it by hand for every item in the box.
@@ -3074,7 +3080,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (!items.length) { toast('ยังไม่ได้ใส่จำนวนที่ได้รับ'); return false; }
     if (flagged.length && !(await confirmAsync(summarizeFlagged(title, items.length, flagged)))) return false;
-    patch((st) => ({ recvItems: [...st.recvItems, ...items] }));
+    patch((st) => ({ recvTab: 'in', recvItems: [...st.recvItems, ...items] }));
     toast('เพิ่มลงใบรับแล้ว ' + nf(items.length) + ' ตัว — ตรวจแล้วกด “รับเข้า substock” ด้านล่าง');
     return true;
   }, [state, patch, toast, confirmAsync]);
@@ -3083,6 +3089,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try { const advances = await withTimeout(fetchOpenAdvances()); patch({ advances }); }
     catch { /* offline: the last list stays, or "not known", which the receive screen says */ }
   }, [patch]);
+
+  // Known from the start (a handful of lines at most): every place that shows a drug's stock also says how much of it has not been accepted yet.
+  useEffect(() => { if (state.authStatus === 'signedIn' && state.dbReady && !state.dataSyncPaused) void refreshAdvances(); }, [state.authStatus, state.dbReady, state.dataSyncPaused, refreshAdvances]);
 
   /** The real slip has come for units already in stock: takes `n` off the drug's open advances, oldest first, and moves what is left of the provisional lot into
    * the real one. Stock never changes. Throws when somebody else settled them meanwhile. */
@@ -3123,17 +3132,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     void logAudit({ type: 'med_edited', note: 'หักรับล่วงหน้า ' + it.name + ' ' + nf(n) + ' ' + it.unit + ' กับ ' + recvNoLabel(slipNo) + (it.lotNo ? ' · lot ' + it.lotNo : '') + ' — ยอดไม่เปลี่ยน' });
   }, [state.meds, runTx, userName, logAudit]);
 
-  /** Closes a line by hand: the paper came another way, or never will. Stock stays as it is. */
+  /** Closes a line by hand: the warehouse has accepted it on a paper slip that never became a file. Stock stays as it is. */
   const closeAdvance = useCallback(guardOnce('closeAdvance', async (id: string) => {
     const a = state.advances?.find((x) => x.id === id); if (!a) return;
-    if (!(await confirmAsync('ปิดรายการรอใบจริง?\n' + a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit + ' (' + (a.slip || 'ไม่มีเลขที่ใบ') + ')\nยอดยาใน substock ไม่เปลี่ยน — หลังปิด ถ้าใบจริงของชุดนี้มาทีหลัง แอปจะไม่หักให้'))) return;
+    const typed = await promptAsync('ตรวจรับแล้ว: ' + a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit + '\nยอดใน substock ไม่เปลี่ยน แต่ไม่ขึ้นว่ารอตรวจรับอีก\nใส่เลขที่ใบจริง (ไม่มีให้เว้นว่าง แล้วกดตกลง)');
+    if (typed === null) return;
+    const no = typed.trim();
     try {
-      await withTimeout(updateDoc(advanceRef(id), { open: false, closedBy: userName(), closedTs: Date.now(), closedNote: 'ปิดเอง' }));
-      void logAudit({ type: 'med_edited', note: 'ปิดรายการรับล่วงหน้า ' + a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit + ' (' + (a.slip || '—') + ') — ยอดไม่เปลี่ยน' });
+      await withTimeout(updateDoc(advanceRef(id), { open: false, ...(no ? { real: [...new Set([...(a.real ?? []), no])] } : {}), closedBy: userName(), closedTs: Date.now(), closedNote: no ? recvNoLabel(no) : 'ปิดเอง' }));
+      void logAudit({ type: 'med_edited', note: 'ตรวจรับแล้ว ' + a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit + ' (' + (a.slip || '—') + (no ? ' → ใบ ' + no : '') + ') — ยอดไม่เปลี่ยน' });
       patch((st) => ({ advances: (st.advances ?? []).filter((x) => x.id !== id) }));
-      toast('ปิดรายการแล้ว · ' + a.name);
-    } catch (e) { toastErr(e, 'ปิดรายการไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }), [state.advances, confirmAsync, userName, logAudit, patch, toast, toastErr, guardOnce]);
+      toast('บันทึกว่าตรวจรับแล้ว · ' + a.name);
+    } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+  }), [state.advances, promptAsync, userName, logAudit, patch, toast, toastErr, guardOnce]);
+
+  /** Borrowed goods went back: they leave substock (their provisional lot first, then whatever expires first) and stop being owed. */
+  const returnAdvance = useCallback(guardOnce('closeAdvance', async (id: string) => {
+    const a = state.advances?.find((x) => x.id === id); const m = a && state.meds.find((x) => x.id === a.medId); if (!a || !m) return;
+    const stage = usesSubstock(m), place = stage ? 'substock' : 'ชั้นหน้างาน', have = stage ? sub(m.id) : m.floor, left = a.qty - a.settled, want = Math.min(left, have);
+    if (!(want > 0)) { toast(place + ' ไม่มี ' + a.name + ' เหลือให้คืน'); return; }
+    if (!(await confirmAsync('คืนของที่ยืมมา?\n' + a.name + ' ' + nf(want) + ' ' + a.unit + ' (' + (a.slip || 'ไม่มีเลขที่ใบ') + ')\n' + place + ': ' + nf(have) + ' → ' + nf(have - want) + (want < left ? '\n⚠ ค้างอยู่ ' + nf(left) + ' แต่มีให้คืนแค่ ' + nf(want) + ' ที่เหลือยังค้างต่อ' : '')))) return;
+    try {
+      const lots = stage ? (await fetchActiveLotsByMedId(m.id)).map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number }) }))
+        .sort((x, y) => Number(y.lotNo === a.lotNo) - Number(x.lotNo === a.lotNo) || (x.exp ?? Infinity) - (y.exp ?? Infinity)).slice(0, 7) : [];
+      await runTx(async (trx) => {
+        const cur = (await trx.get(advanceRef(id))).data() as Advance | undefined;
+        if (!cur?.open || cur.qty - cur.settled < want) throw new Error('advance-gone');
+        let need = want; const takes: { id: string; to: number }[] = [];
+        if (stage) for (const l of lots) { if (need <= 0) break; const q = ((await trx.get(lotRef(l.id))).data() as { qty?: number } | undefined)?.qty ?? 0; const t = Math.min(need, q); if (t > 0) { takes.push({ id: l.id, to: q - t }); need -= t; } }
+        else { const f = ((await trx.get(medRef(m.id))).data() as { floor?: number } | undefined)?.floor ?? 0; if (f < want) throw new Error('not-enough'); trx.update(medRef(m.id), { floor: f - want }); need = 0; }
+        if (need > 0) throw new Error('not-enough');
+        for (const t of takes) trx.update(lotRef(t.id), { qty: t.to });
+        const to = cur.settled + want;
+        trx.update(advanceRef(id), { settled: to, open: to < cur.qty, ...(to >= cur.qty ? { closedBy: userName(), closedTs: Date.now(), closedNote: 'คืนของแล้ว ' + nf(want) } : {}) });
+        trx.set(newTxRef(), { type: 'count', name: m.name, medId: m.id, qty: -want, unit: m.unit, reason: RETURN_LOAN_REASON, note: RETURN_LOAN + ' · ' + (a.slip || 'ไม่มีเลขที่ใบ'), loc: stage ? 'substock' : 'floor', by: userName(), ts: Date.now() } satisfies Omit<import('../types').Tx, 'id'>);
+      });
+      toast('คืนของแล้ว · ' + a.name + ' ' + nf(want) + ' ' + a.unit);
+      void refreshAdvances();
+    } catch (e) {
+      const why = (e as Error)?.message;
+      if (why === 'advance-gone' || why === 'not-enough') { toast(why === 'not-enough' ? 'ยอดใน' + place + 'เปลี่ยนไปแล้ว ลองใหม่อีกครั้ง' : 'รายการนี้ถูกบันทึกจากเครื่องอื่นแล้ว'); void refreshAdvances(); } else toastErr(e, 'คืนของไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }
+  }), [state.advances, state.meds, sub, confirmAsync, runTx, userName, refreshAdvances, toast, toastErr, guardOnce]);
 
   /** How many of these drugs were already received under this slip number in the last 90 days, on any device. A few drugs are enough to tell. */
   const slipReceivedBefore = useCallback(async (recvNo: string, names: readonly string[]): Promise<number> => {
@@ -6478,8 +6518,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   /** Opens รับเข้า with the requisition tracker unfolded on what is overdue; null clears the request once honoured. */
   const goReceiveTracker = useCallback((which: 'overdue' | null) => {
     if (!which) { patch({ recvTrackerStart: null }); return; }
-    setState((st) => ({ ...st, screen: 'receive', navStack: pushNav(st.navStack, st.screen), recvTrackerStart: which }));
+    setState((st) => ({ ...st, screen: 'receive', navStack: pushNav(st.navStack, st.screen), recvTrackerStart: which, recvTab: 'order' }));
   }, [patch]);
+  const setRecvTab = useCallback((tab: AppState['recvTab']) => patch({ recvTab: tab }), [patch]);
   const setSubstockFocusId = useCallback((id: MedId | null) => patch({ substockFocusId: id }), [patch]);
 
   // ---------- virtual substock card ----------
@@ -7539,7 +7580,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const resultFrom = state.hosxpCoveredFrom, resultTo = state.hosxpCoveredTo;
     const buildResult = (): import('../types').ReconcileResult => ({
       at: Date.now(), from: resultFrom, to: resultTo, fileName: resultFileName, applied, alreadyDone, zeroQty,
-      skipped: [...skippedNames], leftOut: [...leftOut], units: { rows: rows.length, file: rows.reduce((n, r) => n + r.qty, 0), cut: cutUnits, already: alreadyUnits, left: leftOut.reduce((n, r) => n + r.qty, 0) }, clamped: resultClamped, entries: resultEntries, undone: false,
+      skipped: inOrder(skippedAt), leftOut: inOrder(leftOut), units: { rows: rows.length, file: rows.reduce((n, r) => n + r.qty, 0), cut: cutUnits, already: alreadyUnits, left: inOrder(leftOut).reduce((n, r) => n + r.qty, 0) }, clamped: inOrder(resultClamped), entries: inOrder(resultEntries), undone: false,
     });
     patch({ reconcileProgress: { done: 0, total: rows.length }, reconcileResult: null });
     // Bug fix (debugging gap — real incident, 2026-10-30): a failure here used to surface as a
@@ -7562,41 +7603,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // scope at the point of failure, so the NEXT occurrence (if the mechanism still isn't fixed)
     // is diagnosable from the toast text itself, no DevTools and no extra round trip required.
     let failedDebug: string | null = null;
-    const skippedNames: string[] = [];
+    const skippedAt: string[] = [];
     try {
-      // Bug fix (flow latency, later partly reverted below — real incident, 2026-10-30): this
-      // used to run one `runTx` per row, one at a time, in a plain for-loop — a routine daily
-      // HOSxP file (commonly 50-150+ line items, nearly always distinct meds with no real write
-      // contention between them) meant 50-150+ sequential transaction round trips, tens of
-      // seconds a pharmacist had to sit and watch every single day for the single largest
-      // aggregate wait in the app. Running rows in concurrent chunks (CHUNK_SIZE below) cut this
-      // to a few seconds.
-      //
-      // Bug fix (real incident, 2026-10-30): after v3.228.0/v3.235.0 closed the two
-      // get()-budget/write-rejection-coupling mechanisms already found in this function (see
-      // FEFO_LOT_CAP's own comment below), `permission-denied` kept recurring anyway — on a
-      // DIFFERENT, unrelated drug nearly every retry (confirmed live: 10 mg. AMLODIPINE, then
-      // Adenosine 3 mg/ml Vial, then 20 mg.ENALAPRIL 20 MG เม็ด, same file, three retries in a
-      // row). A live data dump of all three meds' own doc fields (every field this project's
-      // rules actually check — see scripts/diagnose-reconcile-failure.mjs, run against this
-      // hospital's real project) came back completely clean — right types, nothing malformed,
-      // ruling out a data-integrity cause the same way the budget math already ruled out
-      // exhaustion. The one thing a random-different-med-every-retry failure pattern still fits
-      // is contention from firing up to CHUNK_SIZE real-deduction transactions at this med's own
-      // doc simultaneously — this session couldn't get far enough to prove the exact mechanism
-      // (no live access to this project to reproduce it under load), so rather than add another
-      // speculative guard for a cause that isn't confirmed, this drops concurrency entirely for
-      // the real deduction: one row's transaction finishes before the next one starts, removing
-      // the whole "multiple transactions touching meds docs at once" class of explanation outright
-      // instead of trying to patch whichever part of it turns out to be the real one. Slower on a
-      // big file (back to the multi-second-per-row wait the concurrency fix above was written to
-      // remove) is an acceptable cost against a safety-critical daily deduction that has now
-      // failed repeatedly in front of real pharmacy staff; revisit re-introducing concurrency only
-      // once there's a confirmed mechanism and a fix for it, not before.
-      const CHUNK_SIZE = 1;
-      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
-        await Promise.all(rows.slice(i, i + CHUNK_SIZE).map(async (r0, j) => {
-          const rowIdx = i + j;
+      // Rows of DIFFERENT drugs run side by side, rows of the same drug one after the other (each reads what the one before it left). One at a time took 30–76
+      // seconds for an ordinary file (24 real files, Nov–Dec 2026). They were made to run one at a time on 30 Oct while "permission-denied" was being hunted; it
+      // came back with one row at a time, so that was not the cause — the shelf-lot step inside the same transaction was, and it has been on its own ever since.
+      const LANES = 8;
+      const byDrug = new Map<string, number[]>();
+      rows.forEach((r, i) => { const k = r.match.kind === 'exact' || r.match.kind === 'fuzzy' ? r.match.medId as string : 'row ' + i; byDrug.set(k, [...(byDrug.get(k) ?? []), i]); });
+      const jobs = [...byDrug.values()];
+      let nextJob = 0, doneRows = 0, firstError: unknown = null;
+      const cutRow = async (r0: (typeof rows)[number], rowIdx: number): Promise<void> => {
           let r = r0;
           // Real-world request: "ยาที่ถูกตัดไปแล้ว จะถูกตัดซ้ำมั้ย" — this exact row index already
           // landed for real in an earlier (failed-partway) attempt on this SAME loaded batch
@@ -7621,9 +7638,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             // Switched-off / not-in-app drugs are skipped by design (ReconcileScreen shows them as "ข้ามอัตโนมัติ") — they must not
             // be logged as "จับคู่ไม่ได้", or the unmatched audit + "ยาที่หลุดบ่อย" panel would list the same IV fluids every day.
             const why = r.match.kind === 'none' ? autoSkipReason(meds, state.hosxpIgnoredNames, r.name) : null;
-            leftOut.push({ name: r.name, qty: r.qty, why: why ?? 'skipped' });
+            leftOut[rowIdx] = { name: r.name, qty: r.qty, why: why ?? 'skipped' };
             if (why) return;
-            skipped++; skippedNames.push(r.name); return;
+            skipped++; skippedAt[rowIdx] = r.name; return;
           }
           // Bug fix (data integrity): tx-log write folded into the same transaction as the floor
           // deduction — was a separate logTx() call after runTx() resolved, the exact "stock
@@ -7670,13 +7687,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               } satisfies Omit<import('../types').Tx, 'id'>);
             });
           } catch (e) {
-            failedMedName = m.name;
-            failedDebug = 'medId=' + m.id + ' reportedQty=' + r.qty + ' floorBefore=' + before + ' floorAfter=' + after;
+            failedMedName ??= m.name;
+            failedDebug ??= 'medId=' + m.id + ' reportedQty=' + r.qty + ' floorBefore=' + before + ' floorAfter=' + after;
             throw e;
           }
           applied++; cutUnits += r.qty;
-          resultEntries.push({ medId: m.id, name: m.name, txId, deducted: before - after, reported: r.qty, unit: m.unit, ...(counted ? { counted: true as const } : {}) });
-          if (!counted && before - after < r.qty) resultClamped.push({ name: m.name, reported: r.qty, deducted: before - after, unit: m.unit });
+          resultEntries[rowIdx] = ({ medId: m.id, name: m.name, txId, deducted: before - after, reported: r.qty, unit: m.unit, ...(counted ? { counted: true as const } : {}) });
+          if (!counted && before - after < r.qty) resultClamped[rowIdx] = ({ name: m.name, reported: r.qty, deducted: before - after, unit: m.unit });
           // Recorded (and persisted — see hosxpAppliedRowIndexes' own doc comment) immediately,
           // right after the real deduction above actually committed — if a LATER row in this
           // same run throws, this row's own success must already be safe from a double-deduction
@@ -7744,9 +7761,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               });
             }
           } catch { /* best-effort — never blocks the real deduction, which already committed above */ }
-        }));
-        patch({ reconcileProgress: { done: Math.min(i + CHUNK_SIZE, rows.length), total: rows.length } });
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(LANES, jobs.length) }, async () => {
+        while (firstError === null && nextJob < jobs.length) {
+          for (const i of jobs[nextJob++]!) {
+            if (firstError !== null) return; // one failed: the rows already on their way finish and are remembered, no new one starts
+            try { await cutRow(rows[i]!, i); } catch (e) { firstError ??= e; return; }
+            patch({ reconcileProgress: { done: ++doneRows, total: rows.length } });
+          }
+        }
+      }));
+      if (firstError !== null) throw firstError;
+      const skippedNames = inOrder(skippedAt);
       // Bug fix (efficiency): a name that fails to match keeps failing every single day until
       // someone notices and fixes it — but the only trace before this was a one-line toast that
       // vanished in a few seconds, with no record to come back to later. One audit entry per
@@ -7784,7 +7810,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // keeps zero_qty (the file said 0: nothing dispensed that day, a legitimate explanation) and
       // records the covered range, so each calendar day can later say exactly why a med got no cut.
       const allMissEntries = hosxpMissReasons(meds, rows);
-      if (allMissEntries.length || leftOut.length || state.hosxpFileInfo) {
+      const leftRows = inOrder(leftOut);
+      if (allMissEntries.length || leftRows.length || state.hosxpFileInfo) {
         await logAudit({
           type: 'hosxp_day_report',
           note: 'ตัดยอด HOSxP ' + state.hosxpCoveredFrom + '..' + state.hosxpCoveredTo + ' · ยาปกติจ่ายแต่ไม่ถูกตัด ' + allMissEntries.length + ' รายการ · ชื่อในไฟล์จับคู่ไม่ได้ ' + skippedNames.length + ' รายการ\n'
@@ -7792,7 +7819,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             + allMissEntries.map((e) => '[' + e.reason.kind + '] ' + e.med.name).join(' | ') + '\n'
             + skippedNames.join(' | ') + '\n'
             + (state.hosxpFileInfo?.fingerprint ?? '') + '\n'
-            + leftOutNote(leftOut),
+            + leftOutNote(leftRows),
         });
       }
       patch({ hosxpRows: null, hosxpText: '', hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: buildResult() });
@@ -8685,7 +8712,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    refreshAdvances, loadMedPrices, closeAdvance, setRecvAdvance, slipReceivedBefore, addRecvMany, setLotExpiry, goReceiveTracker,
+    refreshAdvances, loadMedPrices, closeAdvance, returnAdvance, setRecvAdvance, slipReceivedBefore, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

@@ -6,6 +6,7 @@ import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { subQty, wardOf, subTone, usesSubstock, toneFor, boxBreakdownLabel } from '../store/selectors';
+import { unacceptedQty } from '../utils/unaccepted';
 import { nf, thDate, fiscalYear } from '../utils/format';
 import { totalsOf, auditCard, cardCellOf } from '../utils/cardAudit';
 import { printSubstockCardSheet } from '../utils/print';
@@ -35,7 +36,7 @@ export default function SubstockCardScreen() {
   // Ledger look: the familiar yellow paper card ("บัตรกระดาษ", default) or the plain list. Per-device convenience only (never needed to render).
   const [cardView, setCardViewState] = useState<'paper' | 'list'>(() => { try { return localStorage.getItem('opd-card-view') === 'list' ? 'list' : 'paper'; } catch { return 'paper'; } });
   const setCardView = (v: 'paper' | 'list') => { setCardViewState(v); try { localStorage.setItem('opd-card-view', v); } catch { /* private mode etc. — just not remembered */ } };
-  const { state, fetchSubstockLedger, fetchFloorLedger, toast, setSubstockFocusId, go, setAdminTab, setAuditFilter, userName, goCountFor, goReceiveFor, setSearch: setAppSearch, pickAdjType, pickAdjMed } = useApp();
+  const { state, fetchSubstockLedger, fetchFloorLedger, toast, setSubstockFocusId, go, setAdminTab, setAuditFilter, userName, goCountFor, goReceiveFor, setRecvTab, setSearch: setAppSearch, pickAdjType, pickAdjMed } = useApp();
   const [search, setSearch] = useState('');
   const [medId, setMedId] = useState<MedId | null>(null);
   const [loading, setLoading] = useState(false);
@@ -445,6 +446,9 @@ export default function SubstockCardScreen() {
                 <div className="bar-track" style={{ height: 5, background: 'var(--border-soft)', borderRadius: 3, marginTop: 8 }}>
                   <div className="bar-fill" style={{ height: '100%', transform: 'scaleX(' + Math.max(3, Math.min(100, balancePct ?? 0)) / 100 + ')', background: balanceTone, borderRadius: 3 }} />
                 </div>
+                {hasSub === usesSubstock(med) && unacceptedQty(state.advances, med.id) > 0 && (
+                  <button type="button" className="una-chip" data-testid="card-waiting" onClick={() => { setRecvTab('wait'); go('receive'); }}>ในนี้ยังไม่ผ่านตรวจรับ {nf(unacceptedQty(state.advances, med.id))} {med.unit} →</button>
+                )}
               </div>
               <div style={{ flex: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <button

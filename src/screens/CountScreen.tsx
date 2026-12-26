@@ -67,7 +67,8 @@ export default function CountScreen() {
   const listRef = useRef<HTMLDivElement>(null);
   const reorder = (change: () => void) => flipList(listRef.current, change);
   // Arriving from a summary row on หน้าหลัก opens straight on that worklist (floor side).
-  const [scope, setScope] = useState<Scope>(state.countStartScope ?? 'all');
+  // Until somebody picks a list, the screen opens on what is worth counting (see `scope` below).
+  const [picked, setScope] = useState<Scope | null>(state.countStartScope ?? null);
   useEffect(() => { if (state.countStartScope) goCountList(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [catTab, setCatTab] = useState<'all' | string>('all');
   // Arrived from a list row's "นับ" button (goCountFor): show just that med on the floor (or substock) tab, then focus its box.
@@ -169,6 +170,8 @@ export default function CountScreen() {
   // "ควรนับก่อน": the shelf number has already been proved too low (HOSxP dispensed more than it) — see shelfShortages().
   const shortages = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
   const firstRank = useMemo(() => new Map(countTodoIds(state.meds, shortages).map((id, i) => [id, i])), [shortages, state.meds]);
+  /** The shelf opens on the drugs whose number is already in doubt; everything else is one tap (or a search) away. */
+  const scope: Scope = picked ?? (loc === 'floor' && !q.trim() && firstRank.size > 0 ? 'first' : 'all');
   const pairs = useMemo(() => subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => subQty(state, id)), [state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const pairOf = useMemo(() => new Map(pairs.map((x) => [x.med.id as string, x])), [pairs]);
   // Standing at the substock shelf is the moment to read the date off a slow drug's box (see expiryMatters).
@@ -273,22 +276,13 @@ export default function CountScreen() {
         })}
       </div>
       <div key={'scope-' + loc} className="eg-scope" data-loc={loc} data-testid="count-scope" role="status">
-        <div className="count-scope__head">
-          <span className="count-scope__icon" aria-hidden="true"><Glyph e={loc === 'floor' ? '🏥' : '📦'} size={24} /></span>
-          <div style={{ minWidth: 0 }}>
-            <div className="count-scope__title">กำลังนับ <b>{loc === 'floor' ? 'หน้างาน (ชั้นจ่ายยา)' : 'substock (คลังย่อย)'}</b></div>
-            <div className="count-scope__sub">ตัวเลขที่กรอกจะกลายเป็นยอด{loc === 'floor' ? 'หน้างาน' : ' substock '}ของแต่ละยา — ตรวจให้แน่ใจว่ายืนอยู่ที่{loc === 'floor' ? 'ชั้นหน้างาน' : 'คลัง substock '}จริง</div>
-          </div>
-        </div>
-        {/* Coverage bar — a cycle count is a long-running job, not a one-sitting task, so the screen answers "how far through
-            the formulary are we?" for the place being counted. 30 วัน is the same window the usage stats use elsewhere. */}
-        <div className="count-scope__prog">
-          <div className="count-scope__prog-row"><span>ความคืบหน้า · นับใน 30 วันล่าสุด</span><span><b>{nf(countedRecently)}</b> / {nf(active.length)} รายการ ({pct}%)</span></div>
-          <div className="count-scope__track"><div className="count-scope__fill" style={{ transform: 'scaleX(' + Math.max(2, pct) / 100 + ')' }} /></div>
-        </div>
+        {/* Which place, and how far through the formulary: a cycle count is a long-running job. 30 วัน is the same window the usage stats use elsewhere. */}
+        <div className="count-scope__prog-row"><span className="count-scope__title">กำลังนับ <b>{loc === 'floor' ? 'หน้างาน (ชั้นจ่ายยา)' : 'substock (คลังย่อย)'}</b></span><span>30 วันนี้นับแล้ว <b>{nf(countedRecently)}</b>/{nf(active.length)} ({pct}%)</span></div>
+        <div className="count-scope__track"><div className="count-scope__fill" style={{ transform: 'scaleX(' + Math.max(2, pct) / 100 + ')' }} /></div>
         {/* The long explanations used to push the search box and the list a whole screen down. Same text, one tap away, inside the card it explains. */}
       <details data-testid="count-help" className="count-help">
-        <summary className="disclosure">{iconText('ℹ️ วิธีนับ / ข้อควรรู้ (แตะเพื่ออ่าน)')}</summary>
+        <summary className="disclosure">วิธีนับ</summary>
+      <div className="count-help-body">ตัวเลขที่กรอกจะกลายเป็นยอด{loc === 'floor' ? 'หน้างาน' : ' substock '}ของแต่ละยา — ตรวจให้แน่ใจว่ายืนอยู่ที่{loc === 'floor' ? 'ชั้นหน้างาน' : 'คลัง substock '}จริง</div>
       {loc === 'floor' ? (
         <div className="count-help-body">
           ฟังก์ชันเสริม — ใช้เมื่อสงสัยว่ายอดคลาดเคลื่อนมาก หรือเมื่อมีกำลังคนพอ ไม่จำเป็นต้องทำเป็นประจำ ("นำเข้า HOSxP" ในเมนูหลักเป็นวิธีหลักที่ใช้เวลาน้อยกว่า) นับของจริงแล้วกรอก ระบบจะแก้ยอดให้ตรงและบันทึกส่วนต่างลง discrepancy log ให้อัตโนมัติ

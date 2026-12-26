@@ -1,7 +1,7 @@
 // Regression test for a real request: "ยาบางตัว min max par ไม่เหมาะสมกับยาตัวนั่นเนื่องจากบางที่
 // จำนวนยาในการใช้ 1 ครั้ง เยอะกว่าค่า min max ปัจจุบันอย่างมาก ยกตัวอย่างนะครับ เช่นยา phenytoin
 // 100 mg...สั่งยาจำนวน 3 เดือนใน 1 เคส ใช้ยาจำนวน 270 เม็ด...ดังนั้นยาก็ต้องเบิกฉุกเฉินหน้างานจริง" —
-// SettingsScreen's "🚨 ยาที่มีวันจ่ายยาสูงสุดในวันเดียวสูงผิดปกติ" insight panel, sibling of the
+// SettingsScreen's "🚨 ยาที่บางวันจ่ายมากผิดปกติ" insight panel, sibling of the
 // existing weekday-pattern panel but for Med.peakDayQty (see its own doc comment in types.ts and
 // suggestPar()'s clamp in selectors.ts — the actual par-sizing fix this panel surfaces).
 import { describe, it, expect, vi } from 'vitest';
@@ -32,7 +32,7 @@ describe('SettingsScreen — peak-single-day insight regression', () => {
     fireCollection('meds', [BURST_MED, PLAIN_MED]);
     fireCollection('lots', []);
 
-    const heading = await screen.findByText(/ยาที่มีวันจ่ายยาสูงสุดในวันเดียวสูงผิดปกติ \(1 รายการ, 1 รายการเกิน Max ปัจจุบัน\)/);
+    const heading = await screen.findByText(/ยาที่บางวันจ่ายมากผิดปกติ/);
     // Scoped to this specific panel — the med's name/par numbers can legitimately also show up
     // elsewhere on this screen (e.g. a par anomaly card), which isn't what this test is about.
     const panel = heading.closest('.card') as HTMLElement;
@@ -52,7 +52,7 @@ describe('SettingsScreen — peak-single-day insight regression', () => {
     fireCollection('meds', [BURST_MED]);
     fireCollection('lots', []);
 
-    await screen.findByText(/ยาที่มีวันจ่ายยาสูงสุดในวันเดียวสูงผิดปกติ/);
+    await screen.findByText(/ยาที่บางวันจ่ายมากผิดปกติ/);
     await user.click(screen.getByRole('button', { name: '✕ ล้างค่านี้' }));
 
     await waitFor(() => expect(vi.mocked(updateDoc).mock.calls.length).toBeGreaterThan(0));
@@ -69,7 +69,7 @@ describe('SettingsScreen — peak-single-day insight regression', () => {
     fireCollection('lots', []);
 
     await screen.findByRole('button', { name: /ใช้ค่าแนะนำทั้งหมด/ });
-    expect(screen.queryByText(/ยาที่มีวันจ่ายยาสูงสุดในวันเดียวสูงผิดปกติ/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ยาที่บางวันจ่ายมากผิดปกติ/)).not.toBeInTheDocument();
   });
 
   it('shows amber (not red) when every recorded peak is already within the med\'s current Max', async () => {
@@ -81,7 +81,7 @@ describe('SettingsScreen — peak-single-day insight regression', () => {
     fireCollection('meds', [{ ...BURST_MED, parFloor: 400 }]);
     fireCollection('lots', []);
 
-    await screen.findByText(/ยาที่มีวันจ่ายยาสูงสุดในวันเดียวสูงผิดปกติ \(1 รายการ\)/);
+    await screen.findByText('1 ตัว');
     expect(screen.queryByText(/เกิน Max ปัจจุบัน/)).not.toBeInTheDocument();
   });
 });
