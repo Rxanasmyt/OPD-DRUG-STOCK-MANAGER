@@ -1024,13 +1024,18 @@ export function dailyUsageRate(m: Med): number {
 // วัน"), so every med row showing "~N หน่วย/วัน" shows the SAME number that justifies its own
 // Min/Max, not a second, subtly different usage figure someone would have to reconcile by hand.
 export function parSuggestionDailyRate(m: Med): number {
+  if (m.used30 > 0 && isForecast(m.parForecast)) return m.parForecast.rate; // the rate Min/Max are sized from (utils/parModel.ts): one figure on every screen
+  return ruleDailyRate(m);
+}
+/** The rate without the nightly model: a drug under ~4 weeks of history, and the rules before 3.424. */
+function ruleDailyRate(m: Med): number {
   // the last 10 business days, when they run hotter than the month (see Med.recentDailyRate) — only for a drug that has a 30-day rate at all
   const recent = m.used30 > 0 && typeof m.recentDailyRate === 'number' && Number.isFinite(m.recentDailyRate) ? m.recentDailyRate : 0;
   return Math.max(monthlyDailyRate(m), recent);
 }
 /** parSuggestionDailyRate held under the 90th percentile of a real dispensing day, so one huge dispense cannot inflate every number sized from it. */
-export function parDailyRate(m: Med): number {
-  const raw = parSuggestionDailyRate(m);
+export function parDailyRate(m: Med, withoutModel = false): number {
+  const raw = withoutModel ? ruleDailyRate(m) : parSuggestionDailyRate(m);
   return m.peakDayP90Qty != null ? Math.min(raw, m.peakDayP90Qty) : raw;
 }
 /** The month-based part of parSuggestionDailyRate (before the recent-10-days override). */
@@ -1045,8 +1050,14 @@ export function monthlyDailyRate(m: Med): number {
   return Math.max(blended, average) / WEEKDAYS_PER_30_DAYS;
 }
 
-/** Whole-number days until a drug's combined on-hand (floor + substock) runs out at its
- * current weekday-adjusted daily usage rate (see dailyUsageRate()) — null when there's no real
+/** Units used per CALENDAR day at the rate Min/Max are sized from. Every "lasts N days" on screen divides by this one: a rate per working day answered in
+ * working days, so the same drug read "เหลือใช้ ~4 วัน" beside "พอใช้อีก ~6 วัน", and stock that would outlive its expiry looked a third shorter than it was. */
+export const calendarDailyRate = (m: Med): number => parSuggestionDailyRate(m) * (WEEKDAYS_PER_30_DAYS / 30);
+/** Days on hand at the last 30 days' use, for the reports that print both numbers side by side; Infinity without use. */
+export const daysOnHand = (m: Med, onHand: number): number => Math.round((onHand * USAGE_WINDOW_DAYS) / m.used30);
+
+/** Whole calendar days until a drug's combined on-hand (floor + substock) runs out at its
+ * current usage rate (see calendarDailyRate()) — null when there's no real
  * usage rate to project from (used30 <= 0), rather than the misleading Infinity a raw division
  * would give. Same "how much runway is left" math already used in ReportScreen's turnover tab,
  * factored out so the insights tab (and anything else) can reuse it without duplicating the
@@ -1061,7 +1072,7 @@ export function monthlyDailyRate(m: Med): number {
 export function daysOfStockLeft(state: AppState, m: Med, onHandOverride?: number): number | null {
   if (!(m.used30 > 0)) return null;
   const onHand = onHandOverride ?? (m.floor + subQty(state, m.id));
-  return Math.round(onHand / dailyUsageRate(m));
+  return Math.floor(onHand / calendarDailyRate(m));
 }
 
 export function fefoLot(state: AppState, medId: MedId) {
@@ -1863,6 +1874,15 @@ export function modelPar(m: Med, floorCoverDays: number, subCoverDays: number, b
   return { forecast: f, floor, sub, min, shelfNeed: shelf, minNeed, cycleNeed: cycle, cycleDays: W, floorBy: by(shelf, shelfTyped), subBy: backed && box(Math.max(cycle, cycleTyped, one)) < floor ? 'floor' : by(cycle, cycleTyped) };
 }
 
+/** What "ใช้ค่าแนะนำทั้งหมด" would write on this drug, or null: the one rule behind the button and the count on it. Same drugs left alone as in the weekly update:
+ * locked by the team, or on a supplier hold (its use has dropped because there is none, not because nobody needs it). A shelf-only drug has no substock Max. */
+export function suggestedChange(m: Med, floorCoverDays: number, subCoverDays: number): { floorMin: number; parFloor: number; parSub: number } | null {
+  if (!m.active || m.parLocked || isOnStockHold(m)) return null;
+  const s = suggestPar(m, floorCoverDays, subCoverDays);
+  if (!s) return null;
+  const parSub = usesSubstock(m) ? s.sub : m.parSub;
+  return s.min === floorMinOf(m) && s.floor === m.parFloor && parSub === m.parSub ? null : { floorMin: s.min, parFloor: s.floor, parSub };
+}
 export function suggestPar(m: Med, floorCoverDays: number, subCoverDays: number): { floor: number; sub: number; min: number } | null {
   const b = parBreakdown(m, floorCoverDays, subCoverDays);
   return b ? { floor: b.floor, sub: b.sub, min: b.min } : null;
@@ -1872,7 +1892,7 @@ export function suggestPar(m: Med, floorCoverDays: number, subCoverDays: number)
  * `opts.withoutModel` gives the figures of the rules used before 3.424, which still decide for a drug the model has too little history for. */
 export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: number, opts: { ignoreSheet?: boolean; withoutModel?: boolean } = {}): ParBreakdown | null {
   if (!(m.used30 > 0)) return null; // ไม่มีสถิติการใช้จริง ห้ามแนะนำ par (roundStep(0) จะได้ 1 เสมอ ทำให้ค่าแนะนำผิดเพี้ยน)
-  const rawDaily = parSuggestionDailyRate(m);
+  const rawDaily = opts.withoutModel ? ruleDailyRate(m) : parSuggestionDailyRate(m);
   // Max / par land on whole boxes when the box is small next to them (staff fill shelves and order in boxes) — otherwise the coarse 1/10/100 step
   const boxRound = (v: number) => roundToBoxOrStep(v, m.packSize);
   // Bug fix (real-world report, follow-up — METFORMIN - PL 500 mg. AGAIN, same drug): the
@@ -1894,7 +1914,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   // peak clamp — while the exported parSuggestionDailyRate() (the "~N หน่วย/วัน" badge elsewhere)
   // deliberately stays UNCAPPED, since that badge's whole job is showing the honest recent rate,
   // not the par-sizing-safe one.
-  const daily = parDailyRate(m);
+  const daily = parDailyRate(m, opts.withoutModel);
   // Bug fix: a med with no substock stage (usesSubstock() false — see Med.noSubstock) skips
   // straight from the central-warehouse to the OPD/IPD shelf; its shelf stock has to survive
   // the full ~2-week central-warehouse refill cycle (subCoverDays) on its own, not the short
@@ -2600,7 +2620,7 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
   // It used to be skipped entirely, so it could run out before the next regular delivery without any 🚨 (the LINE alert already flagged it).
   // Full-chain replay on the real history for these 52 drugs: days without stock for patients 23–27 → 0 with this rule.
   const noSub = !usesSubstock(m);
-  const dailyCalendar = parSuggestionDailyRate(m) * (WEEKDAYS_PER_30_DAYS / 30);
+  const dailyCalendar = calendarDailyRate(m);
   const onHand = (noSub ? 0 : curSub) + m.floor;
   const daysLeft = Math.floor(onHand / dailyCalendar);
   const emergency = onHand < dailyCalendar * horizonDays * EMERGENCY_SAFETY;

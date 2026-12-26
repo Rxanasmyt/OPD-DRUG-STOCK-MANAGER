@@ -691,7 +691,7 @@ service cloud.firestore {
       // applyOnePar/applyAllSuggested's write sites), and `adjustedBy` tied to the real caller's
       // profile name — same forgery fix applied to txs/auditLog/pendingReceives above.
       allow create: if isAdmin()
-                    && request.resource.data.keys().hasOnly(['medId', 'medName', 'category', 'beforeFloor', 'beforeSub', 'afterFloor', 'afterSub', 'used30AtAdjust', 'usedPrev30AtAdjust', 'adjustedAt', 'adjustedBy'])
+                    && request.resource.data.keys().hasOnly(['medId', 'medName', 'category', 'beforeFloor', 'beforeSub', 'beforeMin', 'afterFloor', 'afterSub', 'afterMin', 'used30AtAdjust', 'usedPrev30AtAdjust', 'adjustedAt', 'adjustedBy'])
                     && request.resource.data.medId is string
                     && request.resource.data.medName is string
                     && request.resource.data.category is string
@@ -699,6 +699,8 @@ service cloud.firestore {
                     && isNonNegNum(request.resource.data.beforeSub)
                     && isNonNegNum(request.resource.data.afterFloor)
                     && isNonNegNum(request.resource.data.afterSub)
+                    && isNonNegNum(request.resource.data.get('beforeMin', 0))
+                    && isNonNegNum(request.resource.data.get('afterMin', 0))
                     && isNonNegNum(request.resource.data.used30AtAdjust)
                     && isNonNegNum(request.resource.data.usedPrev30AtAdjust)
                     && request.resource.data.adjustedAt is number

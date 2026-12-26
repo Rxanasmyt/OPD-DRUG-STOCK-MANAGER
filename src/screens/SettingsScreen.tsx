@@ -2,7 +2,7 @@ import { Glyph } from '../components/Glyph';
 import { iconText } from '../components/Glyph';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, minFromSuggestion, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, HISTORY_MIN_CAP, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
+import { suggestPar, suggestedChange, defaultFloorMin, floorMinOf, minFromSuggestion, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, HISTORY_MIN_CAP, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
 import { CAP_CYCLE, CAP_SHELF } from '../utils/parModel';
 import { DEMAND_MIN_HISTORY } from '../utils/demandWindows';
 import { nf, digitsOnly, parseIntSafe, thDate, DAY } from '../utils/format';
@@ -68,11 +68,7 @@ export default function SettingsScreen() {
   // possibly-stale admin-typed setting.
   const effSubCoverDays = effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays);
 
-  const suggestDiff = useMemo(() => meds.filter((m) => {
-    if (m.parLocked) return false;
-    const s = suggestPar(m, state.parFloorCoverDays, effSubCoverDays);
-    return !!s && ((usesSubstock(m) && s.sub !== m.parSub) || s.floor !== m.parFloor); // a shelf-only med has no substock Max to differ in
-  }), [meds, state.parFloorCoverDays, effSubCoverDays]);
+  const suggestDiff = useMemo(() => meds.filter((m) => suggestedChange(m, state.parFloorCoverDays, effSubCoverDays)), [meds, state.parFloorCoverDays, effSubCoverDays]);
   const suggestDiffCount = suggestDiff.length;
   // Real-world request: "ทำข้อ...3 แบบดีที่สุด" (ตรวจสอบความแม่นยำของตัวเลขแนะนำ par) — suggestPar()
   // bases its whole calculation purely on the most recent 30-day window (used30), with no check

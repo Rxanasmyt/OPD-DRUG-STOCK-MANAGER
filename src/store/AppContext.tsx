@@ -39,7 +39,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -4504,7 +4504,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // divides by zero here; the on-screen "รายงาน" tab already guards this with
         // isFinite(doh), but this CSV export didn't, so it used to write the literal text
         // "Infinity" (or "NaN" when on-hand is also 0) into a real exported spreadsheet.
-        const doh = Math.round(oh / dailyUsageRate(m));
+        const doh = daysOnHand(m, oh);
         return [m.name, m.unit, oh, m.used30, isFinite(doh) ? doh : ''];
       });
       outcome = await downloadCsv([['medication', 'unit', 'on_hand', 'used_30d', 'days_on_hand'], ...rows], names.turn);
@@ -4590,7 +4590,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .filter((m) => m.used30 > 0)
       .map((m) => {
         const oh = m.floor + subQty(state, m.id);
-        const doh = Math.round(oh / dailyUsageRate(m));
+        const doh = daysOnHand(m, oh);
         return { m, doh };
       })
       .sort((a, b) => b.m.used30 - a.m.used30)
@@ -4639,7 +4639,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // 2) Turnover
       addSheet('turnover', [['medication', 'unit', 'on_hand', 'used_30d', 'days_on_hand'], ...activeMeds.map((m) => {
         const oh = m.floor + subQty(st, m.id);
-        const doh = Math.round(oh / dailyUsageRate(m));
+        const doh = daysOnHand(m, oh);
         return [m.name, m.unit, oh, m.used30, isFinite(doh) ? doh : ''];
       })]);
 
@@ -4909,11 +4909,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const applyAllSuggested = useCallback(guardOnce('applyAllSuggested', async () => {
     if (!canEditMeds) return;
     const effSub = effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays);
-    const targets = state.meds.filter((m) => {
-      if (!m.active || m.parLocked) return false;
-      const s = suggestPar(m, state.parFloorCoverDays, effSub);
-      return !!s && ((usesSubstock(m) && s.sub !== m.parSub) || s.floor !== m.parFloor); // a shelf-only med has no substock Max to differ in
-    });
+    const targets = state.meds.map((m) => ({ m, to: suggestedChange(m, state.parFloorCoverDays, effSub) })).filter((x): x is { m: Med; to: NonNullable<ReturnType<typeof suggestedChange>> } => !!x.to);
     // Bug fix (workflow safety): one tap used to rewrite Max/par of EVERY changed med (often hundreds) with no confirmation, while the two other
     // bulk "set all Min" buttons beside it already confirm. Nothing to change → say so instead of toasting "0 รายการ".
     if (!targets.length) { toast('par ทุกตัวตรงกับค่าแนะนำอยู่แล้ว ไม่มีอะไรต้องเปลี่ยน'); return; }
@@ -4927,22 +4923,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // the old chunk size to stay safely under Firestore's 500-write batch limit.
       for (let i = 0; i < targets.length; i += 200) {
         const batch = writeBatch(db);
-        targets.slice(i, i + 200).forEach((m) => {
-          const sug = suggestPar(m, state.parFloorCoverDays, effSub);
-          if (!sug) return; // ไม่มีสถิติการใช้ ข้าม ห้ามเขียนทับ par เดิม
-          // Bug fix (data integrity): same gap as applyOnePar above, applied per-row here too —
-          // a bulk apply across the whole formulary is exactly where a Max shrinking below an
-          // old hand-set Min is most likely to happen unnoticed (no per-med review step). Uses
-          // suggestPar()'s own data-driven `min`, same reasoning as applyOnePar's own fix.
-          const floorMinFix = sug.min !== floorMinOf(m) && (sug.floor !== m.parFloor || floorMinOf(m) > sug.floor)
-            ? { floorMin: sug.min } : {}; // Min and Max are sized as a pair, as in the weekly update (utils/autoPar.ts): next to a new, lower Max the old Min could almost touch it
-          batch.update(medRef(m.id), { parSub: sug.sub, parFloor: sug.floor, ...floorMinFix });
+        targets.slice(i, i + 200).forEach(({ m, to }) => {
+          batch.update(medRef(m.id), to); // Min and Max are sized as a pair, as in the weekly update (utils/autoPar.ts): next to a new, lower Max the old Min could almost touch it
           // Real-world request: "ติดตามผลหลังปรับ par ว่านิ่งจริงไหม" — same durable record
           // applyOnePar writes for a single-med apply, here for every med this bulk action
           // actually changes.
           batch.set(newParAdjustmentRef(), {
             medId: m.id, medName: m.name, category: categoryOf(m),
-            beforeFloor: m.parFloor, beforeSub: m.parSub, afterFloor: sug.floor, afterSub: sug.sub,
+            beforeFloor: m.parFloor, beforeSub: m.parSub, beforeMin: floorMinOf(m), afterFloor: to.parFloor, afterSub: to.parSub, afterMin: to.floorMin,
             used30AtAdjust: m.used30, usedPrev30AtAdjust: m.usedPrev30,
             adjustedAt: Date.now(), adjustedBy: userName(),
           } satisfies ParAdjustmentRecord);

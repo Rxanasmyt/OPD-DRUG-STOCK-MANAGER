@@ -16,15 +16,15 @@
 //
 // Replayed on the real history (193 drugs with a substock, 6 Nov – 24 Dec 2026, only data known that day, whole chain on the real requisition days):
 //                                      shelf stockouts   shelf and substock empty   shelf stock   substock
-//   the rules before (3.423)                 39                    11                  206k         507k
-//   this model                               13                     1                  200k         524k
-// Drugs without a substock (64): 35 → 23 stockouts, 206k → 196k. Same direction in six reshuffled histories (30 → 19, 32 → 16), with 1 of 5 morning refills
+//   the rules before (3.423)                 39                    11                  206k         509k
+//   this model (3.425)                       15                     2                  203k         519k
+// Drugs without a substock (64): 32 → 24 stockouts, 205k → 198k. With emergency requisitions allowed: 75 → 33 of them. Same direction in six reshuffled histories (30 → 19, 32 → 16), with 1 of 5 morning refills
 // skipped and with goods arriving after 10 days instead of 6. Six simulated months ahead, half the drugs each: demand as now 23 → 25 stockouts with 8 % less
 // stock, slow growth 35 → 32 with 9 % less, slow waves 78 → 47, a sudden +50 % 51 → 51, a 4-week epidemic 63 → 56 — in those last two the substock
 // ran empty a little more often than with the old rules (8 → 12, 17 → 24): a shock is what emergency requisitions are for.
 // The real history is still short (58 business days, four requisitions): the class limits, percentiles and z are deliberately round numbers, not the
 // best-scoring ones. Runs in scripts/recompute-usage-stats.mjs (bundled from this file); parBreakdown() reads the result from Med.parForecast.
-import { dropDataGaps, quantileLinear, usableCalendar, DEMAND_LOOKBACK_BDAYS, DEMAND_MIN_HISTORY } from './demandWindows';
+import { missingDays, quantileLinear, usableCalendar, DEMAND_LOOKBACK_BDAYS, DEMAND_MIN_HISTORY } from './demandWindows';
 import { isWorkingDay } from './thaiHolidays';
 
 export type ValueClass = 'A' | 'B' | 'C';
@@ -104,9 +104,11 @@ class Seen {
     const key = d.id + '|' + end;
     let s = this.stats.get(key);
     if (!s) {
-      const h = dropDataGaps(d.series.slice(Math.max(0, end - MODEL_LOOKBACK_BDAYS), end).map((v) => Math.max(0, v)));
-      const mu = mean(h), recent = mean(h.slice(-DEMAND_LOOKBACK_BDAYS));
-      s = { h, mu, sd: Math.sqrt(mean(h.map((v) => (v - mu) ** 2))), rate: Math.max(recent, mean(h.slice(-10)), mean(h.slice(-20))), lift: mu > 0 ? clamp(recent / mu, 1, LIFT_MAX) : 1, used: h.length ? h.filter((v) => v > 0).length / h.length : 0 };
+      const raw = d.series.slice(Math.max(0, end - MODEL_LOOKBACK_BDAYS), end).map((v) => Math.max(0, v)), gone = missingDays(raw), h = raw.filter((_, i) => !gone[i]);
+      // the last n days by the calendar, without the missing ones: days from before a gap are not "recent" just because nothing is known since
+      const last = (n: number) => { const from = Math.max(0, raw.length - n), k = raw.filter((_, i) => i >= from && !gone[i]); return k.length >= Math.min(5, raw.length) ? mean(k) : null; };
+      const mu = mean(h), recent = last(DEMAND_LOOKBACK_BDAYS) ?? mean(h.slice(-10));
+      s = { h, mu, sd: Math.sqrt(mean(h.map((v) => (v - mu) ** 2))), rate: Math.max(recent, last(10) ?? 0, last(20) ?? 0), lift: mu > 0 ? clamp(recent / mu, 1, LIFT_MAX) : 1, used: h.length ? h.filter((v) => v > 0).length / h.length : 0 };
       this.stats.set(key, s);
     }
     return s;

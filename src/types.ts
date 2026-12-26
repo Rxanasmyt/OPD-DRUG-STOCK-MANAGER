@@ -706,7 +706,7 @@ export interface ParAdjustmentRecord {
   usedPrev30AtAdjust: number;
   adjustedAt: number; // ms epoch
   adjustedBy: string; // userName() at adjust time; AUTO_PAR_BY for the weekly automatic update
-  /** shelf Min before / after — the weekly automatic update only */
+  /** shelf Min before / after — the weekly automatic update and "ใช้ค่าแนะนำทั้งหมด" */
   beforeMin?: number;
   afterMin?: number;
 }

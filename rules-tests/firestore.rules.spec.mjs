@@ -283,6 +283,8 @@ test('parAdjustments: admin-only, attributed to the writer, append-only', async 
   await assertFails(setDoc(doc(as('admin1'), 'parAdjustments/a2'), { ...row, adjustedBy: 'Someone Else' })); // forged attribution
   await assertFails(setDoc(doc(as('admin1'), 'parAdjustments/a3'), { ...row, afterFloor: -1 }));
   await assertSucceeds(setDoc(doc(as('admin1'), 'parAdjustments/a4'), row));
+  await assertSucceeds(setDoc(doc(as('admin1'), 'parAdjustments/a5'), { ...row, beforeMin: 1, afterMin: 2 })); // "ใช้ค่าแนะนำทั้งหมด" keeps the Min too
+  await assertFails(setDoc(doc(as('admin1'), 'parAdjustments/a6'), { ...row, afterMin: -1 }));
   await assertFails(updateDoc(doc(as('admin1'), 'parAdjustments/a4'), { afterFloor: 9 }));
   await assertFails(deleteDoc(doc(as('admin1'), 'parAdjustments/a4')));
 });

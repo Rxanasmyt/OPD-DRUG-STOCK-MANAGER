@@ -10,7 +10,7 @@ import MedsScreen from './MedsScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
 
-// floor 10 + substock lot qty 50 = 60 on hand, used30 300 → dailyUsageRate ≈ 14/day → ~4 วัน.
+// floor 10 + substock lot qty 50 = 60 on hand, used30 300 = 10 a calendar day → ~6 วัน.
 const WITH_HISTORY = {
   id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 10, bin: 'A1', binSub: 'S1',
@@ -38,7 +38,7 @@ describe('MedsScreen — edit-form days-of-stock-left regression', () => {
     fireCollection('lots', [SUBSTOCK_LOT]);
 
     await openEditForm(user, WITH_HISTORY.name);
-    await screen.findByText(/เหลือใช้ ~4 วัน/);
+    await screen.findByText(/เหลือใช้ ~6 วัน/);
   });
 
   it('shows "ยังไม่มีสถิติการใช้พอประเมิน" instead of a fabricated number for a med with no usage history', async () => {

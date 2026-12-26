@@ -3,7 +3,7 @@ import { hasRealExp, inclusiveDays } from '../utils/format';
 import { iconText } from '../components/Glyph';
 import { useApp } from '../store/AppContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { subQty, daysUntil, usageAnomalies, daysOfStockLeft, categoryStats, dailyUsageRate, toneFor, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes, discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed } from '../store/selectors';
+import { subQty, daysUntil, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes, discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed } from '../store/selectors';
 import { nf, isoDate, DAY } from '../utils/format';
 import { fetchLossTxs } from '../store/repositories/txsRepo';
 import { takeReturnsDeepLink } from '../utils/deepLink';
@@ -149,7 +149,7 @@ export default function ReportScreen() {
     .slice(0, 30)
     .map((m) => {
       const onHand = m.floor + subQty(state, m.id);
-      const doh = Math.round(onHand / dailyUsageRate(m));
+      const doh = daysOnHand(m, onHand);
       // A drug with no recorded usage (used30 === 0) divides to Infinity/NaN here — already
       // shown as "—" rather than a broken number, but the tone below used to fall through to
       // the same green as a genuinely healthy days-on-hand, falsely reading as "plenty of

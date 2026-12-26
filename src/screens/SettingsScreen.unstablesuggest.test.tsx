@@ -44,7 +44,7 @@ const UNSTABLE_BUT_NOT_CHANGING = {
   // Bug fix (real-world report, METFORMIN - PL 500 mg., THIRD follow-up): sub now converts back
   // to a true calendar-day average first (see suggestPar()'s own comment on dailyCalendar) ->
   // dailyCal = 730/30 ≈ 24.33 -> sub = roundStep(24.33*28) = 700 (not the old weekday-rate 1100).
-  parSub: 700, parFloor: 150, floor: 50, bin: 'A3',
+  parSub: 700, parFloor: 150, floorMin: 74, floor: 50, bin: 'A3',
   noSubstock: false, used30: 1000, usedPrev30: 100, volatility: 1,
 };
 

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { Lot, Med } from '../types';
 import { ExpiryPicker } from './ExpiryPicker';
-import { dailyUsageRate, expiryMatters } from '../store/selectors';
+import { daysOfStockLeft, expiryMatters } from '../store/selectors';
 import { binCompare } from '../utils/binRange';
 import { daysUntil, digitsOnly, expLabel, hasRealExp, lotLabel, nf, parseIntSafe, thDate } from '../utils/format';
 import { drugSearch } from '../utils/drugSearch';
@@ -57,13 +57,13 @@ export function ExpiryFill() {
 
 /** One lot: pick the date on the pack, save. `bare` leaves the drug name out (inside that drug's own row on the count screen). */
 export function LotExpiryRow({ l, m, bare }: { l: Lot; m: Med; bare?: boolean }) {
-  const { state, sub, setLotExpiry } = useApp();
+  const { state, setLotExpiry } = useApp();
   const [date, setDate] = useState('');
   const [no, setNo] = useState('');
   const [qty, setQty] = useState('');
   const [more, setMore] = useState(false);
   const exp = date ? new Date(date).getTime() : null; // same reading as รับเข้า, so equal dates are equal lots
-  const rate = dailyUsageRate(m), lasts = rate > 0 ? Math.round((m.floor + sub(m.id)) / rate) : null;
+  const lasts = daysOfStockLeft(state, m);
   const n = qty.trim() === '' ? l.qty : parseIntSafe(qty);
   const bad = n <= 0 || n > l.qty;
   const busy = !!state.busy['setLotExpiry:' + l.id];

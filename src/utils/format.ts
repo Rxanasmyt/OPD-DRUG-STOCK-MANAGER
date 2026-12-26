@@ -8,12 +8,18 @@ export const DAY = 86400000;
 // the number itself still prints "-0 <unit>" — a confusing, wrong-looking row for a perfectly
 // normal reconcile of an already-empty shelf. `|| 0` folds -0 back to +0 (falsy, like 0 itself)
 // without touching any other value, which is always truthy when nonzero.
+// toLocaleString builds a new formatter on every call: on a slow phone that was a fifth of the time it took to open ขอเบิก. One formatter each, kept.
+const NUM = new Intl.NumberFormat('en-US');
+const DAY_SHORT = new Intl.DateTimeFormat('th-TH', { day: '2-digit', month: 'short', year: '2-digit', timeZone: 'Asia/Bangkok' });
+const DAY_LONG = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' });
+const CLOCK = new Intl.DateTimeFormat('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+const dated = (f: Intl.DateTimeFormat, ms: number): string => { const d = new Date(ms); return Number.isNaN(d.getTime()) ? 'Invalid Date' : f.format(d); }; // format() throws on a bad date, toLocaleString() did not
 export function nf(n: number): string {
-  return (Math.round(n) || 0).toLocaleString('en-US');
+  return NUM.format(Math.round(n) || 0);
 }
 
 export function thDate(ms: number): string {
-  return new Date(ms).toLocaleDateString('th-TH', { day: '2-digit', month: 'short', year: '2-digit', timeZone: 'Asia/Bangkok' });
+  return dated(DAY_SHORT, ms);
 }
 
 // Real-world request: "...ไม่ต้องบังคับให้ใส่ Lot และวันหมดอายุ...เนื่องจากตอนนี้ภาระหน้างานหนัก"
@@ -53,11 +59,11 @@ export function thDateWithWeekday(iso: string): string {
 }
 
 export function thDateLong(ms: number): string {
-  return new Date(ms).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' });
+  return dated(DAY_LONG, ms);
 }
 
 export function thTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+  return dated(CLOCK, ms);
 }
 
 // Bug fix (audit finding — device-timezone trust): every calendar-day calculation below used to

@@ -126,12 +126,14 @@ export default function ReceiveScreen() {
   // existed (every other capped list in this screen family — CountScreen's "แสดง 150 รายการแรก"
   // — already discloses its own cap; this one just didn't). Compute the real total first, slice
   // only for what actually renders, and expose both.
-  const needsReceiveAll = state.recvTab === 'order'
+  const needsReceiveAll = useMemo(() => (state.recvTab === 'order'
     ? state.meds
         .filter((m) => m.active && needsWarehouseRequest(m, sub(m.id)))
-        // below-Min (emergency) rows first, then the most depleted
-        .sort((a, b) => (Number(isEmergency(b)) - Number(isEmergency(a))) || (needsReceiveRatio(a, sub(a.id)) - needsReceiveRatio(b, sub(b.id))))
-    : [];
+        // below-Min (emergency) rows first, then the most depleted; both worked out once per drug, not once per comparison
+        .map((m) => ({ m, urgent: isEmergency(m) ? 0 : 1, ratio: needsReceiveRatio(m, sub(m.id)) }))
+        .sort((a, b) => a.urgent - b.urgent || a.ratio - b.ratio)
+        .map((x) => x.m)
+    : []), [state.recvTab, state.meds, state.lots, state.whRequested, leadDays]); // eslint-disable-line react-hooks/exhaustive-deps
   const [needsMax, setNeedsMax] = useState(needsShown);
   const needsReceive = needsReceiveAll.slice(0, needsMax);
   /** A whole slip in the receipt: one short line per lot, and the save button stays in reach. */

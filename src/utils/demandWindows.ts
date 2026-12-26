@@ -18,23 +18,33 @@ export const DEMAND_LOOKBACK_BDAYS = 40;
 /** A run of at least this many business days where a normally-used drug shows (almost) nothing is missing data, not zero use — see dropDataGaps. */
 export const DATA_GAP_MIN_BDAYS = 5;
 
-/** Removes stretches where a drug that is normally dispensed on most days suddenly shows (almost) nothing for DATA_GAP_MIN_BDAYS+ business days in a
- * row — in the live history that is a period the HOSxP name was not matched to the drug (ACETYLCYSTEINE: 11 business days of 0 between days of
- * 60–150), and counting it as zero pulls every average and percentile down. "Normally dispensed" = on ≥ 60 % of the other days; "almost nothing" =
- * under 10 % of its median dispensing day. A drug that is genuinely used now and then keeps its zero days. */
-export function dropDataGaps(series: readonly number[]): number[] {
+/** Which days of a series are missing data rather than days without use: a stretch of DATA_GAP_MIN_BDAYS+ business days with (almost) nothing in a drug that is
+ * normally dispensed on most days — in the live history, a period the HOSxP name was not matched to the drug (ACETYLCYSTEINE: 11 business days of 0 between
+ * days of 60–150). Counting those as zero pulls every average and percentile down.
+ * "Almost nothing" = under 10 % of its median dispensing day; "most days" = ≥ 60 % of the days outside such stretches. That alone is not enough: take the
+ * quiet stretches out of a drug that is used now and then, and what is left always looks like daily use (27 Dec 2026: 17 drugs were cleaned that way,
+ * one at 49 a day against 9). So a drug with more such stretches than one per ~2 months keeps them all, and a stretch only counts as missing when that
+ * many quiet days in a row would happen to fewer than 1 in 200 drugs at the drug's own pace. */
+export function missingDays(series: readonly number[]): boolean[] {
+  const none = series.map(() => false);
   const nz = series.filter((v) => v > 0).sort((a, b) => a - b);
-  if (nz.length < 5) return series.slice();
+  if (nz.length < 5) return none;
   const tiny = nz[Math.floor(nz.length / 2)]! * 0.1;
   const runs: Array<[number, number]> = [];
   for (let i = 0; i < series.length;) {
     if (series[i]! <= tiny) { let j = i; while (j < series.length && series[j]! <= tiny) j++; if (j - i >= DATA_GAP_MIN_BDAYS) runs.push([i, j]); i = j; } else i++;
   }
-  if (!runs.length) return series.slice();
-  const inRun = (i: number) => runs.some(([a, b]) => i >= a && i < b);
-  const rest = series.filter((_, i) => !inRun(i));
-  if (rest.length < 5 || rest.filter((v) => v > tiny).length / rest.length < 0.6) return series.slice();
-  return rest;
+  if (!runs.length || runs.length > Math.max(1, Math.floor(series.length / 40))) return none;
+  const rest = series.filter((_, i) => !runs.some(([a, b]) => i >= a && i < b));
+  const used = rest.filter((v) => v > tiny).length / Math.max(1, rest.length);
+  if (rest.length < 5 || used < 0.6) return none;
+  const gaps = runs.filter(([a, b]) => rest.length * Math.pow(1 - used, b - a) < 0.005);
+  return none.map((_, i) => gaps.some(([a, b]) => i >= a && i < b));
+}
+/** The series without its missing days (missingDays). */
+export function dropDataGaps(series: readonly number[]): number[] {
+  const gone = missingDays(series);
+  return series.filter((_, i) => !gone[i]);
 }
 
 /** Linear-interpolated quantile (q in 0..1). */
@@ -102,10 +112,11 @@ export const RECENT_RATE_BDAYS = 10;
  * Real-world finding: demand rose through Oct–Dec 2026 and a 30-day average under-forecast the next 10 business days by 24 % (WAPE 27.5 %);
  * taking the higher of the 30-day rate and this one cut that to 14 % (WAPE 22.6 %) — "up fast, down slowly", the same rule the par blend uses. */
 export function recentDailyMean(series: readonly number[], n: number = RECENT_RATE_BDAYS): number | null {
-  const clean = dropDataGaps(series.map((v) => Math.max(0, v)));
+  const v = series.map((x) => Math.max(0, x)), gone = missingDays(v), clean = v.filter((_, i) => !gone[i]);
   if (clean.length < n) return null;
-  const tail = clean.slice(-n);
-  return Math.round((tail.reduce((a, b) => a + Math.max(0, b), 0) / n) * 100) / 100;
+  // the last n days by the calendar; days from before a gap only stand in while next to nothing is known since
+  const now = v.filter((_, i) => i >= v.length - n && !gone[i]), tail = now.length >= n / 2 ? now : clean.slice(-n);
+  return Math.round((tail.reduce((x, y) => x + y, 0) / tail.length) * 100) / 100;
 }
 
 /** Drops business days whose HOSxP import looks partial — fewer drugs with any dispensing than 30 % of the median day (live data: 28 Oct 2026 had

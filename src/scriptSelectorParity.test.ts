@@ -16,9 +16,9 @@ function extractFn(src: string, name: string): string {
   for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
   return src.slice(start, i + 1).replace(/^export\s+/, '');
 }
-const load = (file: string, names: string[]) => {
+const load = (file: string, names: string[], consts: string[] = []) => {
   const src = readFileSync(file, 'utf8');
-  const body = names.map((n) => extractFn(src, n)).join('\n');
+  const body = consts.map((c) => new RegExp('^const ' + c + ' = [^;]+;', 'm').exec(src)![0]).join('\n') + '\n' + names.map((n) => extractFn(src, n)).join('\n');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   return new Function(body + '\nreturn {' + names.join(',') + '};')() as Record<string, (...a: never[]) => unknown>;
 };
@@ -98,7 +98,7 @@ describe('scripts/recompute-usage-stats.mjs realStockoutDays: only real shortage
 });
 
 describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () => {
-  const { subMinOf: scriptSubMin, isAwaitingDelivery: scriptAwaiting, whLeadDaysFromSamples: scriptLead } = load('scripts/notify-low-stock.mjs', ['subMinOf', 'floorMinOf', 'usesSubstock', 'isAwaitingDelivery', 'whLeadDaysFromSamples']) as { subMinOf: (m: Med) => number; isAwaitingDelivery: (t: number | undefined, now: number, lead?: number) => boolean; whLeadDaysFromSamples: (xs: number[]) => number };
+  const { subMinOf: scriptSubMin, isAwaitingDelivery: scriptAwaiting, whLeadDaysFromSamples: scriptLead } = load('scripts/notify-low-stock.mjs', ['subMinOf', 'floorMinOf', 'usesSubstock', 'isAwaitingDelivery', 'whLeadDaysFromSamples', 'workingDailyUse'], ['BDAYS_IN_30']) as { subMinOf: (m: Med) => number; isAwaitingDelivery: (t: number | undefined, now: number, lead?: number) => boolean; whLeadDaysFromSamples: (xs: number[]) => number };
   it('agrees for every par substock 0…1200 (+ larger) × unset / valid / too-high / zero / negative stored Min', () => {
     const bad: string[] = [];
     for (const par of MAXES) {
@@ -116,7 +116,7 @@ describe('scripts/notify-low-stock.mjs subMinOf copy matches selectors.ts', () =
   it('agrees for drugs with a usage history (the Min is then 10 days of busy use)', () => {
     const bad: string[] = []; let usage = 0;
     for (const parSub of [0, 1, 2, 9, 60, 400, 2500]) for (const used30 of [0, 3, 90, 2000]) for (const usedPrev30 of [0, 40, 3000]) for (const busy of [undefined, 0, 6, 75, 1300])
-      for (const extra of [{}, { recentDailyRate: 50 }, { peakDayP90Qty: 4 }, { parFloor: 30, floorMin: 20 }, { parFloor: 300 }, { noSubstock: true }]) {
+      for (const extra of [{}, { parForecast: { cls: 'C', min: 9, max: [5, 9], rate: 12.5, sd: 3, z: 3, cycle: { w: 17, need: 300, own: 0 }, days: 58 } }, { parForecast: { max: [] }, recentDailyRate: 7 }, { recentDailyRate: 50 }, { peakDayP90Qty: 4 }, { parFloor: 30, floorMin: 20 }, { parFloor: 300 }, { noSubstock: true }]) {
         const m = { parSub, used30, usedPrev30, ...(busy !== undefined ? { demandP95ByWindow: Array.from({ length: 20 }, (_, i) => Math.round(busy * (i + 1) / 7)) } : {}), ...extra } as unknown as Med;
         const a = scriptSubMin(m), b = subMinOf(m);
         if (a !== b) bad.push(JSON.stringify(m) + ': script ' + a + ' vs app ' + b);
@@ -148,7 +148,7 @@ describe('recompute-usage-stats.mjs demandP95ByWindow matches src/utils/demandWi
   const src = readFileSync('scripts/recompute-usage-stats.mjs', 'utf8');
   const consts = src.match(/const DEMAND_WINDOW_MAX = \d+;\nconst DEMAND_MIN_HISTORY = \d+;\nconst DEMAND_LOOKBACK_BDAYS = \d+;\nconst DATA_GAP_MIN_BDAYS = \d+;/)![0];
   const longConsts = src.match(/const DEMAND_LONG_WINDOW_MAX = \d+;\nconst DEMAND_LONG_MIN_HISTORY = \d+;\nconst DEMAND_LONG_LOOKBACK_BDAYS = \d+;/)![0];
-  const body = consts + '\n' + longConsts + '\n' + extractFn(src, 'dropDataGaps') + '\n' + extractFn(src, 'quantileLinear') + '\n' + extractFn(src, 'rollingP95') + '\n' + extractFn(src, 'demandP95ByWindow') + '\n' + extractFn(src, 'demandDayP90') + '\n' + extractFn(src, 'demandP95Long');
+  const body = consts + '\n' + longConsts + '\n' + extractFn(src, 'missingDays') + '\n' + extractFn(src, 'dropDataGaps') + '\n' + extractFn(src, 'quantileLinear') + '\n' + extractFn(src, 'rollingP95') + '\n' + extractFn(src, 'demandP95ByWindow') + '\n' + extractFn(src, 'demandDayP90') + '\n' + extractFn(src, 'demandP95Long');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const fns = new Function(body + '\nreturn { demandP95ByWindow, demandDayP90, demandP95Long };')() as { demandP95ByWindow: (s: number[]) => number[] | null; demandDayP90: (s: number[]) => number | null; demandP95Long: (s: number[]) => number[] | null };
   const scriptFn = fns.demandP95ByWindow;
@@ -167,7 +167,7 @@ import { recentDailyMean as appRecent, usableCalendar as appUsable } from './uti
 describe('recompute-usage-stats.mjs recentDailyMean / usableCalendar match src/utils/demandWindows.ts', () => {
   const src = readFileSync('scripts/recompute-usage-stats.mjs', 'utf8');
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const f = new Function('const RECENT_RATE_BDAYS = 10;\nconst DATA_GAP_MIN_BDAYS = 5;\n' + extractFn(src, 'dropDataGaps') + '\n' + extractFn(src, 'recentDailyMean') + '\n' + extractFn(src, 'usableCalendar') + '\nreturn { recentDailyMean, usableCalendar };')() as { recentDailyMean: (s: number[]) => number | null; usableCalendar: (d: string[], m: Map<string, number>) => string[] };
+  const f = new Function('const RECENT_RATE_BDAYS = 10;\nconst DATA_GAP_MIN_BDAYS = 5;\n' + extractFn(src, 'missingDays') + '\n' + extractFn(src, 'dropDataGaps') + '\n' + extractFn(src, 'recentDailyMean') + '\n' + extractFn(src, 'usableCalendar') + '\nreturn { recentDailyMean, usableCalendar };')() as { recentDailyMean: (s: number[]) => number | null; usableCalendar: (d: string[], m: Map<string, number>) => string[] };
   it('same output', () => {
     for (const s of [[1, 2], Array(12).fill(3.333), Array.from({ length: 30 }, (_, i) => (i * 7) % 11)]) expect(f.recentDailyMean(s)).toEqual(appRecent(s));
     const days = ['a', 'b', 'c', 'd']; const m = new Map([['a', 100], ['b', 5], ['c', 90], ['d', 120]]);
@@ -176,15 +176,16 @@ describe('recompute-usage-stats.mjs recentDailyMean / usableCalendar match src/u
   it('the script declares the same window', () => { expect(src).toMatch(/const RECENT_RATE_BDAYS = 10;/); });
 });
 
-describe('LINE message plan matches the app (countTodoIds / refillSplit)', () => {
+describe('LINE message plan matches the app (countTodoIds / refillSplit / assessEmergency)', () => {
   it('agrees, order included, on random drugs', async () => {
     // @ts-expect-error plain .mjs script without type declarations
-    const { buildReport } = await import('../scripts/notify-low-stock.mjs');
-    const { countTodoIds, refillSplit, shelfShortages } = await import('./store/selectors');
+    const { buildReport, daysToNextRegularDelivery } = await import('../scripts/notify-low-stock.mjs');
+    const { assessEmergency, countTodoIds, refillSplit, shelfShortages } = await import('./store/selectors');
     let seed = 7; const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
     const now = Date.parse('2026-12-24T01:30:00Z'), D = 86400000;
     const meds = Array.from({ length: 600 }, (_, i) => ({
       id: 'm' + i, name: 'D' + i, unit: 'เม็ด', active: rnd(12) > 0, parFloor: rnd(5) * 50, parSub: rnd(4) * 100, floor: rnd(3) ? rnd(120) : 0, used30: rnd(3) ? rnd(900) : 0, price: 1,
+      ...(rnd(2) ? { usedPrev30: rnd(900) } : {}), ...(rnd(3) ? {} : { recentDailyRate: rnd(60) }), ...(rnd(2) ? {} : { parForecast: { cls: 'B', min: 5, max: [4, 9, 12], rate: rnd(400) / 10, sd: 2, z: 1.5, cycle: { w: 17, need: 90, own: 0 }, days: 58 } }), ...(rnd(3) ? {} : { packSize: 30 }),
       ...(rnd(8) ? {} : { noSubstock: true }), ...(rnd(15) ? {} : { outOfStockSince: now - D }), ...(rnd(2) ? { lastCountTs: now - rnd(20) * D - rnd(D) } : {}),
       ...(rnd(3) ? {} : { shortDays14: 1 + rnd(6), shortQty14: rnd(80), shortLastTs: now - rnd(14) * D }),
     })) as unknown as Med[];
@@ -192,7 +193,11 @@ describe('LINE message plan matches the app (countTodoIds / refillSplit)', () =>
     const sub = (id: string) => lots.filter((l) => l.medId === id).reduce((a, l) => a + l.qty, 0);
     const todo = countTodoIds(meds, shelfShortages(meds, []), now);
     const split = refillSplit(meds, new Set(todo), sub);
-    const r = buildReport({ meds, lots, now });
+    const r = buildReport({ meds, lots, now, horizonDays: daysToNextRegularDelivery(now) });
+    // "เบิกฉุกเฉิน": the same drugs, days left and quantity as on ใบขอเบิก in the app
+    const em = new Map(meds.filter((m) => m.active && m.used30 > 0).map((m) => [m.id as string, assessEmergency(m, sub(m.id), { now })] as const).filter(([, e]) => e.emergency));
+    expect(em.size).toBeGreaterThan(50);
+    expect(Object.fromEntries(r.emergency.map((x: { id: string; cover: number; needQty: number }) => [x.id, [x.cover, x.needQty]]))).toEqual(Object.fromEntries([...em].map(([id, e]) => [id, [e.daysLeft, e.emergencyQty]])));
     expect(todo.length).toBeGreaterThan(50); expect(split.ready.length).toBeGreaterThan(20);
     expect(r.plan).toMatchObject({ ready: split.ready.length, count: todo.length, noStock: split.noStock.length });
     const claimed = new Set(r.emergency.map((x: { id: string }) => x.id));
