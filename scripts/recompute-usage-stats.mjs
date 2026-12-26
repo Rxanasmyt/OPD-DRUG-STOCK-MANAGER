@@ -177,6 +177,17 @@ function refillIntervalShares(fromIso, toIso, nowMs) {
   return Array.from(counts.entries()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([iso, c]) => ({ iso, share: c / days.length }));
 }
 
+/** How many of the days the app showed an empty shelf were real shortages. A shelf that reads 0 while HOSxP keeps dispensing the drug as usual is a wrong
+ * record (a refill nobody entered), not a shortage: on 26 Dec 2026, 118 drugs had 3+ such days and got 30 % on top of Min/Max, 4 of them for a reason.
+ * Counted as real only when the drug was dispensed on less than half as many of the days after a zero as it normally is. 0 when it was not, or cannot be told. */
+function realStockoutDays(zeroDays, calendar, dayMap) {
+  if (zeroDays.size < 3 || !dayMap) return 0;
+  const normal = calendar.filter((iso) => (dayMap.get(iso) || 0) > 0).length / calendar.length;
+  let empty = 0, dispensed = 0;
+  calendar.forEach((iso, i) => { if (!zeroDays.has(iso) || i + 1 >= calendar.length) return; empty++; if ((dayMap.get(calendar[i + 1]) || 0) > 0) dispensed++; });
+  return empty >= 3 && normal * empty >= 2 && dispensed / empty < normal / 2 ? zeroDays.size : 0;
+}
+
 async function main() {
   const keyJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (!keyJson) {
@@ -529,12 +540,12 @@ async function main() {
   const dailyMetricsSnap = await db.collection('dailyMetrics')
     .where('date', '>=', isoDate(now - STOCKOUT_WINDOW_DAYS * DAY))
     .get();
-  const stockoutDayCounts = {};
+  const stockoutDays = {};
   let leadTimeHoursTotal = 0;
   let leadTimeApprovedTotal = 0;
   dailyMetricsSnap.docs.forEach((d) => {
     const row = d.data();
-    for (const medId of row.stockoutMedIds || []) stockoutDayCounts[medId] = (stockoutDayCounts[medId] || 0) + 1;
+    for (const medId of row.stockoutMedIds || []) (stockoutDays[medId] ??= new Set()).add(row.date);
     const approved = row.receiveApprovedCount || 0;
     if (approved > 0 && typeof row.receiveLeadTimeAvgHours === 'number') {
       leadTimeHoursTotal += row.receiveLeadTimeAvgHours * approved;
@@ -547,7 +558,7 @@ async function main() {
     const b = db.batch();
     let any = false;
     targets.slice(i, i + 400).forEach((m) => {
-      const dayCount = stockoutDayCounts[m.id] || 0;
+      const dayCount = stockoutDays[m.id] ? realStockoutDays(stockoutDays[m.id], calendar, byKeyDay.get(dupNames.has(m.name) ? 'id:' + m.id : 'name:' + m.name)) : 0;
       const nextVal = dayCount >= STOCKOUT_FEEDBACK_MIN_DAYS ? dayCount : undefined;
       if (nextVal === m.recentStockoutDays30) return; // unchanged — skip the write
       b.update(db.collection('meds').doc(m.id), { recentStockoutDays30: nextVal === undefined ? FieldValue.delete() : nextVal });

@@ -195,7 +195,7 @@ service cloud.firestore {
                               'outOfStockSince', 'outOfStockReason', 'outOfStockExpectedReturn',
                               'weekdayPeakFactor', 'weekdayPeakDay', 'weekdayPeakOccurrences',
                               'weekdayPattern', 'peakDayQty', 'peakDayDate', 'peakDayP90Qty',
-                              'hosxpAliases', 'dispenseDays30', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long', 'whCode', 'reqCategory',
+                              'hosxpAliases', 'dispenseDays30', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long', 'outflow', 'whCode', 'reqCategory',
                               // resetAllQuantities (admin-only bulk wipe) writes
                               // {floor: 0, lastCountTs: deleteField(), lastSubCountTs: deleteField()} —
                               // deleted keys count as affected, so they must be listed here or the whole
@@ -246,6 +246,7 @@ service cloud.firestore {
                          && isNonNegNum(request.resource.data.get('recentDailyRate', 0))
                          && isNonNegNum(request.resource.data.get('demandDayP90', 0))
                          && request.resource.data.get('demandP95Long', []) is list
+                         && request.resource.data.get('outflow', {}) is map
                          && request.resource.data.get('whCode', '') is string
                          && request.resource.data.get('reqCategory', '') is string)
                     || (isActive() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['floor', 'lastCountTs', 'lastSubCountTs'])
@@ -265,7 +266,7 @@ service cloud.firestore {
                     || (isPharmOrAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                            'used30', 'usedPrev30', 'dispenseDays30', 'weekdayPeakFactor', 'weekdayPeakDay',
                            'weekdayPeakOccurrences', 'weekdayPattern', 'peakDayQty', 'peakDayDate',
-                           'peakDayP90Qty', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long'
+                           'peakDayP90Qty', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long', 'outflow'
                          ])
                         && isNonNegNum(request.resource.data.get('used30', 0))
                         && isNonNegNum(request.resource.data.get('usedPrev30', 0))
@@ -281,7 +282,8 @@ service cloud.firestore {
                         && request.resource.data.get('demandP95ByWindow', []) is list
                         && isNonNegNum(request.resource.data.get('recentDailyRate', 0))
                         && isNonNegNum(request.resource.data.get('demandDayP90', 0))
-                        && request.resource.data.get('demandP95Long', []) is list);
+                        && request.resource.data.get('demandP95Long', []) is list
+                        && request.resource.data.get('outflow', {}) is map);
     }
     // ---- lots: any approved staff can read/write (receiving, FEFO transfer, scrap
     // all touch lots as part of normal day-to-day work, not just pharm/admin). Schema-checked

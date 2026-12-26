@@ -19,6 +19,8 @@ export function ParExplain({ med }: { med: Med }) {
     </div>
   );
 
+  const outflowNote = b && med.outflow ? `มาจากใบเบิกและการเติมชั้น: ยาออกจาก substock จริงวันละ ${f1(med.outflow.perDay)} ${med.unit} มากกว่าที่ HOSxP เห็น (คิดจาก HOSxP อย่างเดียวได้น้อยกว่านี้) × ${b.subDays} วัน × 1.25` : '';
+
   // Expiry read — informational only (the formula has no expiry ceiling).
   const lots = state.lots.filter((l) => l.medId === med.id && l.qty > 0 && l.exp != null);
   const nearestExpDays = lots.length ? Math.min(...lots.map((l) => daysUntil(l.exp as number))) : null;
@@ -45,7 +47,8 @@ export function ParExplain({ med }: { med: Med }) {
             : `ผันผวน ×${f1(b.volatility.effective)} · วันในสัปดาห์ ×${f1(b.weekdayEffective)} · high alert ×${f1(b.criticalityFactor)} · เคยขาดบ่อย ×${f1(b.stockoutBoost)}`,
             <>ผันผวน = ค่าที่ใหญ่กว่าระหว่างที่ตั้งเอง ({f1(b.volatility.manual)}) กับที่คำนวณจากการใช้จริง ({b.volatility.auto != null ? f1(b.volatility.auto) : 'ยังไม่มีข้อมูล'}) · ตัวคูณวันในสัปดาห์/high alert ใช้กับชั้นหน้างานเท่านั้น{b.hasSubstock && <> · <b>ชั้นหน้างานที่มี substock หนุนหลัง</b> ไม่คูณ “ผันผวน” กับ “วันในสัปดาห์” ซ้อนกัน (สองตัวนี้กันเรื่องเดียวกัน) — ใช้ตัวที่ใหญ่กว่าตัวเดียว และส่วนที่คำนวณจากการใช้จริงถูกจำกัดไม่เกิน ×1.5 (ค่าที่ตั้งเองสูงกว่านั้นยังใช้ตามที่ตั้ง)</>}{b.weekdayFactor > 1 && <> · วันที่ใช้เยอะสุด ×{f1(b.weekdayFactor)} คิดเฉพาะ 1 วันในช่วงที่ต้องครอบคลุม (ไม่คูณทุกวัน)</>}</>)}
           {row('5) Max (par หน้างาน)', `${nf(b.hasSubstock ? b.floor : b.usageMax)} ${med.unit}`,
-            b.floorDrivenBy === 'p90'
+            b.floorDrivenBy === 'outflow' ? outflowNote
+              : b.floorDrivenBy === 'p90'
               ? <>มาจาก<b>ยอดใช้ต่อวันจริงที่เปอร์เซ็นไทล์ 90</b> ({nf(b.dayP90 ?? 0)}) × {b.floorDays} วัน{(b.dayP90 ?? 0) * b.floorDays > (b.p90Max ?? 0) ? <> = {nf(Math.ceil((b.dayP90 ?? 0) * b.floorDays))} แต่จำกัดไม่เกิน 1.25 เท่าของยอดใช้จริง {b.floorDays} วันที่หนักที่สุด → {nf(b.p90Max ?? 0)}</> : <> = {nf(b.p90Max ?? 0)}</>} สูงกว่าค่าจากอัตราเฉลี่ย ({nf(b.avgFloor)}) และยอดใช้ช่วงหนักจริง ({nf(b.historyMax ?? 0)}) — เผื่อให้ทุกวันจนถึงรอบเติมเป็นวันที่ใช้มาก</>
               : b.floorDrivenBy === 'history'
               ? <>มาจาก<b>ประวัติการใช้จริง</b>: ยอดใช้ {b.hasSubstock ? b.floorDays : Math.round(b.floorDays * 5 / 7)} วันทำการติดกันที่สูงสุด 95% ของช่วงที่ผ่านมา ({nf(b.historyMax ?? 0)}) สูงกว่าค่าจากอัตราเฉลี่ย ({nf(b.avgFloor)}) — กันชั้นหมดในช่วงที่ใช้หนักจริง</>
@@ -53,12 +56,12 @@ export function ParExplain({ med }: { med: Med }) {
               ? <>มาจากค่าวันใช้สูงสุด ({nf(b.peakFloor)}) ซึ่งสูงกว่าค่าจากอัตราเฉลี่ย ({nf(b.avgFloor)}) — ยานี้ใช้เป็นก้อนใหญ่เป็นครั้งคราว</>
               : <>มาจากอัตราเฉลี่ย ({nf(b.avgFloor)}) สูงกว่าค่าวันใช้สูงสุด ({nf(b.peakFloor)})</>)}
           {row('6) Min (จุดเติม)', `${nf(b.min)} ${med.unit}`,
-            b.p90Min != null && b.min > 0 && b.min === Math.min(b.floor - 1, b.p90Min) ? 'ไม่ต่ำกว่ายอดใช้ต่อวันที่เปอร์เซ็นไทล์ 90 × 2 วัน (' + nf(b.p90Min) + ((b.dayP90 ?? 0) * 2 > b.p90Min ? ', จำกัดไม่เกิน 1.25 เท่าของยอดใช้จริง 2 วันที่หนักที่สุด' : '') + ') — เหลือน้อยกว่านี้ต้องเติมทันที'
+            b.hasSubstock && b.floor >= 4 && b.p90Min != null && b.p90Min > b.min ? 'จำกัดไม่เกิน 70% ของ Max (ยอดใช้ 2 วันที่หนักคือ ' + nf(b.p90Min) + ') — Min ชิด Max เกินไปจะต้องเติมทีละนิดทุกเช้า' : b.p90Min != null && b.min > 0 && b.min === Math.min(b.floor - 1, b.p90Min) ? 'ไม่ต่ำกว่ายอดใช้ต่อวันที่เปอร์เซ็นไทล์ 90 × 2 วัน (' + nf(b.p90Min) + ((b.dayP90 ?? 0) * 2 > b.p90Min ? ', จำกัดไม่เกิน 1.25 เท่าของยอดใช้จริง 2 วันที่หนักที่สุด' : '') + ') — เหลือน้อยกว่านี้ต้องเติมทันที'
               : b.historyMin != null && b.min > 0 && b.min === Math.min(b.floor - 1, b.historyMin, Math.round(b.floor * 0.7)) ? 'ไม่ต่ำกว่ายอดใช้ 2 วันทำการติดกันที่สูงสุด 95% จากประวัติจริง (' + nf(b.historyMin) + ', ไม่เกิน 70% ของ Max) — เหลือน้อยกว่านี้ต้องเติมทันที' : b.minBy === 'usage' ? 'คำนวณจากอัตราใช้ × ครึ่งหนึ่งของวันที่ครอบคลุม' : 'ครึ่งหนึ่งของ Max (ยาที่ Max มาจากวันใช้สูงสุด/ค่าเฉลี่ยให้ Min สูงกว่า Max)')}
           {b.hasSubstock && row('7) par substock', `${nf(b.usageMax)} ${med.unit}`,
-            b.subDrivenBy === 'history' ? `มาจากประวัติการใช้จริง: ยอดใช้ ${Math.round(b.subDays * 5 / 7)} วันทำการติดกันที่สูงสุด 95% ของช่วงที่ผ่านมา (${nf(b.historySub ?? 0)}) สูงกว่าค่าจากอัตราเฉลี่ย (${nf(b.avgSub)})` : b.subDrivenBy === 'floor' ? 'ไม่ต่ำกว่า par หน้างาน (เติมชั้นได้อย่างน้อยหนึ่งรอบ)' : b.subDrivenBy === 'peak' ? 'มาจากค่าวันใช้สูงสุด' : `จากอัตราเฉลี่ยแบบวันปฏิทิน × ${b.subDays} วัน × ตัวคูณผันผวน/เคยขาดบ่อย`)}
+            b.subDrivenBy === 'outflow' ? outflowNote : b.subDrivenBy === 'history' ? `มาจากประวัติการใช้จริง: ยอดใช้ ${Math.round(b.subDays * 5 / 7)} วันทำการติดกันที่สูงสุด 95% ของช่วงที่ผ่านมา (${nf(b.historySub ?? 0)}) สูงกว่าค่าจากอัตราเฉลี่ย (${nf(b.avgSub)})` : b.subDrivenBy === 'floor' ? 'ไม่ต่ำกว่า par หน้างาน (เติมชั้นได้อย่างน้อยหนึ่งรอบ)' : b.subDrivenBy === 'peak' ? 'มาจากค่าวันใช้สูงสุด' : `จากอัตราเฉลี่ยแบบวันปฏิทิน × ${b.subDays} วัน × ตัวคูณผันผวน/เคยขาดบ่อย`)}
           {b.sheetMin != null && row((b.hasSubstock ? '8' : '7') + ') ขั้นต่ำจากชีตใบเบิก', `${nf(b.sheetMin)} ${med.unit}`,
-            `จากการใช้จริงได้ ${nf(b.usageMax)} ต่ำกว่าชีต จึงแนะนำเท่าชีต — ถ้าทีมต้องการน้อยกว่านี้ แก้ Max เองได้ที่หน้ารายการยา`)}
+            `จากการใช้จริงได้ ${nf(b.usageMax)} แต่ไม่ลดต่ำกว่าชีตใบเบิก (หรือค่าที่ตั้งอยู่ ถ้าตั้งไว้ต่ำกว่าชีต) — ถ้าทีมต้องการน้อยกว่านี้ แก้ Max เองได้ที่หน้ารายการยา`)}
           <div style={{ fontSize: 12, fontWeight: 700, margin: '10px 0 4px' }}>เทียบกับที่ตั้งอยู่ตอนนี้</div>
           <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
             <thead><tr className="muted"><th style={{ textAlign: 'left' }}> </th><th>ตั้งอยู่</th><th>ค่าแนะนำ</th><th>ต่าง</th></tr></thead>

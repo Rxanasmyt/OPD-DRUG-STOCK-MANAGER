@@ -102,13 +102,15 @@ function roundToBoxOrStep(v, packSize) {
 // medId -> the warehouse sheet's Max (the same CSV src/data/sheetMax.ts is generated from)
 const SHEET_MAX = Object.fromEntries(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'data', 'sheet-max.csv'), 'utf8').trim().split(/\r?\n/).slice(1).map((l) => { const c = l.split(','); return [c[0], Number(c[5])]; }));
 const SHEET_MIN_COVER_DAYS = 90;
+const OUTFLOW_BUFFER = 1.25;
 const BULK = ['M271', 'M387', 'M536']; // src/data/warehouseBulk.ts: counted in another unit on the sheet
 function sheetMinimumOf(m) {
   const sheet = SHEET_MAX[m.id] ?? 0;
   if (!(sheet > 0) || BULK.includes(m.id)) return null;
-  if ((usesSubstock(m) ? m.parSub : m.parFloor) >= sheet) return sheet;
+  const current = usesSubstock(m) ? m.parSub : m.parFloor;
+  if (current >= sheet) return sheet;
   const daily = ((m.used30 || 0) + (m.usedPrev30 || 0)) / 60;
-  return sheet <= daily * SHEET_MIN_COVER_DAYS ? sheet : null;
+  return current > 0 && sheet <= daily * SHEET_MIN_COVER_DAYS ? current : null;
 }
 function suggestPar(m, floorCoverDays, subCoverDays) {
   if (!(m.used30 > 0)) return null;
@@ -135,20 +137,23 @@ function suggestPar(m, floorCoverDays, subCoverDays) {
   // real-history floors (Med.demandP95ByWindow / demandDayP90 / demandP95Long) — selectors.ts parBreakdown
   const hist = Array.isArray(m.demandP95ByWindow) && m.demandP95ByWindow.length >= DEMAND_WINDOW_MAX ? m.demandP95ByWindow : null;
   const histWindow = Math.min(DEMAND_WINDOW_MAX, Math.max(1, Math.round(usesSubstock(m) ? floorDays : floorDays * 5 / 7)));
-  const historyMax = hist && hist[histWindow - 1] > 0 ? boxRound(hist[histWindow - 1]) : null;
+  const longWindow = Math.max(1, Math.round(subCoverDays * 5 / 7));
+  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX && longWindow <= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
+  const busyShelf = Math.max(hist?.[histWindow - 1] ?? 0, usesSubstock(m) ? 0 : long?.[longWindow - 1] ?? 0);
+  const historyMax = busyShelf > 0 ? boxRound(busyShelf) : null;
   const dayP90 = usesSubstock(m) && typeof m.demandDayP90 === 'number' && m.demandDayP90 > 0 ? m.demandDayP90 : null;
   const capBy = (raw, histVal) => (hist && histVal != null && histVal > 0 ? Math.min(raw, histVal * P90_HISTORY_CAP) : raw);
   const p90Max = dayP90 != null ? boxRound(capBy(dayP90 * floorDays, hist ? hist[histWindow - 1] : undefined)) : null;
   const floor = Math.max(avgFloor, peakFloor, historyMax ?? 0, p90Max ?? 0);
-  const longWindow = Math.max(1, Math.round(subCoverDays * 5 / 7));
-  const long = Array.isArray(m.demandP95Long) && m.demandP95Long.length >= DEMAND_LONG_WINDOW_MAX && longWindow <= DEMAND_LONG_WINDOW_MAX ? m.demandP95Long : null;
   const subFromShort = !long && hist && longWindow <= DEMAND_WINDOW_MAX ? hist[longWindow - 1] : null;
   const subP95 = long ? long[longWindow - 1] : subFromShort;
   const historySub = subP95 != null && subP95 > 0 ? boxRound(subP95) : null;
   const sub = usesSubstock(m) ? Math.max(avgSub, peakFloor, floor, historySub ?? 0) : Math.max(avgSub, peakFloor, historySub ?? 0);
-  const sheet = sheetMinimumOf(m);
-  if (sheet != null && sheet > (usesSubstock(m) ? sub : floor)) return { floor: usesSubstock(m) ? floor : sheet, sub: Math.max(sub, sheet) };
-  return { floor, sub };
+  const hosxpMax = usesSubstock(m) ? sub : floor;
+  const flow = m.outflow && m.outflow.perDay > 0 && !BULK.includes(m.id) ? boxRound(m.outflow.perDay * subCoverDays * OUTFLOW_BUFFER) : 0;
+  const usageMax = Math.max(hosxpMax, flow);
+  const sheet = sheetMinimumOf(m) ?? 0;
+  return { floor: usesSubstock(m) ? floor : Math.max(usageMax, sheet), sub: Math.max(sub, sheet > usageMax ? sheet : 0, flow > hosxpMax ? flow : 0) };
 }
 function parAnomalyCounts(meds, floorCoverDays, subCoverDays) {
   let errors = 0, reviews = 0;

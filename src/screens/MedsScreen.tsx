@@ -9,7 +9,7 @@ import { nf, isoDate, digitsOnly, stockHoldDetail } from '../utils/format';
 import { holdLine } from '../components/StockHoldBanner';
 import { downloadCsv } from '../utils/csv';
 import { MED_LIST_HEADER, medListRows } from '../utils/medListCsv';
-import { wardOf, floorMinOf, subMinOf, reqCategoryOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
+import { wardOf, floorMinOf, reqCategoryOf, toneFor, subTone, isSharedMed, categoryOf, isOnStockHold, usesSubstock, daysOfStockLeft } from '../store/selectors';
 import { MedDot } from '../components/MedDot';
 import { Badge, HadTag } from '../components/Badge';
 import { BottomSheet } from '../components/BottomSheet';
@@ -1240,7 +1240,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       {!v.noSubstock && (
         <label style={{ display: 'block', marginBottom: 9 }}>
           <span style={{ display: 'block', fontSize: 12, marginBottom: 4, color: PAR_LABEL_COLOR.sub, fontWeight: 700 }}>Min substock (เตรียมเบิกฉุกเฉิน)</span>
-          <input value={v.subMin} onChange={(e) => set('subMin', digitsOnly(e.target.value))} inputMode="numeric" placeholder={parSubNum > 0 ? 'ว่างไว้ = ' + nf(subMinOf({ parSub: parSubNum } as Med)) + ' (40% ของ par substock)' : 'ว่างไว้ = 40% ของ par substock'} style={inputStyle} />
+          <input value={v.subMin} onChange={(e) => set('subMin', digitsOnly(e.target.value))} inputMode="numeric" placeholder="ว่างไว้ = คำนวณให้ (พอใช้ราว 10 วัน)" style={inputStyle} />
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>substock ต่ำกว่าจุดนี้ → ขึ้นแจ้งเตือน “🚨 เตรียมเบิกฉุกเฉิน” ที่หน้าหลัก/รับเข้า (ต่ำกว่า par เฉยๆ ยังรอเบิกรอบปกติได้)</div>
           {subMinExceedsPar && (
             <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 9, padding: '8px 10px', marginTop: 6 }}>
