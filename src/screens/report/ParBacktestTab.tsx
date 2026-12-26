@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../../store/AppContext';
-import { backtestMed, type BacktestRow } from '../../store/parBacktest';
-import { effectiveSubCoverDays } from '../../store/selectors';
+import { backtestMed, learnsBefore, type BacktestRow } from '../../store/parBacktest';
+import { effectiveSubCoverDays, usesSubstock } from '../../store/selectors';
+import { forecastsFor, modelSeries } from '../../utils/parModel';
 import { nf } from '../../utils/format';
 import { downloadCsv } from '../../utils/csv';
 import { EmptyState } from '../../components/EmptyState';
@@ -19,16 +20,17 @@ const VERDICT = {
  * suggest, so a pharmacist can see which settings would have run the shelf dry or sat on too much stock. */
 export function ParBacktestTab() {
   const { state, fetchDemandSeries, toast, goSubstockCardFor } = useApp();
-  const [testDays, setTestDays] = useState(50);
+  const [testDays, setTestDays] = useState(20);
   const [loading, setLoading] = useState(false);
-  const [series, setSeries] = useState<{ dates: string[]; byMed: Map<string, number[]> } | null>(null);
+  const [series, setSeries] = useState<{ dates: string[]; byMed: Map<string, number[]> } | null>(null); // working days from the first file on: the months before it are not zero use
   const [filter, setFilter] = useState<Filter>('all');
 
   const load = async () => {
     setLoading(true);
     try {
       const r = await fetchDemandSeries(180);
-      setSeries({ dates: r.dates, byMed: r.byMed as Map<string, number[]> });
+      const { days, seriesOf } = modelSeries(new Map([...r.byMed].map(([id, d]) => [id as string, new Map(d.map((q, i) => [r.dates[i]!, q] as const).filter(([, q]) => q !== 0))])));
+      setSeries({ dates: days, byMed: new Map([...r.byMed.keys()].map((id) => [id as string, seriesOf(id)])) });
     } catch (e) {
       toast((e as Error)?.message || 'ดึงประวัติการใช้ยาไม่สำเร็จ');
     } finally { setLoading(false); }
@@ -39,10 +41,12 @@ export function ParBacktestTab() {
     const out: BacktestRow[] = [];
     let skip = 0;
     const opts = { testDays, floorCoverDays: state.parFloorCoverDays, subCoverDays: effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays) };
+    const n = series.dates.length, until = learnsBefore(n, testDays) ? n - testDays : n;
+    const forecasts = forecastsFor(state.meds.filter((m) => m.active && series.byMed.has(m.id)).map((m) => ({ id: m.id, price: m.price || 0, highAlert: !!m.had, hasSubstock: usesSubstock(m), series: series.byMed.get(m.id)!.slice(0, until) })), opts.subCoverDays);
     for (const m of state.meds) {
       if (!m.active) continue;
       const d = series.byMed.get(m.id);
-      const row = d ? backtestMed(m, d, opts) : null;
+      const row = d ? backtestMed(m, d, { ...opts, forecast: forecasts.get(m.id) }) : null;
       if (row && row.demandDays >= 5) out.push(row); else skip++;
     }
     const sev = (r: BacktestRow) => r.current.result.shortageUnits / Math.max(1, r.meanDemand * r.testDays);
@@ -55,7 +59,7 @@ export function ParBacktestTab() {
   const sum = (f: (r: BacktestRow) => number) => rows.reduce((s, r) => s + f(r), 0);
   const curOut = sum((r) => r.current.result.stockoutDays);
   const sugOut = sum((r) => r.suggested ? r.suggested.result.stockoutDays : r.current.result.stockoutDays);
-  // old vs new shelf rule on the same real history: stockout days and how much stock the shelf sat on (average days of use) — summed over meds that have both
+  // the rules before the nightly model vs the model on the same real history: stockout days and how much stock the shelf sat on (average days of use) — summed over meds that have both
   const both = rows.filter((r) => r.suggested && r.suggestedLegacy);
   const oldOut = both.reduce((x, r) => x + r.suggestedLegacy!.result.stockoutDays, 0);
   const newOut = both.reduce((x, r) => x + r.suggested!.result.stockoutDays, 0);
@@ -63,7 +67,7 @@ export function ParBacktestTab() {
   const newCover = both.length ? both.reduce((x, r) => x + r.suggested!.result.daysOfCover, 0) / both.length : 0;
   const changed = both.filter((r) => r.suggestedLegacy!.max !== r.suggested!.max).length;
   const empOut = sum((r) => r.empirical ? r.empirical.result.stockoutDays : r.current.result.stockoutDays);
-  const inSample = rows.filter((r) => r.basis === 'in-sample').length;
+  const inSample = rows.filter((r) => r.basis === 'in-sample').length, outOfSample = inSample === 0;
 
   const exportCsv = async () => {
     const header = ['ชื่อยา', 'ผล(ปัจจุบัน)', 'Max ปัจจุบัน', 'Min ปัจจุบัน', 'ขาด(วัน) ปัจจุบัน', 'ขาด(หน่วย) ปัจจุบัน', 'วันครอบคลุมเฉลี่ย ปัจจุบัน', 'Max แนะนำ', 'Min แนะนำ', 'ขาด(วัน) แนะนำ', 'วันครอบคลุมเฉลี่ย แนะนำ', 'Max สูตรเดิม', 'Min สูตรเดิม', 'ขาด(วัน) สูตรเดิม', 'Max อิงข้อมูลรายวัน', 'Min อิงข้อมูลรายวัน', 'ขาด(วัน) อิงข้อมูลรายวัน', 'วันครอบคลุมเฉลี่ย อิงข้อมูลรายวัน', 'ฐานข้อมูล', 'วันที่ทดสอบ'];
@@ -82,7 +86,7 @@ export function ParBacktestTab() {
       </div>
       <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         <span className="muted" style={{ fontSize: 11.5 }}>ช่วงทดสอบ</span>
-        {[30, 50, 70].map((d) => <button key={d} className="chip" style={chip(testDays === d)} onClick={() => setTestDays(d)}>{d} วันทำการ</button>)}
+        {[20, 30, 50, 70].map((d) => <button key={d} className="chip" style={chip(testDays === d)} onClick={() => setTestDays(d)}>{d} วันทำการ</button>)}
         <button onClick={load} disabled={loading} className="btn-primary" style={{ marginLeft: 'auto', padding: '9px 16px', borderRadius: 9, fontSize: 12.5, fontWeight: 700, minHeight: 38, opacity: loading ? 0.6 : 1 }}>
           {loading ? 'กำลังโหลด…' : series ? 'โหลดใหม่' : 'รันการทดสอบ'}
         </button>
@@ -97,10 +101,10 @@ export function ParBacktestTab() {
           <div className="grid-2 stagger" style={{ marginBottom: 10 }}>
             <ExecStat label="ยาที่ทดสอบ" value={nf(rows.length)} note={'ข้าม ' + nf(skipped) + ' (ไม่มี substock/ข้อมูลน้อย)'} />
             <ExecStat label="ขาดชั้น รวม (วัน) — ตั้งอยู่" value={nf(curOut)} tone={curOut > 0 ? 'var(--red)' : undefined} note={nf(rows.filter((r) => r.verdict === 'short').length) + ' รายการขาดบ่อย'} />
-            <ExecStat label="ขาดชั้น รวม (วัน) — แอพแนะนำ" value={nf(sugOut)} tone={sugOut > curOut ? 'var(--amber)' : undefined} note={sugOut < curOut ? 'ดีกว่าที่ตั้งอยู่' : sugOut > curOut ? 'ค่าแนะนำขาดมากกว่า — อย่าใช้ทั้งหมดโดยไม่ดู' : 'เท่ากัน'} />
+            <ExecStat label="ขาดชั้น รวม (วัน) — แอพแนะนำ" value={nf(sugOut)} tone={sugOut > curOut ? 'var(--amber)' : undefined} note={sugOut < curOut ? 'ดีกว่าที่ตั้งอยู่' : sugOut === curOut ? 'เท่ากัน' : outOfSample ? 'คิดจากข้อมูลก่อนช่วงทดสอบเท่านั้น ส่วนค่าที่ตั้งอยู่ปรับตามช่วงนี้แล้ว ให้เทียบกับสูตรเดิม' : 'ค่าแนะนำขาดมากกว่า ดูรายตัวก่อนใช้ทั้งหมด'} />
             <div data-testid="rule-compare" style={{ gridColumn: '1 / -1' }}>
-              <ExecStat label="สูตรเดิม → สูตรใหม่ (Max หน้างาน เผื่อไม่ซ้อนกัน)" value={nf(oldOut) + ' → ' + nf(newOut) + ' วันขาด'} tone={newOut > oldOut ? 'var(--amber)' : undefined}
-                note={'ยา ' + nf(changed) + ' ตัวเลขเปลี่ยน · ของค้างชั้นเฉลี่ย ' + oldCover.toFixed(1) + ' → ' + newCover.toFixed(1) + ' วันใช้ ' + (newOut <= oldOut ? '(ขาดไม่เพิ่ม ค้างน้อยลง = ดี)' : '(ขาดเพิ่ม — ดูตัวที่ติดป้าย "ขาดเพิ่ม" ก่อนใช้ค่าแนะนำทั้งหมด)')} />
+              <ExecStat label="สูตรเดิม → สูตรที่ใช้ตอนนี้" value={nf(oldOut) + ' → ' + nf(newOut) + ' วันขาด'} tone={newOut > oldOut ? 'var(--amber)' : undefined}
+                note={'ยา ' + nf(changed) + ' ตัวเลขเปลี่ยน · ของค้างชั้นเฉลี่ย ' + oldCover.toFixed(1) + ' → ' + newCover.toFixed(1) + ' วันใช้ ' + (newOut < oldOut ? '(ขาดน้อยลง)' : newOut > oldOut ? '(ขาดเพิ่ม ดูตัวที่ติดป้าย “สูตรใหม่ขาดเพิ่ม”)' : '(ขาดเท่ากัน)')} />
             </div>
             <ExecStat label="ขาดชั้น รวม (วัน) — อิงข้อมูลรายวัน" value={nf(empOut)} tone={empOut > curOut ? 'var(--amber)' : undefined} note="ทดลอง: Max จากยอดรวมจริงต่อช่วงเติม (ไม่ใช่ค่าที่ใช้งาน)" />
             <ExecStat label="ค้างเกิน (ตั้งอยู่)" value={nf(rows.filter((r) => r.verdict === 'excess').length)} tone={undefined} note="Max สูงกว่าการใช้มาก" />

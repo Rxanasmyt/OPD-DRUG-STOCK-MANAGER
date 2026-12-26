@@ -14,6 +14,7 @@ export function AutoParCard() {
   const [open, setOpen] = useState(false);
   const locked = state.meds.filter((m) => m.active && m.parLocked);
   const pct = (x: number) => Math.round(x * 100) + '%';
+  const model = state.parModel, check = model?.check?.shelf.n ? model.check : null, share = (b: { n: number; ok: number }) => pct(b.ok / b.n);
   const listed = open && !!last && !last.problem;
   const show = async () => {
     if (open || !last) { setOpen(false); return; }
@@ -39,6 +40,13 @@ export function AutoParCard() {
           </button>
         )}
       </div>
+      {model && check && (
+        <div data-testid="par-check" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 6 }}>
+          ระบบตรวจตัวเอง 4 สัปดาห์ล่าสุด: Max ชั้นพอใช้ <b>{share(check.shelf)}</b>{check.sub.n > 0 && <> · par substock พอใช้ทั้งรอบ <b>{share(check.sub)}</b></>}
+          <span className="muted"> (เรียนจากไฟล์ HOSxP {nf(model.days)} วันทำการ)</span>
+          {check.shelf.ok < check.shelf.n * 0.9 && <div style={{ color: 'var(--amber-ink)' }}>ต่ำกว่า 90% ตรวจว่ามีไฟล์ HOSxP ขาดหรือจับคู่ชื่อยาผิดหรือไม่ ถ้ายอดใช้เพิ่มจริง ระบบเผื่อเพิ่มให้เองทุกคืน</div>}
+        </div>
+      )}
       {last?.problem ? (
         <div style={{ fontSize: 12, lineHeight: 1.6, background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '9px 11px' }}>
           สัปดาห์นี้ยังไม่ปรับ: {last.problem} ข้อมูลไม่ครบจะทำให้ Max ต่ำเกินจริง ตัดยอดให้ครบแล้วระบบจะปรับให้เองคืนถัดไป

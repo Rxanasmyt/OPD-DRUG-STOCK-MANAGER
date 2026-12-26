@@ -35,6 +35,13 @@ describe('AutoParCard', () => {
     expect(rows).toHaveTextContent('Min 30 → 40'); expect(rows).toHaveTextContent('Max 50 → 60');
     expect(rows).not.toHaveTextContent('par substock'); expect(rows).not.toHaveTextContent('ยา ข');
   });
+  it('tells how the model did on the last weeks, and what to look at when the shelf figure is poor', async () => {
+    const m = (ok: number) => ({ parModel: { days: 58, drugs: 3, k: [1, 1, 1, 1.2], check: { shelf: { n: 200, ok }, sub: { n: 300, ok: 267 } }, at: AT } });
+    const card = await open('tech', m(194));
+    expect(screen.getByTestId('par-check')).toHaveTextContent('Max ชั้นพอใช้ 97% · par substock พอใช้ทั้งรอบ 89% (เรียนจากไฟล์ HOSxP 58 วันทำการ)'); expect(card).not.toHaveTextContent('ต่ำกว่า 90%');
+    fireDoc('meta/settings', m(150) as never); await waitFor(() => expect(card).toHaveTextContent('ต่ำกว่า 90%'));
+    fireDoc('meta/settings', { parModel: 'x' } as never); await waitFor(() => expect(screen.queryByTestId('par-check')).toBeNull());
+  });
   it('says why it held back, and which drugs are locked', async () => {
     const card = await open('admin', { autoParLast: { at: AT, changed: 0, up: 0, down: 0, limited: 0, problem: 'ยังไม่ได้ตัดยอด HOSxP 5 จาก 10 วันทำการล่าสุด' } }, [{ id: 'm1', ...med({ parLocked: true }) }]);
     expect(card).toHaveTextContent('สัปดาห์นี้ยังไม่ปรับ: ยังไม่ได้ตัดยอด HOSxP 5 จาก 10 วันทำการล่าสุด');

@@ -4,21 +4,17 @@ import { screen, waitFor } from '@testing-library/react';
 import SettingsScreen from './SettingsScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
-import { P90_HISTORY_CAP, HISTORY_MIN_CAP } from '../store/selectors';
+import { HISTORY_MIN_CAP } from '../store/selectors';
+import { CAP_CYCLE, CAP_SHELF } from '../utils/parModel';
 
 describe('Settings — par rules card', () => {
-  it('lists the recent rate, real-history P95, daily P90 (with its cap), Min rules and the substock cycle floor', async () => {
+  it('names what sets Max, Min and the substock, the classes, the learning and the caps', async () => {
     renderWithApp(<SettingsScreen />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', []); fireCollection('lots', []);
     const box = await screen.findByTestId('par-auto-rules');
-    expect(box).toHaveTextContent('10 วันทำการล่าสุด');
-    expect(box).toHaveTextContent('ช่วงที่หนักที่สุด');
-    expect(box).toHaveTextContent('เปอร์เซ็นไทล์ 90');
-    expect(box).toHaveTextContent('ไม่เกิน ' + P90_HISTORY_CAP + ' เท่า');
-    expect(box).toHaveTextContent('ไม่เกิน ' + Math.round(HISTORY_MIN_CAP * 100) + '% ของ Max');
-    expect(box).toHaveTextContent('ทั้งรอบ');
+    for (const t of ['ช่วงที่ใช้หนัก', 'เฉลี่ย 10, 20 และ 40 วันทำการล่าสุด', 'ไม่เกิน ' + Math.round(HISTORY_MIN_CAP * 100) + '% ของ Max', 'ทั้งรอบ', 'เผื่อตามมูลค่า', 'เรียนรู้จากที่พลาด', 'ไม่เกิน ' + CAP_SHELF + ' เท่า', CAP_CYCLE + ' เท่า (substock)', 'ยังไม่ถึง 20 วันทำการ']) expect(box).toHaveTextContent(t);
     expect(box).not.toHaveTextContent('อัตราจ่ายเฉลี่ย/วัน (30 วันล่าสุด) × จำนวนวันที่ต้องสำรอง แล้วปรับเพิ่มตามความผันผวนของแต่ละรายการ');
   });
 });

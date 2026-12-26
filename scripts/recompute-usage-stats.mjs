@@ -33,6 +33,7 @@
 //   FIREBASE_SERVICE_ACCOUNT_KEY="$(cat serviceAccountKey.json)" node scripts/recompute-usage-stats.mjs
 
 import { runAutoPar } from './auto-par.mjs';
+import { runParModel } from './par-model.mjs';
 import { loadTxRows } from './tx-archive.mjs';
 import { withLegacyReported } from './legacy-reported.mjs';
 import { initializeApp, cert } from 'firebase-admin/app';
@@ -598,6 +599,11 @@ async function main() {
   console.log(`✓ Ground-truth feedback: ${stockoutWrites} med(s) had a recentStockoutDays30 change from ${dailyMetricsSnap.size} dailyMetrics row(s); effectiveLeadTimeDays = ${effectiveLeadTimeDays ?? '(no sample)'}.`);
 
   // Last, and on its own: whatever goes wrong here, the usage figures above are already saved. The job still ends red so it gets noticed.
+  // The model first — the weekly update sizes Min/Max from it.
+  try {
+    const drugs = targets.map((m) => ({ med: m, key: dupNames.has(m.name) ? 'id:' + m.id : 'name:' + m.name }));
+    console.log(await runParModel(db, drugs, byKeyDay, effectiveLeadTimeDays, now, FieldValue.delete()));
+  } catch (err) { console.error('Min/Max model FAILED (usage figures are saved, last night\'s model stays):', err); process.exitCode = 1; }
   try { console.log(await runAutoPar(db, calendar, effectiveLeadTimeDays, now)); }
   catch (err) { console.error('Automatic Min/Max FAILED (usage figures are saved):', err); process.exitCode = 1; }
 }

@@ -63,6 +63,7 @@ import { REQ_SIGNERS, type ReqSigners, type ReqCategory, reqCategoryLabel, REQ_C
 import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, type WhRequestRound, type WhRequestRoundLine, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { autoParRunOf } from '../utils/autoPar';
+import { parModelInfoOf } from '../utils/parModel';
 import { loadTxRows, fetchTxArchiveRefs } from './repositories/txArchiveRepo';
 import { withCurrentNames } from '../utils/txArchive';
 import { substockOutflow, OUTFLOW_LOOKBACK_DAYS, type OutflowRow } from '../utils/substockOutflow';
@@ -451,7 +452,7 @@ function freshState(): AppState {
     // always managing every single weekday top-up (see the "เร่งด่วนวันนี้" fill mode above —
     // deferring a merely-below-Min item a day or two is the whole point of that feature, so Max
     // needs enough room to absorb that without the shelf actually running dry).
-    expiryWarnDays: 90, parFloorCoverDays: 4, parSubCoverDays: 28, usageStatsRecomputedAt: null, autoPar: true, autoParLast: null, effectiveLeadTimeDays: null,
+    expiryWarnDays: 90, parFloorCoverDays: 4, parSubCoverDays: 28, usageStatsRecomputedAt: null, autoPar: true, autoParLast: null, parModel: null, effectiveLeadTimeDays: null,
     idleLogoutMinutes: 30,
     // Real-world request: "ยา HAD ไม่ต้องยืนยันสแกนก่อนครับ ตอนนี้ป้ายชั้นวางยายังไม่ได้ทำ" —
     // TConfirmScreen's high-alert re-scan step (hadPending/startHadScan) needs a physical QR
@@ -1804,6 +1805,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           requireHadScan: typeof d.requireHadScan === 'boolean' ? d.requireHadScan : st.requireHadScan,
           autoPar: (snap.data() as { autoPar?: unknown }).autoPar !== false,
           autoParLast: autoParRunOf((snap.data() as { autoParLast?: unknown }).autoParLast),
+          parModel: parModelInfoOf((snap.data() as { parModel?: unknown }).parModel),
           lineNotifyCategories: d.lineNotifyCategories === null ? null : Array.isArray(d.lineNotifyCategories) ? d.lineNotifyCategories.filter((x): x is string => typeof x === 'string') : st.lineNotifyCategories,
           reqSigners: cleanSigners((snap.data() as { reqSigners?: unknown }).reqSigners),
           hosxpIgnoredNames: Array.isArray(d.hosxpIgnoredNames) ? d.hosxpIgnoredNames.filter((x): x is string => typeof x === 'string') : st.hosxpIgnoredNames,

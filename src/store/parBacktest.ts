@@ -3,6 +3,7 @@
 // would it have sat on?" Pure functions (no Firestore) — the screen feeds them the per-day demand.
 import type { Med } from '../types';
 import { demandP95ByWindow, recentDailyMean, demandDayP90, demandP95Long } from '../utils/demandWindows';
+import type { ParForecast } from '../utils/parModel';
 import { suggestPar, parBreakdown, floorMinOf, percentile, coefficientOfVariation, usesSubstock } from './selectors';
 
 export interface PolicyResult {
@@ -82,7 +83,7 @@ export interface BacktestRow {
   demandDays: number;
   current: { min: number; max: number; result: PolicyResult };
   suggested: { min: number; max: number; result: PolicyResult } | null;
-  /** the same suggestion under the shelf rule used BEFORE v3.343 (volatility × weekday peak, uncapped) — for old-vs-new on real history */
+  /** what the rules used before the nightly model (3.424) would have set — for old-vs-new on real history; null when the suggestion comes from those rules itself */
   suggestedLegacy: { min: number; max: number; result: PolicyResult } | null;
   /** the data-driven candidate (empiricalPar) replayed on the same test days — null without enough history */
   empirical: { min: number; max: number; result: PolicyResult } | null;
@@ -90,6 +91,8 @@ export interface BacktestRow {
 }
 
 const BDAYS_PER_MONTH = 21; // ≈ business days in 30 calendar days
+/** Fewest business days to learn from before the test window; with less, the suggestion is judged on the days it learnt from (and flagged). */
+export const BACKTEST_MIN_TRAIN = 30;
 
 /** Rebuilds the usage statistics suggestPar() reads, from a slice of demand history. */
 function statsFrom(train: readonly number[]): Pick<Med, 'used30' | 'usedPrev30' | 'peakDayQty' | 'peakDayP90Qty' | 'usageCv' | 'demandP95ByWindow' | 'recentDailyRate' | 'demandDayP90' | 'demandP95Long'> {
@@ -101,7 +104,7 @@ function statsFrom(train: readonly number[]): Pick<Med, 'used30' | 'usedPrev30' 
   const p90 = days.length ? Math.round(percentile(days, 0.9)) : 0;
   const cv = days.length >= 2 ? Math.round(coefficientOfVariation(days.map((v) => Math.min(v, p90))) * 1000) / 1000 : undefined;
   return {
-    used30: Math.round(sum(last)), usedPrev30: Math.round(sum(prev)),
+    used30: Math.round(sum(last)), usedPrev30: prev.length === BDAYS_PER_MONTH ? Math.round(sum(prev)) : 0, // half a month before it would read as a quiet month
     peakDayQty: days.length ? Math.round(Math.max(...days)) : undefined,
     peakDayP90Qty: days.length ? p90 : undefined,
     usageCv: cv,
@@ -113,22 +116,25 @@ function statsFrom(train: readonly number[]): Pick<Med, 'used30' | 'usedPrev30' 
   } as Pick<Med, 'used30' | 'usedPrev30' | 'peakDayQty' | 'peakDayP90Qty' | 'usageCv' | 'demandP95ByWindow' | 'recentDailyRate' | 'demandDayP90' | 'demandP95Long'>;
 }
 
+/** Whether a history of `days` business days leaves enough to learn from before a test window of `testDays`. */
+export const learnsBefore = (days: number, testDays: number): boolean => days >= testDays + BACKTEST_MIN_TRAIN;
+
 /** Back-tests one med. With enough history the suggestion is built ONLY from the days before the test
  * window (out-of-sample — an honest "would have worked"); otherwise the suggestion uses the stats from the
  * whole series and the test window is all of it (in-sample, flagged — flattering to the suggestion). */
 export function backtestMed(
   med: Med, demand: readonly number[],
-  opts: { testDays: number; floorCoverDays: number; subCoverDays: number; leadDays?: number },
+  opts: { testDays: number; floorCoverDays: number; subCoverDays: number; leadDays?: number; /** the model's forecast from the same training days (utils/parModel.ts forecastsFor) */ forecast?: ParForecast | undefined },
 ): BacktestRow | null {
   if (!usesSubstock(med) || !(med.parFloor > 0) || demand.length < 15) return null;
   const lead = opts.leadDays ?? 1;
-  const outOfSample = demand.length >= opts.testDays + 2 * BDAYS_PER_MONTH;
+  const outOfSample = learnsBefore(demand.length, opts.testDays);
   const test = outOfSample ? demand.slice(-opts.testDays) : demand;
   const train = outOfSample ? demand.slice(0, demand.length - opts.testDays) : demand;
   const stats = statsFrom(train);
-  const pseudo = { ...med, ...stats, recentStockoutDays30: undefined } as Med;
+  const pseudo = { ...med, ...stats, recentStockoutDays30: undefined, parForecast: opts.forecast } as Med;
   const sug = suggestPar(pseudo, opts.floorCoverDays, opts.subCoverDays);
-  const lg = parBreakdown(pseudo, opts.floorCoverDays, opts.subCoverDays, { legacyShelfBuffer: true });
+  const lg = opts.forecast ? parBreakdown(pseudo, opts.floorCoverDays, opts.subCoverDays, { withoutModel: true }) : null;
   const suggestedLegacy = lg ? { min: lg.min, max: lg.floor, result: simulateFloorPolicy(test, lg.min, lg.floor, lead) } : null;
   const curMin = floorMinOf(med);
   const current = { min: curMin, max: med.parFloor, result: simulateFloorPolicy(test, curMin, med.parFloor, lead) };

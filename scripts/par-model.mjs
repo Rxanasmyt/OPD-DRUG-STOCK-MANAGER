@@ -1,0 +1,37 @@
+// The nightly Min/Max model — run by scripts/recompute-usage-stats.mjs once the usage figures are saved and before the weekly update reads them.
+// src/utils/parModel.ts has the model, why it looks the way it does and what it scored on the real history.
+import { loadAppModule } from './auto-par.mjs';
+
+/** `drugs` = { med, key } for every active drug, `perDay` = key → ISO weekday → units used (refill intervals). Writes Med.parForecast where it changed and
+ * meta/settings.parModel (how the model did lately). Returns the line to log — counts only, this log is public. */
+export async function runParModel(db, drugs, perDay, effectiveLeadTimeDays, now, remove) {
+  const settingsRef = db.collection('meta').doc('settings');
+  const st = (await settingsRef.get()).data() || {};
+  const floorDays = typeof st.parFloorCoverDays === 'number' ? st.parFloorCoverDays : 4;
+  const subDays = Math.max(typeof st.parSubCoverDays === 'number' ? st.parSubCoverDays : 28, effectiveLeadTimeDays || 0);
+  const M = await loadAppModule('src/utils/parModel.ts');
+  const { seriesOf } = M.modelSeries(perDay);
+  const { forecasts, info } = M.buildParModel(drugs.map(({ med, key }) => ({ id: med.id, price: Number(med.price) || 0, highAlert: !!med.had, hasSubstock: !med.noSubstock, series: seriesOf(key) })), floorDays, subDays);
+  const writes = [];
+  for (const { med } of drugs) {
+    const f = forecasts.get(med.id) ?? null;
+    if (JSON.stringify(f) === JSON.stringify(orderedLike(f, med.parForecast))) continue;
+    writes.push([med.id, f ?? remove]);
+  }
+  for (let i = 0; i < writes.length; i += 400) {
+    const batch = db.batch();
+    for (const [id, f] of writes.slice(i, i + 400)) batch.update(db.collection('meds').doc(id), { parForecast: f });
+    await batch.commit();
+  }
+  await settingsRef.set({ parModel: { ...info, at: now } }, { merge: true });
+  const pct = (b) => (b && b.n ? Math.round((100 * b.ok) / b.n) + ' %' : '–');
+  return `✓ Min/Max model: ${forecasts.size} med(s) from ${info.days} business day(s), ${writes.length} written; enough in the last weeks: shelf ${pct(info.check?.shelf)}, substock ${pct(info.check?.sub)}.`;
+}
+
+/** Firestore gives a map back with its keys in another order: put them in the model's order before comparing. */
+function orderedLike(f, stored) {
+  if (!stored || typeof stored !== 'object') return null;
+  if (!f) return stored;
+  const pick = (like, v) => (like && typeof like === 'object' && !Array.isArray(like) && v && typeof v === 'object' ? Object.fromEntries(Object.keys(like).map((k) => [k, pick(like[k], v[k])])) : v);
+  return pick(f, stored);
+}
