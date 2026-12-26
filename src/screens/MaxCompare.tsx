@@ -71,7 +71,7 @@ export default function MaxCompare() {
       <BottomSheet open={open} onClose={() => setOpen(false)} title="เทียบ Max ชีตใบเบิก กับ Max จากการใช้จริง">
         <div data-testid="max-compare" style={{ display: 'grid', gap: 10 }}>
           <div className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
-            “Max ชีต” คือค่าที่เคยพิมพ์ไว้ในชีตใบเบิกเดิม (ธ.ค. 2569) · “Max จากการใช้จริง” คือค่าที่แอปคำนวณจากยอดจ่าย HOSxP และรอบเบิกของแต่ละยา (par substock) — ใช้ตรวจว่าค่าไหนต่ำไปหรือสูงไป แล้วปรับที่หน้ารายการยา (ที่นี่ไม่แก้ข้อมูล)
+            “Max ชีต” คือค่าที่เคยพิมพ์ไว้ในชีตใบเบิกเดิม (ธ.ค. 2569) · “Max จากการใช้จริง” คือค่าที่แอปคำนวณจากยอดจ่าย HOSxP และรอบเบิกของแต่ละยา (par substock) — ใช้ตรวจว่าค่าไหนต่ำไปหรือสูงไป แล้วปรับที่หน้ารายการยา (ที่นี่ไม่แก้ข้อมูล) · ปุ่ม “ใช้ค่าแนะนำ” จะไม่ลดยาที่ตั้ง Max ไว้เท่าชีตแล้วให้ต่ำกว่าชีต
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="chip" style={chip(verdict === 'all')} onClick={() => setVerdict('all')}>ทั้งหมด {nf(rows.filter((r) => cat === 'all' || r.category === cat).length)}</button>
