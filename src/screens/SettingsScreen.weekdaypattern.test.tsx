@@ -2,10 +2,9 @@
 // วิเคราะห์การใช้ยาจริง" — SettingsScreen's new "วิเคราะห์รูปแบบการใช้ยารายวัน" button and the
 // durable insight panel that lists every med analyzeWeekdayUsage() has found a real pattern for
 // (not just a one-time toast). See SettingsScreen.tsx's own "Real-world request" comment.
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { updateDoc } from 'firebase/firestore';
 import SettingsScreen from './SettingsScreen';
 import Toast from '../components/Toast';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -46,22 +45,8 @@ describe('SettingsScreen — weekday-usage-pattern insight regression', () => {
     // meaningfully-elevated weekday (not just the single peak) must both be visible.
     expect(screen.getByText(/จากข้อมูล 8 ครั้ง/)).toBeInTheDocument();
     expect(screen.getByText(/ใช้มากกว่าปกติอีกด้วย: พฤหัสบดี ×1\.30/)).toBeInTheDocument();
-  });
-
-  it('clears a wrongly-detected pattern immediately via the "ล้างรูปแบบนี้" button, without waiting for a re-analysis run', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<SettingsScreen />);
-    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [PATTERNED_MED]);
-    fireCollection('lots', []);
-
-    await screen.findByText(/ยาที่ใช้มากเฉพาะบางวัน/);
-    await user.click(screen.getByRole('button', { name: '✕ ล้างรูปแบบนี้' }));
-
-    await waitFor(() => expect(vi.mocked(updateDoc).mock.calls.length).toBeGreaterThan(0));
-    const [, data] = vi.mocked(updateDoc).mock.calls[0];
-    expect((data as unknown as Record<string, unknown>).weekdayPeakFactor).toBeUndefined();
+    expect(screen.queryByRole('button', { name: /ล้างรูปแบบ/ })).toBeNull(); // removed in 3.420.0: the next analysis corrects it by itself
+    expect(screen.queryByText(/นำเข้าอัตราการใช้จากไฟล์/)).toBeNull();
   });
 
   it('hides the panel entirely when no med has a detected pattern yet', async () => {

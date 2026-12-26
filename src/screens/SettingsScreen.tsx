@@ -1,9 +1,9 @@
 import { Glyph } from '../components/Glyph';
 import { iconText } from '../components/Glyph';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { usesSubstock, suggestPar, defaultFloorMin, floorMinOf, minFromSuggestion, parAnomalies, usageAnomalies, effectiveSubCoverDays, recommendedSubCoverDays, whLeadDaysOf, WH_ROUND_DAYS, WH_LEAD_DAYS } from '../store/selectors';
-import { nf, digitsOnly, parseIntSafe, isoDate, fiscalYearStartIso, thDate, DAY } from '../utils/format';
+import { nf, digitsOnly, parseIntSafe, thDate, DAY } from '../utils/format';
 import { notificationsSupported } from '../utils/notify';
 import { StatusDot } from '../components/Badge';
 import { Fold } from '../components/Fold';
@@ -16,8 +16,7 @@ const NOTIFY_CAT_OPTIONS: { id: string; label: string }[] = [...REQ_CATEGORIES, 
 
 export default function SettingsScreen() {
   const {
-    state, warn, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, recomputeUsageStats, analyzeWeekdayUsage, clearMedWeekdayPattern, clearMedPeakDay, go, updateGlobalSettings,
-    setUsageDateFrom, setUsageDateTo, importUsageFile, setUsageConfirmFuzzy, clearUsageImport, commitUsageImport,
+    state, warn, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, recomputeUsageStats, analyzeWeekdayUsage, go, updateGlobalSettings,
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify,
     refreshWhRequested,
@@ -32,7 +31,6 @@ export default function SettingsScreen() {
   // in the app while this screen is mounted (e.g. a par-level input's own pre-debounce
   // optimistic patch), not just a change relevant to this screen.
   const meds = useMemo(() => state.meds.filter((m) => m.active), [state.meds]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Bug fix: these three numbers used to be pure hardcoded constants with no UI anywhere to
   // actually change them, even though this screen — labeled "ตั้งค่า" — displayed them right
@@ -123,14 +121,6 @@ export default function SettingsScreen() {
     .sort((a, b) => (b.peakDayQty || 0) - (a.peakDayQty || 0)), [meds]);
   const peakDayExceedsMaxCount = useMemo(() => peakDayMeds.filter((m) => (m.peakDayQty || 0) > m.parFloor).length, [peakDayMeds]);
 
-  const usageRows = state.usageRows || [];
-  const usageMatched = usageRows.filter((r) => r.match.kind === 'exact').length;
-  const usageFuzzy = usageRows.filter((r) => r.match.kind === 'fuzzy').length;
-  const usageSkipped = usageRows.filter((r) => r.match.kind === 'ambiguous' || r.match.kind === 'none').length;
-  const usagePeriodDays = state.usageDateFrom && state.usageDateTo
-    ? Math.round((new Date(state.usageDateTo + 'T00:00:00+07:00').getTime() - new Date(state.usageDateFrom + 'T00:00:00+07:00').getTime()) / DAY) + 1
-    : 0;
-  const usageCanCommit = usageRows.length > 0 && usagePeriodDays > 0 && (usageFuzzy === 0 || state.usageConfirmFuzzy);
 
   return (
     <div className="settings-screen" style={{ padding: '14px 14px 24px', animation: 'fade .18s' }}>
@@ -323,17 +313,6 @@ export default function SettingsScreen() {
                       ใช้มากกว่าปกติอีกด้วย: {secondaryDays.map((d) => WEEKDAY_NAME[d.wd] + ' ×' + d.ratio.toFixed(2)).join(', ')}
                     </div>
                   )}
-                  {/* Follow-up request: "แก้ไข/ยกเลิกรูปแบบที่ตรวจพบเองไม่ได้" — previously the only
-                      way to clear a wrongly-detected pattern was to wait for new data to flatten
-                      it out on a later analyzeWeekdayUsage() run. */}
-                  {/* Bug fix (audit finding — tap-target sweep): no minHeight at all (just
-                      '2px 0' padding around 10.5px text) — well under the ≥44px convention. */}
-                  <button
-                    onClick={() => clearMedWeekdayPattern(m.id)}
-                    style={{ marginTop: 5, border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 11, fontWeight: 600, padding: '2px 0', minHeight: 44, minWidth: 44 }}
-                  >
-                    ✕ ล้างรูปแบบนี้
-                  </button>
                 </div>
               );
             })}
@@ -367,17 +346,6 @@ export default function SettingsScreen() {
                     {m.peakDayP90Qty != null && <> · ใช้คำนวณ Max จริง (เปอร์เซ็นไทล์ 90): {nf(m.peakDayP90Qty)} {m.unit}</>}
                     {exceedsMax && <span style={{ color: 'var(--red)', fontWeight: 600 }}> — จ่ายสูงสุด 1 วันนี้เกิน Max ปัจจุบัน ({nf(m.parFloor)} {m.unit})</span>}
                   </div>
-                  {/* Same immediate-clear escape hatch as the weekday-pattern card's "✕ ล้าง
-                      รูปแบบนี้" — a genuinely one-time event (data-entry error, a med being
-                      discontinued) shouldn't have to wait PEAK_LOOKBACK_DAYS for new history to
-                      age the old peak out on its own. */}
-                  {/* Bug fix (audit finding — tap-target sweep): same gap as "✕ ล้างรูปแบบนี้" above. */}
-                  <button
-                    onClick={() => clearMedPeakDay(m.id)}
-                    style={{ marginTop: 5, border: 0, background: 'transparent', color: 'var(--muted)', fontSize: 11, fontWeight: 600, padding: '2px 0', minHeight: 44, minWidth: 44 }}
-                  >
-                    ✕ ล้างค่านี้
-                  </button>
                 </div>
               );
             })}
@@ -612,79 +580,6 @@ export default function SettingsScreen() {
           <button onClick={enableLowStockNotify} className="btn-primary" style={{ padding: '10px 14px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, minHeight: 40 }}>เปิดแจ้งเตือน</button>
         )}
       </Fold>
-
-      <h2 className="fold-h">เครื่องมือที่นาน ๆ ใช้</h2>
-      {canEdit && (
-        <Fold title="นำเข้าอัตราการใช้จากไฟล์" value={'ปกติไม่ต้องใช้'}>
-          <div className="muted" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 10 }}>
-            สำหรับยาที่ยังไม่มีประวัติ "นำเข้าจาก HOSxP" ในแอปพอ (60 วัน) — แนบไฟล์รายงานการใช้ยาจาก HOSxP (.xls/.xlsx) หรือ CSV รูปแบบ "ชื่อยา,จำนวนที่ใช้" ตามช่วงวันที่ที่ห้องยามีข้อมูลจริง (เช่น ปีงบประมาณปัจจุบันที่ยังไม่ครบปี) ระบบจะคำนวณอัตราเฉลี่ย/วันจากจำนวนวันในช่วงนั้นให้เอง — ปรับแค่ตัวเลขอัตราการใช้ที่ใช้แนะนำ par เท่านั้น ไม่กระทบยอดคงคลังจริง
-          </div>
-
-          <div className="grid-2" style={{ marginBottom: 8 }}>
-            <label>
-              <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>จากวันที่</span>
-              <input type="date" value={state.usageDateFrom} onChange={(e) => setUsageDateFrom(e.target.value)} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: '9px 8px', fontSize: 16, minHeight: 40 }} />
-            </label>
-            <label>
-              <span className="muted" style={{ display: 'block', fontSize: 11, marginBottom: 3 }}>ถึงวันที่</span>
-              <input type="date" value={state.usageDateTo} onChange={(e) => setUsageDateTo(e.target.value)} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: '9px 8px', fontSize: 16, minHeight: 40 }} />
-            </label>
-          </div>
-          <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-            <button onClick={() => { setUsageDateFrom(fiscalYearStartIso()); setUsageDateTo(isoDate(Date.now())); }} className="chip" style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)' }}>ปีงบประมาณนี้ (ต.ค.–ปัจจุบัน)</button>
-            <button onClick={() => { const to = Date.now(); setUsageDateTo(isoDate(to)); setUsageDateFrom(isoDate(to - 30 * DAY)); }} className="chip" style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)' }}>30 วันล่าสุด</button>
-          </div>
-          {usagePeriodDays > 0 && <div className="muted" style={{ fontSize: 11, marginBottom: 10, marginTop: -4 }}>รวม {usagePeriodDays} วัน</div>}
-
-          {!usageRows.length ? (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,.txt,.xls,.xlsx,text/csv,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                style={{ display: 'none' }}
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) importUsageFile(f); e.target.value = ''; }}
-              />
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="btn-outline"
-                style={{ width: '100%', padding: 12, borderRadius: 10, fontSize: 13.5, fontWeight: 600, minHeight: 46 }}
-              >
-                ↑ เลือกไฟล์ — รายงานการใช้ยาจาก HOSxP (.xls/.xlsx) หรือ CSV
-              </button>
-            </>
-          ) : (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, background: 'var(--bg-subtle)', borderRadius: 10, padding: '9px 12px', marginBottom: 9 }}>
-                <span style={{ minWidth: 0, fontSize: 12, lineHeight: 1.4 }}>
-                  <span style={{ fontWeight: 600 }}>{state.usageFileName}</span>
-                  <span className="muted" style={{ display: 'block', marginTop: 1 }}>
-                    ตรงเป๊ะ {nf(usageMatched)} · ไม่ตรงเป๊ะ {nf(usageFuzzy)} · ข้าม {nf(usageSkipped)} รายการ
-                  </span>
-                </span>
-                {/* Bug fix (audit finding — tap-target sweep): no minHeight set at all. */}
-                <button onClick={clearUsageImport} style={{ flex: 'none', border: 0, background: 'transparent', color: 'var(--red)', fontSize: 12, fontWeight: 600, minHeight: 44, minWidth: 44 }}>ยกเลิก</button>
-              </div>
-
-              {usageFuzzy > 0 && (
-                <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', background: 'var(--amber-bg)', border: '1px solid var(--amber)', borderRadius: 10, padding: '11px 12px', marginBottom: 10, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={state.usageConfirmFuzzy} onChange={(e) => setUsageConfirmFuzzy(e.target.checked)} style={{ marginTop: 2, flex: 'none', width: 17, height: 17 }} />
-                  <span style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--amber-ink)' }}>ตรวจสอบแล้วว่า {usageFuzzy} รายการที่ชื่อในไฟล์ไม่ตรงกับชื่อในระบบเป๊ะๆ จับคู่กับยาถูกตัว (ระบบเดาให้จากชื่อที่ใกล้เคียงที่สุด)</span>
-                </label>
-              )}
-
-              <button
-                onClick={commitUsageImport}
-                disabled={!usageCanCommit || !!state.busy['usageImport']}
-                className="btn-primary"
-                style={{ width: '100%', padding: 14, borderRadius: 11, fontSize: 14, fontWeight: 600, minHeight: 48, opacity: usageCanCommit && !state.busy['usageImport'] ? 1 : 0.5 }}
-              >
-                {state.busy['usageImport'] ? 'กำลังนำเข้า…' : `นำเข้าอัตราการใช้ (${nf(usageMatched + usageFuzzy)} รายการ)`}
-              </button>
-            </>
-          )}
-      </Fold>
-      )}
     </div>
   );
 }

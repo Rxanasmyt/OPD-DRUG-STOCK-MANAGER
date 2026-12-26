@@ -4,10 +4,8 @@
 // SettingsScreen's "🚨 ยาที่บางวันจ่ายมากผิดปกติ" insight panel, sibling of the
 // existing weekday-pattern panel but for Med.peakDayQty (see its own doc comment in types.ts and
 // suggestPar()'s clamp in selectors.ts — the actual par-sizing fix this panel surfaces).
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { updateDoc } from 'firebase/firestore';
 import SettingsScreen from './SettingsScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
@@ -42,23 +40,7 @@ describe('SettingsScreen — peak-single-day insight regression', () => {
     expect(within(panel).getByText(/เกิน Max ปัจจุบัน \(20 เม็ด\)/)).toBeInTheDocument();
     // The plain med (no peak recorded) never shows up in this specific panel.
     expect(within(panel).queryByText(PLAIN_MED.name)).not.toBeInTheDocument();
-  });
-
-  it('clears a wrongly-detected peak immediately via the "ล้างค่านี้" button, without waiting for new history to age it out', async () => {
-    const user = userEvent.setup();
-    renderWithApp(<SettingsScreen />);
-    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [BURST_MED]);
-    fireCollection('lots', []);
-
-    await screen.findByText(/ยาที่บางวันจ่ายมากผิดปกติ/);
-    await user.click(screen.getByRole('button', { name: '✕ ล้างค่านี้' }));
-
-    await waitFor(() => expect(vi.mocked(updateDoc).mock.calls.length).toBeGreaterThan(0));
-    const [, data] = vi.mocked(updateDoc).mock.calls[vi.mocked(updateDoc).mock.calls.length - 1];
-    expect((data as unknown as Record<string, unknown>).peakDayQty).toBeUndefined();
-    expect((data as unknown as Record<string, unknown>).peakDayP90Qty).toBeUndefined();
+    expect(screen.queryByRole('button', { name: /ล้างค่า/ })).toBeNull(); // removed in 3.420.0: the next analysis corrects it by itself
   });
 
   it('hides the panel entirely when no med has a recorded peak yet', async () => {
