@@ -13,7 +13,7 @@ import { formClash, isTablet, measureClash } from '../utils/drugForm';
 import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
 import type { AppState, User, FileCompleteness, HosxpLeftOut, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
-import { hasRealExp, DAY, daysUntil, isoDate, nf } from '../utils/format';
+import { hasRealExp, DAY, daysUntil, isoDate, nf, thRangeLabelIso } from '../utils/format';
 import { UNCATEGORIZED, DRUG_CATEGORIES, categoryLabel } from '../data/categories';
 import { suggestRoute } from '../data/routeSuggest';
 import type { RouteType } from '../data/routes';
@@ -2320,6 +2320,56 @@ export function priorReconcileByMed(txs: readonly Tx[], from: string, to: string
   for (const [k, v] of out) if (v <= 0) out.delete(k);
   return out;
 }
+/** Days a file covers, both ends included. */
+export interface CoveredSpan { from: string; to: string }
+export interface ReconcileCoverage {
+  /** Per drug, what files lying WHOLLY inside the chosen days already took (the same days again, or a single day of them): the new file then takes only what it
+   * has above that. */
+  byMed: Map<string, number>;
+  /** Files that share a day with the chosen range but reach outside it. A file is one total for all its days, so how much of it falls on the shared days is not
+   * known: deducting the new file takes those days twice. */
+  crossing: CoveredSpan[];
+}
+/** What earlier files already took of the days from–to. An undone file (its rows net to nothing) covers nothing. */
+export function reconcileCoverage(txs: readonly Tx[], from: string, to: string): ReconcileCoverage {
+  const byMed = new Map<string, number>(), crossing: CoveredSpan[] = [];
+  if (!from || !to) return { byMed, crossing };
+  const spans = new Map<string, CoveredSpan>();
+  for (const t of txs) if (t.type === 'reconcile_hosxp' && t.coveredFrom && t.coveredTo && t.coveredFrom <= to && t.coveredTo >= from) spans.set(t.coveredFrom + '|' + t.coveredTo, { from: t.coveredFrom, to: t.coveredTo });
+  for (const s of spans.values()) {
+    const taken = priorReconcileByMed(txs, s.from, s.to);
+    if (!taken.size) continue;
+    if (s.from >= from && s.to <= to) for (const [id, q] of taken) byMed.set(id, (byMed.get(id) ?? 0) + q);
+    else crossing.push(s);
+  }
+  return { byMed, crossing: crossing.sort((a, b) => a.from.localeCompare(b.from)) };
+}
+/** The days of from–to that the given files cover, and those they do not, each as stretches. */
+export function splitCovered(from: string, to: string, files: readonly CoveredSpan[]): { shared: CoveredSpan[]; free: CoveredSpan[] } {
+  const shared: CoveredSpan[] = [], free: CoveredSpan[] = [];
+  for (let d = from; d <= to; d = addDaysIso(d, 1)) {
+    const into = files.some((f) => f.from <= d && f.to >= d) ? shared : free, last = into[into.length - 1];
+    if (last && addDaysIso(last.to, 1) === d) last.to = d; else into.push({ from: d, to: d });
+  }
+  return { shared, free };
+}
+/** Stretches BETWEEN two files that hold a working day no file covers and nobody has explained ("ตัดไปแล้วในไฟล์อื่น"). "Deducted up to the 3rd" says nothing of
+ * them: attached out of order, the days in the middle left the home screen the moment the newer file was in. */
+export function uncoveredStretches(files: readonly CoveredSpan[], acked: ReadonlySet<string> = new Set(), sinceIso = ''): CoveredSpan[] {
+  const out: CoveredSpan[] = [];
+  let upTo = '';
+  for (const f of [...files].filter((x) => isPlausibleCoveredDay(x.from) && isPlausibleCoveredDay(x.to)).sort((a, b) => a.from.localeCompare(b.from))) {
+    if (upTo) {
+      const a = addDaysIso(upTo, 1), b = addDaysIso(f.from, -1);
+      let open = false;
+      for (let d = a; d <= b; d = addDaysIso(d, 1)) if (d >= sinceIso && isWorkingDay(d) && !acked.has(d)) open = true;
+      if (open) out.push({ from: a, to: b });
+    }
+    if (f.to > upTo) upTo = f.to;
+  }
+  return out;
+}
+
 /** What an earlier run of the same days still covers once this file's own finished rows are taken off — for a run that stopped half-way. Without it, the
  * rows still to do would be deducted in full although an earlier file (or a save that only LOOKED failed) already took them. */
 export function priorLeftAfter(prior: ReadonlyMap<string, number>, rows: readonly { qty: number; match: HosxpMatch }[], applied: ReadonlySet<number>): Map<string, number> {
@@ -2333,6 +2383,21 @@ export function priorLeftAfter(prior: ReadonlyMap<string, number>, rows: readonl
   return left;
 }
 
+/** The covered days the app knows of: what fetchCoveredSpans read (three weeks back), plus the files in the live window (another device may just have added one). */
+export function reconcileHoles(spans: readonly CoveredSpan[] | null, txs: readonly Tx[], acks: readonly { iso: string }[], nowTs: number): CoveredSpan[] {
+  if (!spans) return []; // not read yet: never claim a missing day that cannot be proved
+  const live = liveReconcileRows(txs).flatMap((t) => (t.coveredFrom && t.coveredTo ? [{ from: t.coveredFrom, to: t.coveredTo }] : []));
+  return uncoveredStretches([...spans, ...live], new Set(acks.map((a) => a.iso)), isoDate(nowTs - HOLE_LOOKBACK_DAYS * DAY));
+}
+export const HOLE_LOOKBACK_DAYS = 21;
+/** Why a file that shares days with an earlier one must not simply be deducted, and what to pull from HOSxP instead. */
+export function crossingText(from: string, to: string, crossing: readonly CoveredSpan[]): { title: string; text: string } {
+  const { shared, free } = splitCovered(from, to, crossing), say = (x: readonly CoveredSpan[]) => x.map((r) => thRangeLabelIso(r.from, r.to)).join(' และ ');
+  return free.length
+    ? { title: 'บางวันในไฟล์นี้ตัดยอดไปแล้ว', text: say(shared) + ' ตัดยอดไปแล้วในไฟล์ของ ' + say(crossing) + ' ถ้าตัดไฟล์นี้จะหักซ้ำ — ดึงรายงาน HOSxP ใหม่เฉพาะ ' + say(free) + ' แล้วแนบแทน' }
+    : { title: 'ไฟล์นี้ตัดยอดไปแล้ว', text: say(shared) + ' ตัดยอดไปแล้วในไฟล์ของ ' + say(crossing) + ' — ไม่ต้องตัดอีก ถ้าตัดจะหักซ้ำ' };
+}
+
 export type HosxpDateStatus = 'verified' | 'off_schedule' | 'mismatch' | 'unreadable';
 /** Is this attached file provably the one for the range about to be deducted? 'verified' only when the file's
  * OWN stated date equals the covered range AND that range is exactly what is due (the day after the last
@@ -2343,6 +2408,23 @@ export function hosxpDateCheck(fileRange: { from: string; to: string } | null, c
   if (fileRange.from < expectedFrom || fileRange.to > expectedTo) return 'off_schedule';
   return 'verified';
 }
+/** The same check with everything else that is known. A file that fills a stretch left open between two others is the right one by its own date. The real HOSxP
+ * report prints no covered day at all, only its name states it: that is proof when it names the days that are due (or missing) — a
+ * single day out of three is not: it may as well be the day the file was saved. And whatever the dates say, a report printed on a day it is meant to cover was pulled
+ * before that day was over. */
+export function hosxpDateStatus(file: Pick<NonNullable<AppState['hosxpFileInfo']>, 'dateRange' | 'nameRange' | 'printedOn'>, coveredFrom: string, coveredTo: string, expectedFrom: string, expectedTo: string, holes: readonly CoveredSpan[]): HosxpDateStatus {
+  if (printedTooEarly(file, coveredTo)) return 'off_schedule';
+  if (!file.dateRange && file.nameRange) {
+    const same = (x: CoveredSpan) => x.from === coveredFrom && x.to === coveredTo;
+    // a range written out by hand that begins where the last file ended is meant, even when more days follow in the next file
+    const next = coveredFrom === expectedFrom && coveredTo > coveredFrom && coveredTo <= expectedTo;
+    return same(file.nameRange) && (next || [{ from: expectedFrom, to: expectedTo }, ...holes].some(same)) ? 'verified' : 'unreadable';
+  }
+  const st = hosxpDateCheck(file.dateRange, coveredFrom, coveredTo, expectedFrom, expectedTo);
+  return st === 'off_schedule' && holes.some((h) => h.from <= coveredFrom && h.to >= coveredTo) ? 'verified' : st;
+}
+/** Printed on a day it should cover, before the clinic had closed (16:00): what was dispensed later that day is not in it. */
+export const printedTooEarly = (file: Pick<NonNullable<AppState['hosxpFileInfo']>, 'printedOn'>, coveredTo: string): boolean => !!file.printedOn && !!coveredTo && file.printedOn < coveredTo + 'T16:00';
 
 /** How many working days an inclusive ISO range holds, at least 1 — the unit a med's daily usage rate is in. */
 export function weekdaysInRange(fromIso: string, toIso: string): number {
@@ -2524,8 +2606,9 @@ export function summarizeCoveredRange(args: { fromIso: string; toIso: string; la
     }
   }
   let shortOfYesterday: CoveredRangeSummary['shortOfYesterday'] = null;
-  if (toIso < yesterdayIso) {
-    const a = addDaysIso(toIso, 1);
+  const done = lastCoveredTo && lastCoveredTo > toIso ? lastCoveredTo : toIso; // a late file: the days after it are in already
+  if (done < yesterdayIso) {
+    const a = addDaysIso(done, 1);
     const w = workdaysBetween(a, yesterdayIso);
     if (w > 0) {
       let hasHoliday = false;

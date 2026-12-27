@@ -33,13 +33,13 @@ import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './r
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
 import { advanceRef, countSettledBySlip, fetchAdvancesByTx, fetchOpenAdvances } from './repositories/advancesRepo';
 import { ADVANCE_LOT, advanceLot } from '../utils/whSlip';
-import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchLatestReconcileRow } from './repositories/txsRepo';
+import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchTxsCoveringSince, fetchCoveredSpans, fetchLatestReconcileRow } from './repositories/txsRepo';
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { shelfAccuracy, shelfShortages, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { HOLE_LOOKBACK_DAYS, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -51,7 +51,7 @@ import { isLost, newKey, sendOnce } from '../utils/sendOnce';
 import { inLanes } from '../utils/lanes';
 import { readDraft, writeDraft } from '../utils/draft';
 import { sortFiles, readerLost, READER_LOST_TEXT } from '../utils/attach';
-import { isPlainText, HosxpFormatError, parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDateFromFilename, type RawUsageRow } from '../utils/usageImport';
+import { isPlainText, HosxpFormatError, parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDaysFromFilename, type RawUsageRow } from '../utils/usageImport';
 import { LOCS, FRIDGE_LOCS } from '../data/locations';
 import { binCompare } from '../utils/binRange';
 import { isWorkingDay } from '../utils/thaiHolidays';
@@ -282,7 +282,7 @@ const CLEARED_WORK: Partial<AppState> = {
   cart: {},
   search: '', filter: 'auto', wardFilter: 'all',
   recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-  adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
+  adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
   qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, attachQueue: [], attachBusy: null, attachNotes: [], hosxpKey: null, netWait: 0, reconcileProgress: null, reconcileResult: null,
   labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in', doneKind: null, doneRows: [],
@@ -419,7 +419,7 @@ function freshState(): AppState {
     recvNo: '', recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [], advances: null,
     pendingReceives: [],
 
-    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null,
+    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
@@ -901,7 +901,7 @@ export interface AppCtx {
   discardHosxpFile: (hasDecisions: boolean) => Promise<boolean>;
   unresolveHosxpRow: (idx: number) => void;
   /** What a covered range already took per med, read straight from Firestore (the live txs window only holds the newest 300). */
-  fetchPriorReconcile: (from: string, to: string) => Promise<Map<string, number>>;
+  fetchPriorReconcile: (from: string, to: string) => Promise<ReconcileCoverage>;
   exportAudit: () => void;
   setHistoryFrom: (v: string) => void;
   setHistoryTo: (v: string) => void;
@@ -4108,6 +4108,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .then((row) => patch({ lastReconcileFetched: { coveredTo: row?.coveredTo ?? null, uncertain: !!row && row.reason.startsWith('ย้อนการตัดยอด') } }))
       .catch(() => { fetchedReconcileRef.current = false; });
   }, [state.authStatus, state.dbReady, state.txs.length, windowHasReconcile, patch]);
+
+  // Which days have a file at all (about one read per file, three weeks back): "deducted up to the 3rd" does not show that the 25th–29th were never attached.
+  // Read once the app has settled, and again after a file was deducted or taken back here.
+  const deductedAt = state.reconcileResult?.at, undoneNow = state.reconcileResult?.undone;
+  const haveTxs = state.txs.length > 0;
+  useEffect(() => {
+    if (state.authStatus !== 'signedIn' || !state.dbReady || !haveTxs) return;
+    let off = false;
+    const t = window.setTimeout(() => { void (async () => {
+      try {
+        const spans = await fetchCoveredSpans(isoDate(Date.now() - HOLE_LOOKBACK_DAYS * DAY));
+        const sure = await Promise.all(spans.map(async ({ from, to, undone }) => (!undone || priorReconcileByMed((await fetchTxsByCoveredRange(from, to)).docs.map((d) => d.data() as Tx), from, to).size ? [{ from, to }] : [])));
+        if (!off) patch({ hosxpSpans: sure.flat() });
+      } catch { /* offline: the home screen simply does not mention missing days */ }
+    })(); }, 1200);
+    return () => { off = true; window.clearTimeout(t); };
+  }, [state.authStatus, state.dbReady, haveTxs, deductedAt, undoneNow, patch]);
 
   /** Same patient already had this drug returned today (and not cancelled) — usually a double tap or a repeated entry. */
   const returnedTodayFor = useCallback((hn: string, medId: string) => {
@@ -7373,7 +7390,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const isSpreadsheet = /\.xlsx?$/i.test(file.name) || !isPlainText(reader.result as ArrayBuffer);
       let raw: RawUsageRow[];
       let zeroRows = 0;
-      let parseExtra: Pick<NonNullable<AppState['hosxpFileInfo']>, 'sheetsRead' | 'sheetsIgnored' | 'repeatedHeaders' | 'totalsIgnored' | 'fractional' | 'unread' | 'totals' | 'missingNos'> = {};
+      let parseExtra: Pick<NonNullable<AppState['hosxpFileInfo']>, 'sheetsRead' | 'sheetsIgnored' | 'repeatedHeaders' | 'totalsIgnored' | 'fractional' | 'unread' | 'totals' | 'missingNos' | 'printedOn'> = {};
       let fileDateRange: { from: string; to: string } | null = null;
       try {
         if (isSpreadsheet) {
@@ -7381,7 +7398,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           raw = parsed.rows;
           zeroRows = parsed.zeroRows;
           fileDateRange = parsed.dateRange;
-          parseExtra = { sheetsRead: parsed.sheetsRead, sheetsIgnored: parsed.sheetsIgnored, repeatedHeaders: parsed.repeatedHeaders, totalsIgnored: parsed.totalsIgnored, fractional: parsed.fractional, unread: parsed.unread, totals: parsed.totals, missingNos: parsed.missingNos };
+          parseExtra = { sheetsRead: parsed.sheetsRead, sheetsIgnored: parsed.sheetsIgnored, repeatedHeaders: parsed.repeatedHeaders, totalsIgnored: parsed.totalsIgnored, fractional: parsed.fractional, unread: parsed.unread, totals: parsed.totals, missingNos: parsed.missingNos, printedOn: parsed.printedOn ?? null };
         } else {
           // Bytes, not readAsText: a Thai "CSV (ANSI)" (Windows-874) must not be read as UTF-8 (every name would turn to ���).
           const text = decodeTextBytes(reader.result as ArrayBuffer);
@@ -7390,7 +7407,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             raw = table.rows;
             zeroRows = table.zeroRows;
             fileDateRange = table.dateRange;
-            parseExtra = { sheetsRead: table.sheetsRead, sheetsIgnored: table.sheetsIgnored, repeatedHeaders: table.repeatedHeaders, totalsIgnored: table.totalsIgnored, fractional: table.fractional, unread: table.unread, totals: table.totals, missingNos: table.missingNos };
+            parseExtra = { sheetsRead: table.sheetsRead, sheetsIgnored: table.sheetsIgnored, repeatedHeaders: table.repeatedHeaders, totalsIgnored: table.totalsIgnored, fractional: table.fractional, unread: table.unread, totals: table.totals, missingNos: table.missingNos, printedOn: table.printedOn ?? null };
           } else {
             const parsed = parseUsageCsvTextWithSkipped(text);
             raw = parsed.rows;
@@ -7416,17 +7433,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const useFileRange = !!fileDateRange && fileDateRange.from <= fileDateRange.to && fileDateRange.to < isoDate(Date.now());
       // The file states its own date → that is the covered range. It does NOT → the app no longer assumes
       // "yesterday": the range stays empty until the pharmacist picks it and confirms (see hosxpDateCheck).
-      // No date inside the file → pre-fill from a date in the FILE NAME (real exports are saved as "..._20-11-69.xls").
-      // Still unverified (hosxpFileInfo.dateRange stays null), so the pharmacist must tick the confirmation.
-      const nameDay = useFileRange ? null : detectDateFromFilename(file.name);
-      // a filename like "4-7-12.xls" (meant: 4–7 Dec) reads as 4 Jul 2012 — a day before the app went live is never a real covered day (the 4–7 Dec 2026 batch was saved as 2012-07-04)
-      const nameDayOk = !!nameDay && nameDay < isoDate(Date.now()) && isPlausibleCoveredDay(nameDay);
-      const coveredFrom = useFileRange ? fileDateRange!.from : nameDayOk ? nameDay! : '';
-      const coveredTo = useFileRange ? fileDateRange!.to : nameDayOk ? nameDay! : '';
+      // No date inside the file (the real report has none) → pre-fill from the days in the FILE NAME, in whichever way they are written. Failing that, a report
+      // printed today is most likely the one that is due today: pre-filled as well, but the pharmacist ticks the days.
+      const todayIso = isoDate(Date.now()), yIso = isoDate(Date.now() - DAY);
+      const named = useFileRange ? null : detectDaysFromFilename(file.name, todayIso, APP_LIVE_FROM_ISO);
+      const nameRange = named && named.to < todayIso ? named : null;
+      const due = !useFileRange && !fileDateRange && !nameRange && !named && parseExtra.printedOn?.slice(0, 10) === todayIso ? { from: smartHosxpCoveredFrom(state.txs, yIso), to: yIso } : null;
+      const range = useFileRange ? fileDateRange : nameRange ?? due;
+      const coveredFrom = range?.from ?? '', coveredTo = range?.to ?? '';
       const totalQty = rows.reduce((s, r) => s + r.qty, 0);
       patch({
         attachBusy: null, hosxpKey: newKey(), hosxpRows: rows, hosxpConfirmFuzzy: false, hosxpDateConfirmed: false, hosxpCoveredFrom: coveredFrom, hosxpCoveredTo: coveredTo, hosxpText: '', hosxpAppliedRowIndexes: [],
-        hosxpFileInfo: { name: file.name, rowCount: rows.length, totalQty, dateRange: fileDateRange, zeroRows, ...parseExtra, fingerprint: rows.length + ':' + totalQty + ':' + (rows[0]?.name ?? '') },
+        hosxpFileInfo: { name: file.name, rowCount: rows.length, totalQty, dateRange: fileDateRange, nameRange, zeroRows, ...parseExtra, fingerprint: rows.length + ':' + totalQty + ':' + (rows[0]?.name ?? '') },
       });
       // What could not be read, the zero rows and the file's date all stay on the screen (see ReconcileStatusCard); only what does not is said here.
       toast('อ่านไฟล์แล้ว ' + nf(rows.length) + ' รายการ' + (staleFileRange ? ' · วันที่ในไฟล์ (' + thRangeLabelIso(staleFileRange.from, staleFileRange.to) + ') เก่ากว่าวันเริ่มใช้แอป ให้เลือกวันที่เอง' : ''));
@@ -7491,15 +7509,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state.hosxpRows, state.hosxpAppliedRowIndexes, patch]);
 
   const priorRowsRef = useRef(new Map<string, number>());
-  const fetchPriorReconcile = useCallback(async (from: string, to: string): Promise<Map<string, number>> => {
-    const snap = await withTimeout(fetchTxsByCoveredRange(from, to), 20000);
+  const fetchPriorReconcile = useCallback(async (from: string, to: string): Promise<ReconcileCoverage> => {
+    const snap = await withTimeout(fetchTxsCoveringSince(from, to), 20000);
     const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as unknown as import('../types').Tx);
-    const fetched = priorReconcileByMed(rows, from, to);
-    priorRowsRef.current = rows.reduce((n, t) => (t.type === 'reconcile_hosxp' && t.medId ? n.set(t.medId, (n.get(t.medId) ?? 0) + 1) : n), new Map<string, number>());
+    const got = reconcileCoverage(rows, from, to);
+    // the row ids of a deduction count the rows of exactly these days (see commitReconcile)
+    priorRowsRef.current = rows.reduce((n, t) => (t.type === 'reconcile_hosxp' && t.medId && t.coveredFrom === from && t.coveredTo === to ? n.set(t.medId, (n.get(t.medId) ?? 0) + 1) : n), new Map<string, number>());
     // union with whatever the live window already shows (never LESS protective than before)
-    const live = priorReconcileByMed(state.txs, from, to);
-    for (const [k, v] of live) fetched.set(k, Math.max(fetched.get(k) || 0, v));
-    return fetched;
+    const live = reconcileCoverage(state.txs, from, to);
+    for (const [k, v] of live.byMed) got.byMed.set(k, Math.max(got.byMed.get(k) || 0, v));
+    for (const c of live.crossing) if (!got.crossing.some((x) => x.from === c.from && x.to === c.to)) got.crossing.push(c);
+    return got;
   }, [state.txs]);
 
   const commitReconcile = useCallback(guardOnce('reconcile', async () => {
@@ -7529,26 +7549,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // covered range and that range is what is due — or the pharmacist explicitly confirmed the date.
     if (state.hosxpFileInfo) {
       const yIso = isoDate(Date.now() - DAY);
-      const dateStatus = hosxpDateCheck(state.hosxpFileInfo.dateRange, state.hosxpCoveredFrom, state.hosxpCoveredTo, smartHosxpCoveredFrom(state.txs, yIso), yIso);
+      const dateStatus = hosxpDateStatus(state.hosxpFileInfo, state.hosxpCoveredFrom, state.hosxpCoveredTo, smartHosxpCoveredFrom(state.txs, yIso), yIso, reconcileHoles(state.hosxpSpans, state.txs, state.reconcileAcks, Date.now()));
       if (dateStatus !== 'verified' && !state.hosxpDateConfirmed && !isResuming) { toast('ยังตัดยอดไม่ได้ — ยืนยันวันที่ของไฟล์ก่อน (ติ๊กยืนยันว่าไฟล์นี้เป็นของวันที่เลือกจริง)'); return; }
     }
     if (state.hosxpCoveredTo >= isoDate(Date.now())) { toast('ช่วงวันที่ต้องไม่รวมวันนี้ — ใส่แค่เมื่อวานหรือก่อนหน้านั้น (ของวันนี้ยังไม่ควรมีไฟล์มาตัดยอด)'); return; }
-    // Bug fix (double-run risk): `reconciledToday` (lastReconcileDateIso, selectors.ts) already
-    // existed, but was only ever surfaced passively — a HomeScreen tile someone has to go look
-    // at separately, never an active warning at the one moment it actually matters: right
-    // before this commit deducts stock a second time. Re-pasting the same (or yesterday's)
-    // file twice in one day — a real, easy slip on a shared tablet — used to silently
-    // double-deduct the floor with no error at all. Warn, don't block (same "routine but
-    // risky" convention as guardOnce's own timeout-retry confirm above) — a deliberate re-run
-    // (correcting a botched first import) is also a real, legitimate case this must not stop.
-    const alreadyRanToday = !isResuming && lastReconcileDateIso(state.txs) === isoDate(Date.now());
     // Re-attaching a file for a range that was ALREADY reconciled (a corrected/re-pulled export, or a
     // plain double attach): per med, only the part the file reports ABOVE what that range already took
     // is deducted — meds already deducted are never taken twice. See priorReconcileByMed.
     // Continuing an interrupted run needs it just as much: a corrected file that stopped half-way still has rows that an EARLIER file already took,
     // and the row that "failed" on a slow connection may in fact have been saved. What this run's own finished rows used up is taken off first.
-    let priorByMed: Map<string, number>;
-    try { priorByMed = await fetchPriorReconcile(state.hosxpCoveredFrom, state.hosxpCoveredTo); }
+    let priorByMed: Map<string, number>, crossing: ReconcileCoverage['crossing'];
+    try { ({ byMed: priorByMed, crossing } = await fetchPriorReconcile(state.hosxpCoveredFrom, state.hosxpCoveredTo)); }
     catch (e) { toastErr(e, 'ตรวจประวัติการตัดยอดของช่วงวันที่นี้ไม่สำเร็จ — ยังไม่ตัดยอด (กันตัดซ้ำ) ลองใหม่อีกครั้ง'); return; }
     // Lines whose answer never came at the end of the last press: the server knows. They belong to this file's own result, or "ย้อนการตัดยอด" would leave them out.
     const own = state.hosxpKey && hosxpSent().key === state.hosxpKey ? hosxpSent() : null;
@@ -7571,56 +7582,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (appliedIdx.size) priorByMed = priorLeftAfter(priorByMed, rows, appliedIdx);
     const deltaMode = priorByMed.size > 0;
-    if (deltaMode && !isResuming && !(await confirmAsync(
-      'ช่วงวันที่ ' + state.hosxpCoveredFrom + (state.hosxpCoveredTo !== state.hosxpCoveredFrom ? ' ถึง ' + state.hosxpCoveredTo : '') + ' เคยตัดยอด HOSxP ไปแล้ว (' + priorByMed.size + ' รายการยา) — ระบบจะตัดเฉพาะส่วนที่ไฟล์นี้จ่ายมากกว่าที่เคยตัดไว้ (ยาที่ตัดไปแล้วจะไม่ถูกตัดซ้ำ) ดำเนินการต่อหรือไม่?'
-    ))) return;
-    if (alreadyRanToday && !deltaMode && !(await confirmAsync(
-      'วันนี้ตัดยอด HOSxP ไปแล้ว 1 ครั้ง — ถ้าตัดซ้ำอีกครั้งจะหักสต็อกหน้างานซ้ำสอง (เกินจริง) ถ้ากำลังแก้ไฟล์ที่นำเข้าผิดไปก่อนหน้านี้ ทำต่อได้เลย แต่ถ้าไม่แน่ใจ ให้ยกเลิกแล้วตรวจสอบก่อน — ต้องการตัดยอดซ้ำต่อหรือไม่?'
-    ))) return;
-    // Real-world request: "ป้องกันการแนบไฟล์ผิดวัน หรือสามารถรู้ได้ว่าวันไหนที่ทำการแนบไฟล์ไปแล้ว
-    // วันไหนยังไม่แนบ" — the double-run check above only ever catches a reconcile ALREADY
-    // committed today; it says nothing about whether THIS file's own coveredFrom actually
-    // continues from where the last one left off. Two real failure shapes that check misses
-    // entirely: (1) a GAP — the admin forgot to widen hosxpCoveredFrom backward for a catch-up
-    // (the "ศุกร์ เสาร์ อาทิตย์" case), leaving real dispensing days never reconciled at all; (2)
-    // an OVERLAP — this file's range reaches back into days a previous file already covered,
-    // which would double-deduct the floor for every day they share. smartHosxpCoveredFrom
-    // already defaults coveredFrom correctly for the ordinary case, but the admin can always
-    // still edit the date pickers by hand — this is the same-spirit "routine but risky" confirm
-    // guardOnce's own timeout-retry and the double-run check above already use, not a hard
-    // block, since both a genuine backlog correction and a deliberate re-cover are real cases
-    // this must not stop. Skipped entirely when alreadyRanToday already fired its own confirm —
-    // that one case IS this same overlap risk by construction (today's own range can only reach
-    // back to yesterday at the latest, so a same-day double-run is always also a same-range
-    // overlap), and stacking a second dialog for the identical risk would just be noise. Also
-    // skipped when isResuming — same reasoning as alreadyRanToday's own skip above.
-    if (!alreadyRanToday && !isResuming && !deltaMode) {
-      const lastCoveredTo = effectiveLastCoveredTo(state.txs, state.lastReconcileFetched);
-      if (lastCoveredTo) {
-        if (state.hosxpCoveredFrom <= lastCoveredTo) {
-          const overlapDays = Math.round((new Date(lastCoveredTo + 'T00:00:00+07:00').getTime() - coveredFromTs) / DAY) + 1;
-          if (!(await confirmAsync(
-            'ไฟล์นี้ระบุว่าครอบคลุมตั้งแต่วันที่ ' + thDate(coveredFromTs) + ' แต่ครั้งก่อนตัดยอด HOSxP ไปถึงวันที่ '
-            + thDate(new Date(lastCoveredTo + 'T00:00:00+07:00').getTime()) + ' แล้ว (ทับซ้อนกัน ' + overlapDays
-            + ' วัน) — ตัดยอดต่อไปจะหักสต็อกซ้ำสองในช่วงที่ทับซ้อน ตรวจสอบไฟล์/ช่วงวันที่ให้ถูกก่อน ยังต้องการตัดยอดต่อหรือไม่?'
-          ))) return;
-        } else {
-          // Working days only (weekends and national holidays left out), matching fetchReconcileGaps'
-          // own convention — this hospital's files never cover a day off on its own, only ever
-          // folded into the next business day's combined range, so a plain calendar-day gap
-          // would false-positive every single Monday otherwise.
-          let missingWeekdays = 0;
-          for (let ts = new Date(lastCoveredTo + 'T00:00:00+07:00').getTime() + DAY; ts < coveredFromTs; ts += DAY) {
-            if (isWorkingDay(isoDate(ts))) missingWeekdays++;
-          }
-          if (missingWeekdays > 0 && !(await confirmAsync(
-            'ครั้งก่อนตัดยอด HOSxP ครอบคลุมถึงวันที่ ' + thDate(new Date(lastCoveredTo + 'T00:00:00+07:00').getTime()) + ' แล้ว แต่ไฟล์นี้เริ่มจากวันที่ '
-            + thDate(coveredFromTs) + ' — มีวันทำการที่ยังไม่ถูกตัดยอดเลยอยู่ระหว่างนั้น ' + missingWeekdays
-            + ' วัน ถ้ายังมีไฟล์ของวันที่ขาดอยู่ ควรกลับไปแนบให้ครบก่อน ต้องการตัดยอดต่อโดยข้ามช่วงนี้ไปหรือไม่?'
-          ))) return;
-        }
-      }
-    }
+    // What the days themselves say, from the files already in (not from "was something deducted today", which asked about every second file of a morning, and
+    // not from the last covered day alone, which called a late file for a missed week a repeat): days shared with a file that reaches further cannot be told
+    // apart and would be taken twice; the same days again take only what is new; a working day left out in between is said, and stays on the home screen.
+    const shared = !isResuming && crossing.length ? crossingText(state.hosxpCoveredFrom, state.hosxpCoveredTo, crossing) : null;
+    if (shared && !state.hosxpDateConfirmed && !(await confirmAsync(shared.title + '\n⚠ ' + shared.text + '\nต้องการตัดซ้ำจริงหรือไม่?'))) return;
+    const dayNotes: string[] = [];
+    if (shared) dayNotes.push('⚠ จะหักซ้ำ: ' + shared.text);
+    if (deltaMode && !isResuming) dayNotes.push('ℹ วันเหล่านี้เคยตัดยอด HOSxP ไปแล้ว ' + nf(priorByMed.size) + ' รายการยา — ระบบจะตัดเฉพาะส่วนที่ไฟล์นี้มีมากกว่าเดิม ไม่ตัดซ้ำ');
+    const lastCoveredTo = effectiveLastCoveredTo(state.txs, state.lastReconcileFetched);
+    const skippedDays = isResuming ? null : summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo, yesterdayIso: isoDate(Date.now() - DAY) })?.skippedBefore;
+    if (skippedDays && !queueRef.current.some((q) => q.door === 'hosxp')) dayNotes.push('⚠ ยังไม่มีไฟล์ของ ' + thRangeLabelIso(skippedDays.fromIso, skippedDays.toIso) + ' (' + nf(skippedDays.workdays) + ' วันทำการ) — แนบตามทีหลังได้ แอปจะเตือนไว้ที่หน้าหลัก');
+    if (!state.hosxpFileInfo && dayNotes.length && !(await confirmAsync(dayNotes.join('\n') + '\nตัดยอดต่อไหม?'))) return; // a file gets these lines in its own question below
     // Wrong-day protection for an attached FILE: confirm, with the file's own facts side by side
     // with the covered range about to be deducted. Always asked for a file-sourced batch (not on a
     // resume — that is a continuation of an already-confirmed run); the message escalates when the
@@ -7628,21 +7601,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // fingerprint) was already committed before. Legacy paste batches (no file info) are unchanged.
     // Plain-language read-back of what this import will deduct for ("ไฟล์นี้จะตัดของ 4–7 ธ.ค. 2569 · 4 วัน (2 วันทำการ)") plus the ways the range can be
     // wrong (shorter than what is outstanding, starting too late, overlapping) — asked on EVERY fresh import, file or pasted text.
-    const rangeSummary = summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo: effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), yesterdayIso: isoDate(Date.now() - DAY) });
+    const rangeSummary = summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo, yesterdayIso: isoDate(Date.now() - DAY) });
     const rangeReadback = '📅 จะตัดยอดของวันที่ ' + thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo) + (rangeSummary ? ' · ' + rangeSummary.days + ' วัน (' + rangeSummary.workdays + ' วันทำการ)' : '');
     const rangeWarnings: string[] = [];
-    if (rangeSummary?.shortOfYesterday) {
-      const sy = rangeSummary.shortOfYesterday;
-      rangeWarnings.push('⚠ ช่วงนี้จบก่อนเมื่อวาน — ยังเหลือ ' + sy.workdays + ' วันทำการที่ไม่ได้ตัด (' + thRangeLabelIso(sy.fromIso, sy.toIso) + ')'
-        + (sy.hasHoliday ? ' มีวันหยุดคั่น: ถ้าไฟล์นี้เป็นของช่วงวันหยุดยาวที่รวมวันเหล่านั้น ให้กลับไปขยาย "ถึงวันที่" ก่อน' : ''));
+    // More files were picked with this one: what they hold is not "missing" yet.
+    const moreWaiting = queueRef.current.some((q) => q.door === 'hosxp');
+    if (rangeSummary?.shortOfYesterday && !moreWaiting) {
+      const sy = rangeSummary.shortOfYesterday, own = state.hosxpFileInfo?.dateRange;
+      const byItself = !!own && own.from === state.hosxpCoveredFrom && own.to === state.hosxpCoveredTo; // the file says so itself: nothing to widen
+      rangeWarnings.push((byItself ? 'ℹ' : '⚠') + ' ยังเหลือ ' + sy.workdays + ' วันทำการที่ไม่ได้ตัด (' + thRangeLabelIso(sy.fromIso, sy.toIso) + ')'
+        + (byItself ? ' — แนบไฟล์ของวันเหล่านั้นต่อจากไฟล์นี้' : sy.hasHoliday ? ' มีวันหยุดคั่น: ถ้าไฟล์นี้เป็นของช่วงวันหยุดยาวที่รวมวันเหล่านั้น ให้กลับไปขยาย "ถึงวันที่" ก่อน' : ''));
     }
-    if (rangeSummary?.daysOffLeft) rangeWarnings.push('ℹ วันหยุด ' + thRangeLabelIso(rangeSummary.daysOffLeft.fromIso, rangeSummary.daysOffLeft.toIso) + ' ไม่อยู่ในไฟล์ใด — ถ้ามีการจ่ายยาในวันนั้น ให้ดึงรายงานให้คลุมวันหยุดด้วย');
+    if (rangeSummary?.daysOffLeft && !moreWaiting) rangeWarnings.push('ℹ วันหยุด ' + thRangeLabelIso(rangeSummary.daysOffLeft.fromIso, rangeSummary.daysOffLeft.toIso) + ' ไม่อยู่ในไฟล์ใด — ถ้ามีการจ่ายยาในวันนั้น ให้ดึงรายงานให้คลุมวันหยุดด้วย');
     const fileInfo = state.hosxpFileInfo;
     const countedRows = new Set(rows.flatMap((r) => (r.qty > 0 && (r.match.kind === 'exact' || r.match.kind === 'fuzzy') ? [r.match.medId as string] : [])).filter((id) => countedAfterRange(meds.find((m) => m.id === id)?.lastCountTs, state.hosxpCoveredTo))).size;
     if (fileInfo && !isResuming) {
       const lines: string[] = [
         'ตัดยอดหน้างานจากไฟล์ "' + fileInfo.name + '" (' + nf(fileInfo.rowCount) + ' รายการ)',
         rangeReadback,
+        ...dayNotes,
         ...rangeWarnings,
         ...hosxpReadWarnings(fileInfo).map((w) => '⚠ ' + w),
         ...(countedRows > 0 ? ['✓ นับหน้างานหลังช่วงนี้แล้ว ' + nf(countedRows) + ' ตัว — ไม่ตัดซ้ำ (เก็บจำนวนจ่ายไว้ในสถิติ)'] : []),
@@ -7653,13 +7630,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const frLabel = fr.from === fr.to ? thDate(new Date(fr.from + 'T00:00:00+07:00').getTime()) : thDate(new Date(fr.from + 'T00:00:00+07:00').getTime()) + ' ถึง ' + thDate(new Date(fr.to + 'T00:00:00+07:00').getTime());
         if (mismatch) lines.push('⚠ วันที่ที่ไฟล์ระบุไว้เอง (' + frLabel + ') ไม่ตรงกับช่วงที่เลือกไว้ — ถ้าตัดผิดวัน ยอดหน้างานจะเพี้ยน');
       } else {
-        lines.push('ℹ ไฟล์นี้ไม่ได้ระบุวันที่ไว้ในตัวไฟล์ — ตรวจสอบช่วงวันที่ด้านบนให้ตรงกับรายงานที่ดึงมาก่อน');
+        lines.push(fileInfo.nameRange && fileInfo.nameRange.from === state.hosxpCoveredFrom && fileInfo.nameRange.to === state.hosxpCoveredTo ? 'ℹ ใช้วันที่จากชื่อไฟล์ — รายงานของ HOSxP ไม่ได้พิมพ์วันที่จ่ายไว้ในตัวไฟล์' : 'ℹ ไฟล์นี้ไม่ได้ระบุวันที่ไว้ในตัวไฟล์ — ตรวจสอบช่วงวันที่ด้านบนให้ตรงกับรายงานที่ดึงมาก่อน');
       }
       const dup = state.authLog
         .filter((e) => e.type === 'hosxp_day_report')
         .map((e) => ({ e, r: parseHosxpDayReport(e.note, e.ts) }))
         .find((x) => x.r && x.r.fingerprint === fileInfo.fingerprint);
-      if (dup) lines.push('⚠ ไฟล์นี้เหมือนกับไฟล์ที่เคยตัดยอดไปแล้วเมื่อ ' + thDate(dup.e.ts) + ' (ช่วง ' + dup.r!.fromIso + ' ถึง ' + dup.r!.toIso + ') — น่าจะแนบซ้ำ');
+      if (dup) lines.push('⚠ ไฟล์นี้เหมือนกับไฟล์ที่เคยตัดยอดไปแล้วเมื่อ ' + thDate(dup.e.ts) + ' (ของ ' + thRangeLabelIso(dup.r!.fromIso, dup.r!.toIso) + ') — น่าจะแนบซ้ำ');
       if (!(await confirmAsync(lines.join('\n') + '\nใช่ไหม?'))) return;
     }
     const key = state.hosxpKey ?? newKey(); if (!state.hosxpKey) patch({ hosxpKey: key });
@@ -7979,7 +7956,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (got && isLost(e)) { console.error(e); hapticError(); toast('เน็ตหลุด — ตัดยอดไปแล้ว ' + nf(applied) + ' จาก ' + nf(rows.length) + ' รายการ ที่เหลือยังไม่ได้ตัด'); return; }
       toastErr(e, 'ประมวลผลไม่สำเร็จ' + (failedMedName ? ' (ยา: ' + failedMedName + ')' : '') + (applied > 0 ? ' — ตัดยอดไปแล้ว ' + applied + ' รายการก่อนเกิดปัญหา ตรวจสอบก่อนลองใหม่' : ' ลองใหม่อีกครั้ง') + (failedDebug ? ' [' + failedDebug + ']' : ''));
     }
-  }), [state.hosxpKey, state.reconcileResult, netWaiting, state.hosxpRows, state.hosxpConfirmFuzzy, state.hosxpCoveredFrom, state.hosxpCoveredTo, state.hosxpAppliedRowIndexes, state.hosxpFileInfo, state.hosxpDateConfirmed, state.hosxpIgnoredNames, state.meds, state.txs, state.authLog, state.lastReconcileFetched, fetchPriorReconcile, runTx, userName, logAudit, toast, toastErr, patch, guardOnce, confirmAsync, recomputeUsageStats, analyzeWeekdayUsage]);
+  }), [state.hosxpKey, state.reconcileResult, netWaiting, state.hosxpRows, state.hosxpConfirmFuzzy, state.hosxpCoveredFrom, state.hosxpCoveredTo, state.hosxpAppliedRowIndexes, state.hosxpFileInfo, state.hosxpDateConfirmed, state.hosxpIgnoredNames, state.meds, state.txs, state.authLog, state.lastReconcileFetched, state.hosxpSpans, state.reconcileAcks, fetchPriorReconcile, runTx, userName, logAudit, toast, toastErr, patch, guardOnce, confirmAsync, recomputeUsageStats, analyzeWeekdayUsage]);
 
   // Real-world request: "ป้องกันการหลุดยาที่มีในระบบแต่ไม่ได้ถูกตัดจำนวนยา และป้องกันการหลุดวันที่
   // ยังไม่ได้แนบไฟล์" — ReconcileScreen's own notDeductedLatestDay only ever checks the single
@@ -8501,7 +8478,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const res = state.reconcileResult;
     if (!res || res.undone || !res.entries.length) return;
     if (!(await confirmAsync(
-      'ย้อนการตัดยอด HOSxP ครั้งล่าสุด (' + res.entries.length + ' รายการ ช่วง ' + res.from + (res.to !== res.from ? ' ถึง ' + res.to : '') + ') — ยอดหน้างานของแต่ละยาจะถูกบวกคืนเท่าที่เคยตัด (ยาที่นับใหม่หลังตัดแล้วคงยอดที่นับไว้) และบันทึกรายการย้อนไว้ในประวัติ (ล็อตหน้างานไม่ถูกย้อน) ต้องการย้อนหรือไม่?'
+      'ย้อนการตัดยอด HOSxP ครั้งล่าสุด (' + res.entries.length + ' รายการ ของ ' + thRangeLabelIso(res.from, res.to) + ') — ยอดหน้างานของแต่ละยาจะถูกบวกคืนเท่าที่เคยตัด (ยาที่นับใหม่หลังตัดแล้วคงยอดที่นับไว้) และบันทึกรายการย้อนไว้ในประวัติ (ล็อตหน้างานไม่ถูกย้อน) ต้องการย้อนหรือไม่?'
     ))) return;
     const left: typeof res.entries = [];
     let ok = 0;

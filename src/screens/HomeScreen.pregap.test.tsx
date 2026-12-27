@@ -46,3 +46,15 @@ describe('HomeScreen — which day the HOSxP file is for', () => {
     await waitFor(() => expect(screen.getByTestId('today-plan')).toHaveTextContent(title));
   });
 });
+
+describe('HomeScreen — days in the middle that never got a HOSxP file', () => {
+  it('stay on the plan although the newest file is in, and leave it when their file comes', async () => {
+    const now = Date.UTC(2027, 0, 4, 2), row = (id: string, coveredFrom: string, coveredTo: string) => ({ id, type: 'reconcile_hosxp', medId: 'm1', qty: -5, reportedQty: 5, ts: now, coveredFrom, coveredTo });
+    await open(now, '2026-12-24');
+    const rows = [row('t2', '2026-12-30', '2027-01-03'), row('t1', '2026-12-24', '2026-12-24')];
+    fireCollection('txs', rows);
+    expect(await screen.findByText('ตัดยอด HOSxP ของ 25–29 ธ.ค. 2569 ที่ยังขาด', undefined, { timeout: 4000 })).toBeInTheDocument();
+    fireCollection('txs', [row('t3', '2026-12-25', '2026-12-29'), ...rows]);
+    await waitFor(() => expect(screen.queryByText(/ที่ยังขาด/)).not.toBeInTheDocument());
+  });
+});

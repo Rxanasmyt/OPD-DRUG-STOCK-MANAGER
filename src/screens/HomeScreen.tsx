@@ -1,4 +1,4 @@
-import { COUNT_GOAL, countTodoIds, effectiveLastCoveredTo, missingReconcileDays, refillSplit, unknownExpiry } from '../store/selectors';
+import { COUNT_GOAL, countTodoIds, effectiveLastCoveredTo, missingReconcileDays, reconcileHoles, refillSplit, unknownExpiry } from '../store/selectors';
 import { TodayPlan, type PlanStep } from '../components/TodayPlan';
 import ReturnsReportBanner from '../components/ReturnsReportBanner';
 import { Glyph, iconText } from '../components/Glyph';
@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { shelfShortages, toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
-import { nf, lotLabel, expLabel, isoDate, bangkokHour, bangkokWeekday, thDate, thRangeLabelIso } from '../utils/format';
+import { nf, lotLabel, expLabel, isoDate, bangkokHour, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { LATE_DAYS, unacceptedByMed, waitedDays } from '../utils/unaccepted';
 import { MedDot } from '../components/MedDot';
 import { DeficitBadge, UsageRateBadge } from '../components/Qty';
@@ -156,7 +156,11 @@ export default function HomeScreen() {
   const lastCovered = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), [state.txs, state.lastReconcileFetched]);
   const owedDays = useMemo(() => (lastCovered ? missingReconcileDays(lastCovered, Date.parse(todayIso + 'T12:00:00+07:00')) : []), [lastCovered, todayIso]);
   const yesterdayIso = isoDate(Date.now() - 86400000);
-  const hosxpDone = lastCovered ? owedDays.length === 0 || !isWorkingDay(todayIso) : reconciledToday;
+  const dueFrom = lastCovered ? isoDate(Date.parse(lastCovered + 'T12:00:00+07:00') + 86400000) : yesterdayIso;
+  // Days in the middle that never got a file (a newer one was attached first): the job is not done until they are in, or marked as deducted already.
+  const holes = useMemo(() => reconcileHoles(state.hosxpSpans, state.txs, state.reconcileAcks, Date.parse(todayIso + 'T12:00:00+07:00')), [state.hosxpSpans, state.txs, state.reconcileAcks, todayIso]);
+  const holesLabel = holes.map((h) => thRangeLabelIso(h.from, h.to)).join(' และ ');
+  const hosxpDone = lastCovered ? (owedDays.length === 0 && !holes.length) || !isWorkingDay(todayIso) : reconciledToday;
 
   // Overview ring — same red/amber/green severity toneFor() already uses for a single med's
   // floor-vs-par row (TransferScreen etc.), rolled up across the whole active formulary into
@@ -194,15 +198,17 @@ export default function HomeScreen() {
   const reqRound = requisitionRoundFor(todayIso);
   const reqDue = Date.parse(reqRound.current.iso + 'T00:00:00+07:00');
   const reqLeft = Object.keys(state.whRoundPrintedByCat).length ? REQ_CATEGORIES.filter((c) => (state.whRoundPrintedByCat[c.id] ?? 0) < reqDue).length : 0;
-  const noon = (iso: string) => Date.parse(iso + 'T12:00:00+07:00');
   const goOrder = () => { setRecvTab('order'); go('receive'); }, goArrive = () => { setRecvTab('in'); go('receive'); };
   const waiting = unacceptedByMed(state.advances);
   const waitingLate = waiting.filter((u) => waitedDays(u.since) >= LATE_DAYS).length;
   const plan: PlanStep[] = [
 {
-      id: 'hosxp', icon: '🧾', left: null, late: owedDays.length > 1, done: hosxpDone, cta: 'แนบไฟล์', onGo: () => go('reconcile'),
-      title: owedDays.length > 1 ? 'ตัดยอด HOSxP ค้าง ' + nf(owedDays.length) + ' วันทำการ' : 'ตัดยอด HOSxP ของ' + (owedDays[0] && owedDays[0] !== yesterdayIso ? ' ' + thRangeLabelIso(owedDays[0], yesterdayIso) : 'เมื่อวาน'), // after a weekend or a holiday: the days the report has to be pulled for
-      note: hosxpDone ? (reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ไม่มีวันค้างตัดยอด') : owedDays.length > 1 ? thDate(noon(owedDays[0]!)) + ' – ' + thDate(noon(owedDays[owedDays.length - 1]!)) : 'ทำก่อน ตัวเลขข้อถัดไปจะแม่นขึ้น',
+      id: 'hosxp', icon: '🧾', left: null, late: owedDays.length > 1 || holes.length > 0, done: hosxpDone, cta: 'แนบไฟล์', onGo: () => go('reconcile'),
+      // The days the report has to be pulled for: from the day after the last file, days off included (the HOSxP screen names the same ones).
+      title: !owedDays.length && holes.length ? 'ตัดยอด HOSxP ของ ' + holesLabel + ' ที่ยังขาด' : owedDays.length > 1 ? 'ตัดยอด HOSxP ค้าง ' + nf(owedDays.length) + ' วันทำการ' : 'ตัดยอด HOSxP ของ' + (owedDays[0] && dueFrom < yesterdayIso ? ' ' + thRangeLabelIso(dueFrom, yesterdayIso) : 'เมื่อวาน'),
+      note: hosxpDone ? (reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ไม่มีวันค้างตัดยอด')
+        : !owedDays.length ? 'วันหลังจากนั้นตัดแล้ว แต่วันเหล่านี้ยังไม่มีไฟล์'
+          : (owedDays.length > 1 ? 'ดึงรายงานของ ' + thRangeLabelIso(dueFrom, yesterdayIso) : 'ทำก่อน ตัวเลขข้อถัดไปจะแม่นขึ้น') + (holes.length ? ' · ยังขาดไฟล์ของ ' + holesLabel : ''),
     },
     { id: 'refill', icon: '🚚', title: 'เติมหน้างาน', left: refill.ready.length, done: refill.ready.length === 0, note: (refill.ready.length ? 'เฉพาะตัวที่เติมได้เลย' : 'ไม่มีตัวที่ต้องเติมตอนนี้') + (refilledToday ? ' · วันนี้เติมแล้ว ' + nf(refilledToday) + ' ตัว' : ''), cta: 'เติม', onGo: () => { setFilter(refill.ready.length ? 'ready' : 'low'); go('transfer'); } },
     ...(countFirst > 0 || countedToday > 0 ? [{ id: 'count', icon: '🔢', title: 'นับชั้นวันละ ' + COUNT_GOAL + ' ตัว', left: Math.min(countFirst, Math.max(0, COUNT_GOAL - countedToday)), done: countFirst === 0 || countedToday >= COUNT_GOAL, progress: countedToday / COUNT_GOAL, note: 'วันนี้นับแล้ว ' + nf(countedToday) + (countFirst ? ' · ยอดที่ไม่น่าเชื่อเหลือ ' + nf(countFirst) + ' ตัว' : ' · ไม่มียอดที่น่าสงสัยแล้ว'), cta: 'นับ', onGo: () => goCountList('first') } satisfies PlanStep] : []),

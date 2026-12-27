@@ -47,6 +47,7 @@ export function NumberStepper({ value, onChange, unit, step, min = 0, max, input
   // `value` from the instant the press began, so `cur` never advanced past that original
   // number and the whole hold only ever incremented once no matter how long it was held —
   // confirmed live: a real ~1.1s press only moved the count by 1 instead of the expected ~8.
+  const typed = useRef(false); // since this field was entered
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -127,11 +128,13 @@ export function NumberStepper({ value, onChange, unit, step, min = 0, max, input
           // Select the existing number so the next keypress REPLACES it — otherwise tapping a field that already shows "10" and typing "5"
           // gave "105" and the user had to delete first (the single most repeated action on the count/receive/adjust screens). Deferred one
           // tick: a boxed field swaps its "1x60" label for the plain digits on focus, and select() must run on the final text.
+          // Not when a digit came in first (a busy phone): selecting it then would let the next digit replace it, "10" becoming "0".
           const el = e.currentTarget;
-          window.setTimeout(() => { if (document.activeElement === el) el.select(); }, 0);
+          typed.current = false;
+          window.setTimeout(() => { if (document.activeElement === el && !typed.current) el.select(); }, 0);
         }}
         onBlur={() => setFocused(false)}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => { typed.current = true; onChange(e.target.value); }}
         onKeyDown={onEnter ? (e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } } : undefined}
         autoFocus={autoFocus}
         inputMode="numeric"
