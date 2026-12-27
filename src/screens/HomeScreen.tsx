@@ -207,7 +207,7 @@ export default function HomeScreen() {
       // The days the report has to be pulled for: from the day after the last file, days off included (the HOSxP screen names the same ones).
       title: !owedDays.length && holes.length ? 'ตัดยอด HOSxP ของ ' + holesLabel + ' ที่ยังขาด' : owedDays.length > 1 ? 'ตัดยอด HOSxP ค้าง ' + nf(owedDays.length) + ' วันทำการ' : 'ตัดยอด HOSxP ของ' + (owedDays[0] && dueFrom < yesterdayIso ? ' ' + thRangeLabelIso(dueFrom, yesterdayIso) : 'เมื่อวาน'),
       note: hosxpDone ? (reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ไม่มีวันค้างตัดยอด')
-        : !owedDays.length ? 'วันหลังจากนั้นตัดแล้ว แต่วันเหล่านี้ยังไม่มีไฟล์'
+        : !owedDays.length && holes.length ? 'วันหลังจากนั้นตัดแล้ว แต่วันเหล่านี้ยังไม่มีไฟล์'
           : (owedDays.length > 1 ? 'ดึงรายงานของ ' + thRangeLabelIso(dueFrom, yesterdayIso) : 'ทำก่อน ตัวเลขข้อถัดไปจะแม่นขึ้น') + (holes.length ? ' · ยังขาดไฟล์ของ ' + holesLabel : ''),
     },
     { id: 'refill', icon: '🚚', title: 'เติมหน้างาน', left: refill.ready.length, done: refill.ready.length === 0, note: (refill.ready.length ? 'เฉพาะตัวที่เติมได้เลย' : 'ไม่มีตัวที่ต้องเติมตอนนี้') + (refilledToday ? ' · วันนี้เติมแล้ว ' + nf(refilledToday) + ' ตัว' : ''), cta: 'เติม', onGo: () => { setFilter(refill.ready.length ? 'ready' : 'low'); go('transfer'); } },

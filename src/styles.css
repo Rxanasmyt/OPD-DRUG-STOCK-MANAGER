@@ -1030,6 +1030,7 @@ button.rc-sum-row { min-height: 44px; } .rc-sum > div:last-of-type > .rc-sum-row
 
 /* ---------- user manual overlay ---------- */
 .um-overlay { position: fixed; inset: 0; z-index: 300; background: var(--bg, #f5f7f6); color: var(--ink, #14211f); display: flex; flex-direction: column; animation: fade .22s var(--ease-out); }
+.um-wait { align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
 .um-head { flex: none; background: var(--grad-brand); color: #fff; padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 8px; box-shadow: 0 6px 18px -8px rgba(0,60,58,.6); }
 .um-head-row { display: flex; align-items: center; gap: 10px; max-width: 880px; margin: 0 auto; }
 .um-head-title { flex: 1; font-size: 20px; font-weight: 800; display: flex; flex-direction: column; line-height: 1.2; }
@@ -1439,13 +1440,25 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 
 /* ---- เติมหน้างาน row head: name + qty stepper. The stepper is ~170 px; on a narrow card the name column fell to ~120 px and a long one-word
    drug name broke mid-word. A container query (the card's own width, not the viewport) moves the stepper under the name only when needed. ---- */
-.tf-head-wrap { container-type: inline-size; }
-@container (max-width: 320px) {
+/* On a phone the card is the screen less 59 px, so the screen's width says it as well: there a container per card made the browser lay the list out card by
+   card, three times as long as all of it at once, on every tap on this tab. Two or more columns (from 720 px) still need the card's own width. */
+@media (max-width: 379px) {
   .tf-head { flex-wrap: wrap; }
   .tf-head-name { flex-basis: 100% !important; }
   .tf-head-qty { margin-left: auto; }
 }
 /* a name with one long word (≥ 11 letters) needs ~145 px it cannot wrap into — on a 390 px phone the stepper left it ~139 px */
+@media (max-width: 409px) {
+  .tf-head--longword { flex-wrap: wrap; }
+  .tf-head--longword .tf-head-name { flex-basis: 100% !important; }
+  .tf-head--longword .tf-head-qty { margin-left: auto; }
+}
+@media (min-width: 720px) { .tf-head-wrap { container-type: inline-size; } }
+@container (max-width: 320px) {
+  .tf-head { flex-wrap: wrap; }
+  .tf-head-name { flex-basis: 100% !important; }
+  .tf-head-qty { margin-left: auto; }
+}
 @container (max-width: 350px) {
   .tf-head--longword { flex-wrap: wrap; }
   .tf-head--longword .tf-head-name { flex-basis: 100% !important; }

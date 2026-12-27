@@ -33,13 +33,14 @@ import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './r
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
 import { advanceRef, countSettledBySlip, fetchAdvancesByTx, fetchOpenAdvances } from './repositories/advancesRepo';
 import { ADVANCE_LOT, advanceLot } from '../utils/whSlip';
+import { latestOnly } from '../utils/latestOnly';
 import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchTxsCoveringSince, fetchCoveredSpans, fetchLatestReconcileRow } from './repositories/txsRepo';
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { HOLE_LOOKBACK_DAYS, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { HOLE_LOOKBACK_DAYS, coveredTooLong, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -127,6 +128,8 @@ function reconcileResultStorageKey(uid: string): string { return 'opd-hosxp-resu
 // Clamped to HOSXP_AUTO_CATCHUP_MAX_DAYS so a very old/long-unreconciled gap doesn't silently
 // propose auto-covering weeks of history in one file — that needs a deliberate, manual decision
 // by whoever's fixing it, not a guess this function makes on their behalf.
+/** Least time between two redraws while many drugs change one after the other (see latestOnly). Tests look at the screen right after each change. */
+const REDRAW_MS = import.meta.env.MODE === 'test' ? 0 : 200;
 const HOSXP_AUTO_CATCHUP_MAX_DAYS = 14;
 export function smartHosxpCoveredFrom(txs: Tx[], yesterdayIso: string): string {
   const lastCoveredTo = lastReconcileCoveredToIso(txs);
@@ -1741,9 +1744,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       patch({ dbReady: true });
     }, 20000);
+    const redraw = latestOnly(REDRAW_MS);
     const unsubs = [
-      subscribeMeds((snap) => {
-        window.clearTimeout(stallTimer);
+      subscribeMeds((snap) => { window.clearTimeout(stallTimer); redraw.run('meds', () => {
         const meds = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;
           return {
@@ -1754,28 +1757,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } as Med;
         });
         patch({ meds, dbReady: true });
-      }, (e) => { window.clearTimeout(stallTimer); onErr('meds')(e); }),
-      subscribeLots((snap) => {
+      }); }, (e) => { window.clearTimeout(stallTimer); onErr('meds')(e); }),
+      subscribeLots((snap) => redraw.run('lots', () => {
         const lots = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;
           return { id: d.id, ...raw, qty: numOr(raw, 'qty', 0) };
         }) as AppState['lots'];
         patch({ lots });
-      }, onErr('lots')),
-      subscribeFloorLots((snap) => {
+      }), onErr('lots')),
+      subscribeFloorLots((snap) => redraw.run('floorLots', () => {
         const floorLots = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;
           return { id: d.id, ...raw, qty: numOr(raw, 'qty', 0) };
         }) as AppState['floorLots'];
         patch({ floorLots });
-      }, onErr('floorLots')),
-      subscribeRecentTxs((snap) => {
+      }), onErr('floorLots')),
+      subscribeRecentTxs((snap) => redraw.run('txs', () => {
         const txs = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;
           return withLegacyReported({ id: d.id, ...raw, qty: numOr(raw, 'qty', 0), ts: numOr(raw, 'ts', 0) } as { id: string; type?: string; qty: number; reportedQty?: number; note?: string });
         }) as AppState['txs'];
         patch({ txs });
-      }, onErr('txs')),
+      }), onErr('txs')),
       // Bug fix (Firestore quota incident, same round as the lots/floorLots fix — see those
       // repos' own doc comments): the audit log used to live here too, syncing for EVERY
       // signed-in device the whole session regardless of what screen it was actually on. Moved
@@ -1860,7 +1863,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         patch({ users });
       }, onErr('users')));
     }
-    return () => { window.clearTimeout(stallTimer); unsubs.forEach((u) => u()); };
+    return () => { window.clearTimeout(stallTimer); redraw.stop(); unsubs.forEach((u) => u()); };
   }, [state.authStatus, state.dataSyncPaused, myProfile?.role, patch, toast]);
 
   // Audit log — screen-scoped live listener (see the "Bug fix (Firestore quota incident)" comment
@@ -7510,6 +7513,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const priorRowsRef = useRef(new Map<string, number>());
   const fetchPriorReconcile = useCallback(async (from: string, to: string): Promise<ReconcileCoverage> => {
+    // Typing a year into a date field passes through 0002, 0020 and 0202: nothing to look up, and asking would read every deduction ever made.
+    if (!isPlausibleCoveredDay(from) || from > to || coveredTooLong(from, to)) return reconcileCoverage(state.txs, from, to);
     const snap = await withTimeout(fetchTxsCoveringSince(from, to), 20000);
     const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as unknown as import('../types').Tx);
     const got = reconcileCoverage(rows, from, to);
@@ -7544,6 +7549,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const coveredFromTs = new Date(state.hosxpCoveredFrom + 'T00:00:00+07:00').getTime();
     const coveredToTs = new Date(state.hosxpCoveredTo + 'T00:00:00+07:00').getTime();
     if (!(coveredFromTs <= coveredToTs)) { toast('วันที่เริ่มต้องไม่เกินวันที่สิ้นสุดของช่วงที่ครอบคลุม'); return; }
+    if (coveredTooLong(state.hosxpCoveredFrom, state.hosxpCoveredTo)) { toast('ช่วงวันที่ยาวเกิน 2 เดือน — ตรวจวันที่อีกครั้ง ไฟล์ตัดยอดควรเป็นของไม่กี่วัน'); return; }
     if (!isPlausibleCoveredDay(state.hosxpCoveredFrom)) { toast('วันที่เริ่มต้องไม่ก่อนวันเริ่มใช้แอป (' + APP_LIVE_FROM_ISO + ') — ตรวจวันที่ของไฟล์อีกครั้ง'); return; }
     // Identity gate: an attached FILE must be provably the one for this range — its own stated date equals the
     // covered range and that range is what is due — or the pharmacist explicitly confirmed the date.
@@ -7694,6 +7700,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       rows.forEach((r, i) => { const k = r.match.kind === 'exact' || r.match.kind === 'fuzzy' ? r.match.medId as string : 'row ' + i; byDrug.set(k, [...(byDrug.get(k) ?? []), i]); });
       const jobs = [...byDrug.values()];
       let nextJob = 0, doneRows = 0, firstError: unknown = null;
+      const pace = latestOnly(REDRAW_MS), showApplied = () => pace.run('applied', () => patch({ hosxpAppliedRowIndexes: Array.from(appliedIdx) })); // what each row did is kept at once by noteSent; this is for the screen
       const cutRow = async (r0: (typeof rows)[number], rowIdx: number): Promise<void> => {
           let r = r0;
           // Real-world request: "ยาที่ถูกตัดไปแล้ว จะถูกตัดซ้ำมั้ย" — this exact row index already
@@ -7707,7 +7714,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const have = priorByMed.get(r.match.medId) || 0;
             const consume = Math.min(have, r.qty);
             if (consume > 0) { priorByMed.set(r.match.medId, have - consume); alreadyUnits += consume; }
-            if (consume >= r.qty) { alreadyDone++; appliedIdx.add(rowIdx); patch({ hosxpAppliedRowIndexes: Array.from(appliedIdx) }); return; }
+            if (consume >= r.qty) { alreadyDone++; appliedIdx.add(rowIdx); showApplied(); return; }
             r = { ...r, qty: r.qty - consume };
           }
           // Only 'exact' and 'fuzzy' (human-confirmed above) resolve to a single med —
@@ -7784,7 +7791,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (theirs > 0) {
             noteSent(rowIdx, null);
             if (theirs < r.qty) throw new Error('other-device');
-            alreadyDone++; alreadyUnits += r.qty; appliedIdx.add(rowIdx); patch({ hosxpAppliedRowIndexes: Array.from(appliedIdx) }); return;
+            alreadyDone++; alreadyUnits += r.qty; appliedIdx.add(rowIdx); showApplied(); return;
           }
           applied++; cutUnits += r.qty;
           noteSent(rowIdx, null, resultEntries[rowIdx] = { medId: m.id, name: m.name, txId, ts: sentTs, deducted: before - after, reported: r.qty, unit: m.unit, ...(counted ? { counted: true as const } : {}) });
@@ -7794,7 +7801,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // same run throws, this row's own success must already be safe from a double-deduction
           // on retry, not just "safe once the whole loop finishes."
           appliedIdx.add(rowIdx);
-          patch({ hosxpAppliedRowIndexes: Array.from(appliedIdx) });
+          showApplied();
           // Floor-lot tracking (see FloorLot in types.ts): HOSxP's dispensed number carries no
           // batch detail at all, so this is a best-effort FEFO guess across whatever floor lots
           // exist for this med — never blocks or throws, since the real floor deduction above
@@ -7863,10 +7870,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           for (const i of jobs[nextJob++]!) {
             if (firstError !== null) return; // one failed: the rows already on their way finish and are remembered, no new one starts
             try { await cutRow(rows[i]!, i); } catch (e) { firstError ??= e; return; }
-            patch({ reconcileProgress: { done: ++doneRows, total: rows.length } });
+            doneRows++; pace.run('progress', () => patch({ reconcileProgress: { done: doneRows, total: rows.length } }));
           }
         }
       }));
+      pace.flush();
       if (firstError !== null) throw firstError;
       const skippedNames = inOrder(skippedAt);
       // Bug fix (efficiency): a name that fails to match keeps failing every single day until

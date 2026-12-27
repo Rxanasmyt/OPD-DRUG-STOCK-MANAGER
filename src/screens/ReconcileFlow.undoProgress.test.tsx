@@ -2,7 +2,7 @@
 // person could close the app mid-way; the result card now shows the same progress bar as the import itself.
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { ReconcileResultCard } from './ReconcileFlow';
+import { ReconcileResultCard, ReconcileStatusCard } from './ReconcileFlow';
 import type { ReconcileResult } from '../types';
 
 const res = { at: 1, from: '2026-12-09', to: '2026-12-11', fileName: 'x.csv', applied: 151, alreadyDone: 0, zeroQty: 0, skipped: [], clamped: [], entries: [{ medId: 'm1', name: 'A', txId: 't', deducted: 5, reported: 5, unit: 'เม็ด' }], undone: false } as unknown as ReconcileResult;
@@ -32,5 +32,13 @@ describe('txReasonLabel', () => {
     expect(txReasonLabel({ type: 'count', reason: REVERSAL_PREFIX + 'นับสต็อกหน้างานประจำรอบ' })).toBe('↩ ยกเลิกรายการ · นับสต็อกหน้างานประจำรอบ');
     expect(txReasonLabel({ type: 'return', reason: REVERSAL_PREFIX + 'แพ้ยา' })).toBe(REVERSAL_PREFIX + 'แพ้ยา');
     expect(txReasonLabel({ type: 'count', reason: 'นับสต็อกหน้างานประจำรอบ' })).toBe('นับสต็อกหน้างานประจำรอบ');
+  });
+});
+
+describe('while a file is being deducted', () => {
+  it('the card says so, and does not look finished', () => {
+    render(<ReconcileStatusCard needDecision={0} ready cutting onGoFix={() => {}} date="ของเมื่อวาน" warnings={[]}>สรุป</ReconcileStatusCard>);
+    expect(screen.getByText('กำลังตัดยอด — รอสักครู่')).toBeInTheDocument();
+    expect(screen.queryByText('พร้อมตัดยอด')).not.toBeInTheDocument();
   });
 });

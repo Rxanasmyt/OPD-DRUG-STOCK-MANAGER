@@ -212,7 +212,7 @@ export default function CountScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, search, widened, catTab, scope, sort, typedSet, loc, firstRank, pairOf]);
 
-  const [shownN, moreRows] = useGrowing(meds.length, [loc, scope, sort, catTab, q].join('|'), 14, 24, listRef);
+  const [shownN, moreRows] = useGrowing(meds.length, ['count', loc, scope, sort, catTab, q].join('|'), 7, 24, listRef);
 
   // Today's floor counts against a small daily goal: the list started at 80 drugs and nobody had counted one in the two days after it appeared.
   const countedToday = useMemo(() => { const day = isoDate(Date.now()); return state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === day).length; }, [state.meds]);

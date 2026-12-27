@@ -61,7 +61,7 @@ export function UsageTab() {
   const ranked = useMemo(() => (cur ? cur.drugs.slice().sort((a, b) => b[by] - a[by]).map((d, i) => ({ ...d, no: i + 1 })) : []), [cur, by]);
   const found = useMemo(() => { const s = drugSearch(state.meds, q); return s.active ? ranked.filter((d) => s.has(d.med)) : ranked; }, [ranked, q, state.meds]);
   const listRef = useRef<HTMLDivElement>(null);
-  const [shown, more] = useGrowing(found.length, [period.kind, period.key, by, q].join('|'), 20, 40, listRef);
+  const [shown, more] = useGrowing(found.length, ['usage', period.kind, period.key, by, q].join('|'), 20, 40, listRef);
   const top = Math.max(1, ...ranked.slice(0, 1).map((d) => d[by]));
   const catTop = Math.max(1, cur?.byCategory[0]?.value ?? 1);
   const missingDays = cur?.missing.reduce((n, m) => n + m.days, 0) ?? 0;

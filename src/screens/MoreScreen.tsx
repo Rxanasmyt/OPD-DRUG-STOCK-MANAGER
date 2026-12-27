@@ -3,7 +3,7 @@ import { useApp } from '../store/AppContext';
 import { useState } from 'react';
 import { MENU } from '../navLabels';
 import { moreMenuGroups } from '../moreMenu';
-import UserManual from './UserManual';
+import ManualDialog from './ManualDialog';
 import versionRaw from '../../VERSION?raw';
 
 const APP_VERSION = versionRaw.trim();
@@ -65,7 +65,7 @@ export default function MoreScreen() {
       </div>
 
       <button onClick={() => setManualOpen(true)} data-testid="more-open-manual" style={{ width: '100%', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', padding: 12, borderRadius: 11, fontSize: 14, fontWeight: 700, minHeight: 48, marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}><Glyph e="📖" size={20} /> คู่มือการใช้งาน</button>
-      {manualOpen && <UserManual onClose={() => setManualOpen(false)} />}
+      {manualOpen && <ManualDialog onClose={() => setManualOpen(false)} />}
       <button onClick={logout} style={{ width: '100%', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--red)', padding: 14, borderRadius: 11, fontSize: 14.5, fontWeight: 600, minHeight: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}><Glyph e="exit" size={20} /> ออกจากระบบ</button>
 
       {/* Real-world request: "อยากให้มีปุ่มที่ใช้สำหรับการตรวจหาว่ามีเวอร์ชั่นล่าสุดหรือยัง ดีกว่า

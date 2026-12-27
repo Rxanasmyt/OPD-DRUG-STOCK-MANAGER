@@ -584,7 +584,7 @@ export default function MedsScreen() {
       .map((c) => ({ id: c.id, label: c.label, items: meds.filter((m) => categoryOf(m) === c.id) }))
       .filter((g) => g.items.length > 0)
     : null), [catTab, meds]);
-  const [shownN, moreRows] = useGrowing(meds.length, [filter, wardTab, catTab, q].join('|'), 12, 24, listRef);
+  const [shownN, moreRows] = useGrowing(meds.length, ['meds', filter, wardTab, catTab, q].join('|'), 7, 24, listRef);
 
   const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 

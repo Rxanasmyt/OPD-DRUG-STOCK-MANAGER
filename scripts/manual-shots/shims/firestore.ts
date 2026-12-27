@@ -118,6 +118,7 @@ export const setDoc = async (t: Ref, data: Record<string, unknown>, o?: { merge?
 d.dump = (path: string) => (collStore.get(path) ?? []).map((r) => ({ id: r.id, ...r.data }));
 export const writeBatch = () => { const out: Write[] = []; return { ...writer(out), commit: async () => applyWrites(out) }; };
 export const runTransaction = async (_db: unknown, fn: (t: unknown) => unknown) => {
+  const lag = (window as unknown as { __lag?: number }).__lag; if (lag) await new Promise((r) => setTimeout(r, lag * (0.6 + Math.random() * 0.8))); // a network, for timing
   const out: Write[] = [];
   const r = await fn({ get: async (t: Ref) => docSnap(t.path), ...writer(out) });
   applyWrites(out);

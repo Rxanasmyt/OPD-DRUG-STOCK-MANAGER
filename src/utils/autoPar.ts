@@ -1,13 +1,15 @@
 // Real-world request: "อยากให้ min max อัพเดตโดยอัตโนมัติ โดยที่ไม่ต้องมานั่งกดค่าแนะนำ". Once a week scripts/recompute-usage-stats.mjs applies the suggested
 // Min/Max/par by these rules, right after it has refreshed the usage figures (so it runs whether or not anyone opens the app).
 //
-// Why weekly, and why up at 10 % but down only at 25 %: replayed day by day on the real history (175 drugs with a substock, 2 Nov – 24 Dec 2026, figures
-// always taken from data known that day, 3-day shelf):
-//                                   shelf stockout days   emergency requisitions   Min/Max changes per week
-//   set once, never changed                 39                    66                       0
-//   every day, any difference               28                    32                     430
-//   every requisition round                 29                    31                      63
-//   these rules, weekly                     26                    26                      50
+// Why weekly, and why up at 10 % but down only at 35 %: replayed day by day with today's model (parModel.ts) on the real history and three reshuffled ones
+// (190 drugs with a substock, 33 working days each, figures always taken from data known that day), all four together:
+//                                                      shelf empty   changes   Max that turned back within weeks   shelf + substock
+//   down at 25 %, correction from the last 10 days         61          2153                 279                      100 %
+//   down at 25 %, correction from the last 20 days         52          1904                 145                      100.2 %
+//   these rules (down at 35 %, 20 days)                    45          1404                  21                      101 %
+// Six simulated months ahead, half the drugs (as now, slow growth, a sudden +50 %, slow waves, a 4-week epidemic, a drop of 40 %): 144 → 126 empty shelves
+// and 3239 → 2085 changes for 1.9 % more stock; only the slow waves were a little worse (14 → 17).
+// Earlier replays: set once and never changed 39 empty shelves against 26, every day at any difference 28 with 430 changes a week.
 // A shelf that is short costs an emergency requisition; one a little full costs shelf space — so figures go up quickly and come down slowly, and the small
 // week-to-week wobble (1–5 % on most drugs) is left alone. Mondays: the figures are fresh before the 1st- and 3rd-week requisitions.
 import type { AutoParRun, Med } from '../types';
@@ -16,7 +18,7 @@ import { isWorkingDay } from './thaiHolidays';
 
 const DAY = 86400000, BKK = 7 * 3600000;
 export const AUTO_PAR_UP = 0.1;
-export const AUTO_PAR_DOWN = 0.25;
+export const AUTO_PAR_DOWN = 0.35;
 /** One week never moves a figure further than this: a bigger jump is as likely a wrong HOSxP match as real demand, and the next week continues it if it is real. */
 export const AUTO_PAR_MAX_RISE = 2;
 export const AUTO_PAR_MAX_FALL = 0.5;

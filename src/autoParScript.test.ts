@@ -50,7 +50,7 @@ describe('scripts/par-model.mjs', () => {
     expect(await run(db, store.meds!, NOW + 86400000)).toContain('0 written');
   }, 30000);
   it('the weekly update then sizes Min/Max from it', async () => {
-    const { runAutoPar } = await load(); const { db, store } = fakeDb({ ...meds, a: { ...meds.a, parFloor: 30 } }, settings);
+    const { runAutoPar } = await load(); const { db, store } = fakeDb({ ...meds, a: { ...meds.a, parFloor: 40 } }, settings);
     await run(db, store.meds!, NOW); await runAutoPar(db, DAYS, null, NOW);
     const { suggestPar } = await import('./store/selectors');
     expect(suggestPar({ ...store.meds!.a, id: 'a' } as never, 3, 24)).toMatchObject({ floor: store.meds!.a!.parFloor, sub: store.meds!.a!.parSub });

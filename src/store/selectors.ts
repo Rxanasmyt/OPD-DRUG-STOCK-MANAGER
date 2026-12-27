@@ -2383,6 +2383,8 @@ export function priorLeftAfter(prior: ReadonlyMap<string, number>, rows: readonl
   return left;
 }
 
+/** A file to deduct is for some days, at most a long holiday or a catch-up of some weeks. A longer range is a slip of the date field. */
+export const coveredTooLong = (from: string, to: string): boolean => Date.parse(to) - Date.parse(from) > 62 * DAY;
 /** The covered days the app knows of: what fetchCoveredSpans read (three weeks back), plus the files in the live window (another device may just have added one). */
 export function reconcileHoles(spans: readonly CoveredSpan[] | null, txs: readonly Tx[], acks: readonly { iso: string }[], nowTs: number): CoveredSpan[] {
   if (!spans) return []; // not read yet: never claim a missing day that cannot be proved
