@@ -1,7 +1,7 @@
 // The warehouse slip ("ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง"): layout copied from a real one, every drug, lot and figure invented.
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { matchSlipRow, otherForm, pdfItemsToLines as toLines, slipKey, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
+import { likelyMed, matchSlipRow, receivedPerLine, otherForm, pdfItemsToLines as toLines, slipKey, nameLikeness, packMeaning, parseSlipLines, pdfItemsToLines, readSlipFile, sameStrength, slipComplete, slipDate, SlipError } from './whSlip';
 import type { Med } from '../types';
 
 const HEAD = [['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง'], ['หน่วยงาน', 'ห้องจ่ายยา', 'เลขที่ใบเบิก', '7099001'], ['วันที่ใบเบิก', '5 มกราคม 2570'], ['รหัสเวชภัณฑ์', 'ชื่อเวชภัณฑ์', 'จำนวนจ่าย', 'ราคา', 'มูลค่า', 'วันหมดอายุ', 'บริษัท', 'LotNo', 'คงเหลือ']];
@@ -202,5 +202,34 @@ describe('the last four columns are read by where they stand', () => {
     const items = [at('9100001', 29, 680), at('Testazole 5', 70, 680), at('10 X', 229, 680), at('5.00', 296, 680, 20), at('500.00 25/5/2571', 345, 680, 84), at('ADV001', 443, 680), at('0889-', 490, 680), at('6', 561, 680),
       at('mg tab', 70, 669), at('10', 235, 669), at('68-10', 490, 669)];
     expect(parseSlipLines(toLines([...head, ...items], memo())).rows).toEqual([expect.objectContaining({ code: '9100001', name: 'Testazole 5 mg tab', packs: 10, pack: 10, price: 5, value: 500, exp: '2028-05-25', company: 'ADV001', lot: '0889-68-10', left: 6 })]);
+  });
+});
+
+describe('likelyMed', () => {
+  const meds = [med('amo', 'AMOXICILlin 500 mg. แค็บซูล', { unit: 'แค็บซูล' }), med('dic', 'DICLOXacillin 500 mg. แค็บซูล', { unit: 'แค็บซูล' }), med('d10', 'Demopril 10 mg'), med('d25', 'Demopril 25 mg'), med('syr', 'Testophine 10 mg syrup', { unit: 'ขวด' })];
+  const best = (name: string, code = '9999') => likelyMed({ code, name }, matchSlipRow({ code, name }, meds))?.id;
+  it('takes the drug of that very name and strength, not the look-alike next to it', () => {
+    expect(best('Amoxycillin 500mg cap 500mg')).toBe('amo');
+    expect(best('Demopril 10mg tab 10mg')).toBe('d10');
+  });
+  it('says nothing about another strength, another name, or a name without a strength', () => {
+    expect(best('Demopril 40mg tab 40mg')).toBeUndefined();
+    expect(best('Unknownol 10mg tab')).toBeUndefined();
+    expect(best('Demopril')).toBeUndefined();
+  });
+});
+
+describe('receivedPerLine', () => {
+  const l = (medId: string, lot: string, qty: number, exp = '2028-05-25') => ({ medId, lot, exp, qty });
+  const r = (medId: string, note: string, qty: number) => ({ medId, qty, note: 'ใบเบิก 7099001 · ' + note });
+  it('finds a line by drug, lot and expiry', () => {
+    expect(receivedPerLine([l('a', 'T1', 350), l('a', 'T2', 70), null, l('b', '', 5, '')], [r('a', 'lot T2 exp 25 พ.ค. 71 · ใบคลัง 1x70', 70), r('b', 'lot ไม่ระบุ lot exp ไม่ทราบวันหมดอายุ', 5)], [])).toEqual({ got: [0, 70, 0, 5], stray: 0 });
+  });
+  it('typed by hand without its lot, or set against goods that came earlier: fills the lines of that drug in order', () => {
+    expect(receivedPerLine([l('a', 'T1', 350), l('a', 'T2', 70)], [r('a', 'lot ไม่ระบุ lot exp ไม่ทราบวันหมดอายุ', 400)], [])).toEqual({ got: [350, 50], stray: 0 });
+    expect(receivedPerLine([l('a', 'T1', 350)], [r('a', 'lot T1 exp 25 พ.ค. 71', 210)], [{ medId: 'a', settled: 140 }])).toEqual({ got: [350], stray: 0 });
+  });
+  it('counts what belongs to no line, and the same lot on two lines', () => {
+    expect(receivedPerLine([l('a', 'T1', 10), l('a', 'T1', 20)], [r('a', 'lot T1 exp 25 พ.ค. 71', 10), r('a', 'lot T1 exp 25 พ.ค. 71', 20), r('zz', 'lot X exp 25 พ.ค. 71', 1)], [])).toEqual({ got: [10, 20], stray: 1 });
   });
 });

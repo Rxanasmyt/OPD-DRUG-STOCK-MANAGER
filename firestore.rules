@@ -545,6 +545,13 @@ service cloud.firestore {
             && request.resource.data.usageStatsRecomputedAt is number);
     }
 
+    // ---- which drug a line of the warehouse's slip is (fetchWhPairs, metaRepo.ts): whoever receives answers it once, for every device. Code or name → drug id,
+    // nothing else; the slip's card still compares the strength each time and shows both names. ----
+    match /meta/whPairs {
+      allow create, update: if isActive()
+        && request.resource.data.keys().hasOnly(['pairs']) && request.resource.data.pairs is map && request.resource.data.pairs.size() <= 1500;
+    }
+
     // ---- warehouse-requisition "last round" snapshots (printWarehouseRequestByCategory,
     // AppContext.tsx; see WhRequestRound in whRequestRoundsRepo.ts) — real-world request: the
     // hospital's original Google-Sheet-based requisition had a "ยาที่ค้าง" column; this is the

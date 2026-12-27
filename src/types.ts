@@ -601,9 +601,12 @@ export interface RecvItem {
   price?: { p: number; k: number } | undefined; company?: string | undefined; slipDate?: string | undefined;
   /** Slip number the line was read from. On the line, not only in the form: two slips can share one receipt, and a restored receipt keeps it. */
   no?: string | undefined;
-  /** The app said this slip had been received before and the person said it is a second delivery: not asked again at saving. */
-  again?: true | undefined;
+  /** What was known when the slip was read. A number: that many receipts already stood under it, and only the lines still missing are here. true: the person said it is a
+   * second delivery. Saving asks only when there is more than that by then. */
+  again?: true | number | undefined;
 }
+/** One line on its way into a receipt (addRecvMany, receiveSlip): the name and unit come from the drug itself. */
+export type RecvLine = Omit<RecvItem, 'rid' | 'name' | 'unit'>;
 
 /** Goods received before the warehouse's own acceptance ("จ่ายก่อนตรวจรับ"): in stock already, the real slip still to come. Collection `advances`. */
 /** One lot received from the central warehouse, as its slip charged it. Short names: a drug collects these for years in one document. */
@@ -1085,6 +1088,10 @@ export interface AppState {
   // medId is optional — a done row always has one going forward, but keeping it optional
   // avoids a false sense that every historical code path is guaranteed to set it.
   doneRows: { name: string; sub: string; qty: string; medId?: MedId }[];
+  /** which receipt was saved and how many lines it had */
+  doneNote: string;
+  /** a receipt (or its cancellation) being saved: how many lines have landed */
+  recvProgress: { done: number; total: number; undo?: boolean } | null;
   toast: string | null;
 
   countInputs: Record<string, string>;
@@ -1157,7 +1164,7 @@ export interface AppState {
   countFocusId: MedId | null;
   /** which list หน้านับสต็อก opens on when reached from a summary row on หน้าหลัก; cleared on arrival */
   countStartScope: 'first' | 'zero' | null;
-  recvTrackerStart: 'overdue' | null;
+  recvTrackerStart: 'overdue' | 'paper' | null;
   /** รับเข้า holds two jobs: goods coming in, and asking the central warehouse for more */
   recvTab: 'in' | 'wait' | 'order';
   /** which tab goCountFor() opens: the shelf (floor) or the substock room */

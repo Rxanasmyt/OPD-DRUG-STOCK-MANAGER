@@ -1,6 +1,8 @@
 import type { Med } from '../types';
 import { hosxpNameKey, requisitionCodeOf } from '../store/selectors';
 import { otherForm } from './drugForm';
+import { expLabel, lotLabel } from './format';
+import { parseReceiveNote } from './moveUndo';
 
 /** One dispensed lot on the warehouse's "ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง". The slip counts in packs ("5 X 70" = 5 packs of 70) and prices one pack. */
 export interface SlipRow {
@@ -243,6 +245,33 @@ export function matchSlipRow(row: Pick<SlipRow, 'code' | 'name'>, meds: readonly
   { const f = otherForm(row.name, m); if (f) return { state: 'check', med: m, why: 'รหัสตรง แต่ในใบเป็น' + f + ' ในแอปเป็น ' + m.name + ' — ใช่ยาตัวเดียวกันไหม', ideas: [] }; }
   if (like(m) < 0.45) return { state: 'check', med: m, why: 'รหัสตรง แต่ชื่อไม่เหมือน — ใช่ยาตัวเดียวกันไหม', ideas: [] };
   return { state: 'ok', med: m, why: '', ideas: [] };
+}
+
+/** The one drug a line surely looks like when its code did not settle it: the same strength and form, nearly the same name, and no other name close to it. Shown
+ * together with the others of its kind for one look at both names; never taken by itself. */
+export function likelyMed(row: Pick<SlipRow, 'code' | 'name'>, m: SlipMatch): Med | null {
+  if (m.state !== 'pick' || !figures(row.name).length) return null;
+  const like = (x: Med) => nameLikeness(row.name, x.name);
+  const [a, b] = m.ideas.filter((x) => figures(x.name).length > 0 && sameStrength(row.name, x.name) && !otherForm(row.name, x)).sort((x, y) => like(y) - like(x));
+  return a && like(a) >= 0.75 && (!b || like(a) - like(b) >= 0.2) ? a : null;
+}
+
+/** How much of every line has been received under this slip's number already: first by drug, lot and expiry; what is then left for a drug (typed by hand without its lot, or
+ * set against goods that had come earlier) fills its lines in order. `stray`: receipts under this number that belong to no line of the file. */
+export function receivedPerLine(lines: readonly ({ medId: string; lot: string; exp: string; qty: number } | null)[], rows: readonly { medId?: string | undefined; qty: number; note?: string | undefined }[], settled: readonly { medId: string; settled: number }[]): { got: number[]; stray: number } {
+  const got = lines.map(() => 0), pool = new Map<string, number>();
+  let stray = 0;
+  for (const r of rows) {
+    const n = parseReceiveNote(r.note);
+    const same = lines.flatMap((l, i) => (l && n && l.medId === r.medId && lotLabel(l.lot || undefined) === n.lotLabel && expLabel(l.exp ? new Date(l.exp).getTime() : undefined) === n.expText ? [i] : []));
+    const i = same.find((k) => got[k] === 0) ?? same[0];
+    if (i !== undefined) got[i] += r.qty;
+    else if (r.medId && lines.some((l) => l?.medId === r.medId)) pool.set(r.medId, (pool.get(r.medId) ?? 0) + r.qty);
+    else stray++;
+  }
+  for (const a of settled) if (a.settled > 0) pool.set(a.medId, (pool.get(a.medId) ?? 0) + a.settled);
+  lines.forEach((l, i) => { const n = l ? Math.min(Math.max(0, l.qty - got[i]!), pool.get(l.medId) ?? 0) : 0; if (n > 0) { got[i] += n; pool.set(l!.medId, pool.get(l!.medId)! - n); } });
+  return { got, stray };
 }
 
 /** "12 X 5" is 60 tablets, but for a tube it can mean 12 tubes of 5 g. The price tells them apart: ask when a whole pack costs about what the app has for ONE

@@ -89,13 +89,13 @@ describe('somebody goes on working while a slow save is still under way', () => 
   it('receiving: the same, and a drug typed in meanwhile stays in the list', async () => {
     await boot([med('a'), med('b')], []);
     const line = (id: string, qty: number) => ({ medId: id, name: 'ยา ' + id, unit: 'เม็ด', lotNo: 'L1', exp: undefined, qty });
-    act(() => { app.addRecvMany([{ ...line('a', 600), no: '7099001' }] as never); app.go('receive'); });
+    await act(async () => { await app.addRecvMany([{ ...line('a', 600), no: '7099001' }]); app.go('receive'); });
     const release = hold();
     act(() => { void app.commitReceive(); });
     await act(async () => { await Promise.resolve(); });
-    act(() => { app.go('home'); app.addRecvMany([{ ...line('b', 40), no: '7099002' }] as never); });
+    await act(async () => { app.go('home'); await app.addRecvMany([{ ...line('b', 40), no: '7099002' }]); });
     await act(async () => { release(); await Promise.resolve(); });
-    expect(await screen.findByText(/รับเข้าสำเร็จ · 1 รายการ/)).toBeInTheDocument();
+    expect(await screen.findByText('รับเข้าสำเร็จ · ใบเบิก 7099001 · 1 รายการ')).toBeInTheDocument();
     expect(app.state.screen).toBe('home');
     expect(app.state.recvItems.map((i) => i.medId)).toEqual(['b']);
   });

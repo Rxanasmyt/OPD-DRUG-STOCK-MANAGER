@@ -250,6 +250,7 @@ vi.mock('firebase/firestore', () => ({
   // selectors.test.ts already covers at the unit level).
   query: (base: { path: string }) => base,
   where: () => ({}),
+  documentId: () => '__name__',
   orderBy: () => ({}),
   limit: () => ({}),
   onSnapshot: (target: { path: string }, cb: CollectionCb | DocCb) => {

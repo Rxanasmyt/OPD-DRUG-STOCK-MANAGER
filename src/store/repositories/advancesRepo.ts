@@ -11,10 +11,10 @@ export async function fetchAdvancesByTx(txId: string): Promise<Advance[]> {
   const snap = await getDocs(query(advancesCollection(), where('txId', '==', txId)));
   return snap.docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id })).filter((a) => a.txId === txId);
 }
-/** How many lines a real slip has already been set against. A slip that only settled advances leaves no stock transaction, so this is its only trace. */
-export async function countSettledBySlip(slipNo: string): Promise<number> {
+/** The lines a real slip has already been set against. A slip that only settled advances leaves no stock transaction, so this is its only trace. */
+export async function fetchSettledBySlip(slipNo: string): Promise<Advance[]> {
   const snap = await getDocs(query(advancesCollection(), where('real', 'array-contains', slipNo)));
-  return snap.docs.filter((d) => (d.data() as Advance).real?.includes(slipNo)).length;
+  return snap.docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id })).filter((a) => a.real?.includes(slipNo));
 }
 export async function fetchOpenAdvances(): Promise<Advance[]> {
   const snap = await getDocs(query(advancesCollection(), where('open', '==', true)));

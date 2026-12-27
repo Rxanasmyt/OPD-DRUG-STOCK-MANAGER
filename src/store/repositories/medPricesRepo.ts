@@ -19,6 +19,14 @@ export async function addPricePoints(lines: readonly PriceLine[]): Promise<void>
 }
 /** A receipt was cancelled: its line stays in the document, marked as not counting. */
 export const voidPricePoint = (medId: string, txId: string): Promise<void> => updateDoc(medPricesRef(medId), { void: arrayUnion(txId) });
+/** The same for a whole receipt, in one go. A drug whose price was never kept is passed over. */
+export async function voidPricePoints(rows: readonly { medId: string; txId: string }[]): Promise<void> {
+  const by = new Map<string, string[]>(); for (const r of rows) by.set(r.medId, [...(by.get(r.medId) ?? []), r.txId]);
+  try {
+    const batch = writeBatch(db); for (const [medId, ids] of by) batch.update(medPricesRef(medId), { void: arrayUnion(...ids) });
+    await batch.commit();
+  } catch { for (const [medId, ids] of by) await updateDoc(medPricesRef(medId), { void: arrayUnion(...ids) }).catch(() => undefined); }
+}
 export async function fetchMedPrices(): Promise<MedPrices[]> {
   const snap = await getDocs(medPricesCollection());
   return snap.docs.map((d) => ({ ...(d.data() as Omit<MedPrices, 'medId'>), medId: d.id }));

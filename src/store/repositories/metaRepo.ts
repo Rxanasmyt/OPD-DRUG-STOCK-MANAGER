@@ -4,7 +4,7 @@
 // parFloorCoverDays, idleLogoutMinutes, usageStatsRecomputedAt, etc.) and `meta/medSeq` (the
 // atomic counter addMed() increments inside a transaction to mint each new med's shelf-label
 // code).
-import { doc, getDoc, onSnapshot, type DocumentReference, type DocumentSnapshot, type FirestoreError, type Unsubscribe } from 'firebase/firestore';
+import { deleteField, doc, getDoc, onSnapshot, setDoc, type DocumentReference, type DocumentSnapshot, type FirestoreError, type Unsubscribe } from 'firebase/firestore';
 import { db } from '../../firebase';
 
 export function settingsRef(): DocumentReference {
@@ -21,6 +21,17 @@ export function subscribeSettings(
 export function medSeqRef(): DocumentReference {
   return doc(db, 'meta', 'medSeq');
 }
+
+/** Which drug in the app a line of the warehouse's slip is (see slipKey in utils/whSlip.ts), confirmed once by anybody and then known on every device. */
+const whPairsRef = () => doc(db, 'meta', 'whPairs');
+export async function fetchWhPairs(): Promise<Record<string, string>> {
+  const snap = await getDoc(whPairsRef());
+  const p = snap.exists() ? (snap.data() as { pairs?: unknown }).pairs : null;
+  return p && typeof p === 'object' ? Object.fromEntries(Object.entries(p).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
+}
+/** null takes a pair away. */
+export const saveWhPairs = (pairs: Record<string, string | null>): Promise<void> =>
+  setDoc(whPairsRef(), { pairs: Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k, v ?? deleteField()])) }, { merge: true });
 
 /** One-off read of `meta/backupStatus` — written by the daily backup workflow AFTER a backup was verified and pushed
  * (scripts/mark-backup-status.mjs). Admin banner only; 1 read per sign-in. `null` = never written / unreadable. */

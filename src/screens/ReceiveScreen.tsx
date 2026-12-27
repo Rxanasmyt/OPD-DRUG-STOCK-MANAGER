@@ -3,6 +3,7 @@ import { UnacceptedTab } from './UnacceptedTab';
 import { Fold } from '../components/Fold';
 import { RequisitionDesk } from '../components/RequisitionDesk';
 import { WarehouseSlip } from './WarehouseSlip';
+import { SavingReceipt } from '../components/SavingReceipt';
 import { PickerNotes, isNearOnly } from '../components/SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
@@ -13,7 +14,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { reqCatsLeft, countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, bulkOf, orderQty, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { whOutstanding, reqCatsLeft, countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, bulkOf, orderQty, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate, thDateWithWeekday } from '../utils/format';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { unacceptedByMed } from '../utils/unaccepted';
@@ -62,7 +63,7 @@ export default function ReceiveScreen() {
   const {
     state, sub, setRecvNo, setRecvSearch, pickRecvMed,
     removeRecvItem, setRecvAdvance, commitReceive, approvePendingReceive, rejectPendingReceive, openScanSearch,
-    printWarehouseRequestList, promptAsync, goSubstockCardFor, refreshWhRequested, goCountFor, setRecvTab,
+    printWarehouseRequestList, promptAsync, goSubstockCardFor, refreshWhRequested, goCountFor, setRecvTab, goReceiveTracker,
   } = useApp();
   // Which drugs are already on the last printed requisition (so a below-Min drug awaiting delivery is not shown as an emergency).
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);
@@ -196,6 +197,7 @@ export default function ReceiveScreen() {
 
   // Three jobs that never happen at the same moment, one at a time: goods arriving, papers still missing, goods to ask for.
   const tab = state.recvTab;
+  const owedN = useMemo(() => state.meds.filter((m) => m.active && state.whRequested[m.id] && whOutstanding(state.whRequested[m.id]!) > 0).length, [state.meds, state.whRequested]);
   const waitingN = unacceptedByMed(state.advances).length;
   const slipBox = useRef<HTMLDivElement>(null);
   const attachReal = () => { setRecvTab('in'); window.setTimeout(() => { const f = slipBox.current?.querySelector<HTMLInputElement>('input[type=file]'); f?.click(); }, 60); };
@@ -327,7 +329,8 @@ export default function ReceiveScreen() {
   return (
     <div style={{ animation: 'fade .18s' }}>
       {tabs}
-      <div ref={slipBox} style={{ padding: '10px 14px 0' }}><WarehouseSlip /></div>
+      {state.recvProgress && <div style={{ padding: '10px 14px 0' }}><SavingReceipt /></div>}
+      <div ref={slipBox} style={{ padding: '10px 14px 0', display: state.recvProgress ? 'none' : undefined }}><WarehouseSlip /></div>
       <div style={{ padding: '10px 14px 24px' }}>
 
       {(canApprove ? pending.length > 0 : myPending.length > 0) && (
@@ -386,6 +389,8 @@ export default function ReceiveScreen() {
           />
           <button onClick={() => openScanSearch('receive')} title="สแกน QR รับเข้า substock" aria-label="สแกน QR รับเข้า substock" style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, width: 46, minHeight: 44, flex: 'none', display: 'grid', placeItems: 'center' }}><Glyph e="scan" size={22} /></button>
         </div>
+
+        {owedN > 0 && !state.recvMed && !state.recvSearch && <button type="button" className="rcv-paper" data-testid="recv-paper" onClick={() => goReceiveTracker('paper')}><span>มีแต่ใบกระดาษ? ใส่จากรายการที่ขอไว้</span><small>{nf(owedN)} ตัว ›</small></button>}
 
         {recentMeds.length > 0 && (
           <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginBottom: 9, overflowX: 'auto', paddingBottom: 2 }}>
@@ -468,7 +473,7 @@ export default function ReceiveScreen() {
         )}
       </div>
 
-      {state.recvItems.length > 0 && (
+      {state.recvItems.length > 0 && !(state.recvProgress && !state.recvProgress.undo) && (
         <>
           <div className="card stagger" data-testid="recv-cart" style={{ overflow: 'hidden', marginBottom: 12 }}>
             {state.recvItems.map((it, i) => {
@@ -503,7 +508,7 @@ export default function ReceiveScreen() {
           {state.recvItems.some((it) => !it.settle && !it.src) && (
             <label className="adv-check"><input type="checkbox" data-testid="recv-advance" checked={state.recvItems.some((it) => it.advance !== undefined)} onChange={(e) => setRecvAdvance(e.target.checked)} /><span><b>ยืมมา หรือยังไม่ผ่านตรวจรับ</b><small>แอปแยกไว้ที่แท็บ “รอตรวจรับ” แล้วหักให้ตอนใบจริงมา</small></span></label>
           )}
-          <button onClick={commitReceive} disabled={!!state.busy['receive']} className={'btn-primary' + (longList ? ' rcv-stick' : '')} style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['receive'] ? 0.7 : 1 }}>
+          <button onClick={() => void commitReceive()} disabled={!!state.busy['receive']} className={'btn-primary' + (longList ? ' rcv-stick' : '')} style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['receive'] ? 0.7 : 1 }}>
             {state.busy['receive'] ? 'กำลังบันทึก…' : longList ? 'รับเข้า substock ' + nf(state.recvItems.length) + ' รายการ' : 'รับเข้า substock'}
           </button>
         </>

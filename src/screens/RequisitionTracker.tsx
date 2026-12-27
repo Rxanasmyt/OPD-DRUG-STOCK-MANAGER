@@ -23,9 +23,9 @@ const DAY = 86400000;
 export function RequisitionTracker({ leadDays }: { leadDays: number }) {
   const { state, sub, addRecvMany, toast, userName, goReceiveTracker } = useApp();
   const [open, setOpen] = useState(state.recvTrackerStart !== null || !!readDraft('rq', state.myUid));
-  const [typing, setTyping] = useState(() => !!readDraft('rq', state.myUid));
+  const [typing, setTyping] = useState(() => state.recvTrackerStart === 'paper' || !!readDraft('rq', state.myUid));
   const [cat, setCat] = useState<string>('all');
-  const [only, setOnly] = useState<'owed' | 'overdue'>(state.recvTrackerStart ? 'overdue' : 'owed');
+  const [only, setOnly] = useState<'owed' | 'overdue'>(state.recvTrackerStart === 'overdue' ? 'overdue' : 'owed');
   const [q, setQ] = useState('');
   const [max, setMax] = useState(40);
   const [got, setGot] = useState<Record<string, { qty: string; lot: string; exp: string; more?: boolean }>>(() => readDraft('rq', state.myUid) ?? {});
