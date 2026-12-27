@@ -70,6 +70,18 @@ describe('a forgotten refill, booked with the deduction', () => {
     if (app.state.hosxpRows) await run(late);
     expect(refills()).toHaveLength(2); expect(cuts()).toHaveLength(3);
   });
+  it('a colleague attaches the same file at the same moment: the refill is booked once', async () => {
+    await boot(); await run(late);
+    const ids = getAllTransactionLogs().flatMap((l) => l.writes).filter((w) => w.data.type === 'transfer_to_floor').map((w) => w.path);
+    const span = app.state.reconcileResult!.from.replace(/\D/g, '') + app.state.reconcileResult!.to.replace(/\D/g, '');
+    expect(ids).toEqual(['txs/l' + span + 'an0', 'txs/l' + span + 'bn0']); // the id says which days and which drug, so the other device reaches for the same one
+  });
+  it('… and the second device finds it there', async () => {
+    await boot(); const y = app.state.hosxpCoveredFrom.replace(/\D/g, '') + app.state.hosxpCoveredTo.replace(/\D/g, '');
+    for (const id of ['a', 'b']) seedDoc('txs/l' + y + id + 'n0', { type: 'transfer_to_floor', medId: id, qty: 1, by: 'อีกเครื่อง', ts: Date.now() } as never);
+    await run(late);
+    expect(refills()).toEqual([]); expect(cuts()).toHaveLength(3);
+  });
 });
 
 describe('the question on the HOSxP screen', () => {
@@ -97,6 +109,15 @@ describe('the question on the HOSxP screen', () => {
     await boot(<ReconcileScreen />, { meds: [{ ...A, lastSubCountTs: Date.now() }, { ...B, lastSubCountTs: Date.now() }, C] });
     await screen.findAllByTestId('short-row'); expect(screen.queryByTestId('late-ask')).toBeNull(); expect(screen.queryByTestId('late-transfer')).toBeNull();
     expect(screen.getByRole('button', { name: 'ตัดยอดหน้างานตามไฟล์นี้' })).toBeEnabled();
+  });
+  it('a lot past its expiry is not counted on: it is never carried to the shelf', async () => {
+    await boot(<ReconcileScreen />, { lots: [{ ...LOTS[0]!, exp: Date.now() - 1000 }, LOTS[1]!] }); const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'ใช่ — ลงเติม 1 ตัว แล้วตัดยอด' }));
+    await waitFor(() => expect(app.state.reconcileResult?.applied).toBe(3), { timeout: 6000 }); expect(refills().map((r) => r.medId)).toEqual(['b']);
+  });
+  it('a drug set to "no substock" that still has some there is offered too', async () => {
+    await boot(<ReconcileScreen />, { meds: [{ ...A, noSubstock: true } as never, B, C] });
+    expect((await screen.findByTestId('late-ask')).textContent).toContain('2 ตัว');
   });
   it('the summary says how many were booked', () => {
     render(<ReconcileResultCard busy={false} onUndo={() => {}} onDismiss={() => {}} result={{ at: 1, from: '2026-12-01', to: '2026-12-01', fileName: 'x', late: 28, applied: 1, alreadyDone: 0, zeroQty: 0, skipped: [], clamped: [], entries: [], undone: false }} />);

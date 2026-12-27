@@ -98,3 +98,17 @@ describe('TConfirmScreen — stock card on the review screen', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 });
+
+describe('TConfirmScreen — the order of the pick', () => {
+  it('lists the drugs like the printed fill sheet: by group, then along the substock shelves, not in the order they were tapped', async () => {
+    const meds = [['x', 'Xylo', 'C10', 'oral'], ['i', 'Inject', 'A1', 'injection'], ['n', 'Noshelf', undefined, 'oral'], ['y', 'Yellow', 'C2', 'oral']].map(([id, name, binSub, route]) => ({ ...MED, id: asMedId(id!), code: 'MED-' + id, name, binSub, route }));
+    const Fill = () => { const { setCartQty, sub, state } = useApp(); const n = meds.filter((m) => sub(m.id) > 0).length; useEffect(() => { if (n === meds.length) for (const m of meds) setCartQty(m.id, '5'); }, [n, setCartQty]); return <i data-testid="tapped">{Object.keys(state.cart).join()}</i>; };
+    renderWithApp(<><Fill /><TConfirmScreen /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('lots')).toBe(true));
+    fireCollection('meds', meds); fireCollection('lots', meds.map((m) => ({ id: 'l' + m.id, medId: m.id, qty: 100, lotNo: 'L', exp: Date.now() + 90 * 86400000 })));
+    await waitFor(() => expect(screen.getByTestId('tapped')).toHaveTextContent('x,i,n,y'));
+    const at = ['Yellow', 'Xylo', 'Noshelf', 'Inject'].map((n) => document.body.innerHTML.indexOf(n));
+    expect(at.every((k) => k > 0)).toBe(true); expect(at).toEqual(at.slice().sort((a, b) => a - b));
+  });
+});

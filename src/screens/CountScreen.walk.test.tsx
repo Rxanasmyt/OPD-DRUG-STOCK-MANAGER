@@ -79,6 +79,7 @@ describe('นับทีละตัว', () => {
     expect(screen.getByTestId('walk-progress')).toHaveTextContent('1 / 3');
     await waitFor(() => expect(screen.getByTestId('walk-progress')).toHaveTextContent('0 / 3')); // refused
     type('Midthree 10mg', '60'); await w.findByText('B10');
+    expect(document.querySelectorAll('.cw-card')).toHaveLength(1); // the drugs already counted used to stay above, one more after each save
     type('Farone 10mg', '60');
     await w.findByLabelText('นับได้ Neartwo 10mg'); // back to the one that is still missing, with what was typed
     expect(w.getByLabelText('นับได้ Neartwo 10mg')).toHaveValue('58');

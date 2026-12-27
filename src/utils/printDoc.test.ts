@@ -144,6 +144,15 @@ describe('ใบเติมหน้างาน', () => {
     expect(at.every((x) => x > 0)).toBe(true); expect(at).toEqual(at.slice().sort((a, b) => a - b));
     expect(h).toContain('<i>3 / 50</i>'); expect(h).toContain('หยิบ 1 · ต้องรับจากคลัง 2 รายการ');
   });
+  it('follows the substock shelves within each group, so the walk to pick goes one way; no shelf code comes last', () => {
+    const rows = [row('Fourth.', { from: '', bin: 'A1' }), row('Third.', { from: 'C10', bin: 'A2' }), row('Second.', { from: 'C2', bin: 'B9' }), row('First.', { from: 'C2', bin: 'B3' }), row('Injected.', { from: 'A1', bin: 'A1', route: 'injection' })];
+    for (const cart of [false, true]) {
+      const h = html(rows, { cart }), at = ['First.', 'Second.', 'Third.', 'Fourth.'].map((x) => h.indexOf('>' + x));
+      expect(at.every((x) => x > 0)).toBe(true); expect(at).toEqual(at.slice().sort((a, b) => a - b));
+      expect(h.indexOf('>Injected.') > at[3]! || h.indexOf('>Injected.') < at[0]!).toBe(true); // its own group, whatever its shelf
+      expect(h).toContain('เรียงตามชั้น substock');
+    }
+  });
   it('the sheet for drugs chosen on screen says where to pick and how many boxes too', () => {
     const h = html([row('Chosen.', { packSize: 100, qty: 200 })], { cart: true });
     expect(h).toContain('<h1>ใบจัดยาเติมชั้น</h1>'); expect(h).toContain('<b>S1</b>'); expect(h).toContain('2 กล่อง <span class="s">(200 เม็ด)</span>'); expect(h).not.toContain('class="nil"');

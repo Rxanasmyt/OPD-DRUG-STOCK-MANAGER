@@ -29,7 +29,16 @@ class ResizeObserverStub {
 // (each test file explicitly imports describe/it/expect instead), so that auto-registration
 // never fires and every test's rendered tree was piling up in the same jsdom document as the
 // next test's. Wiring both cleanups explicitly here, once, covers every test file.
+// Live finding (Dec 2026): two neighbours with the same key for a single render left the first one in the page for good — in the counting walk the cards of the
+// drugs already counted piled up above the next one, and every text-based test still passed. React only warns, so any such warning (and the other ones that mean
+// a page is not what the code says) fails the test it happens in.
+const PAGE_IS_WRONG = /two children with the same key|unique "key" prop|Cannot update a component|a style property during rerender|Maximum update depth|cannot appear as a descendant|cannot be a descendant|cannot contain a nested/;
+const said: string[] = [];
+const consoleError = console.error;
+console.error = (...a: unknown[]) => { const t = a.map(String).join(' '); if (PAGE_IS_WRONG.test(t)) said.push(t.slice(0, 600)); consoleError(...a); };
+
 afterEach(() => {
+  const wrong = said.splice(0);
   cleanup();
   resetFirebaseTestDouble();
   // Bug fix (test isolation): jsdom's localStorage persists across tests within the same
@@ -40,4 +49,5 @@ afterEach(() => {
   // SECOND one's cart/recvItems silently pre-populated from whatever the FIRST one left behind,
   // with no connection to the actual test being run. Every test starts from a clean slate.
   localStorage.clear();
+  if (wrong.length) throw new Error('React warned about the page: ' + wrong[0]);
 });

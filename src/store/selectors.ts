@@ -3,6 +3,7 @@ import { SHEET_MAX, SHEET_ONLY } from '../data/sheetMax';
 import { WAREHOUSE_BULK } from '../data/warehouseBulk';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 import { SENT_UNKNOWN, roundKeyOn, requisitionRoundFor } from '../utils/requisitionRounds';
+import { binCompare } from '../utils/binRange';
 import { isWorkingDay } from '../utils/thaiHolidays';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
 import { businessDaysIn, cycleNeed, shelfNeed, type ParForecast } from '../utils/parModel';
@@ -411,13 +412,25 @@ export interface PairCount { med: Med; /** units the shelf count was above the a
 export function subToPairCount(meds: readonly Med[], txs: readonly Tx[], cancelled: ReadonlySet<string>, subOf: (id: MedId) => number): PairCount[] {
   const last = new Map<string, Tx>();
   for (const t of txs) if (t.type === 'count' && t.medId && t.loc !== 'substock' && !cancelled.has(t.id) && !t.reason?.startsWith('↩') && t.ts > (last.get(t.medId)?.ts ?? 0)) last.set(t.medId, t);
+  // Dispensed beyond the app's shelf between the two latest counts: also came from the substock. The stored figure is written at night, so a count made right
+  // after the deduction found it missing and the hint left too much in the substock.
+  const liveShort = new Map<string, number>();
+  const prev = new Map<string, number>();
+  for (const t of txs) if (t.type === 'count' && t.medId && t.loc !== 'substock' && !cancelled.has(t.id) && !t.reason?.startsWith('↩') && t.ts < last.get(t.medId)!.ts) prev.set(t.medId, Math.max(prev.get(t.medId) ?? 0, t.ts));
+  const byId = new Map(meds.map((m) => [m.id as string, m]));
+  for (const t of liveReconcileRows(txs)) {
+    const c = t.medId ? last.get(t.medId) : undefined, m = t.medId ? byId.get(t.medId) : undefined, short = (t.reportedQty ?? -t.qty) + t.qty;
+    if (!c || !m || short <= 0 || t.reason === COUNTED_AFTER_REASON || t.ts >= c.ts || t.ts <= (prev.get(m.id) ?? 0) || c.ts - t.ts > 14 * DAY) continue;
+    if ((m.shortQty14 ?? 0) > 0 && m.shortLastTs! < c.ts && isoDate(t.ts) <= isoDate(m.shortLastTs!)) continue; // already in the stored figure
+    liveShort.set(m.id, (liveShort.get(m.id) ?? 0) + short);
+  }
   const out: PairCount[] = [];
   for (const m of meds) {
     const c = last.get(m.id);
     if (!c || c.qty <= 0 || !m.active || !usesSubstock(m) || (m.lastSubCountTs ?? 0) > c.ts - 3600000) continue; // counted together, substock first
     const inSub = subOf(m.id);
     if (inSub <= 0) continue;
-    const short = (m.shortLastTs ?? 0) < c.ts ? m.shortQty14 ?? 0 : 0; // dispensed beyond the app's shelf before this count: also came from somewhere
+    const short = ((m.shortLastTs ?? 0) < c.ts ? m.shortQty14 ?? 0 : 0) + (liveShort.get(m.id) ?? 0);
     if (c.qty + short < Math.max(1, m.parFloor * 0.2)) continue;
     out.push({ med: m, over: c.qty, taken: Math.min(inSub, c.qty + short) });
   }
@@ -495,6 +508,11 @@ export function countTodoIds(meds: readonly Med[], short: Map<string, ShelfShort
   const seen = new Set(first);
   return [...first, ...meds.filter((m) => !seen.has(m.id) && needsZeroFloorCheck(m, now) && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 7 * DAY))
     .sort((a, b) => b.used30 - a.used30 || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string)];
+}
+/** One walk: the first `n` of a worst-first list, put in the order the shelves are walked. */
+export function countBatch(meds: readonly Med[], worstFirst: readonly string[], n: number = COUNT_GOAL): string[] {
+  const byId = new Map(meds.map((m) => [m.id as string, m]));
+  return worstFirst.slice(0, n).flatMap((id) => byId.get(id) ?? []).sort((a, b) => binCompare(binDisplayAll(a), binDisplayAll(b)) || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string);
 }
 /** Below Min split by what can be done about it right now. */
 export function refillSplit(meds: readonly Med[], doubtful: ReadonlySet<string>, subOf: (id: MedId) => number): { ready: Med[]; countFirst: Med[]; noStock: Med[] } {

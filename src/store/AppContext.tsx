@@ -2932,9 +2932,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state, toast, userName]);
 
   /** Books a refill of the shelf from substock: the basket, or — `late` — drugs that were carried to the shelf earlier and never entered, booked from the HOSxP
-   *  screen right before the deduction (one booking either way; `late.of`: the days of the file, so a repeated press finds its own booking). True = on the shelf. */
-  const bookRefill = useCallback(guardOnce('transfer', async (late?: { of: string; cart: Record<string, number> }): Promise<boolean> => {
-    const cart: Record<string, number> = { ...(late ? late.cart : state.cart) }, from = screenNow.current, slot = late ? 'late:' + late.of : 'transfer';
+   *  screen right before the deduction (one booking either way; `late.row`: the id of a drug's row, which follows from the days of the file, so that a repeated press
+   *  and a colleague attaching the same file at the same moment both find it instead of booking it again). True = on the shelf. */
+  const bookRefill = useCallback(guardOnce('transfer', async (late?: { row: (medId: string) => string; cart: Record<string, number> }): Promise<boolean> => {
+    const cart: Record<string, number> = { ...(late ? late.cart : state.cart) }, from = screenNow.current;
     const ids = Object.keys(cart) as MedId[];
     if (!ids.length) return false;
     // Entry guard: a refill that would push a shelf past its Max is usually a typed-quantity slip (or the wrong drug's row).
@@ -2952,13 +2953,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const meds = state.meds;
     let resultRows: AppState['doneRows'] = [];
     // One id per drug of this cart, fixed before anything is sent and kept until it is booked: the whole cart is one transaction, so if one row is there all are.
-    const sent = bookings().get(slot), again = !!sent && Date.now() - sent.at < 30 * 60000 && (!late || sent.sig === JSON.stringify(cart));
-    const key = again ? sent.key : newKey(), rowId = (id: string) => txRef(key + 'c' + id.replace(/[^A-Za-z0-9]/g, ''));
+    const sent = late ? undefined : bookings().get('transfer'), again = !!sent && Date.now() - sent.at < 30 * 60000;
+    const key = again ? sent.key : newKey(), rowId = (id: string) => txRef(late ? late.row(id) : key + 'c' + id.replace(/[^A-Za-z0-9]/g, ''));
     let tries = again;
     try {
       if (sent && !again) { // an old try nobody finished: say so if it was saved, then start afresh
         const [first] = Object.keys(JSON.parse(sent.sig) as object), landed = !!first && (await withTimeout(getDoc(txRef(sent.key + 'c' + first.replace(/[^A-Za-z0-9]/g, ''))))).exists();
-        keepBooking(slot, null);
+        keepBooking('transfer', null);
         if (landed) throw new Error('booked-before');
       }
       await sendOnce(async () => {
@@ -2967,9 +2968,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (seen.every(Boolean)) { resultRows = ids.map((id) => { const m = meds.find((x) => x.id === id); return { name: m?.name ?? id, sub: 'บันทึกแล้วตั้งแต่ครั้งก่อน', qty: nf(cart[id]!) + ' ' + (m?.unit ?? ''), medId: id }; }); return; }
           if (seen.some(Boolean)) throw new Error('part-booked:' + seen.filter(Boolean).join(','));
         }
-        if (!tries) keepBooking(slot, { sig: JSON.stringify(cart), key, at: Date.now() });
+        if (!tries && !late) keepBooking('transfer', { sig: JSON.stringify(cart), key, at: Date.now() });
         tries = true;
         await runTx(async (trx) => {
+        if (late) { // looked up inside the commit: another device may be booking the same refill right now
+          const there = (await Promise.all(ids.map(async (id) => ((await trx.get(rowId(id))).exists() ? id : '')))).filter(Boolean);
+          if (there.length === ids.length) return;
+          if (there.length) throw new Error('part-booked:' + there.join(','));
+        }
         const rows: AppState['doneRows'] = [];
         const medReads: Record<string, number> = {};
         const lotReads: Record<string, { qty: number; lotNo: string | undefined; exp: number | undefined }> = {};
@@ -3169,8 +3175,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resultRows = rows;
         }, async (trx) => (await trx.get(rowId(ids[0]!))).exists()); // one transaction for the whole cart: one row there, all there
       }, netWaiting);
-      keepBooking(slot, null);
       if (late) return true;
+      keepBooking('transfer', null);
       hapticSuccess();
       const moved = screenNow.current !== from;
       setState((st) => {
@@ -3181,9 +3187,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return true;
     } catch (e) {
       const msg = (e as Error)?.message || '';
-      if (late && (msg.startsWith('part-booked:') || msg === 'booked-before' || msg === 'missing-med')) {
-        keepBooking(slot, null);
-        toast(msg === 'missing-med' ? 'มียาที่ถูกลบออกจากระบบไปแล้ว — ตรวจรายการแล้วกดอีกครั้ง' : 'ครั้งก่อนลงเติมย้อนหลังไปแล้ว — ตรวจรายการที่ยังขาดแล้วกดอีกครั้ง'); return false;
+      if (late && (msg.startsWith('part-booked:') || msg === 'missing-med')) {
+        toast(msg === 'missing-med' ? 'มียาที่ถูกลบออกจากระบบไปแล้ว — ตรวจรายการแล้วกดอีกครั้ง' : 'ลงเติมย้อนหลังไปแล้วบางตัว (ครั้งก่อนหรือจากอีกเครื่อง) — ตรวจรายการที่ยังขาดแล้วกดอีกครั้ง'); return false;
       }
       if (late && msg.startsWith('insufficient:')) { toast('substock เหลือไม่พอสำหรับ ' + msg.slice('insufficient:'.length) + ' — ยังไม่ตัดยอด ตรวจรายการแล้วกดอีกครั้ง'); return false; }
       if (msg.startsWith('part-booked:')) { // the cart was changed after a try whose answer was lost: those drugs are on the shelf already
@@ -7517,6 +7522,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (dup) lines.push('⚠ ไฟล์นี้เหมือนกับไฟล์ที่เคยตัดยอดไปแล้วเมื่อ ' + thDate(dup.e.ts) + ' (ของ ' + thRangeLabelIso(dup.r!.fromIso, dup.r!.toIso) + ') — น่าจะแนบซ้ำ');
       if (!(await confirmAsync(lines.join('\n') + '\nใช่ไหม?'))) return;
     }
+    const span = (state.hosxpCoveredFrom + state.hosxpCoveredTo).replace(/\D/g, '');
     // Drugs the shelf is short of because a refill was never entered: book that refill first, so that the whole amount comes off the shelf and the substock figure
     // is right again (live data: 28 % of the lines were cut short, more than half of them with enough in the substock).
     let lateDone = 0;
@@ -7524,7 +7530,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const add = Object.fromEntries(late.filter((x) => x.qty > 0).map((x) => [x.medId, x.qty]));
       const onShelf = (id: string) => stateForUpdateRef.current.floorLots.reduce((n, l) => n + (l.medId === id ? l.qty : 0), 0);
       const had = new Map(Object.keys(add).map((id) => [id, onShelf(id)]));
-      if (!(await bookRefill({ of: state.hosxpCoveredFrom + state.hosxpCoveredTo, cart: add }))) return;
+      if (!(await bookRefill({ row: (id) => 'l' + span + id.replace(/[^A-Za-z0-9]/g, '') + 'n' + (priorRowsRef.current.get(id) ?? 0), cart: add }))) return;
       lateDone = had.size;
       for (let i = 0; i < 20 && [...had].some(([id, n]) => onShelf(id) < n + add[id]!); i++) await new Promise((r) => setTimeout(r, 100)); // this device must know the new lots before the deduction draws on them
     }
@@ -7535,7 +7541,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const earlier = [...hosxpSentRef.current.done]; // before this press
     // The id of a row says which days, which drug and the how-manieth row it is. Two people deducting the same day at the same moment therefore reach for the
     // same id, and the second one finds the first one's row: checking what was deducted before starting cannot see a run that starts a second later.
-    const span = (state.hosxpCoveredFrom + state.hosxpCoveredTo).replace(/\D/g, '');
     const rowsSoFar = new Map(priorRowsRef.current);
     const ownRows = new Map<string, number>();
     for (const i of appliedIdx) { const x = rows[i]?.match; if (x?.kind === 'exact' || x?.kind === 'fuzzy') ownRows.set(x.medId, (ownRows.get(x.medId) ?? 0) + 1); }
