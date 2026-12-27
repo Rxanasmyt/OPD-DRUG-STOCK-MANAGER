@@ -5,8 +5,9 @@ import {
 } from 'firebase/auth';
 import {
   onSnapshot, writeBatch, updateDoc, setDoc,
-  runTransaction, getDocs, getDoc, getCountFromServer, increment, deleteField, serverTimestamp, waitForPendingWrites, type Transaction, type Query, type DocumentData, type DocumentReference,
+  runTransaction, getDoc, getCountFromServer, increment, deleteField, serverTimestamp, waitForPendingWrites, type Transaction, type Query, type DocumentData, type DocumentReference,
 } from 'firebase/firestore';
+import { getDocs } from './repositories/serverRead';
 import { auth, db, usernameToEmail, normalizeUsername, USERNAME_RE } from '../firebase';
 import { COUNTED_TAG, countedFromNote } from '../utils/countNote';
 import type {
@@ -1029,7 +1030,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // instead of a silent hang.
   /** How many bookings are waiting for the signal to come back (see sendOnce). */
   const netWaiting = useCallback((w: boolean) => setState((s) => ({ ...s, netWait: Math.max(0, s.netWait + (w ? 1 : -1)) })), []);
-  const runTx = useCallback(<T,>(fn: (trx: Transaction) => Promise<T>) => withTimeout(runTransaction(db, fn)), []);
+  /** Firestore runs `fn` again by itself when the answer to its commit was lost, whether or not that commit was saved. `landed` tells the second run that the first one was:
+   * without it a refill that emptied the substock came back as "substock เหลือไม่พอ", and an expiry typed for part of a lot moved that part twice. */
+  const runTx = useCallback(<T,>(fn: (trx: Transaction) => Promise<T>, landed?: (trx: Transaction) => Promise<boolean>) => {
+    let last: { out: T } | null = null;
+    return withTimeout(runTransaction(db, async (trx) => {
+      if (last && landed && (await landed(trx))) return last.out;
+      last = null;
+      const out = await fn(trx);
+      last = { out };
+      return out;
+    }));
+  }, []);
+  // The screen on show right now. A save can take a while on hospital wifi; whoever has moved on to another screen stays there and gets a message instead.
+  const screenNow = useRef(state.screen);
+  screenNow.current = state.screen;
 
   // ---------- one booking, saved once ----------
   // The connection can drop AFTER the server saved and BEFORE it said so. Every booking therefore has an id fixed beforehand and looks for its own ledger row
@@ -1201,6 +1216,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, [patch]);
 
+  /** Who is waiting to hear what became of the profile after a correct password: 'ok' = it decided the next screen, 'none' = the server says there is none. */
+  const profileAnswer = useRef<((a: 'ok' | 'none') => void) | null>(null);
   // ---------- auth: my own profile doc (works even before approval) ----------
   useEffect(() => {
     if (!state.myUid) return;
@@ -1228,10 +1245,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const unsub = onSnapshot(
       userRef(state.myUid),
       (snap) => {
-        const downgradeDelay = snap.metadata.fromCache ? 4000 : 300;
+        const fromCache = snap.metadata.fromCache;
+        const downgradeDelay = fromCache ? 4000 : 300;
         if (!snap.exists()) {
           clearDowngrade();
-          downgradeTimer = window.setTimeout(() => patch({ authStatus: 'signedOut' }), downgradeDelay);
+          downgradeTimer = window.setTimeout(() => { patch({ authStatus: 'signedOut' }); if (!fromCache) profileAnswer.current?.('none'); }, downgradeDelay);
           return;
         }
         const profile = { id: snap.id, ...snap.data() } as User;
@@ -1257,12 +1275,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // the person tapped "หน้าหลัก" themselves. Land on 'home' only from that specific
           // state, so a live profile update mid-workflow doesn't yank them back to home.
           patch((st) => ({ role: profile.role, authStatus: 'signedIn', screen: st.screen === 'login' ? 'home' : st.screen }));
+          profileAnswer.current?.('ok');
           return;
         }
         clearDowngrade();
         downgradeTimer = window.setTimeout(() => {
           setMyProfile(profile);
           patch({ role: null, authStatus: 'pendingApproval' });
+          profileAnswer.current?.('ok');
         }, downgradeDelay);
       },
       // Bug fix (real report class — see the fromCache/downgradeDelay and half-synced-profile
@@ -2089,6 +2109,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const password = state.authPassword;
     if (!username || !password) { patch({ authError: 'กรอกชื่อผู้ใช้และรหัสผ่าน' }); return; }
     patch({ authBusy: true, authError: null });
+    const answered = new Promise<'ok' | 'none'>((done) => { profileAnswer.current = done; });
+    let known = false;
     try {
       // "จดจำการเข้าใช้" — a real choice, not decoration: local persistence survives closing
       // the browser/tab (the default, and what most shared ward devices want); session
@@ -2103,9 +2125,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // connection the button spun on "กำลังดำเนินการ" indefinitely with nothing to tell the
       // person to retry or walk away.
       const cred = await withTimeout(signInWithEmailAndPassword(auth, usernameToEmail(username), password));
-      await withTimeout(setDoc(userRef(cred.user.uid), { lastLogin: Date.now() }, { merge: true }));
+      // The "last signed in" stamp goes straight to the server and nobody waits for it. As a queued write it was the FIRST thing this phone knew about the profile,
+      // so the SDK kept showing { lastLogin } alone until the server took the write: every sign-in waited for one more round trip, and on a day the database took
+      // no writes (free quota spent) nobody could get in at all, not even to look, and reloading did not help.
+      known = true;
+      runTransaction(db, async (trx) => { trx.set(userRef(cred.user.uid), { lastLogin: Date.now() }, { merge: true }); }).catch((e: unknown) => console.warn('lastLogin not stamped:', e));
+      // The button stays busy until the profile says which screen comes next; without a word here a correct password looked like a press that did nothing.
+      if (await withTimeout(answered) === 'none') { patch({ authError: 'รหัสผ่านถูกต้อง แต่ไม่มีข้อมูลบัญชีนี้ในแอปแล้ว — ติดต่อ Admin ของห้องยา' }); void signOut(auth); }
     } catch (e) {
-      patch({ authError: authErrorMessage(e) });
+      patch({ authError: !(e instanceof TimeoutError) ? authErrorMessage(e) : known ? 'รหัสผ่านถูกต้อง แต่ยังโหลดข้อมูลบัญชีไม่ได้ — ตรวจสอบอินเทอร์เน็ต พอต่อได้แอปจะเข้าให้เอง' : 'ต่ออินเทอร์เน็ตไม่ได้หรือช้าเกินไป — ตรวจสอบแล้วกดเข้าสู่ระบบใหม่' });
     } finally {
       patch({ authBusy: false });
     }
@@ -2796,7 +2824,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state, toast, userName]);
 
   const commitTransfer = useCallback(guardOnce('transfer', async () => {
-    const cart = { ...state.cart };
+    const cart = { ...state.cart }, from = screenNow.current;
     const ids = Object.keys(cart) as MedId[];
     if (!ids.length) return;
     // Entry guard: a refill that would push a shelf past its Max is usually a typed-quantity slip (or the wrong drug's row).
@@ -3029,11 +3057,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           rows.push({ name: m.name, sub: 'lot ' + takes.map((t) => lotLabel(t.lotNo) + ' (' + nf(t.take) + ')').join(', '), qty: nf(cart[medId]) + ' ' + m.unit, medId });
         }
         resultRows = rows;
-        });
+        }, async (trx) => (await trx.get(rowId(ids[0]!))).exists()); // one transaction for the whole cart: one row there, all there
       }, netWaiting);
       keepBooking('transfer', null);
       hapticSuccess();
-      setState((st) => ({ ...st, cart: {}, hadOk: {}, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'transfer', doneRows: resultRows }));
+      const moved = screenNow.current !== from;
+      setState((st) => {
+        const next = { ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !(id in cart))), hadOk: {} }; // drugs added while this was being saved stay in the basket
+        return moved ? next : { ...next, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'transfer', doneRows: resultRows };
+      });
+      if (moved) toast('เติมหน้างานสำเร็จ · ' + nf(ids.length) + ' รายการ');
     } catch (e) {
       const msg = (e as Error)?.message || '';
       if (msg.startsWith('part-booked:')) { // the cart was changed after a try whose answer was lost: those drugs are on the shelf already
@@ -3277,7 +3310,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   /** How many of these drugs were already received under this slip number in the last 90 days, on any device. A few drugs are enough to tell. */
   const slipReceivedBefore = useCallback(async (recvNo: string, names: readonly string[], mine?: ReadonlySet<string>): Promise<number> => {
     const no = recvNo.trim(); if (!no) return 0;
-    const settled = mine ? 0 : await withTimeout(countSettledBySlip(no)).catch(() => 0); if (settled) return settled;
+    const settled = mine ? 0 : await withTimeout(countSettledBySlip(no)); if (settled) return settled;
     const label = recvNoLabel(no) + ' ·';
     const rows = (await Promise.all(names.slice(0, 4).map((n) => withTimeout(fetchTxsByNameSince(n, Date.now() - 90 * 86400000))))).map((x) => x.docs.map((d) => ({ id: d.id, ...(d.data() as { type: string; reason?: string; note?: string }) })));
     return rows.filter((t) => { const gone = cancelledMoveIds(t, isReversalReason); return t.some((x) => x.type === 'receive_from_central' && !!x.note?.startsWith(label) && !gone.has(x.id) && !mine?.has(x.id)); }).length;
@@ -3357,6 +3390,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   /** Rows this device has booked since it was opened, so that finishing a half-booked slip is not taken for receiving it twice. */
   const ownReceiptsRef = useRef(new Set<string>());
+  /** Received: out of the list with those lines (and only those — more may have been added meanwhile), then the summary, unless somebody already moved on to another screen. */
+  const receiveDone = useCallback((from: Screen, booked: ReadonlySet<string>, rows: AppState['doneRows']) => {
+    const moved = screenNow.current !== from;
+    setState((st) => {
+      const recvItems = st.recvItems.filter((it) => !it.rid || !(booked.has(it.rid) || it.qty <= 0)), next = { ...st, recvItems, recvNo: recvItems.length ? st.recvNo : '' };
+      return moved ? next : { ...next, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'receive', doneRows: rows };
+    });
+    if (moved) toast('รับเข้าสำเร็จ · ' + nf(rows.length) + ' รายการ');
+  }, [toast]);
+
   const commitReceive = useCallback(guardOnce('receive', async () => {
     // Real-world request: every role (including tech) now receives from the central
     // warehouse directly — short-staffed right now, no one to wait on for approval. The
@@ -3366,6 +3409,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // the whole mechanism is there again with a one-line change if staffing recovers.
     const approve = true;
     let items = state.recvItems;
+    const from = screenNow.current;
     const incoming = items.filter((it) => it.qty > 0); // a line fully covered by an advance brings nothing new
     if (!items.length) return;
     // Bug fix (data integrity): recvItems is purely local state, never reflected in Firestore
@@ -3429,7 +3473,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     if (!items.length) {
       hapticSuccess(); void refreshAdvances();
-      setState((st) => ({ ...st, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'receive', doneRows: settledRows, recvItems: [], recvNo: '' }));
+      receiveDone(from, new Set(), settledRows);
       return;
     }
     let committed = 0;
@@ -3636,11 +3680,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void savePrices(committedItems.map((it) => [it, movedBy.get(it) ?? '', it.qty] as const));
       hapticSuccess();
       if (settledRows.length || items.some((it) => it.advance !== undefined)) void refreshAdvances();
-      setState((st) => ({
-        ...st, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'receive',
-        doneRows: [...settledRows, ...items.map((it) => ({ name: it.name, sub: 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) }))],
-        recvItems: [], recvNo: '',
-      }));
+      receiveDone(from, new Set(items.map((it) => it.rid!)), [...settledRows, ...items.map((it) => ({ name: it.name, sub: 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) }))]);
     } catch (e) {
       // A failure partway through now leaves the groups already committed above in place —
       // same partial-progress behavior commitReconcile's own catch block already surfaces this
@@ -3649,7 +3689,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (committedItems.length) { void savePrices(committedItems.map((it) => [it, movedBy.get(it) ?? '', it.qty] as const)); void noteReceiptsAgainstRounds(committedItems.map((it) => ({ medId: it.medId, qty: it.qty }))); setState((st) => ({ ...st, recvItems: st.recvItems.filter((it) => !committedItems.includes(it)) })); }
       toastErr(e, 'บันทึกใบรับไม่สำเร็จ' + (failedMedName ? ' (ยา: ' + failedMedName + ')' : '') + (committed > 0 ? ' — รับเข้าไปแล้ว ' + committed + ' รายการ (ตัดออกจากรายการนี้ให้แล้ว กดบันทึกซ้ำจะส่งเฉพาะรายการที่เหลือ) ตรวจสอบก่อนลองใหม่' : ' ลองใหม่อีกครั้ง'));
     }
-  }), [state.recvItems, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, noteReceiptsAgainstRounds, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast]);
+  }), [state.recvItems, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, noteReceiptsAgainstRounds, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
 
   // Approve a pending receive — creates the real lot + receive_from_central tx, exactly
   // what the immediate (pharm/admin) receive path does. Wrapped in a transaction so two
@@ -3737,14 +3777,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!canApproveReceive) return;
     const pr = state.pendingReceives.find((r) => r.id === id);
     if (!pr) return;
+    const at = Date.now(); // rejected at exactly `at` = by this very press
     try {
       await runTx(async (trx) => {
         const ref = pendingReceiveRef(id);
         const snap = await trx.get(ref);
         const cur = snap.data() as PendingReceive | undefined;
         if (!cur || cur.status !== 'pending') throw new Error('already-resolved');
-        trx.update(ref, { status: 'rejected', resolvedBy: userName(), resolvedTs: Date.now(), rejectReason: reason || '—' });
-      });
+        trx.update(ref, { status: 'rejected', resolvedBy: userName(), resolvedTs: at, rejectReason: reason || '—' });
+      }, async (trx) => ((await trx.get(pendingReceiveRef(id))).data() as PendingReceive | undefined)?.resolvedTs === at);
       await logAudit({ type: 'receive_rejected', note: 'ปฏิเสธ' + recvNoLabel(pr.recvNo) + ' · ' + pr.name + ' ' + nf(pr.qty) + ' ' + pr.unit + ' (คำขอของ ' + pr.requestedBy + ') — เหตุผล: ' + (reason || '—') });
       toast('ปฏิเสธรายการแล้ว');
     } catch (e) {
@@ -4428,8 +4469,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (l.exp === v.exp && (l.lotNo ?? '') === (lotNo ?? '')) { toast('วันหมดอายุนี้ตรงกับที่บันทึกไว้แล้ว'); return true; }
     const target = state.lots.find((x) => x.id !== l.id && x.medId === l.medId && x.qty > 0 && x.exp === v.exp && (x.lotNo ?? '') === (lotNo ?? ''));
     try {
-      let moved = 0;
+      let moved = 0, left: { ref: DocumentReference; from: number; into: number } | null = null;
+      const fresh = newLotRef();
+      const qtyIn = async (trx: Transaction, ref: DocumentReference) => ((await trx.get(ref)).data() as { qty?: number } | undefined)?.qty ?? 0;
       await runTx(async (trx) => {
+        left = null;
         const from = await trx.get(lotRef(l.id));
         const have = (from.data() as { qty?: number } | undefined)?.qty ?? 0;
         const into = target ? await trx.get(lotRef(target.id)) : null;
@@ -4437,9 +4481,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         moved = Math.min(v.qty, have);
         if (!(moved > 0)) return;
         trx.update(lotRef(l.id), { qty: have - moved });
-        if (target && intoQty > 0) trx.update(lotRef(target.id), { qty: intoQty + moved });
-        else { const nr = newLotRef(); trx.set(nr, { code: genLotCode(m.code, m.id, nr.id), medId: m.id, ...(lotNo ? { lotNo } : {}), exp: v.exp, qty: moved, loc: l.loc || 'ชั้น bulk' }); }
-      });
+        const merge = target && intoQty > 0;
+        if (merge) trx.update(lotRef(target.id), { qty: intoQty + moved });
+        else trx.set(fresh, { code: genLotCode(m.code, m.id, fresh.id), medId: m.id, ...(lotNo ? { lotNo } : {}), exp: v.exp, qty: moved, loc: l.loc || 'ชั้น bulk' });
+        left = { ref: merge ? lotRef(target.id) : fresh, from: have - moved, into: (merge ? intoQty : 0) + moved };
+      }, async (trx) => !!left && (await qtyIn(trx, lotRef(l.id))) === left.from && (await qtyIn(trx, left.ref)) === left.into);
       if (!(moved > 0)) { toast('lot นี้ไม่มียอดเหลือแล้ว (มีคนเติม/ตัดออกไปก่อนหน้านี้)'); return false; }
       hapticSuccess();
       toast('บันทึกวันหมดอายุแล้ว · ' + m.name + ' ' + nf(moved) + ' ' + m.unit + ' ถึง ' + thDate(v.exp));
@@ -4472,7 +4518,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         alreadyEmpty = !(realQty > 0);
         if (alreadyEmpty) return;
         trx.update(ref, { qty: 0 });
-      });
+      }, async (trx) => !alreadyEmpty && ((await trx.get(floorLotRef(lotId))).data() as { qty?: number } | undefined)?.qty === 0);
       if (alreadyEmpty) { toast('lot ' + lotLabel(l.lotNo) + ' มียอด 0 อยู่แล้ว (มีคนตัดออกไปก่อนหน้านี้) — ไม่ได้บันทึกซ้ำ'); return; }
       hapticSuccess();
       toast('ตัดข้อมูล lot ' + lotLabel(l.lotNo) + ' บนชั้นยาแล้ว (' + nf(realQty) + ' หน่วย)');
@@ -7836,6 +7882,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               .map((d) => ({ id: d.id, exp: (d.data() as { exp?: number }).exp ?? Infinity }))
               .sort((a, b) => a.exp - b.exp);
             if (ordered.length) {
+              let left: { id: string; qty: number }[] = [];
               await runTx(async (trx) => {
                 // Each candidate doc is re-read fresh via trx.get before any writes — all reads
                 // before any writes, same ordering commitTransfer uses. Still capped (now purely
@@ -7860,7 +7907,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   need -= take;
                 }
                 for (const t of flTakes) trx.update(floorLotRef(t.id), { qty: t.qty - t.take });
-              });
+                left = flTakes.map((t) => ({ id: t.id, qty: t.qty - t.take }));
+              }, async (trx) => left.length > 0 && (await Promise.all(left.map(async (t) => ((await trx.get(floorLotRef(t.id))).data() as { qty?: number } | undefined)?.qty === t.qty))).every(Boolean));
             }
           } catch { /* best-effort — never blocks the real deduction, which already committed above */ }
           noteSent(rowIdx, null);

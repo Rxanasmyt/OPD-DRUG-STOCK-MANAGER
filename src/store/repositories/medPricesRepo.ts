@@ -1,4 +1,5 @@
-import { arrayUnion, collection, doc, getDocs, updateDoc, writeBatch, type DocumentReference } from 'firebase/firestore';
+import { arrayUnion, collection, doc, updateDoc, writeBatch, type DocumentReference } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 import type { MedPrices, PricePoint } from '../../types';
 

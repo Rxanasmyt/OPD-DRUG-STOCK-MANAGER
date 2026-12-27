@@ -117,6 +117,46 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => String(w.data.note).split(' · ').slice(0, 2).join(' ').split(' exp')[0]).sort()).toEqual(['ใบเบิก 7099001 lot T2', 'ใบเบิก 7099001 lot T8', 'ใบเบิก 7099002 lot T1']);
   });
 
+  const round = (received: number, o = {}) => seedDoc('whRequestRounds/tab', { printedAt: Date.now() - 5 * 86400000, printedBy: 'x', lines: { 1: { qty: 420, curBalanceAtPrint: 0, ...(received ? { receivedQty: received } : {}) }, 3: { qty: 500, curBalanceAtPrint: 0 }, ...o } });
+  const TWO = CSV.split('\n').slice(0, 3).join('\n'); // 350 + 70 of one drug, in two lots
+
+  it('asks before counting goods twice that were typed in by hand on an earlier day, and takes off what is already in', async () => {
+    round(400); await open(); attach(TWO);
+    const q = await screen.findByTestId('slip-twice');
+    expect(q).toHaveTextContent('ขอไว้ 420 · รับเข้าไปแล้ว 400 · ใบนี้ 420 เม็ด');
+    fireEvent.click(screen.getByTestId('slip-add')); expect(screen.queryByTestId('recv-cart')).toBeNull();
+    fireEvent.click(within(q).getByRole('button', { name: 'ใช่ — รับเพิ่มอีก 20' }));
+    expect(screen.getByTestId('slip-already')).toHaveTextContent('ไม่รับซ้ำ 1 รายการ');
+    fireEvent.click(screen.getByTestId('slip-add'));
+    const cart = await screen.findByTestId('recv-cart'); expect(cart.children).toHaveLength(1); expect(cart).toHaveTextContent('20 เม็ด');
+    save();
+    await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => w.data.qty)).toEqual([20]));
+    expect(writes().find((w) => w.data.type === 'receive_from_central')!.data.note).toContain('หักที่รับแล้ว 50');
+  });
+
+  it('has nothing to add when all of it is already in, and takes the full slip when it is another delivery', async () => {
+    round(420); await open(); attach(TWO);
+    fireEvent.click(within(await screen.findByTestId('slip-twice')).getByRole('button', { name: 'ใช่ — ไม่ต้องรับซ้ำ' }));
+    expect(screen.getByText(/รับเข้าไปครบแล้ว/)).toBeInTheDocument(); expect(screen.getByTestId('slip-add')).toBeDisabled();
+    fireEvent.click(within(screen.getByTestId('slip-already')).getAllByRole('button', { name: 'เปลี่ยนคำตอบ' })[0]!);
+    fireEvent.click(within(await screen.findByTestId('slip-twice')).getByRole('button', { name: 'ไม่ใช่ ของใหม่ — รับเต็ม 420' }));
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 2 รายการ');
+    expect(screen.getByTestId('slip-compare')).toHaveTextContent('ไม่ได้ขอ 0'); // it was asked for: too much, not unasked
+    expect(screen.getByTestId('slip-compare')).toHaveTextContent('มาเกินที่ขอ 1 ตัว');
+  });
+
+  it('does not ask when the rest of a part delivery arrives, nor once per drug for a slip received before', async () => {
+    round(0, { 1: { qty: 840, curBalanceAtPrint: 0, receivedQty: 420 } }); await open(); attach(TWO);
+    await waitFor(() => expect(screen.getByTestId('slip-compare')).toHaveTextContent('ครบ 1'));
+    expect(screen.queryByTestId('slip-twice')).toBeNull(); expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 2 รายการ');
+  });
+
+  it('asks once about the slip itself when that slip was received before', async () => {
+    round(420); seedCollection('txs', [{ id: 'r1', type: 'receive_from_central', name: 'Testazole 400 mg', medId: '1', qty: 350, unit: 'เม็ด', by: 'x', ts: Date.now() - 3 * 86400000, note: 'ใบเบิก 7099001 · lot T1 exp 25 พ.ค. 71' }]);
+    await open(); attach(TWO); await screen.findByText('เคยรับเข้าแล้ว');
+    expect(screen.queryByTestId('slip-twice')).toBeNull(); expect(screen.getByTestId('slip-add')).toBeDisabled();
+  });
+
   it('still warns about a slip received before when somebody leaves the screen and comes back', async () => {
     seedCollection('txs', [{ id: 'r1', type: 'receive_from_central', name: 'Testazole 400 mg', medId: '1', qty: 350, unit: 'เม็ด', by: 'x', ts: Date.now() - 86400000, note: 'ใบเบิก 7099001 · lot T1 exp 25 พ.ค. 71' }]);
     await open(); attach(CSV.split('\n').slice(0, 3).join('\n')); await screen.findByText('เคยรับเข้าแล้ว');

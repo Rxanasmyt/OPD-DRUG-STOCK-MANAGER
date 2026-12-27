@@ -1,6 +1,7 @@
 // Repository module for the `parAdjustments` Firestore collection — see auditLogRepo.ts/
 // usernamesRepo.ts for the first two rounds of this same collection-at-a-time pattern.
-import { addDoc, collection, doc, getDocs, query, where, type DocumentReference } from 'firebase/firestore';
+import { addDoc, collection, doc, query, where, type DocumentReference } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 import type { ParAdjustmentRecord } from '../../types';
 

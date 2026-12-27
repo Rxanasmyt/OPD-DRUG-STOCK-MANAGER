@@ -63,7 +63,7 @@
 //     see its own "Bug fix (patient safety)" comment.
 import { describe, it, expect, vi } from 'vitest';
 import { useEffect } from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { runTransaction, setDoc, updateDoc, addDoc } from 'firebase/firestore';
 import { signInWithEmailAndPassword } from 'firebase/auth';
@@ -76,7 +76,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import { TimeoutError } from '../utils/timeout';
 import * as printModule from '../utils/print';
 import {
-  signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites,
+  signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites, getAllTransactionLogs, fireAuth, fireDoc,
   getLastTransactionReads, getLastBatchWrites,
 } from '../test-utils/firebaseTestDouble';
 
@@ -1697,6 +1697,40 @@ describe('signIn — double-submit-consistency regression', () => {
     // Without the fix (signIn wrapped in guardOnce, which blocks synchronously via a ref checked
     // before any await), this would be 2 — one from each of the two synchronous calls above.
     expect(vi.mocked(signInWithEmailAndPassword).mock.calls.length).toBe(1);
+  });
+
+  it('stamps the last sign-in past the write queue, so a database that takes no writes cannot keep anybody out', async () => {
+    const user = userEvent.setup();
+    vi.mocked(signInWithEmailAndPassword).mockResolvedValue({ user: { uid: 'u1' } } as unknown as Awaited<ReturnType<typeof signInWithEmailAndPassword>>);
+    renderWithApp(<SignInDoubleTapHarness />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'signin-twice' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: 'signin-twice' }));
+    // a queued setDoc() on a profile this device has not read yet hides the profile behind { lastLogin } until the server answers
+    await waitFor(() => expect(getAllTransactionLogs().flatMap((l) => l.writes).some((w) => w.path === 'users/u1' && typeof w.data.lastLogin === 'number')).toBe(true));
+  });
+
+  function Outcome() { const { state, setAuthUsername, setAuthPassword, signIn } = useApp(); return <><button onClick={() => { setAuthUsername('test'); setAuthPassword('secret'); }}>fill</button><button onClick={() => void signIn()}>go</button><output>{state.authBusy ? 'busy' : 'idle'}|{state.authStatus}|{state.authError}</output></>; }
+  const press = async () => {
+    const user = userEvent.setup();
+    vi.mocked(signInWithEmailAndPassword).mockResolvedValue({ user: { uid: 'u1' } } as unknown as Awaited<ReturnType<typeof signInWithEmailAndPassword>>);
+    renderWithApp(<Outcome />);
+    await user.click(screen.getByRole('button', { name: 'fill' })); await user.click(screen.getByRole('button', { name: 'go' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('busy'));
+  };
+
+  it('stays busy until the profile arrives, then goes in without a message', async () => {
+    await press();
+    await new Promise((r) => setTimeout(r, 60)); expect(screen.getByRole('status')).toHaveTextContent('busy');
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^idle\|signedIn\|$/));
+  });
+
+  it('says so when the password is right but the app has no such account any more', async () => {
+    await press();
+    act(() => { fireAuth({ uid: 'u1' }); }); await waitFor(() => expect(hasListener('users/u1')).toBe(true));
+    act(() => { fireDoc('users/u1', null); });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('ไม่มีข้อมูลบัญชีนี้ในแอปแล้ว'), { timeout: 3000 });
+    expect(screen.getByRole('status')).toHaveTextContent('idle');
   });
 });
 

@@ -129,6 +129,8 @@ export const arrayUnion = (...v: unknown[]) => ({ [UNION]: v });
 export const deleteField = () => DEL;
 export const serverTimestamp = () => new Date();
 export const waitForPendingWrites = async () => undefined;
+export const disableNetwork = async () => undefined;
+export const enableNetwork = async () => undefined;
 export const initializeFirestore = () => ({});
 export const persistentLocalCache = () => ({});
 export const persistentMultipleTabManager = () => ({});

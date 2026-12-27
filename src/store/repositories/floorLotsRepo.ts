@@ -1,9 +1,10 @@
 // Repository module for the `floorLots` Firestore collection — see auditLogRepo.ts/
 // usernamesRepo.ts for the first rounds of this same collection-at-a-time pattern.
 import {
-  collection, doc, getDocs, onSnapshot, query, where,
+  collection, doc, onSnapshot, query, where,
   type DocumentReference, type FirestoreError, type QueryDocumentSnapshot, type QuerySnapshot, type Unsubscribe,
 } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 
 function floorLotsCollection() {

@@ -1,4 +1,5 @@
-import { collection, doc, getDocs, query, where, type DocumentReference } from 'firebase/firestore';
+import { collection, doc, query, where, type DocumentReference } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 import type { Advance } from '../../types';
 

@@ -658,6 +658,12 @@ export default function SubstockCardScreen() {
           </div>
 
           {loading && <SkeletonList rows={5} />}
+          {!rows && !loading && med && ( // the message at the top is gone in a few seconds; a card without its history must keep saying so
+            <div data-testid="ledger-failed" role="alert" style={{ textAlign: 'center', padding: '22px 14px', color: 'var(--ink-2)', fontSize: 13.5, lineHeight: 1.6 }}>
+              <b style={{ display: 'block', color: 'var(--red-ink)' }}>โหลดประวัติรับ-จ่ายไม่สำเร็จ</b>ยอดคงเหลือด้านบนยังใช้ได้ แต่ยังไม่เห็นรายการเคลื่อนไหว
+              <button type="button" className="btn-outline press-spring" style={{ display: 'block', margin: '12px auto 0', padding: '10px 18px', minHeight: 44, borderRadius: 11 }} onClick={() => void loadLedger(med.id, viewSide, ledgerModeRef.current)}>ลองใหม่</button>
+            </div>
+          )}
 
           {/* Bug fix (real-world request): on a phone screen the table's header row is often
               the last thing visible before the bottom nav bar covers the rest — with no count

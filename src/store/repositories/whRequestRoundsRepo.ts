@@ -6,7 +6,8 @@
 // carryover calculation this backs. Doc id = the category itself, so there's always exactly one
 // "last round" per category to compare against — no growing history, no query/index needed to
 // find the most recent one.
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, type DocumentReference } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, orderBy, query, type DocumentReference } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import type { PickListRow, SheetSigner } from '../../utils/print';
 import { db } from '../../firebase';
 import type { ReqCategory } from '../../data/reqCategories';
