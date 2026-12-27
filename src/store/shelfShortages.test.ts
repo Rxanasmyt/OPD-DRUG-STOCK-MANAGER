@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { shelfShortages, countFirstIds, countedAfterRange, COUNTED_AFTER_REASON } from './selectors';
-import type { Med, Tx } from '../types';
+import { shelfShortages, countFirstIds, refillSplit, countedAfterRange, COUNTED_AFTER_REASON } from './selectors';
+import type { Med, MedId, Tx } from '../types';
 
 const DAY = 86400000;
 const NOW = Date.parse('2026-12-23T10:00:00+07:00');
@@ -40,8 +40,18 @@ describe('shelfShortages — "ควรนับก่อน"', () => {
     expect(shelfShortages([med('z')], [rec('z', 1, 12, 0)]).get('z')).toEqual({ days: 1, qty: 12 });
   });
 
+  const short = new Map([['one', { days: 1, qty: 900 }], ['few', { days: 2, qty: 5 }], ['many', { days: 2, qty: 50 }], ['often', { days: 6, qty: 6 }]]), four = ['one', 'few', 'many', 'often'];
   it('lists from two days up, most days first, then most units', () => {
-    expect(countFirstIds(new Map([['one', { days: 1, qty: 900 }], ['few', { days: 2, qty: 5 }], ['many', { days: 2, qty: 50 }], ['often', { days: 6, qty: 6 }]]))).toEqual(['often', 'many', 'few']);
+    expect(countFirstIds(four.map((id) => med(id)), short, () => 100)).toEqual(['often', 'many', 'few']);
+  });
+  it('those that only a count can put right come first: no substock, or none left in the app', () => {
+    expect(countFirstIds(four.map((id) => med(id, id === 'few' ? { noSubstock: true } : {})), short, () => 100)).toEqual(['few', 'often', 'many']);
+    expect(countFirstIds(four.map((id) => med(id)), short, (id) => (id === ('many' as MedId) ? 0 : 100))).toEqual(['many', 'often', 'few']);
+  });
+  it('a number that is not to be believed is counted before the drug is called used up; one that was counted is sent on to the requisition', () => {
+    const low = (id: string) => med(id, { floor: 0, parFloor: 100, floorMin: 50 }), meds = [low('a'), low('b'), low('c')], sub = (id: MedId) => (id === ('c' as MedId) ? 50 : 0);
+    const r = refillSplit(meds, new Set(['a']), sub);
+    expect([r.countFirst, r.noStock, r.ready].map((l) => l.map((m) => m.id))).toEqual([['a'], ['b'], ['c']]);
   });
 });
 

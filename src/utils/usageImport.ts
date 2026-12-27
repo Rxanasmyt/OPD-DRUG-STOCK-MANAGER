@@ -117,7 +117,7 @@ function headingsOf(texts: string[]): { name: number; qty: number; strength: num
   const name = t.findIndex((x) => (x.includes('รายการยา') && !x.startsWith('จำนวน')) || /^(?:ชื่อยา|ชื่อเวชภัณฑ์|รายการเวชภัณฑ์|ชื่อรายการ)/.test(x));
   if (name < 0) return null;
   for (const re of [/จำนวนที่(?:ใช้|จ่าย)/, /^จำนวน$/, /^(?:จำนวน(?:จ่าย|รวม|ยา|หน่วย|\(หน่วย\))|ปริมาณ(?:ที่?(?:ใช้|จ่าย))?)$/]) {
-    const at = t.flatMap((x, i) => (re.test(x) ? [i] : []));
+    const at = t.flatMap((x, i) => (i !== name && re.test(x) ? [i] : [])); // two columns: one cell with both words is the report's title
     if (at.length > 1) throw new HosxpFormatError('ไฟล์นี้มีคอลัมน์จำนวน ' + at.length + ' คอลัมน์ ระบบไม่รู้ว่าต้องใช้คอลัมน์ไหน — ดึงรายงานที่มีคอลัมน์จำนวนเดียว');
     if (at.length === 1) {
       return { name, qty: at[0]!, strength: t.findIndex((x) => x.includes('ความแรง')), unit: t.findIndex((x) => x.includes('หน่วย') && !x.includes('ใบสั่ง') && !x.startsWith('จำนวน')), no: t.findIndex((x) => /^(?:no\.?|ลำดับ(?:ที่)?|ที่|#)$/i.test(x)) };
@@ -287,12 +287,21 @@ export async function sheetsOf(buf: ArrayBuffer): Promise<unknown[][][]> {
   const XLSX = await import('xlsx');
   if (!isBook(buf)) {
     const text = decodeTextBytes(buf);
-    if (!WEB_PAGE.test(text.slice(0, 4000))) return [splitCsvRows(text)];
+    if (!WEB_PAGE.test(text.slice(0, 4000))) return [textRows(text)];
     const wb = XLSX.read(text, { type: 'string', raw: true });
     return wb.SheetNames.map((n) => (wb.Sheets[n] ? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: '' }) : []));
   }
   const wb = XLSX.read(buf, { type: 'array' });
-  return wb.SheetNames.map((n) => (wb.Sheets[n] ? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: '' }) : []));
+  return thaiFromOldExcel(wb.SheetNames.map((n) => (wb.Sheets[n] ? XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n]!, { header: 1, defval: '' }) : [])));
+}
+
+/** Excel 95 (.xls, still written by older report programs) stores Thai as Windows-874 bytes, which the reader hands over as accented Latin letters ("ÂÒ" = "ยา"): no heading
+ * was found and the file refused. Put back only when the workbook has no Thai at all and the result does say "ยา" or "จำนวน". */
+export function thaiFromOldExcel(sheets: unknown[][][]): unknown[][][] {
+  const all = sheets.flat(2).filter((v): v is string => typeof v === 'string').join('\n');
+  const back = (t: string) => t.replace(/[\u00A1-\u00DA\u00DF-\u00FB]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xA1 + 0x0E01));
+  if (/[ก-๛]/.test(all) || !/ยา|จำนวน/.test(back(all))) return sheets;
+  return sheets.map((s) => s.map((r) => r.map((v) => (typeof v === 'string' ? back(v) : v))));
 }
 
 /** Reads EVERY sheet that holds a recognisable report table (the old version read only the first sheet, so drugs on later sheets vanished silently), ignores
@@ -336,6 +345,14 @@ export function splitNameQty(line: string): { name: string; qtyStr: string } | n
   // the EARLIEST comma whose remainder is a complete, valid number to end-of-line. A greedy
   // `.*` here would do the opposite (prefer the longest name, i.e. the LAST comma), which is
   // exactly the bug this function exists to avoid — see the file-level comment above.
+  // Columns set apart by a tab or a semicolon: "Vitamin B1,6,12<tab>1,200" used to be cut at its last comma and read as 200. More than one amount on the line: which one is
+  // meant cannot be known, so it is reported as not read.
+  const bare = (x: string) => x.trim().replace(/^"|"$/g, '').replace(/""/g, '"');
+  for (const d of ['\t', ';']) {
+    const cells = line.split(d).map(bare).filter(Boolean), last = cells[cells.length - 1] ?? '';
+    if (cells.length < 2 || !/^-?\d[\d,]*(?:\.\d+)?$/.test(last)) continue;
+    return cells.filter((x) => parseQty(x) !== null && /^[\d.,-]+$/.test(x)).length > 1 ? null : { name: cells.slice(0, -1).join(' '), qtyStr: last };
+  }
   const m = line.match(/^(.*?),\s*"?(-?[\d][\d,]*(?:\.\d+)?)"?\s*$/);
   if (!m) return null;
   return { name: m[1].trim().replace(/^"|"$/g, ''), qtyStr: m[2] };
@@ -347,10 +364,8 @@ export function splitNameQty(line: string): { name: string; qtyStr: string } | n
  * parsed into a bogus 0-qty row. */
 function parseUsageCsvLines(text: string): { rows: RawUsageRow[]; skipped: number; unread: string[] } {
   let lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.length) {
-    const first = splitNameQty(lines[0]);
-    if (!first || !/^-?[\d,]+(\.\d+)?$/.test(first.qtyStr)) lines = lines.slice(1);
-  }
+  // a heading has no number; a first line with one that cannot be read is a drug like any other and is reported below
+  if (lines.length && !splitNameQty(lines[0]!) && !/\d/.test(lines[0]!)) lines = lines.slice(1);
   const unread: string[] = [];
   const rows = lines
     .map((l) => {
@@ -372,19 +387,37 @@ function parseUsageCsvLines(text: string): { rows: RawUsageRow[]; skipped: numbe
 // A CSV with a recognisable header now goes through the same table reader as .xls/.xlsx; only header-less
 // "name,qty" files keep the simple reader.
 
+const headAt = (r: string[]): boolean => { try { const h = headingsOf(r.map((x) => x.trim().replace(/^"|"$/g, ''))); return !!h; } catch { return true; } };
+/** The heading line tells for certain: with names like "Vitamin B1,6,12" and amounts like "1,200" a tab-separated file holds more commas than tabs. Without one, a tab on most
+ * lines, else the most frequent sign. */
+function delimiterOf(t: string): string {
+  const head = t.slice(0, 4000), lines = head.split(/\r?\n/).filter((l) => l.trim()), count = (d: string) => head.split(d).length - 1;
+  // the widest heading: a title such as "รายการยา; จำนวนที่ใช้ประจำวัน" looks like one of two columns
+  const wide = ['\t', ';', ','].map((d) => ({ d, n: Math.max(0, ...lines.map((l) => l.split(d)).filter(headAt).map((c) => c.length)) })).reduce((a, b) => (b.n > a.n ? b : a));
+  return wide.n ? wide.d : (lines.filter((l) => l.includes('\t')).length * 2 > lines.length ? '\t' : [',', ';', '\t'].reduce((best, d) => (count(d) > count(best) ? d : best), ','));
+}
+/** The rows of a text file. In a "ชื่อยา,จำนวน" list a name or an amount with commas of its own spreads over more cells than the two headings: put together again, or marked as
+ * unreadable. */
+function textRows(text: string): string[][] {
+  const rows = splitCsvRows(text), at = rows.findIndex(headAt), two = at >= 0 && rows[at]!.filter((x) => x.trim()).length === 2 && !/จำนวน|ปริมาณ/.test(rows[at]![0]!);
+  return !two ? rows : rows.map((r, i) => {
+    if (i <= at || r.filter((x) => x.trim()).length <= 2) return r;
+    const line = r.join(','), s = splitNameQty(line);
+    return s ? [s.name, s.qtyStr] : [line, '?'];
+  });
+}
+
 /** Minimal RFC-4180 reader (quotes, "" escapes, CR/LF) for a comma, semicolon or tab separated text. */
 export function splitCsvRows(text: string): string[][] {
   const t = text.replace(/^\uFEFF/, '');
-  const head = t.slice(0, 2000);
-  const count = (ch: string) => (head.match(new RegExp(ch === '\t' ? '\\t' : ch, 'g')) || []).length;
-  const delim = [',', ';', '\t'].reduce((best, d) => (count(d) > count(best) ? d : best), ',');
+  const delim = delimiterOf(t);
   const rows: string[][] = [];
   let row: string[] = [], cur = '', q = false;
   for (let i = 0; i < t.length; i++) {
     const c = t[i]!;
     if (q) {
       if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
-    } else if (c === '"') q = true;
+    } else if (c === '"' && !cur.trim()) q = true; // only at the start of a cell: an inch sign inside a name ('Gauze 4"') used to swallow every line after it
     else if (c === delim) { row.push(cur); cur = ''; }
     else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(cur); cur = ''; rows.push(row); row = []; }
     else cur += c;
@@ -395,12 +428,7 @@ export function splitCsvRows(text: string): string[][] {
 
 /** The report-table reading of a CSV, or null when the text has no HOSxP column header (→ use the plain name,qty reader). */
 export function parseHosxpUsageCsvTable(text: string): HosxpParseResult | null {
-  const rows = splitCsvRows(text);
-  // A plain "name,qty" list: the simple reader copes with a name that has commas of its own.
-  const filled = rows.map((r) => r.filter((x) => x.trim()).length);
-  const widest = Math.max(0, ...filled), head = rows.findIndex((r) => headingsOf(r.map(cellText)) !== null);
-  if (head >= 0 && filled[head]! <= 2 && (widest > 2 || !rows[head]!.some((x) => squeeze(x) === 'รายการยา'))) return null;
-  const p = parseSheetRows(rows);
+  const p = parseSheetRows(textRows(text));
   if (!p) return null;
   const { lastNo: _n, sum: _s, ...rest } = p;
   void _n; void _s;

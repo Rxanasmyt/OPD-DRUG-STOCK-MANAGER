@@ -133,7 +133,7 @@ export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMor
             <div key={m.id} className="cw-card">
               <div className="cw-bin"><small>ไปที่ชั้น</small><b>{binOf(m) || 'ไม่ได้ระบุชั้น'}</b></div>
               <MedNameBar variant="sheet" name={m.name} code={m.code} />
-              <p className="cw-why">{forReq ? <>ในแอป <b className="cw-sys">{nf(sys)} {m.unit}</b>{pack > 0 && sys >= pack ? ' (' + nf(Math.floor(sys / pack)) + ' กล่อง' + (sys % pack ? ' + ' + nf(sys % pack) : '') + ')' : ''}</> : pair ? <>น่าจะหยิบไปขึ้นชั้นราว <b>{nf(pair.taken)}</b> โดยไม่ได้ลง — substock น่าจะเหลือราว {nf(Math.max(0, sys - pair.taken))} {m.unit}</> : sh ? <>HOSxP จ่ายเกินยอดในแอป <b>{nf(sh.days)} วัน</b> รวม {nf(sh.qty)} {m.unit}</> : m.floor === 0 ? 'ในแอปเป็น 0 ยังไม่มีใครนับยืนยัน' : 'นับยืนยันยอดบนชั้น'}</p>
+              <p className="cw-why">{forReq ? <>ในแอป <b className="cw-sys">{nf(sys)} {m.unit}</b>{pack > 0 && sys >= pack ? ' (' + nf(Math.floor(sys / pack)) + ' กล่อง' + (sys % pack ? ' + ' + nf(sys % pack) : '') + ')' : ''}</> : pair && !pair.taken ? <>แอปว่า substock หมด แต่บนชั้นมีเกินแอป <b>{nf(pair.over)}</b> — นับว่ายังเหลืออยู่เท่าไร</> : pair ? <>น่าจะหยิบไปขึ้นชั้นราว <b>{nf(pair.taken)}</b> โดยไม่ได้ลง — substock น่าจะเหลือราว {nf(Math.max(0, sys - pair.taken))} {m.unit}</> : sh ? <>HOSxP จ่ายเกินยอดในแอป <b>{nf(sh.days)} วัน</b> รวม {nf(sh.qty)} {m.unit}</> : m.floor === 0 ? 'ในแอปเป็น 0 ยังไม่มีใครนับยืนยัน' : 'นับยืนยันยอดบนชั้น'}</p>
             </div>
             <div className="cw-in" onPointerDownCapture={mine} onKeyDownCapture={mine} onInputCapture={mine}>
               {pack ? (
@@ -166,7 +166,7 @@ export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMor
             {open > 0 && <p role="status" data-testid="walk-open">กำลังบันทึกอีก {nf(open)} ตัว — อย่าเพิ่งปิดแอป</p>}
             {skipped.some((id) => !isDone(id)) && <button type="button" className="btn-outline" onClick={() => { const s = skipped.filter((id) => !isDone(id)); setSkipped([]); setAt(s[0] ?? null); }}>กลับไปนับตัวที่ข้าม</button>}
             {toBack.length > 0 && <>
-              <p className="cw-back">ชั้นมีเกินแอป {nf(toBack.length)} ตัว น่าจะหยิบจาก substock มาแล้วไม่ได้ลง — นับ substock ของตัวเหล่านี้ต่อ ยอดจะถูกทั้งสองที่</p>
+              <p className="cw-back">ชั้นมีเกินแอป {nf(toBack.length)} ตัว {toBack.some((p) => p.taken > 0) ? 'น่าจะหยิบจาก substock มาแล้วไม่ได้ลง' : 'ทั้งที่แอปว่า substock หมด'} — นับ substock ของตัวเหล่านี้ต่อ ยอดจะถูกทั้งสองที่</p>
               <button type="button" className="btn-primary" data-testid="walk-back" onClick={() => { wentBack.current = true; setBack(toBack); }}><Glyph e="📦" size={18} /> นับ substock ต่อ {nf(toBack.length)} ตัว</button>
             </>}
             {onMore && <button type="button" className="btn-outline" onClick={onMore}>นับชุดถัดไป</button>}

@@ -45,6 +45,17 @@ describe('HomeScreen — which day the HOSxP file is for', () => {
     await open(now, covered);
     await waitFor(() => expect(screen.getByTestId('today-plan')).toHaveTextContent(title));
   });
+  it('on a Sunday Friday\'s file is for the next working day: not ticked off, not asked for either', async () => {
+    await open(Date.UTC(2026, 11, 27, 2), '2026-12-24');
+    const step = await screen.findByTestId('plan-hosxp');
+    await waitFor(() => expect(step).toHaveTextContent('25–26 ธ.ค. 2569')); expect(step).toHaveTextContent('วันทำการหน้า');
+    expect(step).not.toHaveTextContent('เสร็จแล้ว'); expect(step.closest('li')).not.toHaveAttribute('data-done'); expect(step.closest('li')).not.toHaveAttribute('data-next');
+  });
+  it('on a Saturday a file that was already late on Friday is still late', async () => {
+    await open(Date.UTC(2026, 11, 26, 2), '2026-12-23');
+    const step = await screen.findByTestId('plan-hosxp');
+    await waitFor(() => expect(step).toHaveTextContent('ค้าง 2 วันทำการ')); expect(step.closest('li')).toHaveAttribute('data-next', '1');
+  });
 });
 
 describe('HomeScreen — days in the middle that never got a HOSxP file', () => {

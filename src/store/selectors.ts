@@ -402,10 +402,11 @@ export function countLikelyIncludes(txs: readonly Tx[], cancelled: ReadonlySet<s
   return last;
 }
 
-export interface PairCount { med: Med; /** units the shelf count was above the app */ over: number; /** units probably taken from substock without being recorded, never more than substock shows */ taken: number }
+export interface PairCount { med: Med; /** units the shelf count was above the app */ over: number; /** units probably taken from substock without being recorded, never more than substock shows; 0 = the app has none there at all */ taken: number }
 /** Shelf counted HIGHER than the app → the extra usually came out of substock without a refill being recorded, so the app's substock is now too high. Live data,
  * three months: 534 such counts, only 168 had the substock counted within three days. Lists drugs whose latest shelf count (in the recent feed) was over and
- * whose substock has not been counted since; small differences (under a fifth of the shelf Max) are ignored. */
+ * whose substock has not been counted since; small differences (under a fifth of the shelf Max) are ignored. A substock the app has at 0 is asked for as well: what the
+ * shelf had too much of was delivered without being recorded, and the rest of that delivery lies there. */
 export function subToPairCount(meds: readonly Med[], txs: readonly Tx[], cancelled: ReadonlySet<string>, subOf: (id: MedId) => number): PairCount[] {
   const last = new Map<string, Tx>();
   for (const t of txs) if (t.type === 'count' && t.medId && t.loc !== 'substock' && !cancelled.has(t.id) && !t.reason?.startsWith('↩') && t.ts > (last.get(t.medId)?.ts ?? 0)) last.set(t.medId, t);
@@ -425,8 +426,7 @@ export function subToPairCount(meds: readonly Med[], txs: readonly Tx[], cancell
   for (const m of meds) {
     const c = last.get(m.id);
     if (!c || c.qty <= 0 || !m.active || !usesSubstock(m) || (m.lastSubCountTs ?? 0) > c.ts - 3600000) continue; // counted together, substock first
-    const inSub = subOf(m.id);
-    if (inSub <= 0) continue;
+    const inSub = Math.max(0, subOf(m.id));
     const short = ((m.shortLastTs ?? 0) < c.ts ? m.shortQty14 ?? 0 : 0) + (liveShort.get(m.id) ?? 0);
     if (c.qty + short < Math.max(1, m.parFloor * 0.2)) continue;
     out.push({ med: m, over: c.qty, taken: Math.min(inSub, c.qty + short) });
@@ -495,13 +495,20 @@ export function shelfAccuracy(meds: readonly Med[], short: ReadonlyMap<string, S
   const wrong = used.filter((m) => short.has(m.id)).length;
   return { used: used.length, wrong, pct: used.length ? Math.round((1 - wrong / used.length) * 100) : null };
 }
-export const countFirstIds = (short: Map<string, ShelfShortage>): string[] => [...short].filter(([, v]) => v.days >= COUNT_FIRST_MIN_DAYS).sort(([, a], [, b]) => b.days - a.days || b.qty - a.qty).map(([id]) => id);
+/** Nothing but a count puts this shelf right. A forgotten refill is entered with the next HOSxP file ("ใช่ — ลงเติม … ตัว แล้วตัดยอด") as long as the app's substock has
+ * the units; a drug without a substock, or with none left in the app, came in without being recorded. Live, 20 working days: 51 drugs, 265 of 678 short lines. */
+export const onlyCountHelps = (m: Med, curSub: number): boolean => !usesSubstock(m) || curSub <= 0;
+/** Proved too low on two days or more. Those only a count can help come first, then the most days: of the short lines nothing else would put right, twenty counts in
+ * this order reach 126 of 179, by days alone 60. */
+export const countFirstIds = (meds: readonly Med[], short: ReadonlyMap<string, ShelfShortage>, subOf: (id: MedId) => number): string[] => meds
+  .flatMap((m) => { const v = short.get(m.id); return v && v.days >= COUNT_FIRST_MIN_DAYS ? [{ id: m.id as string, v, only: Number(onlyCountHelps(m, subOf(m.id))) }] : []; })
+  .sort((a, b) => b.only - a.only || b.v.days - a.v.days || b.v.qty - a.v.qty).map((x) => x.id);
 /** Shelf counts to do in a day, about 15 minutes. */
 export const COUNT_GOAL = 10;
 /** Every drug whose shelf number should not be trusted, each once: proved too low (countFirstIds, worst first), then shelves standing at 0 that nobody has
  * confirmed in the last week. The two lists used to be shown side by side although 56 of their drugs were the same. */
-export function countTodoIds(meds: readonly Med[], short: Map<string, ShelfShortage>, now: number = Date.now()): string[] {
-  const first = countFirstIds(short);
+export function countTodoIds(meds: readonly Med[], short: ReadonlyMap<string, ShelfShortage>, subOf: (id: MedId) => number, now: number = Date.now()): string[] {
+  const first = countFirstIds(meds, short, subOf);
   const seen = new Set(first);
   return [...first, ...meds.filter((m) => !seen.has(m.id) && needsZeroFloorCheck(m, now) && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 7 * DAY))
     .sort((a, b) => b.used30 - a.used30 || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string)];
@@ -514,12 +521,13 @@ export function countBatch(meds: readonly Med[], worstFirst: readonly string[], 
 /** Refilled, yet by the app still under Min although the substock has more: either the shelf holds more than the app knows, or more should go up, and whoever stands
  * there now can tell. Live, 35 days: 232 of 559 refills ended so; 37 % of those could not cover what was dispensed within 5 days, against 1 % of the others. */
 export const stillBelowMin = (m: Med, curSub: number, now: number): boolean => m.floor < floorMinOf(m) && curSub > 0 && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 12 * 3600000);
-/** Below Min split by what can be done about it right now. */
+/** Below Min split by what can be done about it right now. A number that is not to be believed is counted before anything else: with none in the substock either, the
+ * drug used to be sent on to the requisition as used up (live: 37 of the 50 there), and a full Max of goods that were on the shelf would have been asked for. */
 export function refillSplit(meds: readonly Med[], doubtful: ReadonlySet<string>, subOf: (id: MedId) => number): { ready: Med[]; countFirst: Med[]; noStock: Med[] } {
   const out = { ready: [] as Med[], countFirst: [] as Med[], noStock: [] as Med[] };
   for (const m of meds) {
     if (!m.active || !hasSubToMove(m, subOf(m.id)) || isOnStockHold(m) || !(m.floor < floorMinOf(m))) continue;
-    (subOf(m.id) <= 0 ? out.noStock : doubtful.has(m.id) ? out.countFirst : out.ready).push(m);
+    (doubtful.has(m.id) ? out.countFirst : subOf(m.id) <= 0 ? out.noStock : out.ready).push(m);
   }
   return out;
 }

@@ -18,6 +18,8 @@ describe('sortFile', () => {
     for (const f of [file(book(REPORT), 'a.xlsx'), file(book(REPORT, 'biff8'), 'a.xls'), file(book(REPORT), 'ไฟล์จากไลน์'), file(web, 'a.xls'), file(tis(web), 'a.xls'), file(REPORT.map((r) => r.join('\t')).join('\n'), 'a.xls'), file(tis(REPORT.map((r) => r.join(',')).join('\n')), 'a.csv')])
       expect(await sortFile(f), f.name).toMatchObject({ door: 'hosxp', day: '2026-12-25' });
     expect(await sortFile(file('Testazole 400 mg,120', 'usage_24-12-69.csv'))).toMatchObject({ door: 'hosxp', day: '2026-12-24' });
+    expect(await sortFile(file('Testazole 400 mg\t1,200\nVitamin B1,6,12\t30', 'usage_24-12-69.txt'))).toMatchObject({ door: 'hosxp', day: '2026-12-24' });
+    expect(await sortFile(file('วันที่ 25 ธันวาคม 2569\nชื่อยา\tจำนวน\nVitamin B1,6,12\t1,200', 'a.txt'))).toMatchObject({ door: 'hosxp', day: '2026-12-25' });
   });
   it('a warehouse slip: csv, workbook, web page, PDF', async () => {
     const rows = SLIP.split('\n').map((l) => l.split(','));

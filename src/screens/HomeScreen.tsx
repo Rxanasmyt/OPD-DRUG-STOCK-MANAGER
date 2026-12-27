@@ -110,7 +110,7 @@ export default function HomeScreen() {
   const zeroSub = useMemo(() => meds.filter((m) => usesSubstock(m) && m.parSub > 0 && sub(m.id) === 0 && !isOnStockHold(m)), [meds, sub]);
   const urgent = useMemo(() => meds.filter((m) => usesSubstock(m) && isUrgentLow(m) && !isOnStockHold(m)), [meds]);
   const zeroFloor = useMemo(() => meds.filter((m) => needsZeroFloorCheck(m)), [meds]);
-  const countTodo = useMemo(() => countTodoIds(state.meds, shelfShortages(state.meds, state.txs)), [state.meds, state.txs]);
+  const countTodo = useMemo(() => countTodoIds(state.meds, shelfShortages(state.meds, state.txs), sub), [state.meds, state.txs, sub]);
   const countFirst = countTodo.length;
   const refill = useMemo(() => refillSplit(meds, new Set(countTodo), sub), [meds, countTodo, sub]);
   // What the list below offers: only shelves that can be refilled now (emptiest first), then drugs with no substock, which are received instead. It used to
@@ -162,7 +162,9 @@ export default function HomeScreen() {
   // Days in the middle that never got a file (a newer one was attached first): the job is not done until they are in, or marked as deducted already.
   const holes = useMemo(() => reconcileHoles(state.hosxpSpans, state.txs, state.reconcileAcks, Date.parse(todayIso + 'T12:00:00+07:00')), [state.hosxpSpans, state.txs, state.reconcileAcks, todayIso]);
   const holesLabel = holes.map((h) => thRangeLabelIso(h.from, h.to)).join(' และ ');
-  const hosxpDone = lastCovered ? (owedDays.length === 0 && !holes.length) || !isWorkingDay(todayIso) : reconciledToday;
+  // On a day off the last working day's file is not due yet — which is not the same as done: Sunday's plan ticked off a file nobody had attached. Older ones stay late.
+  const hosxpLater = owedDays.length === 1 && !holes.length && !isWorkingDay(todayIso);
+  const hosxpDone = lastCovered ? owedDays.length === 0 && !holes.length : reconciledToday;
 
   // Overview ring — same red/amber/green severity toneFor() already uses for a single med's
   // floor-vs-par row (TransferScreen etc.), rolled up across the whole active formulary into
@@ -205,10 +207,10 @@ export default function HomeScreen() {
   const waitingLate = waiting.filter((u) => waitedDays(u.since) >= LATE_DAYS).length;
   const plan: PlanStep[] = [
 {
-      id: 'hosxp', icon: '🧾', left: null, late: owedDays.length > 1 || holes.length > 0, done: hosxpDone, cta: 'แนบไฟล์', onGo: () => go('reconcile'),
+      id: 'hosxp', icon: '🧾', left: null, late: owedDays.length > 1 || holes.length > 0, done: hosxpDone, later: hosxpLater ? 'วันทำการหน้า' : undefined, cta: 'แนบไฟล์', onGo: () => go('reconcile'),
       // The days the report has to be pulled for: from the day after the last file, days off included (the HOSxP screen names the same ones).
       title: !owedDays.length && holes.length ? 'ตัดยอด HOSxP ของ ' + holesLabel + ' ที่ยังขาด' : owedDays.length > 1 ? 'ตัดยอด HOSxP ค้าง ' + nf(owedDays.length) + ' วันทำการ' : 'ตัดยอด HOSxP ของ' + (owedDays[0] && dueFrom < yesterdayIso ? ' ' + thRangeLabelIso(dueFrom, yesterdayIso) : 'เมื่อวาน'),
-      note: hosxpDone ? (reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ไม่มีวันค้างตัดยอด')
+      note: hosxpLater ? 'วันนี้วันหยุด แนบก่อนก็ได้' : hosxpDone ? (reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ไม่มีวันค้างตัดยอด')
         : !owedDays.length && holes.length ? 'วันหลังจากนั้นตัดแล้ว แต่วันเหล่านี้ยังไม่มีไฟล์'
           : (owedDays.length > 1 ? 'ดึงรายงานของ ' + thRangeLabelIso(dueFrom, yesterdayIso) : 'ทำก่อน ตัวเลขข้อถัดไปจะแม่นขึ้น') + (holes.length ? ' · ยังขาดไฟล์ของ ' + holesLabel : ''),
     },

@@ -116,6 +116,13 @@ describe('nextSteps', () => {
     expect(l).toHaveLength(6);
     expect(l[0]).toContain('3 วันทำการ'); expect(l[0]).toMatch(/8.*9.*14/); expect(l[1]).toContain('22%'); expect(l[2]).toContain('9,000'); expect(l[3]).toContain('50%'); expect(l[4]).toContain('2 ตัว'); expect(l[5]).toContain('90%');
   });
+  it('tells a forgotten refill from goods that go straight onto the shelf', () => {
+    const say = (shortDirect: number) => nextSteps({ ...base, missing: [], lines: 100, short: 40, shortDirect }, null);
+    expect(say(10)[1]).toMatch(/^25%.*ไม่มี substock/); expect(say(9)).toHaveLength(1);
+    const meds = [{ ...MEDS[0]!, noSubstock: true }, ...MEDS.slice(1)] as typeof MEDS, rows = [{ ...file('2026-12-01', '2026-12-02', 10), qty: -4, reportedQty: 10 }];
+    const f = (m: typeof MEDS) => { const x = stepFigures(ledgerOf(rows, m), '2026-12-01', '2026-12-02', T); return [x.short, x.shortDirect]; };
+    expect(f(meds)).toEqual([1, 1]); expect(f(MEDS)).toEqual([1, 0]);
+  });
 });
 
 describe('partsOf', () => {
