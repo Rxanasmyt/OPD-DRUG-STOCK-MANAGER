@@ -819,7 +819,7 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
 @keyframes rcFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes rcIn { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes rcFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-@keyframes rcBar { from { background-position: 0 0; } to { background-position: 36px 0; } }
+@keyframes rcBar { to { transform: translateX(26.48px); } }
 
 /* stepper */
 .rc-steps { display: flex; list-style: none; padding: 0; margin: 0 0 14px; }
@@ -890,7 +890,7 @@ button.rc-sum-row { min-height: 44px; } .rc-sum > div:last-of-type > .rc-sum-row
 
 /* progress */
 .rc-progress-track { height: 10px; border-radius: 10px; background: var(--border); overflow: hidden; }
-.rc-progress-fill { height: 100%; border-radius: 10px; background: repeating-linear-gradient(115deg, var(--green-bright) 0 12px, var(--green) 12px 24px); background-size: 36px 100%; animation: rcBar .7s linear infinite; transition: width .25s var(--ease-out); }
+.rc-progress-fill { position: relative; overflow: hidden; height: 100%; border-radius: 10px; transition: width .25s var(--ease-out); } .rc-progress-fill::before { content: ''; position: absolute; inset: 0 0 0 -40px; background: repeating-linear-gradient(115deg, var(--green-bright) 0 12px, var(--green) 12px 24px); animation: rcBar .7s linear infinite; }
 
 /* result */
 .rc-result { border-radius: 18px; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border); box-shadow: var(--shadow-md); margin-bottom: 14px; animation: rcIn .4s var(--ease-out) both; }
@@ -961,9 +961,9 @@ button.rc-sum-row { min-height: 44px; } .rc-sum > div:last-of-type > .rc-sum-row
     background-size: 250% 100%; -webkit-background-clip: text; background-clip: text;
     -webkit-text-fill-color: transparent; color: transparent; text-shadow: none;
     filter: drop-shadow(0 1px 6px rgba(0, 60, 58, .4));
-    /* A finite flourish (3 sweeps after load), not infinite: background-position on clipped text repaints every frame and cannot be
+    /* A finite flourish (one sweep after load), not infinite: background-position on clipped text repaints every frame and cannot be
        composited, so looping it forever kept the main thread busy on every screen of a tablet left open all shift. */
-    animation: brandSheen 6s ease-in-out 3;
+    animation: brandSheen 6s ease-in-out 1;
   }
 }
 @keyframes brandSheen { 0%, 55% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
@@ -977,7 +977,7 @@ button.rc-sum-row { min-height: 44px; } .rc-sum > div:last-of-type > .rc-sum-row
 .login-brand-name > span { font-size: clamp(40px, 13vw, 60px); }
 .login-brand-name .login-brand-sub { font-size: clamp(20px, 6.4vw, 30px); font-weight: 700; letter-spacing: .42em; margin-top: 6px; margin-right: -.42em; text-transform: uppercase; color: rgba(var(--brand-coral-rgb), 1); }
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .login-brand-name > span:first-child { background: linear-gradient(100deg, #fff 0%, #fff 40%, #ffd9c9 50%, #fff 60%, #fff 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; filter: drop-shadow(0 2px 10px rgba(0,0,0,.35)); animation: brandSheen 6s ease-in-out infinite; }
+  .login-brand-name > span:first-child { background: linear-gradient(100deg, #fff 0%, #fff 40%, #ffd9c9 50%, #fff 60%, #fff 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; filter: drop-shadow(0 2px 10px rgba(0,0,0,.35)); animation: brandSheen 6s ease-in-out 2; }
 }
 .login-brand-tag { text-shadow: 0 1px 10px rgba(0,30,32,.75); margin-top: 14px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-family: 'Sora', 'Bai Jamjuree', system-ui, sans-serif; }
 .login-brand-tag-1 { font-size: clamp(22px, 7vw, 30px); font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: linear-gradient(90deg, #ffd9c9, #ff9f7e 45%, #ffe9dd); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: #ffb08f; }
@@ -1016,9 +1016,9 @@ button.rc-sum-row { min-height: 44px; } .rc-sum > div:last-of-type > .rc-sum-row
 .lf-go { font-size: 22px; opacity: .6; flex: none; }
 .lf-link { display: flex; align-items: stretch; gap: 12px; padding: 0 0 0 17px; min-height: 58px; }
 .lf-rail { position: relative; width: 3px; border-radius: 3px; background: rgba(255,255,255,.18); flex: none; margin: 2px 0; overflow: hidden; }
-.lf-rail i { position: absolute; left: -1px; width: 5px; height: 14px; border-radius: 4px; background: linear-gradient(180deg, transparent, rgba(var(--brand-coral-rgb), 1)); animation: lfDrop 2.4s linear infinite; }
+.lf-rail i { position: absolute; left: -1px; top: 0; width: 5px; height: 100%; animation: lfDrop 2.4s linear infinite; } .lf-rail i::before { content: ''; position: absolute; left: 0; top: -16px; width: 5px; height: 14px; border-radius: 4px; background: linear-gradient(180deg, transparent, rgba(var(--brand-coral-rgb), 1)); }
 .lf-rail i:nth-child(2) { animation-delay: .8s; } .lf-rail i:nth-child(3) { animation-delay: 1.6s; }
-@keyframes lfDrop { from { top: -16px; } to { top: 100%; } }
+@keyframes lfDrop { from { transform: none; } to { transform: translateY(calc(100% + 16px)); } }
 .lf-link-txt { display: flex; flex-direction: column; justify-content: center; font-size: 12px; padding: 6px 0; line-height: 1.4; }
 .lf-link-txt b { font-size: 13px; color: rgb(var(--brand-coral-rgb)); }
 .lf-link-txt span { opacity: .9; font-weight: 600; }
@@ -1385,12 +1385,13 @@ td.pc-bal { font-weight: 600; }
 
 /* ---- StockSnapshot animation: +/− chip, striped moved segment, pulse on the tile when a quantity changes ---- */
 .snap-fill { transition: width .55s var(--ease-out, cubic-bezier(.2,.7,.3,1)); }
-.snap-ghost {
-  transition: width .55s var(--ease-out, cubic-bezier(.2,.7,.3,1));
-  background: repeating-linear-gradient(135deg, currentColor 0 4px, transparent 4px 8px); opacity: .55; border-radius: 0 4px 4px 0; animation: snapStripe 1.1s linear infinite; background-size: 11.3px 11.3px;
-}
+/* The stripes drift by transform (the graphics chip moves them) and only for the first seconds of a change. As an endless background-position they were redrawn
+   60 times a second on every card of the list, also on the cards with nothing to show: half the processor of a slow phone while nobody touched the screen. */
+.snap-ghost { transition: width .55s var(--ease-out, cubic-bezier(.2,.7,.3,1)); position: relative; overflow: hidden; opacity: .55; border-radius: 0 4px 4px 0; }
+.snap-ghost::before { content: ''; position: absolute; inset: 0 0 0 -11.3px; background: repeating-linear-gradient(135deg, currentColor 0 4px, transparent 4px 8px); }
+.snap-ghost[data-on]::before { animation: snapStripe 1.1s linear 3; }
 .snap-ghost[data-dir='down'] { border-radius: 0 4px 4px 0; opacity: .5; }
-@keyframes snapStripe { to { background-position: 11.3px 0; } }
+@keyframes snapStripe { to { transform: translateX(11.3px); } }
 .snap-delta {
   font-size: 12px; font-weight: 800; line-height: 1; padding: 3px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; white-space: nowrap;
   animation: snapDelta .42s var(--ease-spring, cubic-bezier(.3,1.5,.5,1)) both;
@@ -1402,7 +1403,7 @@ td.pc-bal { font-weight: 600; }
 .snap-tile[data-moving='1'] { animation: snapGlow .7s var(--ease-out, cubic-bezier(.2,.7,.3,1)); }
 @keyframes snapGlow { 0% { box-shadow: 0 0 0 0 rgba(var(--green-rgb), .35); } 100% { box-shadow: 0 0 0 10px rgba(var(--green-rgb), 0); } }
 @media (prefers-reduced-motion: reduce) {
-  .snap-fill, .snap-ghost { transition: none; animation: none; }
+  .snap-fill, .snap-ghost { transition: none; } .snap-ghost[data-on]::before { animation: none; }
   .snap-delta, .snap-tile[data-moving='1'] { animation: none; }
 }
 
@@ -1614,8 +1615,9 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 .rt-steps li[data-state='done'], .rt-steps li[data-state='now'] { opacity: 1; }
 .rt-step-dot { width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; border: 1.5px solid rgba(255,255,255,.55); transition: background .25s, transform .35s var(--ease-spring); }
 .rt-steps li[data-state='done'] .rt-step-dot { background: rgba(255,255,255,.9); color: #087a76; border-color: transparent; }
-.rt-steps li[data-state='now'] .rt-step-dot { background: #fff; color: #087a76; border-color: #fff; transform: scale(1.14); box-shadow: 0 0 0 5px rgba(255,255,255,.22); animation: rtStepPulse 1.8s ease-in-out infinite; }
-@keyframes rtStepPulse { 50% { box-shadow: 0 0 0 9px rgba(255,255,255,.06); } }
+.rt-steps li[data-state='now'] .rt-step-dot { background: #fff; color: #087a76; border-color: #fff; transform: scale(1.14); position: relative; }
+.rt-steps li[data-state='now'] .rt-step-dot::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 5px solid rgba(255,255,255,.26); pointer-events: none; animation: rtStepPulse 1.8s ease-in-out infinite; }
+@keyframes rtStepPulse { 50% { transform: scale(1.18); opacity: .35; } }
 .rt-step-txt { line-height: 1.2; }
 
 .rt-card { border-radius: 20px; }

@@ -63,7 +63,7 @@ function SnapTile({ testid, title, unit, from, to, tone, low, high, lines, verb,
       {high > 0 && (
         <div aria-hidden="true" style={{ position: 'relative', height: 7, borderRadius: 4, background: 'var(--bg-subtle)', margin: '2px 0 5px', overflow: 'visible', display: 'flex' }}>
           <div className="snap-fill" style={{ width: baseW + '%', height: '100%', borderRadius: '4px 0 0 4px', background: tone }} />
-          <div className="snap-ghost" data-dir={delta >= 0 ? 'up' : 'down'} style={{ width: ghostW + '%', height: '100%', color: delta >= 0 ? tone : 'var(--red)' }} />
+          <div className="snap-ghost" data-on={ghostW > 0 ? '1' : undefined} data-dir={delta >= 0 ? 'up' : 'down'} style={{ width: ghostW + '%', height: '100%', color: delta >= 0 ? tone : 'var(--red)' }} />
           {low > 0 && low < high && <div style={{ position: 'absolute', left: (low / high) * 100 + '%', top: -2, width: 2, height: 11, background: 'var(--ink)', opacity: 0.55 }} />}
           {to > high && <div className="snap-bar-over" aria-hidden="true" />}
         </div>
