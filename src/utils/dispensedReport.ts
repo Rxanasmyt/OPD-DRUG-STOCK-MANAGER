@@ -2,6 +2,7 @@
 import type { Med } from '../types';
 import { categoryKey } from '../data/categories';
 import { DAY, isoDate } from './format';
+import { fileDayShares } from './refillIntervals';
 
 /** What the report needs of a ledger row (the packed history keeps exactly this, see utils/txArchive.ts). */
 export interface DispenseRow { type: string; medId?: string | undefined; qty: number; reportedQty?: number | undefined; ts: number; coveredFrom?: string | undefined; coveredTo?: string | undefined }
@@ -23,23 +24,24 @@ function earlySpans(rows: readonly DispenseRow[]): Map<string, number> {
   return new Map(days.map((d, i) => { const gap = i ? Math.round((ms(d) - ms(days[i - 1]!)) / DAY) : 1; return [d, gap <= EARLY_SPAN ? ms(d) - (gap - 1) * DAY : ms(d)]; }));
 }
 
-/** Same rules as scripts/compute-dispensed-monthly.mjs (a test compares the two, to the rounding): a file over several days is spread evenly over them, a
- * cancelled deduction takes back what it had added, the price is today's. `from`/`to`: inclusive. */
+/** Same rules as scripts/compute-dispensed-monthly.mjs (a test compares the two, to the rounding): a file over several days is shared out over them, a
+ * weekend day or a holiday for less than a working day (see refillIntervals.ts), a cancelled deduction takes back what it had added, the price is today's. `from`/`to`: inclusive. */
 export function dispensedReport(rows: readonly DispenseRow[], meds: readonly Med[], from: string, to: string, today: string): DispensedReport {
   const byId = new Map(meds.map((m) => [m.id as string, m]));
-  const a = ms(from), b = ms(to), early = earlySpans(rows), qty = new Map<string, number>(), day = new Map<string, number>(), seen = new Set<string>();
+  const a = ms(from), b = ms(to), early = earlySpans(rows), qty = new Map<string, number>(), day = new Map<string, number>(), seen = new Set<string>(), shares = new Map<string, ReturnType<typeof fileDayShares>>();
   let first = Infinity; // the first day the app knows anything about: days before it are not "missing"
   for (const x of rows) {
     if (x.type !== 'reconcile_hosxp' || !x.medId) continue;
     const med = byId.get(x.medId), n0 = x.reportedQty ?? -x.qty; // negative: a cancelled deduction
     const own = isoDate(x.ts), f = x.coveredFrom ? ms(x.coveredFrom) : early.get(own) ?? ms(own), t = ms(x.coveredTo || own);
     if (!med || !n0 || !(f <= t)) continue;
-    const n = Math.round((t - f) / DAY) + 1;
     if (n0 > 0) first = Math.min(first, f);
-    for (let d = Math.max(f, a); d <= Math.min(t, b); d += DAY) {
-      const k = isoDate(d);
-      qty.set(med.id, (qty.get(med.id) ?? 0) + n0 / n);
-      day.set(k, (day.get(k) ?? 0) + (n0 / n) * (med.price || 0));
+    if (t < a || f > b) continue;
+    const key = f + ' ' + t, days = shares.get(key) ?? fileDayShares(isoDate(f), isoDate(t)); shares.set(key, days);
+    for (const { iso: k, share } of days) {
+      if (k < from || k > to) continue;
+      qty.set(med.id, (qty.get(med.id) ?? 0) + n0 * share);
+      day.set(k, (day.get(k) ?? 0) + n0 * share * (med.price || 0));
       if (n0 > 0) seen.add(k);
     }
   }

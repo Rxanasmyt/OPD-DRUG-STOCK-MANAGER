@@ -75,12 +75,40 @@ export function msUntilBangkokTime(hhmm, now = Date.now()) {
   return Math.max(0, target - now);
 }
 
-/** Government office hours: Mon–Fri 08:30–16:30 Bangkok. LINE messages are only sent inside this window (owner's rule). */
+// ---- Working days ---------------------------------------------------------------------------------------------------------------
+// Hand copy of src/utils/thaiHolidays.ts (national holidays + weekend substitution) — src/requisitionRoundsParity.test.ts keeps them identical.
+export const FIXED_HOLIDAYS_MMDD = ['01-01', '04-06', '04-13', '04-14', '04-15', '05-04', '06-03', '07-28', '08-12', '10-13', '10-23', '12-05', '12-10', '12-31'];
+export const LUNAR_HOLIDAYS = ['2027-02-22', '2027-05-20', '2027-07-19'];
+function thaiHolidaysOf(y) {
+  const out = new Set(LUNAR_HOLIDAYS.filter((d) => d.startsWith(y + '-')));
+  const days = FIXED_HOLIDAYS_MMDD.map((md) => Date.UTC(y, Number(md.slice(0, 2)) - 1, Number(md.slice(3)), 12));
+  for (const t of days) out.add(new Date(t).toISOString().slice(0, 10));
+  for (const t of days) {
+    const w = new Date(t).getUTCDay();
+    if (w !== 0 && w !== 6) continue;
+    let s = t + (w === 6 ? 2 : 1) * 86400000;
+    while (out.has(new Date(s).toISOString().slice(0, 10)) || [0, 6].includes(new Date(s).getUTCDay())) s += 86400000;
+    out.add(new Date(s).toISOString().slice(0, 10));
+  }
+  return out;
+}
+export function isWorkingDay(iso) {
+  const w = new Date(Date.parse(iso + 'T12:00:00Z')).getUTCDay();
+  return w !== 0 && w !== 6 && !thaiHolidaysOf(Number(iso.slice(0, 4))).has(iso);
+}
+/** Days off the table does not know (special holidays, a lunar one not listed yet): repo variable HOLIDAYS, comma-separated YYYY-MM-DD. */
+export const extraHolidays = (env = process.env) => (env.HOLIDAYS || '').split(',').map((x) => x.trim()).filter(Boolean);
+/** The Bangkok day containing `now` is a Saturday, a Sunday or a holiday: nobody is at work, no scheduled message goes out. */
+export function isDayOff(now = Date.now(), holidays = extraHolidays()) {
+  const iso = new Date(now + BKK_MS).toISOString().slice(0, 10);
+  return !isWorkingDay(iso) || holidays.includes(iso);
+}
+
+/** Government office hours: working days 08:30–16:30 Bangkok. LINE messages are only sent inside this window (owner's rule). */
 export function inOfficeHours(now = Date.now()) {
   const d = new Date(now + BKK_MS);
-  const wd = d.getUTCDay();
   const min = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return wd >= 1 && wd <= 5 && min >= 8 * 60 + 30 && min <= 16 * 60 + 30;
+  return !isDayOff(now) && min >= 8 * 60 + 30 && min <= 16 * 60 + 30;
 }
 
 /** Wait until HH:MM Bangkok time (env TARGET_TIME_BKK). No-op when unset (manual runs) or invalid.
@@ -130,4 +158,16 @@ export async function stampRun(db, kind, result, extra = {}) {
     // leaving the other jobs' entries untouched.
     await db.doc('meta/notifyStatus').set({ [kind]: { ranAt: Date.now(), result, ...extra } }, { mergeFields: [kind] });
   } catch (e) { console.error('could not stamp meta/notifyStatus.' + kind + ':', e.message || e); }
+}
+
+/** A scheduled run on a day off (the external trigger fires every day, holidays included; real case: the stock summary reached the group on Sat 26 Dec).
+ * Nothing is sent; the job is stamped as having run, so four days off in a row do not read as "stopped" — unless its last run FAILED, which must stay visible. */
+export async function skippedForDayOff(db, kind, { now = Date.now(), dryRun = false } = {}) {
+  if (!process.env.TARGET_TIME_BKK || !isDayOff(now)) return false;
+  console.log('Weekend or holiday — no scheduled message today.');
+  if (dryRun) return true;
+  let failed = false;
+  try { failed = (await db.doc('meta/notifyStatus').get()).data()?.[kind]?.result === 'failed'; } catch (e) { console.error('could not read notifyStatus:', e.message || e); }
+  if (!failed) await stampRun(db, kind, 'nothing', { why: 'day-off' });
+  return true;
 }

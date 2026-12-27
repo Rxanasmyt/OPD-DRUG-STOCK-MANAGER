@@ -7,7 +7,7 @@
 //   FIREBASE_SERVICE_ACCOUNT_KEY=... MOPH_NOTIFY_CLIENT_KEY=... MOPH_NOTIFY_SECRET_KEY=... node scripts/notify-monthly-returns.mjs [--dry-run] [--month=2026-10]
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { APP_URL, sendIfConfigured, waitUntilBangkokTime, stampRun, alreadySentToday } from './moph-notify.mjs';
+import { APP_URL, sendIfConfigured, waitUntilBangkokTime, stampRun, isDayOff } from './moph-notify.mjs';
 
 // ---- copies of the app's constants (src/utils/returnReasons.ts, src/data/categories.ts) --------------------------------------
 export const REVERSAL_PREFIX = '↩ ยกเลิกรายการคืน · ';
@@ -499,12 +499,13 @@ export function buildMonthlyDetailFlex(rep) {
 }
 
 // ---- main ---------------------------------------------------------------------------------------------------------------------------
-/** True on the first Mon–Fri day of the month (Bangkok): the 1st, or the 2nd/3rd when the 1st is Sunday/Saturday. */
-export function isFirstWeekdayOfMonth(now = Date.now()) {
-  const d = new Date(now + 7 * 3600000);
-  const day = d.getUTCDate(); const wd = d.getUTCDay();
-  if (wd === 0 || wd === 6) return false;
-  return day === 1 || (day === 2 && wd === 1) || (day === 3 && wd === 1);
+const LAST_DAY = 10; // the first working day is never later than this (New Year on a Friday → the 4th; Songkran and the others fall mid-month)
+/** Is the scheduled report due now? On a working day in the first ten days, when this month's report has not gone out yet: normally the first working day, and the
+ * next one when that run failed or never started. The trigger fires on fixed dates and used to accept 1 January, a holiday, as "the first weekday". */
+export function monthlyDue(month, status, now = Date.now()) {
+  const day = new Date(now + 7 * 3600000).getUTCDate();
+  if (day > LAST_DAY || isDayOff(now)) return false;
+  return !(status?.autoMonth === month || (status?.result === 'sent' && status?.month === month));
 }
 
 export async function main() {
@@ -514,13 +515,17 @@ export async function main() {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) { console.error('Bad month (expected YYYY-MM): ' + month); process.exit(1); }
   const keyJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (!keyJson) { console.error('FIREBASE_SERVICE_ACCOUNT_KEY env var is not set.'); process.exit(1); }
-  // Office days only: the 1st if it is Mon–Fri, otherwise the first Monday (cron also fires on the 2nd and 3rd).
-  if (process.env.TARGET_TIME_BKK && !isFirstWeekdayOfMonth(Date.now())) { console.log('Not the first working day of the month — nothing to do today.'); return; }
-  const w = await waitUntilBangkokTime(process.env.TARGET_TIME_BKK, { lateUntil: '16:30' }); // start early, send on the exact Bangkok minute
-  if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   initializeApp({ credential: cert(JSON.parse(keyJson)) });
   const db = getFirestore();
-  if (process.env.TARGET_TIME_BKK && !dryRun && await alreadySentToday(db, 'monthly', { month })) { console.log('Already sent today (another trigger ran first) — nothing to do.'); return; }
+  const scheduled = !!process.env.TARGET_TIME_BKK;
+  const lastRun = async () => (await db.doc('meta/notifyStatus').get()).data()?.monthly ?? null;
+  let prev = null;
+  try { prev = await lastRun(); } catch (e) { if (scheduled) throw e; console.error('could not read notifyStatus:', e.message || e); } // unknown = it may have gone out already
+  if (scheduled && !monthlyDue(month, prev)) { console.log('Not due today (a day off, past the first days of the month, or already sent) — nothing to do.'); return; }
+  const w = await waitUntilBangkokTime(process.env.TARGET_TIME_BKK, { lateUntil: '16:30' }); // start early, send on the exact Bangkok minute
+  if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
+  if (w.waited) { prev = await lastRun(); if (scheduled && !monthlyDue(month, prev)) { console.log('Another trigger sent it meanwhile — nothing to do.'); return; } }
+  const auto = scheduled ? month : prev?.autoMonth; // a report of another month sent by hand must not make this month's go out twice
   const from = monthRange(shiftMonth(month, -12)).from; const to = monthRange(month).to; // 13 months: trend + previous month + same month last year
   try {
     // `date` is a single-field range (+ orderBy on the same field) — no composite index. ~13 months of returns, once a month.
@@ -538,9 +543,9 @@ export async function main() {
     for (const msg of detail.messages) {
       try { await sendIfConfigured([msg], process.env, { required: true }); } catch (e) { detailFailed = true; console.error('detail message not sent:', e.message || e); break; }
     }
-    await stampRun(db, 'monthly', 'sent', { month, ...(detailFailed ? { detailFailed: true } : {}) });
+    await stampRun(db, 'monthly', 'sent', { month, ...(auto ? { autoMonth: auto } : {}), ...(detailFailed ? { detailFailed: true } : {}) });
   } catch (e) {
-    if (!process.argv.includes('--dry-run')) await stampRun(db, 'monthly', 'failed', { error: String(e.message || e).slice(0, 200), month });
+    if (!process.argv.includes('--dry-run')) await stampRun(db, 'monthly', 'failed', { error: String(e.message || e).slice(0, 200), month, ...(prev?.autoMonth ? { autoMonth: prev.autoMonth } : {}) });
     throw e;
   }
 }

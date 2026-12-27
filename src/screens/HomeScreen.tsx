@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { shelfShortages, toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
-import { nf, lotLabel, expLabel, isoDate, bangkokHour, thDate } from '../utils/format';
+import { nf, lotLabel, expLabel, isoDate, bangkokHour, bangkokWeekday, thDate, thRangeLabelIso } from '../utils/format';
 import { LATE_DAYS, unacceptedByMed, waitedDays } from '../utils/unaccepted';
 import { MedDot } from '../components/MedDot';
 import { DeficitBadge, UsageRateBadge } from '../components/Qty';
@@ -155,6 +155,7 @@ export default function HomeScreen() {
   // Working days no file covers yet. Done means none is left — a file attached today for last Tuesday does not finish the job, and a weekend asks for nothing.
   const lastCovered = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), [state.txs, state.lastReconcileFetched]);
   const owedDays = useMemo(() => (lastCovered ? missingReconcileDays(lastCovered, Date.parse(todayIso + 'T12:00:00+07:00')) : []), [lastCovered, todayIso]);
+  const yesterdayIso = isoDate(Date.now() - 86400000);
   const hosxpDone = lastCovered ? owedDays.length === 0 || !isWorkingDay(todayIso) : reconciledToday;
 
   // Overview ring — same red/amber/green severity toneFor() already uses for a single med's
@@ -200,13 +201,13 @@ export default function HomeScreen() {
   const plan: PlanStep[] = [
 {
       id: 'hosxp', icon: '🧾', left: null, late: owedDays.length > 1, done: hosxpDone, cta: 'แนบไฟล์', onGo: () => go('reconcile'),
-      title: owedDays.length > 1 ? 'ตัดยอด HOSxP ค้าง ' + nf(owedDays.length) + ' วันทำการ' : 'ตัดยอด HOSxP ของเมื่อวาน',
+      title: owedDays.length > 1 ? 'ตัดยอด HOSxP ค้าง ' + nf(owedDays.length) + ' วันทำการ' : 'ตัดยอด HOSxP ของ' + (owedDays[0] && owedDays[0] !== yesterdayIso ? ' ' + thRangeLabelIso(owedDays[0], yesterdayIso) : 'เมื่อวาน'), // after a weekend or a holiday: the days the report has to be pulled for
       note: hosxpDone ? (reconciledToday ? 'ยอดบนชั้นเป็นปัจจุบันแล้ว' : 'ไม่มีวันค้างตัดยอด') : owedDays.length > 1 ? thDate(noon(owedDays[0]!)) + ' – ' + thDate(noon(owedDays[owedDays.length - 1]!)) : 'ทำก่อน ตัวเลขข้อถัดไปจะแม่นขึ้น',
     },
     { id: 'refill', icon: '🚚', title: 'เติมหน้างาน', left: refill.ready.length, done: refill.ready.length === 0, note: (refill.ready.length ? 'เฉพาะตัวที่เติมได้เลย' : 'ไม่มีตัวที่ต้องเติมตอนนี้') + (refilledToday ? ' · วันนี้เติมแล้ว ' + nf(refilledToday) + ' ตัว' : ''), cta: 'เติม', onGo: () => { setFilter(refill.ready.length ? 'ready' : 'low'); go('transfer'); } },
     ...(countFirst > 0 || countedToday > 0 ? [{ id: 'count', icon: '🔢', title: 'นับชั้นวันละ ' + COUNT_GOAL + ' ตัว', left: Math.min(countFirst, Math.max(0, COUNT_GOAL - countedToday)), done: countFirst === 0 || countedToday >= COUNT_GOAL, progress: countedToday / COUNT_GOAL, note: 'วันนี้นับแล้ว ' + nf(countedToday) + (countFirst ? ' · ยอดที่ไม่น่าเชื่อเหลือ ' + nf(countFirst) + ' ตัว' : ' · ไม่มียอดที่น่าสงสัยแล้ว'), cta: 'นับ', onGo: () => goCountList('first') } satisfies PlanStep] : []),
     ...(reqLeft > 0 ? [{ id: 'requisition', icon: '📝', title: 'ออกใบขอเบิกรอบที่ ' + reqRound.current.round, left: reqLeft, unit: 'หมวด', done: false, note: 'นับให้ตรงก่อน แล้วออกใบส่งคลังใหญ่', cta: 'ออกใบ', onGo: () => { setRecvTab('order'); go('receive'); } } satisfies PlanStep] : []),
-    ...(preGapCount > 0 ? [{ id: 'pregap', icon: '🗓', title: 'เติมก่อนหยุดสุดสัปดาห์', left: preGapCount, done: false, note: 'ชั้นต่ำกว่า 85% ของ Max', cta: 'เติม', onGo: () => { setFilter('pregap'); go('transfer'); } } satisfies PlanStep] : []),
+    ...(preGapCount > 0 ? [{ id: 'pregap', icon: '🗓', title: bangkokWeekday(Date.now()) === 5 ? 'เติมก่อนหยุดสุดสัปดาห์' : 'เติมก่อนวันหยุด', left: preGapCount, done: false, note: 'ชั้นต่ำกว่า 85% ของ Max', cta: 'เติม', onGo: () => { setFilter('pregap'); go('transfer'); } } satisfies PlanStep] : []),
     ...(myProfile?.role !== 'tech' && pendingApprovals > 0 ? [{ id: 'approve', icon: '📥', title: 'อนุมัติคำขอรับเข้า', left: pendingApprovals, unit: 'รายการ', done: false, note: 'ยอดจะเข้าเมื่ออนุมัติ', cta: 'อนุมัติ', onGo: () => goArrive() } satisfies PlanStep] : []),
     ...(waitingLate > 0 ? [{ id: 'accept', icon: '⏳', title: 'ตามใบที่ยังไม่ผ่านตรวจรับ', left: waitingLate, done: false, note: 'รับมาเกิน ' + LATE_DAYS + ' วัน ใบจริงยังไม่มา', cta: 'ดูรายการ', onGo: () => { setRecvTab('wait'); go('receive'); } } satisfies PlanStep] : []),
     { id: 'warehouse', icon: '📭', title: 'ตามของจากคลังใหญ่', left: chase || urgentOrder, done: chase === 0 && urgentOrder === 0, note: chase || urgentOrder ? [chase ? 'ค้างส่งเกินกำหนด ' + nf(chase) : '', urgentOrder ? 'จะหมดก่อนของรอบปกติมา ' + nf(urgentOrder) + (urgentUnsure ? ' (นับชั้นยืนยันก่อน ' + nf(urgentUnsure) + ')' : '') : ''].filter(Boolean).join(' · ') : 'ไม่มีของค้างเกินกำหนด', cta: 'ตามของ', onGo: () => { if (chase) goReceiveTracker('overdue'); else { setRecvTab('order'); go('receive'); } } },

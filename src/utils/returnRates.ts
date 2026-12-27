@@ -4,7 +4,7 @@
 // Honest limits, handled here:
 //  • a month whose dispensing summary is missing or still incomplete (coverage < MIN_COVERAGE: e.g. the running month, or a gap in the daily import)
 //    is LEFT OUT, together with that month's returns — comparing a full month of returns with a half-covered month of dispensing would inflate the rate.
-//  • dispensed quantity is spread evenly over the days a HOSxP file covers, and its value uses today's price — estimates, not exact counts.
+//  • dispensed quantity is shared out over the days a HOSxP file covers (a day off for less than a working day), and its value uses today's price — estimates, not exact counts.
 //  • returned and dispensed quantities are in the drug's own unit (same `unit` snapshot), so a per-drug qty rate is meaningful; across drugs only the
 //    VALUE (baht) rate is — that is what the overall and per-category rates use.
 import type { DrugReturnRecord } from '../types';

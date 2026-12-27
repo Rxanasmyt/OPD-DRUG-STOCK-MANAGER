@@ -22,7 +22,7 @@ import { fetchParAdjustmentsSince, addParAdjustmentRecord, newParAdjustmentRef }
 import { fetchDrugReturnsByDateRange, drugReturnRef } from './repositories/returnsRepo';
 import { assessCount, assessTransfer, assessReceive, describeFindings, summarizeFlagged, type Finding } from '../utils/entryGuard';
 import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds } from '../utils/moveUndo';
-import { refillIntervalShares } from '../utils/refillIntervals';
+import { offDayWeights, refillIntervalShares, weekdayAverages, workingDayShares, type FileUse } from '../utils/refillIntervals';
 import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 import { handlePop, setScreenDepth } from '../utils/backStack';
 import { REVERSAL_PREFIX, RETURN_LOAN, RETURN_LOAN_REASON, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
@@ -40,7 +40,7 @@ import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshR
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
 import { leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
-import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, bangkokWeekday, thRangeLabelIso } from '../utils/format';
+import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
 import { addPricePoints, fetchMedPrices, voidPricePoint, type PriceLine } from './repositories/medPricesRepo';
@@ -5369,19 +5369,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const dupNames = new Set<string>();
       const seenNames = new Set<string>();
       state.meds.forEach((m) => { if (seenNames.has(m.name)) dupNames.add(m.name); seenNames.add(m.name); });
-      // key -> [bucket per weekday 0..6] -> Map<isoDate, summed qty that day> — summing by
-      // calendar day (not raw tx count) so a med with two reconcile_hosxp entries on the same
-      // real day still only counts as ONE occurrence of that weekday, not two.
-      const byKeyWeekday = new Map<string, Map<string, number>[]>();
-      // Same per-real-calendar-day summing as above, but over the longer PEAK_LOOKBACK_DAYS
-      // window and not split by weekday — just "how much went out THIS day" per med, so the
+      // key -> Map<isoDate, summed qty that day> over the longer PEAK_LOOKBACK_DAYS window — "how much went out THIS day" per med, so the
       // single worst day (peakDayQty) can be found regardless of which weekday it happened to
       // fall on, independent of whether that med has enough regular history to trust a
       // weekday-pattern average at all (an infrequent one-off never would).
       const byKeyDay = new Map<string, Map<string, number>>();
-      // Per-CALENDAR-day shares (even split over the covered days, weekdays only) — what the day-to-day variability (usageCv) and the weekday
+      // What each working day used by itself (workingDayShares) — what the day-to-day variability (usageCv) and the weekday
       // pattern are measured on. `byKeyDay` above instead holds demand per REFILL INTERVAL (a Fri–Sun file all on Friday) for the peak / p90.
       const byKeyDayShare = new Map<string, Map<string, number>>();
+      const uses: FileUse[] = [];
       // every business day some HOSxP file covered (any drug) — the calendar a drug's zero days are counted on (a day no file covered is not a zero)
       const coveredBDays = new Set<string>();
       snap.docs.forEach((d) => {
@@ -5396,51 +5392,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!key) return;
         // Real-world explanation: "เช้าวันจันทร์จะตัดยอดหน้างานโดยแนบไฟล์ ของวันศุกร์ เสาร์และอาทิตย์
         // เป็นจำนวน 3 วัน" — a batch's qty can represent SEVERAL real calendar days combined, not
-        // just the one `ts` happened to land on (always "today," even for a catch-up). Spread it
-        // evenly across every real day in its covered range (coveredFrom/coveredTo — falls back
-        // to a single day at x.ts for a tx row from before this field existed) so a Monday
-        // catch-up correctly feeds Friday's/Sunday's OWN weekday bucket and daily-peak candidacy,
-        // instead of all landing on "Monday" and making every regularly-dispensed drug look
-        // artificially busiest on Mondays.
+        // just the one `ts` happened to land on (always "today," even for a catch-up). It is spread over the days of its covered range
+        // (coveredFrom/coveredTo — a single day at x.ts for a row from before this field existed), a day off counting for less than a working day.
         const fromIso = x.coveredFrom || isoDate(x.ts);
         const toIso = x.coveredTo || isoDate(x.ts);
-        const fromTs = new Date(fromIso + 'T00:00:00+07:00').getTime();
-        const toTs = new Date(toIso + 'T00:00:00+07:00').getTime();
-        const daysCovered = Math.max(1, Math.round((toTs - fromTs) / DAY) + 1);
         // Bug fix (data integrity): same reportedQty-over-qty preference as recomputeUsageStats
         // above — see Tx.reportedQty's own doc comment (types.ts).
-        const perDayQty = ((x.reportedQty ?? 0) < 0 ? (x.reportedQty as number) : Math.abs(x.reportedQty ?? x.qty)) / daysCovered;
-        for (let i = 0; i < daysCovered; i++) {
-          const dayTs = fromTs + i * DAY;
-          if (dayTs > now) continue;
-          const wd = bangkokWeekday(dayTs);
-          if (wd === 0 || wd === 6) continue; // this hospital never reconciles on a weekend
-          const dayKey = isoDate(dayTs);
-          if (dayTs >= peakCutoff) {
-            let shareMap = byKeyDayShare.get(key);
-            if (!shareMap) { shareMap = new Map<string, number>(); byKeyDayShare.set(key, shareMap); }
-            shareMap.set(dayKey, (shareMap.get(dayKey) || 0) + perDayQty);
-          }
-          if (dayTs < cutoff) continue;
-          let buckets = byKeyWeekday.get(key);
-          if (!buckets) { buckets = [0, 1, 2, 3, 4, 5, 6].map(() => new Map<string, number>()); byKeyWeekday.set(key, buckets); }
-          buckets[wd].set(dayKey, (buckets[wd].get(dayKey) || 0) + perDayQty);
+        const totalQty = (x.reportedQty ?? 0) < 0 ? (x.reportedQty as number) : Math.abs(x.reportedQty ?? x.qty);
+        uses.push({ key, from: fromIso, to: toIso, qty: totalQty });
+      });
+      const offDay = offDayWeights(uses);
+      for (const { key, from, to, qty } of uses) {
+        for (const { iso, share } of workingDayShares(from, to, now, offDay(key))) { // days off (weekends, holidays) are no part of a weekday pattern
+          if (new Date(iso + 'T00:00:00+07:00').getTime() < peakCutoff) continue;
+          let shareMap = byKeyDayShare.get(key);
+          if (!shareMap) { shareMap = new Map<string, number>(); byKeyDayShare.set(key, shareMap); }
+          shareMap.set(iso, (shareMap.get(iso) || 0) + qty * share);
         }
-        // Peak / p90 population: this file's whole quantity by REFILL INTERVAL (weekend days belong to the Friday before them) — see refillIntervalShares.
-        const totalQty = perDayQty * daysCovered;
-        for (const { iso, share } of refillIntervalShares(fromIso, toIso, now)) {
+        // Peak / p90 population: this file's whole quantity by REFILL INTERVAL (days off belong to the working day before them) — see refillIntervalShares.
+        for (const { iso, share } of refillIntervalShares(from, to, now)) {
           if (new Date(iso + 'T00:00:00+07:00').getTime() < peakCutoff) continue;
           coveredBDays.add(iso);
           let dayMap = byKeyDay.get(key);
           if (!dayMap) { dayMap = new Map<string, number>(); byKeyDay.set(key, dayMap); }
-          dayMap.set(iso, (dayMap.get(iso) || 0) + totalQty * share);
+          dayMap.set(iso, (dayMap.get(iso) || 0) + qty * share);
         }
-      });
+      }
 
       // the business days the history is read on: every day a file covered, minus partial imports (far fewer drugs than a normal day)
       const drugsPerDay = new Map<string, number>();
       byKeyDay.forEach((dm) => dm.forEach((q, iso) => { if (q > 0) drugsPerDay.set(iso, (drugsPerDay.get(iso) ?? 0) + 1); }));
       const calendar = usableCalendar(Array.from(coveredBDays).sort(), drugsPerDay);
+      const recentDays = calendar.filter((iso) => new Date(iso + 'T00:00:00+07:00').getTime() >= cutoff);
       const outflows = substockOutflow(snap.docs.map((d) => ({ ...(d.data() as Omit<OutflowRow, 'id'>), id: d.id })), now);
       const targets = state.meds.filter((m) => m.active);
       let analyzed = 0;
@@ -5500,40 +5483,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           peak = 'clear';
         }
 
-        const buckets = byKeyWeekday.get(key);
-        if (buckets) {
-          const weekdayAvgs: { wd: number; avg: number; occ: number }[] = [];
-          for (let wd = 1; wd <= 5; wd++) {
-            const days = buckets[wd];
-            if (days.size < MIN_OCC_PER_WEEKDAY) { weekdayAvgs.length = 0; break; }
-            const sum = Array.from(days.values()).reduce((s, v) => s + v, 0);
-            weekdayAvgs.push({ wd, avg: sum / days.size, occ: days.size });
-          }
-          if (weekdayAvgs.length === 5) { // not enough confirmed history for every weekday otherwise
-            analyzed++;
-            const overallAvg = weekdayAvgs.reduce((s, w) => s + w.avg, 0) / 5;
-            if (overallAvg > 0) {
-              // Follow-up to weekdayPeakFactor: keep the FULL per-weekday shape (Mon..Fri ratio
-              // to average), not just the single busiest day — see Med.weekdayPattern's own doc
-              // comment for why (a drug genuinely busy on two different clinic days was
-              // otherwise only ever shown its single highest one here).
-              const pattern = weekdayAvgs.map((w) => Math.round((w.avg / overallAvg) * 100) / 100);
-              const peakDay = weekdayAvgs.reduce((a, b) => (b.avg > a.avg ? b : a));
-              const factor = peakDay.avg / overallAvg;
-              if (factor >= MEANINGFUL_FACTOR) {
-                // Follow-up to weekdayPeakFactor: occurrences is the SMALLEST count across all 5
-                // weekdays (the least-confident one in the set), not just the peak day's own
-                // count — see Med.weekdayPeakOccurrences's own doc comment for why that's the
-                // honest number.
-                const minOcc = Math.min(...weekdayAvgs.map((w) => w.occ));
-                weekday = { factor: Math.round(factor * 100) / 100, day: peakDay.wd, occ: minOcc, pattern };
-                patterned++;
-              } else if (m.weekdayPeakFactor || m.weekdayPattern) {
-                weekday = 'clear'; // pattern flattened out since the last run
-              }
+        const shares = byKeyDayShare.get(key), weekdayAvgs = shares ? weekdayAverages(shares, recentDays, MIN_OCC_PER_WEEKDAY) : null;
+        if (weekdayAvgs) {
+          analyzed++;
+          const overallAvg = weekdayAvgs.reduce((s, w) => s + w.avg, 0) / 5;
+          if (overallAvg > 0) {
+            // Follow-up to weekdayPeakFactor: keep the FULL per-weekday shape (Mon..Fri ratio
+            // to average), not just the single busiest day — see Med.weekdayPattern's own doc
+            // comment for why (a drug genuinely busy on two different clinic days was
+            // otherwise only ever shown its single highest one here).
+            const pattern = weekdayAvgs.map((w) => Math.round((w.avg / overallAvg) * 100) / 100);
+            const peakDay = weekdayAvgs.reduce((a, b) => (b.avg > a.avg ? b : a));
+            const factor = peakDay.avg / overallAvg;
+            if (factor >= MEANINGFUL_FACTOR) {
+              // Follow-up to weekdayPeakFactor: occurrences is the SMALLEST count across all 5
+              // weekdays (the least-confident one in the set), not just the peak day's own
+              // count — see Med.weekdayPeakOccurrences's own doc comment for why that's the
+              // honest number.
+              const minOcc = Math.min(...weekdayAvgs.map((w) => w.occ));
+              weekday = { factor: Math.round(factor * 100) / 100, day: peakDay.wd, occ: minOcc, pattern };
+              patterned++;
             }
           }
         }
+        // flattened out since the last run, or no longer used often enough to tell: an old pattern used to stay on the drug for good
+        if (!weekday && (m.weekdayPeakFactor || m.weekdayPattern)) weekday = 'clear';
 
         // demand over N business days in a row (P95) from the real history — see utils/demandWindows.ts
         const series = calendar.map((iso) => dayMap?.get(iso) ?? 0);
@@ -7625,14 +7599,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             + ' วัน) — ตัดยอดต่อไปจะหักสต็อกซ้ำสองในช่วงที่ทับซ้อน ตรวจสอบไฟล์/ช่วงวันที่ให้ถูกก่อน ยังต้องการตัดยอดต่อหรือไม่?'
           ))) return;
         } else {
-          // Weekday-only count (bangkokWeekday skip for Sat/Sun), matching fetchReconcileGaps'
-          // own convention — this hospital's files never cover a weekend on its own, only ever
+          // Working days only (weekends and national holidays left out), matching fetchReconcileGaps'
+          // own convention — this hospital's files never cover a day off on its own, only ever
           // folded into the next business day's combined range, so a plain calendar-day gap
           // would false-positive every single Monday otherwise.
           let missingWeekdays = 0;
           for (let ts = new Date(lastCoveredTo + 'T00:00:00+07:00').getTime() + DAY; ts < coveredFromTs; ts += DAY) {
-            const wd = bangkokWeekday(ts);
-            if (wd !== 0 && wd !== 6) missingWeekdays++;
+            if (isWorkingDay(isoDate(ts))) missingWeekdays++;
           }
           if (missingWeekdays > 0 && !(await confirmAsync(
             'ครั้งก่อนตัดยอด HOSxP ครอบคลุมถึงวันที่ ' + thDate(new Date(lastCoveredTo + 'T00:00:00+07:00').getTime()) + ' แล้ว แต่ไฟล์นี้เริ่มจากวันที่ '
@@ -7657,6 +7630,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       rangeWarnings.push('⚠ ช่วงนี้จบก่อนเมื่อวาน — ยังเหลือ ' + sy.workdays + ' วันทำการที่ไม่ได้ตัด (' + thRangeLabelIso(sy.fromIso, sy.toIso) + ')'
         + (sy.hasHoliday ? ' มีวันหยุดคั่น: ถ้าไฟล์นี้เป็นของช่วงวันหยุดยาวที่รวมวันเหล่านั้น ให้กลับไปขยาย "ถึงวันที่" ก่อน' : ''));
     }
+    if (rangeSummary?.daysOffLeft) rangeWarnings.push('ℹ วันหยุด ' + thRangeLabelIso(rangeSummary.daysOffLeft.fromIso, rangeSummary.daysOffLeft.toIso) + ' ไม่อยู่ในไฟล์ใด — ถ้ามีการจ่ายยาในวันนั้น ให้ดึงรายงานให้คลุมวันหยุดด้วย');
     const fileInfo = state.hosxpFileInfo;
     const countedRows = new Set(rows.flatMap((r) => (r.qty > 0 && (r.match.kind === 'exact' || r.match.kind === 'fuzzy') ? [r.match.medId as string] : [])).filter((id) => countedAfterRange(meds.find((m) => m.id === id)?.lastCountTs, state.hosxpCoveredTo))).size;
     if (fileInfo && !isResuming) {
@@ -8593,9 +8567,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const idx = new Map<string, number>();
     for (let i = days; i >= 1; i--) {
       const ts = now - i * DAY;
-      const wd = bangkokWeekday(ts);
-      if (wd === 0 || wd === 6) continue;
       const iso = isoDate(ts);
+      if (!isWorkingDay(iso)) continue;
       if (!idx.has(iso)) { idx.set(iso, dates.length); dates.push(iso); }
     }
     const byMed = new Map<MedId, number[]>();

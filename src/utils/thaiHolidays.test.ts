@@ -1,14 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { thaiFixedHolidays, isWorkingDay, nextWorkingIso } from './thaiHolidays';
+import { thaiHolidaysOf, isWorkingDay, nextWorkingIso } from './thaiHolidays';
 import { requisitionDueDates } from './requisitionRounds';
 
 describe('Thai fixed-date holidays and requisition rounds', () => {
   it('weekend holidays get the next working day as substitution', () => {
-    const h = thaiFixedHolidays(2026);
+    const h = thaiHolidaysOf(2026);
     expect(h.has('2026-12-05')).toBe(true); // Sat — วันพ่อ
     expect(h.has('2026-12-07')).toBe(true); // its substitution Monday (the real 2026 one)
     expect(isWorkingDay('2026-12-08')).toBe(true);
     expect(isWorkingDay('2026-12-10')).toBe(false); // วันรัฐธรรมนูญ (Thu)
+  });
+  it('lunar holidays of 2027 and their substitution days', () => {
+    expect(['2027-02-22', '2027-05-20', '2027-07-19'].map(isWorkingDay)).toEqual([false, false, false]);
+    expect(['2027-02-23', '2027-05-21', '2028-02-22'].map(isWorkingDay)).toEqual([true, true, true]);
   });
   it('the next working day skips weekends and holidays', () => {
     expect(nextWorkingIso('2026-12-30')).toBe('2027-01-04');

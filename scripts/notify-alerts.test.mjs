@@ -190,15 +190,27 @@ describe('office hours (Mon–Fri 08:30–16:30 Bangkok)', () => {
     expect(f).toHaveBeenCalledTimes(1);
     vi.useRealTimers(); vi.unstubAllGlobals();
   });
-  it('monthly report: only on the first Mon–Fri of the month', async () => {
-    const { isFirstWeekdayOfMonth } = await import('./notify-monthly-returns.mjs');
+  it('a national holiday, a special one in HOLIDAYS and a weekend are no office days', async () => {
+    const { inOfficeHours, isDayOff } = await import('./moph-notify.mjs');
+    const at = (iso) => Date.parse(iso + 'T10:00:00+07:00');
+    expect(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-04', '2027-02-22'].map((d) => inOfficeHours(at(d)))).toEqual([true, false, false, false, true, false]);
+    expect(isDayOff(at('2027-07-20'), ['2027-07-20'])).toBe(true); expect(isDayOff(at('2027-07-20'), [])).toBe(false);
+  });
+  it('monthly report: due once, on the first working day of the month — or the next one while it has not gone out', async () => {
+    const { monthlyDue } = await import('./notify-monthly-returns.mjs');
     const d = (iso) => Date.parse(iso + 'T03:00:00Z');
-    expect(isFirstWeekdayOfMonth(d('2026-12-01'))).toBe(true); // Tue
-    expect(isFirstWeekdayOfMonth(d('2026-12-02'))).toBe(false);
-    expect(isFirstWeekdayOfMonth(d('2027-05-01'))).toBe(false); // Sat
-    expect(isFirstWeekdayOfMonth(d('2027-05-03'))).toBe(true); // Mon (1st was Sat)
-    expect(isFirstWeekdayOfMonth(d('2027-08-02'))).toBe(true); // Mon (1st was Sun)
-    expect(isFirstWeekdayOfMonth(d('2027-08-03'))).toBe(false);
+    const sent = (month, over = {}) => ({ result: 'sent', month, ranAt: 0, ...over });
+    // New Year 2027: 1 Jan is a Friday and a holiday; this used to send on the 1st, and never on the 4th
+    expect(['2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04'].map((x) => monthlyDue('2026-12', sent('2026-11'), d(x)))).toEqual([false, false, false, true]);
+    expect(monthlyDue('2026-12', sent('2026-12'), d('2027-01-05'))).toBe(false);          // gone out
+    expect(monthlyDue('2026-12', { result: 'failed', month: '2026-12' }, d('2027-01-05'))).toBe(true); // the 4th failed
+    expect(monthlyDue('2026-12', sent('2026-11', { autoMonth: '2026-12' }), d('2027-01-06'))).toBe(false); // another month sent by hand since
+    expect(monthlyDue('2026-12', sent('2026-11'), d('2027-01-11'))).toBe(false);          // too late to start
+    expect(monthlyDue('2027-04', null, d('2027-05-01'))).toBe(false); expect(monthlyDue('2027-04', null, d('2027-05-03'))).toBe(true); // Sat 1 May → Mon 3
+    for (let y = 2026; y <= 2040; y++) for (let m = 1; m <= 12; m++) { // some day in the window always qualifies
+      const days = Array.from({ length: 10 }, (_, i) => `${y}-${String(m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`);
+      expect(days.some((x) => monthlyDue('x', null, d(x)))).toBe(true);
+    }
   });
 });
 

@@ -288,7 +288,7 @@ export function preGapLevelOf(m: Med): number {
 export function needsPreGapTopUp(m: Med): boolean {
   return usesSubstock(m) && !isOnStockHold(m) && m.parFloor > 0 && m.floor < preGapLevelOf(m);
 }
-/** The last working day before a gap: Friday, or the eve of a fixed-date national holiday. Lunar and special holidays are not known; the chip is available
+/** The last working day before a gap: Friday, or the eve of a national holiday. Special holidays are not known; the chip is available
  * every day for those. */
 export function isPreGapDay(now: number): boolean {
   return isWorkingDay(isoDate(now)) && !isWorkingDay(isoDate(now + DAY));
@@ -2340,13 +2340,12 @@ export function hosxpDateCheck(fileRange: { from: string; to: string } | null, c
   return 'verified';
 }
 
-/** How many weekdays (Mon–Fri) an inclusive ISO range holds, at least 1 — the unit a med's daily usage rate is in. */
+/** How many working days an inclusive ISO range holds, at least 1 — the unit a med's daily usage rate is in. */
 export function weekdaysInRange(fromIso: string, toIso: string): number {
   if (!fromIso || !toIso || fromIso > toIso) return 1;
   let n = 0;
   for (let t = new Date(fromIso + 'T12:00:00Z').getTime(); t <= new Date(toIso + 'T12:00:00Z').getTime(); t += DAY) {
-    const wd = new Date(t).getUTCDay();
-    if (wd !== 0 && wd !== 6) n++;
+    if (isWorkingDay(new Date(t).toISOString().slice(0, 10))) n++;
   }
   return Math.max(1, n);
 }
@@ -2485,34 +2484,36 @@ export function effectiveLastCoveredTo(txs: Tx[], fetched: { coveredTo: string |
 export interface CoveredRangeSummary {
   /** calendar days in the chosen range (inclusive) */
   days: number;
-  /** Mon–Fri days in it, minus the holidays passed in */
+  /** working days in it (Mon–Fri, national holidays left out) */
   workdays: number;
   /** working days between the last covered day and the chosen start that no file covers (the range starts too late) */
   skippedBefore: { workdays: number; fromIso: string; toIso: string } | null;
   /** working days between the chosen end and yesterday that stay uncovered (the range stops short of yesterday) */
   shortOfYesterday: { workdays: number; fromIso: string; toIso: string; hasHoliday: boolean } | null;
+  /** Only days off (weekend, holiday) between the last covered day and this range, or between it and today, and no file has them. What was dispensed on them would never be deducted. */
+  daysOffLeft: { days: number; fromIso: string; toIso: string } | null;
   /** calendar days the range shares with what the last import already covered (would be deducted twice) */
   overlapDays: number;
 }
 function addDaysIso(iso: string, n: number): string { return new Date(Date.parse(iso + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10); }
-function workdaysBetween(fromIso: string, toIso: string, holidays: readonly string[]): number {
+function workdaysBetween(fromIso: string, toIso: string): number { // same calendar as missingReconcileDays: on 4 January "2 working days not deducted" meant 31 Dec and 1 Jan
   let n = 0;
-  for (let d = fromIso; d <= toIso; d = addDaysIso(d, 1)) { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); if (wd !== 0 && wd !== 6 && !holidays.includes(d)) n++; }
+  for (let d = fromIso; d <= toIso; d = addDaysIso(d, 1)) if (isWorkingDay(d)) n++;
   return n;
 }
-export function summarizeCoveredRange(args: { fromIso: string; toIso: string; lastCoveredTo: string | null; yesterdayIso: string; holidays?: readonly string[] }): CoveredRangeSummary | null {
+export function summarizeCoveredRange(args: { fromIso: string; toIso: string; lastCoveredTo: string | null; yesterdayIso: string }): CoveredRangeSummary | null {
   const { fromIso, toIso, lastCoveredTo, yesterdayIso } = args;
-  const holidays = args.holidays ?? [];
   if (!fromIso || !toIso || fromIso > toIso) return null;
   const days = Math.round((Date.parse(toIso + 'T12:00:00Z') - Date.parse(fromIso + 'T12:00:00Z')) / DAY) + 1;
-  const workdays = workdaysBetween(fromIso, toIso, holidays);
-  let skippedBefore: CoveredRangeSummary['skippedBefore'] = null;
+  const workdays = workdaysBetween(fromIso, toIso);
+  let skippedBefore: CoveredRangeSummary['skippedBefore'] = null, daysOffLeft: CoveredRangeSummary['daysOffLeft'] = null;
+  const off = (a: string, b: string) => ({ days: Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / DAY) + 1, fromIso: a, toIso: b });
   let overlapDays = 0;
   if (lastCoveredTo) {
     const next = addDaysIso(lastCoveredTo, 1);
     if (fromIso > next) {
-      const w = workdaysBetween(next, addDaysIso(fromIso, -1), holidays);
-      if (w > 0) skippedBefore = { workdays: w, fromIso: next, toIso: addDaysIso(fromIso, -1) };
+      const w = workdaysBetween(next, addDaysIso(fromIso, -1));
+      if (w > 0) skippedBefore = { workdays: w, fromIso: next, toIso: addDaysIso(fromIso, -1) }; else daysOffLeft = off(next, addDaysIso(fromIso, -1));
     } else if (fromIso <= lastCoveredTo) {
       const end = toIso < lastCoveredTo ? toIso : lastCoveredTo;
       overlapDays = Math.round((Date.parse(end + 'T12:00:00Z') - Date.parse(fromIso + 'T12:00:00Z')) / DAY) + 1;
@@ -2521,14 +2522,14 @@ export function summarizeCoveredRange(args: { fromIso: string; toIso: string; la
   let shortOfYesterday: CoveredRangeSummary['shortOfYesterday'] = null;
   if (toIso < yesterdayIso) {
     const a = addDaysIso(toIso, 1);
-    const w = workdaysBetween(a, yesterdayIso, holidays);
+    const w = workdaysBetween(a, yesterdayIso);
     if (w > 0) {
       let hasHoliday = false;
-      for (let d = a; d <= yesterdayIso; d = addDaysIso(d, 1)) { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); if (wd === 0 || wd === 6 || holidays.includes(d)) { hasHoliday = true; break; } }
+      for (let d = a; d <= yesterdayIso; d = addDaysIso(d, 1)) if (!isWorkingDay(d)) { hasHoliday = true; break; }
       shortOfYesterday = { workdays: w, fromIso: a, toIso: yesterdayIso, hasHoliday };
-    }
+    } else daysOffLeft = off(a, yesterdayIso);
   }
-  return { days, workdays, skippedBefore, shortOfYesterday, overlapDays };
+  return { days, workdays, skippedBefore, shortOfYesterday, daysOffLeft, overlapDays };
 }
 
 // ---------------------------------------------------------------------------------------------

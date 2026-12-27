@@ -4,6 +4,7 @@
 // reconcile_hosxp tx history (the only source with a real per-dispense date) for a per-med
 // weekday pattern, feeding suggestPar()'s floor-par sizing via Med.weekdayPeakFactor. See its
 // own doc comment in AppContext.tsx and Med.weekdayPeakFactor's in types.ts.
+import { isWorkingDay } from '../utils/thaiHolidays';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,23 +13,23 @@ import { renderWithApp } from '../test-utils/renderWithApp';
 import Toast from '../components/Toast';
 import { signInAs, fireCollection, hasListener, seedCollection, getLastBatchWrites } from '../test-utils/firebaseTestDouble';
 import { isoDate } from '../utils/format';
-import { coefficientOfVariation } from './selectors';
+import { coefficientOfVariation, percentile } from './selectors';
 
 const DAY = 24 * 60 * 60 * 1000;
 function bangkokNoon(y: number, m: number, d: number): number {
   return Date.UTC(y, m, d, 12, 0) - 7 * 60 * 60 * 1000;
 }
-// 2026-01-05 is a real Monday — Fri 2026-01-09 anchors "today" for this test (set via
+// 2026-03-30 is a real Monday (no fixed national holiday in the eight weeks before it) — Fri 2026-04-03 anchors "today" for this test (set via
 // vi.setSystemTime isn't needed here since analyzeWeekdayUsage reads Date.now() internally and
 // we instead seed tx timestamps RELATIVE to the real current time, each tagged with its own real
 // weekday via bangkokWeekday — simplest to keep deterministic by building weeks backward from a
 // fixed recent Monday instead of "now" itself, since the lookback window (91 days) comfortably
 // covers either a real "now" or this fixed anchor as long as the anchor is recent).
-const MONDAY = (w: number) => bangkokNoon(2026, 0, 5 - w * 7); // 2026-01-05, and each Monday before it
-const TUESDAY = (w: number) => bangkokNoon(2026, 0, 6 - w * 7);
-const WEDNESDAY = (w: number) => bangkokNoon(2026, 0, 7 - w * 7);
-const THURSDAY = (w: number) => bangkokNoon(2026, 0, 8 - w * 7);
-const FRIDAY = (w: number) => bangkokNoon(2026, 0, 9 - w * 7);
+const MONDAY = (w: number) => bangkokNoon(2026, 2, 30 - w * 7); // 2026-03-30, and each Monday before it
+const TUESDAY = (w: number) => bangkokNoon(2026, 2, 31 - w * 7);
+const WEDNESDAY = (w: number) => bangkokNoon(2026, 2, 32 - w * 7);
+const THURSDAY = (w: number) => bangkokNoon(2026, 2, 33 - w * 7);
+const FRIDAY = (w: number) => bangkokNoon(2026, 2, 34 - w * 7);
 
 const SPIKE_MED = {
   id: 'm1', code: 'MED-0001', name: 'Amoxicillin 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
@@ -61,8 +62,8 @@ const BURST_MED = {
   price: 1, had: false, active: true, parSub: 50, parFloor: 20, floor: 10, bin: 'A5',
   ward: 'opd' as const, noSubstock: false, volatility: 1, used30: 10, usedPrev30: 10,
 };
-// MONDAY(14) = 14 weeks (98 days) before the 2026-01-05 anchor — ~102 days before "now"
-// (2026-01-09): past the 91-day weekday window, comfortably inside the 180-day peak window.
+// MONDAY(14) = 14 weeks (98 days) before the 2026-03-30 anchor — ~102 days before "now"
+// (2026-04-03): past the 91-day weekday window, comfortably inside the 180-day peak window.
 // A real Monday (not a weekend) so it isn't skipped by the "never reconciles on a weekend" gate.
 const burstRows = [
   { type: 'reconcile_hosxp', name: BURST_MED.name, medId: BURST_MED.id, qty: -270, unit: 'เม็ด', by: 'u1', ts: MONDAY(14) },
@@ -105,10 +106,10 @@ afterEach(() => vi.useRealTimers());
 
 describe('analyzeWeekdayUsage — real weekday-pattern regression', () => {
   it('sets weekdayPeakFactor/weekdayPeakDay only for a med with a real, confident weekday spike; skips flat and sparse meds; clears a stale factor that has since flattened', async () => {
-    // "Now" pinned to the most recent Friday in the fixture (2026-01-09) — all MONDAY(w)..
+    // "Now" pinned to the most recent Friday in the fixture (2026-04-03) — all MONDAY(w)..
     // FRIDAY(w) timestamps above are built relative to this same fixed anchor, so they land
     // inside analyzeWeekdayUsage's 91-day lookback window regardless of the real wall-clock date.
-    vi.setSystemTime(bangkokNoon(2026, 0, 9));
+    vi.setSystemTime(bangkokNoon(2026, 3, 3));
     const user = userEvent.setup();
     renderWithApp(<Harness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -174,7 +175,7 @@ describe('analyzeWeekdayUsage — real weekday-pattern regression', () => {
 // Max is exactly the "เบิกฉุกเฉิน" risk this exists to catch.
 describe('analyzeWeekdayUsage — peak single-day usage regression', () => {
   it('records the real worst single calendar day for a med with an infrequent large one-off dispense, with the date that backs it', async () => {
-    vi.setSystemTime(bangkokNoon(2026, 0, 9));
+    vi.setSystemTime(bangkokNoon(2026, 3, 3));
     const user = userEvent.setup();
     renderWithApp(<Harness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -188,18 +189,18 @@ describe('analyzeWeekdayUsage — peak single-day usage regression', () => {
     const [write] = getLastBatchWrites();
     expect(write.path).toBe('meds/m5');
     expect(write.data!.peakDayQty).toBe(270);
-    expect(write.data!.peakDayDate).toBe('2025-09-29'); // MONDAY(14) — see burstRows' own comment
+    expect(write.data!.peakDayDate).toBe('2025-12-22'); // MONDAY(14) — see burstRows' own comment
   });
 
   it('does not re-write an unchanged peak on a later run', async () => {
-    vi.setSystemTime(bangkokNoon(2026, 0, 9));
+    vi.setSystemTime(bangkokNoon(2026, 3, 3));
     const user = userEvent.setup();
     renderWithApp(<><Harness /><Toast /></>);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     // Already carries the exact same peak this run would find — nothing new to write. Single
     // real day in the fixture, so its own 90th-percentile is that same 270 figure too.
-    fireCollection('meds', [{ ...BURST_MED, peakDayQty: 270, peakDayDate: '2025-09-29', peakDayP90Qty: 270 }]);
+    fireCollection('meds', [{ ...BURST_MED, peakDayQty: 270, peakDayDate: '2025-12-22', peakDayP90Qty: 270 }]);
     seedCollection('txs', burstRows);
 
     await user.click(screen.getByRole('button', { name: 'analyze-weekday' }));
@@ -217,7 +218,7 @@ describe('analyzeWeekdayUsage — peak single-day usage regression', () => {
   // proportions) and proves peakDayP90Qty lands nowhere near the outlier while peakDayQty (kept
   // for admin-facing awareness — see Med.peakDayQty's own doc comment) still records it exactly.
   it('computes peakDayP90Qty far below a single extreme outlier day, replicating the METFORMIN - PL 500 mg. report', async () => {
-    vi.setSystemTime(bangkokNoon(2026, 0, 9));
+    vi.setSystemTime(bangkokNoon(2026, 3, 3));
     const user = userEvent.setup();
     renderWithApp(<Harness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -257,8 +258,8 @@ describe('analyzeWeekdayUsage — peak single-day usage regression', () => {
     // AND the variance, inflating usageCv far beyond what this drug's real day-to-day variation
     // justifies) — still a real, nonzero coefficient of variation given how spread out the 24
     // normal days themselves genuinely are, just no longer blown up by the 25th (outlier) one.
-    const p90 = write.data!.peakDayP90Qty as number;
-    const winsorized = [...normalQtys, 11514].map((v) => Math.min(v, p90));
+    const days = [...normalQtys, 11514].filter((_, w) => isWorkingDay(isoDate(MONDAY(w)))); // the outlier fell on a holiday (13 Oct): that says nothing about working days
+    const winsorized = days.map((v) => Math.min(v, percentile(days, 0.9)));
     expect(write.data!.usageCv as number).toBe(Math.round(coefficientOfVariation(winsorized) * 1000) / 1000);
     expect(write.data!.usageCv as number).toBeGreaterThan(0);
   });
@@ -274,7 +275,7 @@ describe('analyzeWeekdayUsage — peak single-day usage regression', () => {
 // weekday-pattern numbers.
 describe('analyzeWeekdayUsage — tx-type filtering regression', () => {
   it('ignores a non-reconcile_hosxp tx row even with a large qty in the same lookback window', async () => {
-    vi.setSystemTime(bangkokNoon(2026, 0, 9));
+    vi.setSystemTime(bangkokNoon(2026, 3, 3));
     const user = userEvent.setup();
     renderWithApp(<Harness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -294,7 +295,7 @@ describe('analyzeWeekdayUsage — tx-type filtering regression', () => {
     const [write] = getLastBatchWrites();
     expect(write.path).toBe('meds/m5');
     expect(write.data!.peakDayQty).toBe(270); // the real reconcile_hosxp figure, not 9999
-    expect(write.data!.peakDayDate).toBe('2025-09-29');
+    expect(write.data!.peakDayDate).toBe('2025-12-22');
   });
 });
 
@@ -302,12 +303,12 @@ describe('analyzeWeekdayUsage — tx-type filtering regression', () => {
 // จำนวน 3 วัน" — before coveredFrom/coveredTo existed, a Monday catch-up's whole combined total
 // landed on dayKey=isoDate(x.ts) (always Monday's own date), making every regularly-dispensed
 // drug look artificially busiest on Mondays even when its REAL per-day usage is perfectly flat.
-// ROLLUP_MED has genuinely flat usage (20/day, every real day including weekends) but is
+// ROLLUP_MED has genuinely flat usage (20 every working day, 3 on a day off) but is
 // reconciled the way this hospital actually works: Tue reconciles Monday's single day, Wed
 // reconciles Tuesday's, Thu reconciles Wednesday's, Fri reconciles Thursday's (all normal
 // single-day reconciles, coveredFrom === coveredTo === the one real day each covers) — and each
 // Monday reconciles the PRECEDING Fri+Sat+Sun combined (coveredFrom=that Friday, coveredTo=that
-// Sunday, qty = 3× the daily rate). With the fix, Monday's batch spreads its share back onto
+// Sunday, qty = 20 + 3 + 3). Monday's batch puts Friday's own part back onto
 // Friday's own weekday bucket (Sat/Sun stay excluded, same as every other weekend day) — every
 // weekday ends up with the same flat 20/day average, so no weekdayPeakFactor gets set at all.
 const ROLLUP_MED = {
@@ -325,15 +326,15 @@ const rollupSingleDayRows = Array.from({ length: 8 }, (_, w) => [
 ]).flat();
 // w=1..7 (w=0's catch-up would land on a future Monday beyond the pinned "now" anchor, so it's
 // skipped — still comfortably >= MIN_OCC_PER_WEEKDAY): the following Monday's catch-up, covering
-// THIS week's Fri+Sat+Sun combined (60 = 20×3), tagged with that Monday's own real ts.
+// THIS week's Fri+Sat+Sun combined (26 = 20 + 3 + 3), tagged with that Monday's own real ts.
 const rollupMondayCatchupRows = Array.from({ length: 7 }, (_, i) => {
   const w = i + 1;
-  return { type: 'reconcile_hosxp', name: ROLLUP_MED.name, medId: ROLLUP_MED.id, qty: -60, unit: 'แคปซูล', by: 'u1', ts: MONDAY(w - 1), coveredFrom: isoDate(FRIDAY(w)), coveredTo: isoDate(FRIDAY(w) + 2 * DAY) };
+  return { type: 'reconcile_hosxp', name: ROLLUP_MED.name, medId: ROLLUP_MED.id, qty: -26, unit: 'แคปซูล', by: 'u1', ts: MONDAY(w - 1), coveredFrom: isoDate(FRIDAY(w)), coveredTo: isoDate(FRIDAY(w) + 2 * DAY) };
 });
 
 describe('analyzeWeekdayUsage — Monday multi-day catch-up regression', () => {
   it('spreads a Monday catch-up batch back across the real days it covers, instead of making every weekday look like Monday', async () => {
-    vi.setSystemTime(bangkokNoon(2026, 0, 9));
+    vi.setSystemTime(bangkokNoon(2026, 3, 3));
     const user = userEvent.setup();
     renderWithApp(<Harness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -348,16 +349,16 @@ describe('analyzeWeekdayUsage — Monday multi-day catch-up regression', () => {
     const byPath = Object.fromEntries(writes.map((w) => [w.path, w.data]));
     // Flat real usage every weekday (including Friday's spread share) — no meaningful spike, so
     // NO weekdayPeakFactor write at all. A pre-fix implementation would have attributed the
-    // whole 60-unit Monday batch to Monday itself, producing a false ×3 "Monday is busiest"
-    // factor here.
+    // whole Monday batch to Monday itself, and an even split over three days would have left Friday
+    // at 9 of its 20, so that every other day looked busy.
     expect(byPath['meds/m6']).toBeDefined();
     expect(byPath['meds/m6']!.weekdayPeakFactor).toBeUndefined();
-    // Peak / p90 are measured per REFILL INTERVAL: the shelf is refilled on business mornings, so the Fri–Sun file (60 = what the shelf really had to
+    // Peak / p90 are measured per REFILL INTERVAL: the shelf is refilled on business mornings, so the Fri–Sun file (26 = what the shelf really had to
     // carry through the weekend) belongs entirely to Friday. (Before, only a third of it landed on Friday and the weekend share was thrown away, while
     // used30 kept all of it — the p90 cap then cut the average rate down below the truth.)
-    expect(byPath['meds/m6']!.peakDayQty).toBe(60);
-    expect(byPath['meds/m6']!.peakDayP90Qty).toBe(60);
-    // …but the day-to-day variability (usageCv) is measured on per-calendar-day shares: flat 20/day is flat — the structural Friday must not read as volatility.
+    expect(byPath['meds/m6']!.peakDayQty).toBe(26);
+    expect(byPath['meds/m6']!.peakDayP90Qty).toBe(26);
+    // …but the day-to-day variability (usageCv) is measured on per-calendar-day shares: flat 20 a day is flat — the structural Friday must not read as volatility.
     expect(byPath['meds/m6']!.usageCv).toBe(0);
   });
 });
