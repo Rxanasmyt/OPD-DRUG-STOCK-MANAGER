@@ -36,6 +36,12 @@ export function parseReceiveNote(note: string | undefined): { lotLabel: string; 
   return m ? { lotLabel: m[1], expText: m[2] } : null;
 }
 
+/** The slip number at the head of a receipt's note; '' when it was saved without one, or carries the number the form used to make up by itself (REQ-6908-14…). */
+export function slipNoOf(note: string | undefined): string {
+  const n = /^ใบเบิก (.+?) · /.exec(note ?? '')?.[1] ?? '';
+  return n === 'ไม่ระบุเลขที่' || n.startsWith('REQ-6908-14') ? '' : n;
+}
+
 /** The ids of moves that already have a reversal row ("#<id> …" note on a reversal-reason count row). */
 export function cancelledMoveIds(txs: { type: string; reason?: string; note?: string }[], isReversal: (r: string | undefined) => boolean): Set<string> {
   const s = new Set<string>();

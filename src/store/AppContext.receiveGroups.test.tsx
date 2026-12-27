@@ -139,6 +139,28 @@ describe('a whole receipt taken back', () => {
     await waitFor(() => expect(upd()).toHaveLength(1));
     expect(upd()[0]![1]).toMatchObject({ 'lines.a.receivedQty': -10, 'lines.b.receivedQty': -4 });
   });
+  it('cancelled while the receipt was still being noted on the requisition: the note goes in first, then comes off', async () => {
+    const user = userEvent.setup(), path = 'whRequestRounds/tab';
+    const line1 = { qty: 100, curBalanceAtPrint: 0, receivedQty: 0 }; seedDoc(path, { printedAt: Date.now() - 86400000, printedBy: 'x', lines: { a: line1 } });
+    await boot([med('a', { reqCategory: 'tab' })], { lots: [lotOf('a', 10)] });
+    let answer = () => {}; const slow = new Promise<void>((r) => { answer = r; }), said: unknown[] = [];
+    const was = vi.mocked(updateDoc).getMockImplementation()!;
+    vi.mocked(updateDoc).mockImplementation((async (ref: { path: string }, data: Record<string, unknown>) => {
+      if (ref.path !== path) return;
+      if (!said.length) await slow; // the first note hangs on slow wifi
+      const by = data['lines.a.receivedQty'] as number; said.push(by); seedDoc(path, { printedAt: Date.now() - 86400000, printedBy: 'x', firstReceivedAt: 1, lines: { a: { ...line1, receivedQty: line1.receivedQty += by } } });
+    }) as never);
+    try {
+      await act(async () => { await app.receiveSlip([line('a', 10)]); });
+      const got = [recv('A', 'a')]; seedCollection('txs', got as never); act(() => { fireCollection('txs', got as never); });
+      act(() => { void app.reverseReceipt(got, '7099001'); });
+      await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
+      expect(await screen.findByText('ยกเลิกรับเข้าแล้ว · ใบเบิก 7099001 1 รายการ')).toBeInTheDocument();
+      expect(said).toEqual([]); await act(async () => { answer(); await slow; });
+      await waitFor(() => expect(said).toEqual([10, -10]));
+      expect(line1.receivedQty).toBe(0);
+    } finally { vi.mocked(updateDoc).mockImplementation(was); }
+  });
   it('is only for the one who saved it, within a day', async () => {
     const txs = [recv('A', 'a', 10, { by: 'อีกคน' }), recv('B', 'a', 10, { ts: Date.now() - 25 * 3600000 })];
     await boot([med('a')], { lots: [lotOf('a', 20)], txs });

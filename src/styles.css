@@ -2562,6 +2562,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .ws-tools { display: flex; align-items: center; gap: 8px; } .ws-tools input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: var(--ink); font-size: 16px; } .ws-tools .chip { flex: none; min-height: 44px; border: 1px solid var(--border); background: var(--bg-card); color: var(--ink); } .ws-tools .chip[aria-pressed='true'] { border-color: var(--green); background: var(--green-tint); color: var(--green); }
 @media (max-width: 599px) { .ws-list .ws-row { gap: 7px; } .ws-list .ws-row label { width: 72px; } .ws-list .ws-row > button { width: 32px; margin-right: -7px; } }
 .ws-go[data-stick] { position: sticky; bottom: 10px; z-index: 6; box-shadow: 0 12px 30px -10px rgba(var(--green-rgb), .7); } .ws-go[data-stick]:disabled, .ws-go[data-stick][data-wait] { opacity: 1 !important; filter: saturate(.5) brightness(.96); }
+.ws-each > summary { min-height: 40px; display: flex; align-items: center; font-size: 13px; font-weight: 700; color: var(--amber); cursor: pointer; }
 .ws-pair { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border-soft); } .ws-pair > span { flex: 1; min-width: 0; line-height: 1.6; } .ws-pair small { color: var(--muted); font-size: 12px; } .ws-pair button { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-card); color: var(--ink); font-size: 13px; }
 .ws-no { display: grid; gap: 5px; font-size: 13.5px; font-weight: 600; } .ws-no small { font-weight: 400; color: var(--muted); } .ws-no input { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: var(--ink); font-size: 16px; }
 .ws-skip > div small { color: var(--muted); }
@@ -2603,3 +2604,16 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
   .dash-body > .res-steps { column-span: all; padding: 2px 9px; } .res-steps button { padding: 5px 0; } .res-tx b::after { content: none; } .dash-hero :is(.num-rise, .dash-hero-chip) { animation: none !important; opacity: 1 !important; transform: none !important; } .res-ic { background: none; border: 1px solid #999; color: #000; }
   .res-meter { border: 1px solid #999; } .res-meter i { background: #000; } .res-how { display: none; } .res-steps small, .res-table th { color: #222 !important; }
 }
+
+/* สมุดรับยาจากคลัง */
+.gi-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; align-items: center; gap: 10px; width: 100%; min-height: 60px; padding: 10px 13px; border: 0; background: transparent; color: var(--ink); text-align: left; }
+.gi-row > i { font-style: normal; font-size: 12px; color: var(--muted); }
+.gi-row b, .gi-line b { display: block; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; } .gi-row small, .gi-line small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.gi-row > span:nth-child(2), .gi-line > span:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; } .gi-row > span:nth-child(2) b { white-space: nowrap; }
+.gi-row .gi-mark, .gi-line .gi-mark { color: var(--amber-ink); font-weight: 700; }
+.gi-row[data-off] b, .gi-line[data-off] b { color: var(--muted); text-decoration: line-through; }
+.gi-lines { padding: 0 13px 8px; animation: fade .2s var(--ease-out); }
+.gi-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 9px 0; border-top: 1px dashed var(--border); } .gi-line b { font-size: 13.5px; } .gi-line > span:nth-child(2) { max-width: 46vw; }
+[data-testid="goods-in-link"] { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; }
+.gi-gaps { padding: 0 13px; margin-bottom: 12px; } .gi-gaps > summary { display: flex; align-items: center; min-height: 56px; padding: 9px 0; cursor: pointer; } .gi-gaps > summary b { display: block; font-size: 14px; line-height: 1.45; } .gi-gaps > summary small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.gi-gaps > summary::after { content: '▾'; margin-left: auto; padding-left: 10px; font-size: 12px; color: var(--muted); } .gi-gaps[open] > summary::after { content: '▴'; } .gi-gaps[open] { padding-bottom: 12px; }

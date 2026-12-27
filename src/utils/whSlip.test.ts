@@ -31,6 +31,12 @@ describe('parseSlipLines', () => {
     expect(d.rows[3]!.name).toBe('Samplol 10 mg tab 10mg');
     expect(d).toMatchObject({ recvNo: '7099001', date: '2027-01-05', count: 4, total: 2430 });
   });
+  it('reads the slip\'s own date however it is written, and never takes an expiry for it', () => {
+    const on = (...cells: string[]) => parseSlipLines([['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง'], cells, ...BODY]).date;
+    expect(on('วันที่', '28/12/2569')).toBe('2026-12-28'); expect(on('วันที่ใบเบิก', '28/12/69')).toBe('2026-12-28'); expect(on('วันที่ : 2026-12-28')).toBe('2026-12-28');
+    expect(on('วันที่', '2 มี.ค. 2570')).toBe('2027-03-02'); expect(on('วันที่ 2 ม.ค. 70')).toBe('2027-01-02'); expect(on('วันที่', '3 มีนาคม 2570')).toBe('2027-03-03');
+    expect(on('วันที่หมดอายุ', '28/12/2571')).toBe(''); expect(on('หมดอายุ 28/12/2571')).toBe(''); expect(parseSlipLines([...BODY, ['วันที่ 28/12/2571']]).date).toBe('');
+  });
   it('proves the slip was read whole, and says so when a line is missing', () => {
     expect(slipComplete(d)).toBe(true);
     expect(slipComplete(parseSlipLines([...HEAD, ...BODY.slice(1), ...FOOT]))).toBe(false);

@@ -5,13 +5,12 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf } from '../utils/format';
 import { isReversalReason } from '../utils/returnReasons';
-import { cancelledMoveIds, parseReceiveNote, parseTransferNote } from '../utils/moveUndo';
+import { cancelledMoveIds, parseReceiveNote, parseTransferNote, slipNoOf } from '../utils/moveUndo';
+import { isCountedIn, receivedOf } from '../utils/countedGoods';
 import type { Tx } from '../types';
 
 const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น.';
-const NO_NUMBER = 'ไม่ระบุเลขที่';
-/** The slip number at the head of a receipt's note; '' when it was saved without one. */
-const slipOf = (t: Tx) => { const n = /^ใบเบิก (.+?) · lot /.exec(t.note ?? '')?.[1] ?? ''; return n === NO_NUMBER ? '' : n; };
+const slipOf = (t: Tx) => slipNoOf(t.note);
 const STEP = 30;
 
 export default function RecentMoves({ kind }: { kind: 'transfer' | 'receive' }) {
@@ -46,7 +45,7 @@ export default function RecentMoves({ kind }: { kind: 'transfer' | 'receive' }) 
     <div key={t.id} className="rt-row" data-cancelled={cancelled ? '1' : '0'}>
       <div className="rt-row-main">
         <div className="rt-row-name">{t.name}</div>
-        <div className="rt-row-sub">{timeOf(t.ts)} · {label} {nf(Math.abs(t.qty))} {t.unit}{!readable && !cancelled ? ' · รายการเก่า ยกเลิกอัตโนมัติไม่ได้ (ใช้ปรับยอด)' : ''}</div>
+        <div className="rt-row-sub">{timeOf(t.ts)} · {label} {nf(Math.abs(receivedOf(t)))} {t.unit}{isCountedIn(t) ? ' · นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : ''}{!readable && !cancelled ? ' · รายการเก่า ยกเลิกอัตโนมัติไม่ได้ (ใช้ปรับยอด)' : ''}</div>
       </div>
       {cancelled
         ? <span className="rt-pill rt-pill--off">ยกเลิกแล้ว</span>

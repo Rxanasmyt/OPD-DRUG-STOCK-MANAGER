@@ -18,6 +18,7 @@ export function classifyRow(r: Pick<AuditRow, 'type' | 'qty' | 'note'>, hasSub =
   if (isLoanReturn(r)) return 'out'; // borrowed goods handed back really left
   if (r.type === 'count' || r.type === 'adjust') return 'adjust'; // a recount / manual correction is neither a receipt nor an issue
   if (r.type === 'expired') return 'expired';
+  if (r.type === 'receive_from_central') return 'in'; // also one of 0: goods a count had taken in already
   return r.qty > 0 ? 'in' : 'out';
 }
 

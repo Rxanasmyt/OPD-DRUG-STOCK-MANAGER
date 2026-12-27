@@ -470,6 +470,7 @@ export interface Tx {
   // HOSxP-reported number for the two usage-stat readers above to prefer when present; a row
   // from before this field existed (or where no clamp fired) has none — every reader falls back
   // to `Math.abs(qty)`, the same number it always read.
+  // Also on a 'receive_from_central' row whose goods a count had already taken in (qty 0): how much came. See utils/countedGoods.ts.
   reportedQty?: number;
 }
 
@@ -604,6 +605,9 @@ export interface RecvItem {
   /** What was known when the slip was read. A number: that many receipts already stood under it, and only the lines still missing are here. true: the person said it is a
    * second delivery. Saving asks only when there is more than that by then. */
   again?: true | number | undefined;
+  /** The place was counted when these goods may already have lain there. true: they were in that count, so the balance stays as it is and only the receipt is kept.
+   * false: asked, or looked up, and they were not. Left out: nobody has looked yet. See utils/countedGoods.ts. */
+  counted?: boolean | undefined;
 }
 /** One line on its way into a receipt (addRecvMany, receiveSlip): the name and unit come from the drug itself. */
 export type RecvLine = Omit<RecvItem, 'rid' | 'name' | 'unit'>;
@@ -681,7 +685,7 @@ export type Screen =
   | 'report' | 'labels' | 'settings' | 'more' | 'count' | 'reconcile' | 'admin' | 'meds' | 'substockcard';
 
 export type AdjType = 'adjust' | 'return' | 'damaged' | 'expired';
-export type ReportTab = 'aging' | 'turn' | 'disc' | 'insights' | 'category' | 'exec' | 'results' | 'kpi' | 'usage' | 'stockasof' | 'returns' | 'rdash' | 'replenish' | 'refcheck' | 'parsim' | 'prices';
+export type ReportTab = 'aging' | 'turn' | 'disc' | 'insights' | 'category' | 'exec' | 'results' | 'kpi' | 'usage' | 'stockasof' | 'returns' | 'rdash' | 'replenish' | 'refcheck' | 'parsim' | 'prices' | 'goodsin';
 
 /** meta/settings.autoParLast */
 export interface AutoParRun { at: number; changed: number; up: number; down: number; limited: number; /** set when the HOSxP figures were too incomplete to size anything from */ problem?: string }
@@ -1254,7 +1258,7 @@ export interface AppState {
   // seeing a dialog) — which reads as "I tapped the button and nothing happened" exactly like
   // reported for "ใช้ยาทั้งหมดร่วมกันทั้ง OPD/IPD เลย". A real rendered dialog can't silently
   // no-op that way.
-  confirmDialog: { message: string } | null;
+  confirmDialog: { message: string; /** answers to choose from instead of "ยืนยัน" */ options?: string[] | undefined } | null;
   // Same reasoning, for window.prompt() — see promptAsync()/PromptDialog.tsx. Used where a
   // short free-text reason is required alongside a yes/no (e.g. "เหตุผลที่ปฏิเสธ" ใบเบิก).
   promptDialog: { message: string } | null;

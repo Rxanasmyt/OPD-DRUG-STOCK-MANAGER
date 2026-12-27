@@ -71,6 +71,7 @@ import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { autoParRunOf } from '../utils/autoPar';
 import { parModelInfoOf } from '../utils/parModel';
 import { loadTxRows, fetchTxArchiveRefs } from './repositories/txArchiveRepo';
+import { COUNTED_IN_REASON, COUNT_LOT, countedBefore, countedFrom, isCountedIn, receivedOf, undoneIn, type CountRow } from '../utils/countedGoods';
 import { withCurrentNames } from '../utils/txArchive';
 import { substockOutflow, OUTFLOW_LOOKBACK_DAYS, type OutflowRow } from '../utils/substockOutflow';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
@@ -512,7 +513,7 @@ export interface AppCtx {
   toast: (t: string) => void;
   /** Answers the currently-shown in-app confirm dialog (state.confirmDialog) — see
    * ConfirmDialog.tsx. */
-  respondConfirm: (v: boolean) => void;
+  respondConfirm: (v: boolean | number) => void;
   /** In-app replacement for window.prompt() — see promptDialog's doc comment in types.ts.
    * Resolves the trimmed text on confirm, null on cancel. Used directly by screens (unlike
    * confirmAsync, which only AppContext's own actions call internally). */
@@ -645,6 +646,8 @@ export interface AppCtx {
   addRecvMany: (lines: readonly RecvLine[], title?: string) => Promise<boolean>;
   /** `mine`: rows of the receipt on this screen, which do not count as "before" */
   slipReceipts: (recvNo: string, mine?: ReadonlySet<string>) => Promise<{ rows: Tx[]; settled: Advance[]; ever: Tx[] }>;
+  rowsSince: (since: number) => Promise<readonly CountRow[]>;
+  fetchFullRows: (ids: readonly string[]) => Promise<Tx[]>;
   receiveSlip: (lines: readonly RecvLine[], opts?: { stay?: boolean; sent?: () => void }) => Promise<boolean>;
   refreshAdvances: () => Promise<void>;
   loadMedPrices: () => Promise<MedPrices[]>;
@@ -957,12 +960,12 @@ interface ChromeCtxValue {
   idleWarnVisible: boolean;
   qrOpen: boolean;
   updateAvailable: boolean;
-  confirmDialog: { message: string } | null;
+  confirmDialog: { message: string; options?: string[] | undefined } | null;
   promptDialog: { message: string } | null;
   dismissIdleWarning: () => void;
   applyUpdate: () => void;
   dismissUpdate: () => void;
-  respondConfirm: (v: boolean) => void;
+  respondConfirm: (v: boolean | number) => void;
   respondPrompt: (v: string | null) => void;
 }
 const ChromeCtx = createContext<ChromeCtxValue | null>(null);
@@ -1507,17 +1510,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // is no error — the promise just resolves false, or the call never even shows a prompt,
   // depending on the host). ConfirmDialog.tsx renders the actual UI; this just parks the
   // resolver until respondConfirm() fires it.
-  const confirmResolveRef = useRef<((v: boolean) => void) | null>(null);
+  const confirmResolveRef = useRef<((v: boolean | number) => void) | null>(null);
   const confirmAsync = useCallback((message: string) => {
     return new Promise<boolean>((resolve) => {
       // A second confirm requested while one's already showing would leak the first
       // resolver forever (never called) — resolve it false first so nothing hangs.
       if (confirmResolveRef.current) confirmResolveRef.current(false);
-      confirmResolveRef.current = resolve;
+      confirmResolveRef.current = (v) => resolve(v === true);
       patch({ confirmDialog: { message } });
     });
   }, [patch]);
-  const respondConfirm = useCallback((v: boolean) => {
+  /** A question with answers of its own instead of yes and no. Which one was chosen, or null when it was closed. */
+  const chooseAsync = useCallback((message: string, options: string[]) => new Promise<number | null>((resolve) => {
+    if (confirmResolveRef.current) confirmResolveRef.current(false);
+    confirmResolveRef.current = (v) => resolve(typeof v === 'number' ? v : null);
+    patch({ confirmDialog: { message, options } });
+  }), [patch]);
+  const respondConfirm = useCallback((v: boolean | number) => {
     const resolve = confirmResolveRef.current;
     confirmResolveRef.current = null;
     patch({ confirmDialog: null });
@@ -2951,7 +2960,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const undoneCounts = cancelledMoveIds(state.txs, isReversalReason);
     const alreadyIn = ids.flatMap((id) => {
       const m = state.meds.find((x) => x.id === id);
-      const c = m ? countLikelyIncludes(state.txs, undoneCounts, id, 'floor', 'transfer_to_floor', cart[id] ?? 0) : null;
+      const c = m ? countLikelyIncludes(state.txs, undoneCounts, id, cart[id] ?? 0) : null;
       return m && c ? ['• ' + m.name + ': นับหน้างานเมื่อ ' + hhmmBkk(c.ts) + ' น. ได้เพิ่ม ' + nf(c.qty) + ' ' + m.unit + ' · กำลังเติม ' + nf(cart[id] ?? 0) + ' → ชั้นจะเป็น ' + nf(m.floor + (cart[id] ?? 0))] : [];
     });
     if (alreadyIn.length && !(await confirmAsync('⚠ ยาที่จะเติมอยู่บนชั้นแล้วตอนนับหรือเปล่า?\n' + alreadyIn.join('\n') + '\nถ้าอยู่แล้ว กด “ยกเลิก” แล้วไปยกเลิกการนับที่ท้ายหน้านับสต็อก จากนั้นค่อยเติม — ยอดชั้นและ substock จะถูกทั้งคู่\nถ้าเพิ่งหยิบมาเติมหลังนับ กด “ยืนยัน”'))) return false;
@@ -3339,7 +3348,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const m = state.meds.find((x) => x.id === l.medId && x.active);
       if (!m || !(l.qty > 0 || (l.settle ?? 0) > 0)) continue;
       const exp = l.exp != null && Number.isFinite(l.exp) ? l.exp : undefined;
-      items.push({ medId: m.id, name: m.name, unit: m.unit, lotNo: l.lotNo, exp, qty: l.qty, ...(l.src ? { src: l.src } : {}), ...(l.settle ? { settle: l.settle } : {}), ...(l.advance !== undefined ? { advance: l.advance } : {}), ...(l.no ? { no: l.no } : {}), ...(l.again ? { again: l.again } : {}), ...(l.price ? { price: l.price } : {}), ...(l.company ? { company: l.company } : {}), ...(l.slipDate ? { slipDate: l.slipDate } : {}) });
+      items.push({ medId: m.id, name: m.name, unit: m.unit, lotNo: l.lotNo, exp, qty: l.qty, ...(l.src ? { src: l.src } : {}), ...(l.settle ? { settle: l.settle } : {}), ...(l.advance !== undefined ? { advance: l.advance } : {}), ...(l.no ? { no: l.no } : {}), ...(l.again ? { again: l.again } : {}), ...(l.price ? { price: l.price } : {}), ...(l.company ? { company: l.company } : {}), ...(l.slipDate ? { slipDate: l.slipDate } : {}), ...(l.counted !== undefined ? { counted: l.counted } : {}) });
       if (!(l.qty > 0)) continue;
       const f: Finding[] = [];
       const par = usesSubstock(m) ? m.parSub : m.parFloor;
@@ -3471,6 +3480,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { rows: all.filter((t) => !gone.has(t.id)).sort((a, b) => b.ts - a.ts), settled, ever };
   }, []);
 
+  /** The full rows of these entries — staff, note, lot — which the packed history leaves out. What is on this device already is not read again. */
+  const fetchFullRows = useCallback(async (ids: readonly string[]): Promise<Tx[]> => {
+    const here = new Map(stateForUpdateRef.current.txs.map((t) => [t.id, t])), far = ids.filter((id) => !here.has(id));
+    return [...ids.flatMap((id) => here.get(id) ?? []), ...(far.length ? await withTimeout(fetchTxsByIds(far), 30000) : [])];
+  }, []);
+  /** Everything entered since then: from the live list where it reaches back that far, otherwise from the packed history. Throws when that cannot be reached. */
+  const rowsSince = useCallback(async (since: number): Promise<readonly CountRow[]> => {
+    const live = stateForUpdateRef.current.txs;
+    if (live.length && (live.length < 300 || live.some((t) => t.ts <= since))) return live;
+    const rows = await withTimeout(loadTxRows(since), 30000), have = new Set(rows.map((r) => r.id));
+    return [...rows, ...stateForUpdateRef.current.txs.filter((t) => !have.has(t.id))];
+  }, []);
+  /** Asks about lines nobody has looked at yet whose drug was counted when the goods may already have been there, and hands the lines back with the answer. Null: do not save. */
+  const askCounted = useCallback(async (items: RecvItem[]): Promise<RecvItem[] | null> => {
+    const now = Date.now(), live = stateForUpdateRef.current;
+    const drugs = [...new Set(items.filter((it) => it.qty > 0 && it.counted === undefined).map((it) => it.medId))].flatMap((medId) => {
+      const m = live.meds.find((x) => x.id === medId); if (!m) return [];
+      const mine = items.filter((it) => it.medId === medId && it.counted === undefined), slipDate = mine.map((it) => it.slipDate).find(Boolean), from = countedFrom(slipDate, now), loc = usesSubstock(m) ? 'substock' as const : 'floor' as const;
+      const seen = Math.max((loc === 'substock' ? m.lastSubCountTs : m.lastCountTs) ?? 0, ...live.txs.filter((t) => t.type === 'count' && t.medId === medId).map((t) => t.ts));
+      return seen >= from ? [{ m, loc, slipDate, from, qty: mine.reduce((n, it) => n + it.qty, 0) }] : [];
+    });
+    if (!drugs.length) return items;
+    const rows = await rowsSince(Math.min(...drugs.map((d) => d.from))).catch(() => live.txs); // out of reach: what this device has is better than not asking
+    const gone = undoneIn(rows);
+    const asks = drugs.flatMap((d) => { const c = countedBefore(rows, { medId: d.m.id, loc: d.loc, qty: d.qty, slipDate: d.slipDate, now }, gone); return c ? [{ ...d, c }] : []; });
+    if (!asks.length) return items;
+    const put = (l: RecvItem[], ids: ReadonlySet<string>, counted: boolean) => l.map((it) => (ids.has(it.medId) && it.counted === undefined ? { ...it, counted } : it));
+    const ask = (l: typeof asks) => chooseAsync('⚠ ของที่กำลังรับ ถูกนับรวมไปแล้วหรือยัง?\n' + l.map(({ m, loc, c, qty }) => '• ' + m.name + ': นับ' + (loc === 'substock' ? ' substock ' : 'หน้างาน') + 'เมื่อ ' + thDate(c.ts) + ' ' + hhmmBkk(c.ts) + ' น. ' + (c.found > 0 ? 'ได้เพิ่ม ' + nf(c.found) + ' ' + m.unit : 'ไม่พบของเกิน') + ' · กำลังรับ ' + nf(qty)).join('\n')
+      + '\nถ้าตอนนับมีของชุดนี้อยู่แล้ว แอปจะเก็บการรับไว้เป็นหลักฐาน แต่ไม่บวกยอดซ้ำ', ['นับรวมไว้แล้ว — ไม่บวกยอดซ้ำ', 'ของเพิ่งมาหลังนับ — บวกเข้าตามปกติ', ...(l.length > 1 ? ['แต่ละตัวไม่เหมือนกัน — ถามทีละตัว'] : [])]);
+    const all = await ask(asks); if (all === null) return null;
+    if (all < 2) return put(items, new Set(asks.map((a) => a.m.id as string)), all === 0);
+    let out = items;
+    for (const a of asks) { const one = await ask([a]); if (one === null) return null; out = put(out, new Set([a.m.id as string]), one === 0); }
+    return out;
+  }, [rowsSince, chooseAsync]);
+
   const cancelReceivePick = useCallback(() => {
     patch({ recvMed: null, recvSearch: '', recvLot: '', recvExp: '', recvQty: '' });
   }, [patch]);
@@ -3486,7 +3531,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Records what was just RECEIVED against the latest printed requisition (whRequestRounds/{category}.lines.<med>.receivedQty += qty) so
   // "ขอ 500 · รับ 300 · ค้าง 200" is exact. Only drugs that are on that round (qty > 0) are touched; a receive that has nothing to do with a
   // requisition, or any failure here, never blocks or fails the receive itself (the stock is already booked).
-  const noteReceiptsAgainstRounds = useCallback(async (items: { medId: string; qty: number }[]) => {
+  // One after the other: a receipt cancelled while it was still being noted (slow wifi) took nothing off, and the note that came after it stayed for good.
+  const roundNotes = useRef<Promise<void>>(Promise.resolve());
+  const inTurn = useCallback((job: () => Promise<void>) => (roundNotes.current = roundNotes.current.then(job, job)), []);
+  const noteReceiptsAgainstRounds = useCallback((items: { medId: string; qty: number }[]) => inTurn(async () => {
     try {
       const byCat = new Map<ReqCategory, Map<string, number>>();
       for (const it of items) {
@@ -3517,7 +3565,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       patch({ whRequestedFetchedAt: null }); // next Home/Receive visit re-reads the rounds
     } catch { /* non-critical */ }
-  }, [state.meds, patch]);
+  }), [state.meds, patch, inTurn]);
 
   const medPricesCache = useRef<{ at: number; rows: MedPrices[] } | null>(null);
   /** Prices are written after the stock, on their own: a receipt must never fail over them. What could not be written waits on this device for the next try. */
@@ -3596,26 +3644,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (rows.length) for (const it of lines) matched.add(it.medId); // asked about already, here or on the slip's card
     }
     const again = [...new Set(incoming.map((it) => it.medId))].filter((id) => !matched.has(id)).flatMap((medId) => {
-      const before = state.txs.filter((t) => t.type === 'receive_from_central' && t.medId === medId && t.qty > 0 && isoDate(t.ts) === todayIso && !cancelledMoves.has(t.id) && !own.has(t.id));
+      const before = state.txs.filter((t) => t.type === 'receive_from_central' && t.medId === medId && receivedOf(t) > 0 && isoDate(t.ts) === todayIso && !cancelledMoves.has(t.id) && !own.has(t.id));
       if (!before.length) return [];
       const it = incoming.find((x) => x.medId === medId)!;
       const last = before.reduce((a, b) => (b.ts > a.ts ? b : a));
-      return ['• ' + it.name + ': รับแล้ว ' + nf(before.reduce((a, t) => a + t.qty, 0)) + ' ' + it.unit + ' (ล่าสุด ' + new Date(last.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น. โดย ' + last.by + ') · กำลังรับเพิ่ม ' + nf(items.filter((x) => x.medId === medId).reduce((a, x) => a + x.qty, 0))];
+      return ['• ' + it.name + ': รับแล้ว ' + nf(before.reduce((a, t) => a + receivedOf(t), 0)) + ' ' + it.unit + ' (ล่าสุด ' + new Date(last.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น. โดย ' + last.by + ') · กำลังรับเพิ่ม ' + nf(items.filter((x) => x.medId === medId).reduce((a, x) => a + x.qty, 0))];
     });
     if (again.length && !(await confirmAsync('⚠ วันนี้รับยานี้เข้าไปแล้ว — ของมาเพิ่มจริงหรือบันทึกซ้ำ?\n' + again.join('\n') + '\nถ้าครั้งก่อนลงผิด กด “ยกเลิก” แล้วยกเลิกรายการเดิมที่ “รับเข้าล่าสุดของฉัน” ก่อน'))) return false;
-    const recvIn = [...new Set(incoming.map((it) => it.medId))].flatMap((medId) => {
-      const m = state.meds.find((x) => x.id === medId);
-      if (!m) return [];
-      const toSub = usesSubstock(m);
-      const q = items.filter((x) => x.medId === medId).reduce((a, x) => a + x.qty, 0);
-      const c = countLikelyIncludes(state.txs, cancelledMoves, medId, toSub ? 'substock' : 'floor', 'receive_from_central', q);
-      return c ? ['• ' + m.name + ': นับ' + (toSub ? ' substock ' : 'หน้างาน') + 'เมื่อ ' + hhmmBkk(c.ts) + ' น. ได้เพิ่ม ' + nf(c.qty) + ' ' + m.unit + ' · กำลังรับ ' + nf(q)] : [];
-    });
-    if (recvIn.length && !(await confirmAsync('⚠ ของที่จะรับเข้าถูกนับรวมไปแล้วหรือเปล่า?\n' + recvIn.join('\n') + '\nถ้านับรวมไปแล้ว กด “ยกเลิก” แล้วแก้การนับก่อน (นับใหม่ให้ไม่รวมของล็อตนี้) มิฉะนั้นยอดจะซ้ำ\nถ้าของเพิ่งมาหลังนับ กด “ยืนยัน”'))) return false;
+    const original = items, asked = await askCounted(items);
+    if (!asked) return false;
+    items = asked;
     // Typed by hand from a paper slip while an advance of the same drug is still open: the one way left to book it twice.
     const waiting = [...new Set(incoming.filter((it) => !it.settle && it.advance === undefined && !it.src).map((it) => it.medId))].flatMap((id) => { const n = (state.advances ?? []).filter((a) => a.medId === id).reduce((x, a) => x + a.qty - a.settled, 0); return n > 0 ? ['• ' + incoming.find((x) => x.medId === id)!.name + ': รับล่วงหน้าไว้แล้ว ' + nf(n)] : []; });
     if (waiting.length && !(await confirmAsync('⚠ ยานี้รับล่วงหน้าไว้แล้ว ยังรอใบจริง\n' + waiting.join('\n') + '\nถ้าใบนี้คือของชุดเดิม ให้ยกเลิก แล้วแนบไฟล์ใบเบิกให้แอปหัก หรือปิดรายการในการ์ด “รอใบจริง”\nของที่กำลังรับเป็นของใหม่จริงใช่ไหม?'))) return false;
-    const before = new Set(items), fresh = new Set<string>(), used = new Set(items.flatMap((it) => (it.rid ? [it.rid] : [])));
+    const before = new Set([...original, ...items]), fresh = new Set<string>(), used = new Set(items.flatMap((it) => (it.rid ? [it.rid] : [])));
     // Two devices with the same slip: while the first is still sending (seconds, on slow wifi) the look-up above finds nothing yet, and both used to book the whole
     // slip. A line of a slip has one name on every device — slip, drug, batch, and which time round — so whoever comes second finds it there.
     const named = new Set<string>(), taken = new Set<string>();
@@ -3688,28 +3730,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // The same batch still standing in substock gets the goods added; the live list says which, the transaction reads it again. A lot that ran out is never revived.
         const lotOf = new Map<string, string>();
         for (const it of part) { const l = stateForUpdateRef.current.lots.find((x) => x.medId === it.medId && (x.lotNo ?? '') === (it.lotNo ?? '') && (x.exp ?? null) === (it.exp ?? null) && x.qty > 0); if (l) lotOf.set(lotKey(it), l.id); }
-        const lotIds = [...new Set(lotOf.values())];
+        // What a count found has no lot of its own; the slip that comes for it later knows which one it was.
+        const looseOf = new Map(part.flatMap((it) => { const l = it.counted && (it.lotNo || it.exp != null) ? stateForUpdateRef.current.lots.find((x) => x.medId === it.medId && x.lotNo === COUNT_LOT && x.qty > 0) : undefined; return l ? [[it.medId, l.id as string] as const] : []; }));
+        const lotIds = [...new Set([...lotOf.values(), ...looseOf.values()])];
         const [seen, medSnaps, lotSnaps] = await Promise.all([Promise.all(first ? [] : part.map((it) => trx.get(txRef(it.rid!)))), Promise.all(ids.map((id) => trx.get(medRef(id)))), Promise.all(lotIds.map((id) => trx.get(lotRef(id))))]);
         const add = part.filter((it, k) => { const row = seen[k]; if (!row?.exists()) return true; if (named.has(it.rid!) && (row.data() as { ts?: number }).ts !== at) taken.add(it.rid!); return false; });
         if (!add.length) return;
-        const liveMeds = new Map(ids.map((id, k) => [id, medSnaps[k]!.exists() ? (medSnaps[k]!.data() as { code?: string; noSubstock?: boolean; packSize?: number }) : null]));
+        const liveMeds = new Map(ids.map((id, k) => [id, medSnaps[k]!.exists() ? (medSnaps[k]!.data() as { code?: string; noSubstock?: boolean; packSize?: number; floor?: number }) : null]));
         const gone = add.find((it) => !liveMeds.get(it.medId)); if (gone) throw new Error('med-gone'); // deleted by another device a moment ago: no stock for a drug that is not there
-        const standing = new Set(lotIds.filter((_, k) => ((lotSnaps[k]!.data() as { qty?: number } | undefined)?.qty ?? 0) > 0));
+        const inLot = new Map(lotIds.map((id, k) => [id, (lotSnaps[k]!.data() as { qty?: number } | undefined)?.qty ?? 0])), standing = new Set(lotIds.filter((id) => inLot.get(id)! > 0)), loose = new Set<string>();
         const floorAdd = new Map<string, number>(), lotAdd = new Map<string, { it: RecvItem; qty: number }>(), shelf = new Map<string, { it: RecvItem; qty: number }>();
         for (const it of add) {
           const m = liveMeds.get(it.medId)!, toFloor = !!m.noSubstock, box = m.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: it.unit }, it.qty) : undefined;
-          if (toFloor) {
+          if (it.counted) {
+            // counted already: the total stays. Substock: out of the lot the count made, into the real one. Shelf: the batch is watched for what stands there without one.
+            const from = looseOf.get(it.medId), onShelf = () => stateForUpdateRef.current.floorLots.reduce((n, l) => n + (l.medId === it.medId ? l.qty : 0), 0) + [...shelf.values()].reduce((n, x) => n + (x.it.medId === it.medId ? x.qty : 0), 0);
+            const move = Math.min(it.qty, toFloor ? Math.max(0, (m.floor ?? 0) - onShelf()) : from ? Math.max(0, inLot.get(from)!) : 0);
+            if (move > 0 && toFloor && it.exp != null) { const id = floorLotDocId(asMedId(it.medId), it.lotNo, it.exp); shelf.set(id, { it, qty: (shelf.get(id)?.qty ?? 0) + move }); }
+            if (move > 0 && !toFloor) { inLot.set(from!, inLot.get(from!)! - move); loose.add(from!); lotAdd.set(lotKey(it), { it, qty: (lotAdd.get(lotKey(it))?.qty ?? 0) + move }); }
+          } else if (toFloor) {
             floorAdd.set(it.medId, (floorAdd.get(it.medId) ?? 0) + it.qty);
             if (it.exp != null) { const id = floorLotDocId(asMedId(it.medId), it.lotNo, it.exp); shelf.set(id, { it, qty: (shelf.get(id)?.qty ?? 0) + it.qty }); }
           } else lotAdd.set(lotKey(it), { it, qty: (lotAdd.get(lotKey(it))?.qty ?? 0) + it.qty });
           if (it.advance !== undefined) trx.set(advanceRef(it.rid!), newAdvance(it));
           trx.set(txRef(it.rid!), {
-            type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.qty, unit: it.unit, from: 'คลังยาใหญ่', to: toFloor ? 'floor' : 'substock',
-            note: slip(it) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (box ? ' · ' + box : '') + (it.src ? ' · ' + it.src : '') + (it.advance !== undefined ? ' · ' + ADVANCE_NOTE : '') + (toFloor ? ' — ไม่มี substock ขึ้นหน้างานทันที' : ''), by: userName(), ts: at,
+            type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.counted ? 0 : it.qty, ...(it.counted ? { reportedQty: it.qty, reason: COUNTED_IN_REASON } : {}), unit: it.unit, from: 'คลังยาใหญ่', to: toFloor ? 'floor' : 'substock',
+            note: slip(it) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (box ? ' · ' + box : '') + (it.src ? ' · ' + it.src : '') + (it.slipDate && it.slipDate !== todayIso ? ' · ใบลงวันที่ ' + thDate(Date.parse(it.slipDate)) : '') + (it.advance !== undefined ? ' · ' + ADVANCE_NOTE : '') + (it.counted ? ' — ของ ' + nf(it.qty) + ' ' + it.unit + ' นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : toFloor ? ' — ไม่มี substock ขึ้นหน้างานทันที' : ''), by: userName(), ts: at,
           });
         }
         for (const [id, x] of shelf) trx.set(floorLotRef(id as FloorLotId), shelfLot(x.it.medId, x.it.lotNo, x.it.exp!, x.qty), { merge: true });
         for (const [id, q] of floorAdd) trx.update(medRef(id), { floor: increment(q) });
+        for (const id of loose) trx.update(lotRef(id), { qty: inLot.get(id)! });
         for (const [k, x] of lotAdd) {
           const old = lotOf.get(k);
           if (old && standing.has(old)) { trx.update(lotRef(old), { qty: increment(x.qty) }); continue; }
@@ -3745,9 +3796,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (taken.size) toast('อีกเครื่องรับเข้าใบเบิก ' + nos.join(', ') + ' อยู่พร้อมกัน — ' + (own1.length ? nf(taken.size) + ' รายการเข้าไปแล้วจากเครื่องนั้น' : 'เข้าไปแล้วทั้ง ' + nf(taken.size) + ' รายการ') + ' เครื่องนี้ไม่ลงซ้ำ');
     if (taken.size && !own1.length && !settledRows.length) { patch((st) => { const left = st.recvItems.filter((it) => !it.rid || !done.has(it.rid)); return { recvItems: left, recvNo: left.length ? st.recvNo : '' }; }); return true; }
     hapticSuccess();
-    receiveDone(from, done, [...settledRows, ...items.filter((it) => !taken.has(it.rid!)).map((it) => ({ name: it.name, sub: 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) }))], receiptNote(), !!stay);
+    receiveDone(from, done, [...settledRows, ...items.filter((it) => !taken.has(it.rid!)).map((it) => ({ name: it.name, sub: (it.counted ? 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน · ' : '') + 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) }))], receiptNote(), !!stay);
     return true;
-  }), [state.recvItems, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
+  }), [state.recvItems, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, askCounted, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
 
   /** A slip straight from its card into stock. `sent` is called once every question is answered and the lines are safe, so the card can go. */
   const receiveSlip = useCallback(async (lines: readonly RecvLine[], opts: { stay?: boolean; sent?: () => void } = {}): Promise<boolean> => {
@@ -3988,6 +4039,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toast('ยกเลิกไม่ได้ — ' + tx.name + ' ถูกนับ' + (tx.loc === 'substock' ? ' substock' : 'หน้างาน') + 'ใหม่แล้วเมื่อ ' + new Date(later.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น. ยอดตอนนี้มาจากการนับครั้งหลัง (ถ้ายังไม่ตรง ให้นับใหม่อีกครั้ง)');
       return false;
     }
+    // goods whose receipt was entered as "counted already" rest on this very count: without it they would be in no balance at all
+    if (since.some((t) => isCountedIn(t) && t.medId === tx.medId && (t.to !== 'floor') === (tx.loc === 'substock') && !cancelledSince.has(t.id))) { toast('ยกเลิกไม่ได้ — มีใบเบิกที่ลงว่านับรวมกับการนับนี้แล้ว ให้ยกเลิกใบนั้นที่ “รับเข้าล่าสุดของฉัน” ก่อน หรือนับใหม่'); return false; }
     const med = state.meds.find((x) => x.id === tx.medId);
     if (!med) { toast('ยานี้ถูกลบออกจากระบบแล้ว — ยกเลิกไม่ได้'); return false; }
     const isSub = tx.loc === 'substock';
@@ -4025,7 +4078,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           applied = 0;
           const lots: { id: string; qty: number; lotNo: string | undefined }[] = [];
           for (const id of lotIds) { const sn = await trx.get(lotRef(id)); const d = sn.data() as { qty?: number; lotNo?: string } | undefined; lots.push({ id, qty: d?.qty ?? 0, lotNo: d?.lotNo }); }
-          for (const l of lots.filter((x) => x.lotNo === 'ปรับยอด (นับสต็อก)' && x.qty > 0)) {
+          for (const l of lots.filter((x) => x.lotNo === COUNT_LOT && x.qty > 0)) {
             if (need <= 0) break;
             const take = Math.min(need, l.qty);
             trx.update(lotRef(l.id), { qty: l.qty - take });
@@ -4063,7 +4116,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // "ขอ 500 · รับแล้ว 500" would stay green and the drug would be treated as delivered when it is not. Only when the receipt happened after the
   // round was printed (it was counted toward THIS round) and never below what was recorded; if nothing remains received on the whole round the
   // delivery-time stamp is removed too (a lead time measured from a receipt that no longer exists would be wrong).
-  const unnoteReceipts = useCallback(async (rows: readonly { medId: string; qty: number; ts: number }[]) => {
+  const unnoteReceipts = useCallback((rows: readonly { medId: string; qty: number; ts: number }[]) => inTurn(async () => {
     const byCat = new Map<ReqCategory, (typeof rows)[number][]>();
     for (const r of rows) {
       const m = state.meds.find((x) => x.id === r.medId), cat = m ? reqCategoryOf(m) : undefined;
@@ -4085,7 +4138,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch { /* non-critical */ }
     }
     if (byCat.size) patch({ whRequestedFetchedAt: null });
-  }, [state.meds, patch]);
+  }), [state.meds, patch, inTurn]);
 
   // ---------- undo เติมหน้างาน / รับเข้า ----------
   // Appends reversal rows (txs are append-only) and puts the quantities back into the SAME lots, found from the lot
@@ -4101,7 +4154,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const medId = tx.medId as string | undefined;
     const med = medId ? state.meds.find((x) => x.id === medId) : undefined;
     if (!medId || !med) { toast('ยานี้ถูกลบออกจากระบบแล้ว — ยกเลิกไม่ได้'); return; }
-    const qty = Math.abs(tx.qty);
+    const counted = isCountedIn(tx); // entered for the record only: nothing to take back out
+    const qty = Math.abs(counted ? receivedOf(tx) : tx.qty);
     const toFloorReceive = isReceive && tx.to === 'floor';
     const takes = isTransfer ? parseTransferNote(tx.note, qty) : null;
     const rlot = isReceive ? parseReceiveNote(tx.note) : null;
@@ -4109,7 +4163,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const kind = isTransfer ? 'เติมหน้างาน' : 'รับเข้า';
     if (!(await confirmAsync(
       'ยกเลิก' + kind + 'นี้?\n' + tx.name + ' ' + nf(qty) + ' ' + tx.unit
-      + (isTransfer ? '\nระบบจะคืนยาจากหน้างานกลับ substock (lot เดิม) · ต้องมียาหน้างานเหลืออยู่ครบ' : '\nระบบจะหักยอดที่รับเข้าออกจาก' + (toFloorReceive ? 'หน้างาน' : ' substock (lot เดิม)') + ' · ต้องยังไม่ถูกเติม/ใช้ไป')
+      + (isTransfer ? '\nระบบจะคืนยาจากหน้างานกลับ substock (lot เดิม) · ต้องมียาหน้างานเหลืออยู่ครบ' : counted ? '\nของชุดนี้ลงไว้ว่านับรวมแล้ว ยอดในแอปจึงไม่เปลี่ยน ยกเลิกเฉพาะการรับ' : '\nระบบจะหักยอดที่รับเข้าออกจาก' + (toFloorReceive ? 'หน้างาน' : ' substock (lot เดิม)') + ' · ต้องยังไม่ถูกเติม/ใช้ไป')
       + '\nบันทึกเป็นรายการ "ยกเลิก" (ประวัติเดิมไม่ถูกลบ)'
     ))) return;
     // The live list may not have the reversal yet (another device, or a slow connection that DID save the first press): ask the server, only this drug's rows since the move.
@@ -4132,7 +4186,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const advNow = adv ? (await trx.get(advanceRef(adv.id))).data() as Advance | undefined : undefined;
         if (advNow && advNow.settled > 0) throw new Error('moved-on:ของที่รับล่วงหน้าชุดนี้ถูกหักกับใบจริงแล้ว');
         const dropAdvance = () => { if (adv && advNow?.open) trx.update(advanceRef(adv.id), { open: false, closedBy: userName(), closedTs: now, closedNote: rsn }); };
-        if (isTransfer) {
+        if (counted) {
+          dropAdvance();
+          trx.set(row, { ...mk(toFloorReceive ? 'floor' : 'substock', 0, 'ยกเลิกรับเข้า (นับรวมไว้แล้ว ยอดไม่เปลี่ยน) ' + nf(qty) + ' ' + tx.unit), reportedQty: -qty });
+        } else if (isTransfer) {
           if (floor < qty) throw new Error('moved-on:หน้างานเหลือ ' + nf(floor) + ' น้อยกว่าที่เติมไป ' + nf(qty));
           const plan: { flId: string; flQty: number; lotNo: string | undefined; exp: number | undefined; subId: string | null; subQty: number; take: number }[] = [];
           // two substock lots with the same name and expiry read back as one: planned separately, the second write would overwrite the first and lose units
@@ -4234,7 +4291,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             for (const t of todo) {
               const a = adv.get(t.id) ? advs.get(adv.get(t.id)!) as Advance | undefined : undefined, toFloor = t.to === 'floor';
               if (a && a.settled > 0) { res.kept.push({ t, why: 'ถูกหักกับใบจริงแล้ว' }); continue; }
-              if (toFloor) {
+              const still = isCountedIn(t); // entered for the record only
+              if (still) { /* the balance never changed */ } else if (toFloor) {
                 const f = floor.get(t.medId!) ?? 0;
                 if (f < t.qty) { res.kept.push({ t, why: 'หน้างานเหลือ ' + nf(f) }); continue; }
                 floor.set(t.medId!, f - t.qty); cutFloor.add(t.medId!);
@@ -4245,7 +4303,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 let need = t.qty; for (const id of mine) { const take = Math.min(need, left.get(id) ?? 0); if (take > 0) { left.set(id, left.get(id)! - take); cutLots.add(id); need -= take; } }
               }
               if (a?.open) trx.update(advanceRef(adv.get(t.id)!), { open: false, closedBy: me, closedTs: now, closedNote: rsn });
-              trx.set(txRef(t.id + 'x'), { type: 'count', name: t.name, medId: t.medId!, qty: -t.qty, unit: t.unit, reason: rsn, note: '#' + t.id + ' · ยกเลิกรับเข้า หัก' + (toFloor ? 'หน้างาน ' : ' lot ' + parseReceiveNote(t.note)!.lotLabel + ' ') + nf(t.qty) + ' ' + t.unit, loc: toFloor ? 'floor' : 'substock', by: me, ts: now });
+              trx.set(txRef(t.id + 'x'), { type: 'count', name: t.name, medId: t.medId!, qty: still ? 0 : -t.qty, ...(still ? { reportedQty: -receivedOf(t) } : {}), unit: t.unit, reason: rsn, note: '#' + t.id + (still ? ' · ยกเลิกรับเข้า (นับรวมไว้แล้ว ยอดไม่เปลี่ยน) ' : ' · ยกเลิกรับเข้า หัก' + (toFloor ? 'หน้างาน ' : ' lot ' + parseReceiveNote(t.note)!.lotLabel + ' ')) + nf(receivedOf(t)) + ' ' + t.unit, loc: toFloor ? 'floor' : 'substock', by: me, ts: now });
               res.undone.push(t);
             }
             for (const id of cutLots) trx.update(lotRef(id), { qty: left.get(id)! });
@@ -4261,12 +4319,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch({ recvProgress: null });
     if (undone.length) {
       hapticSuccess();
-      void unnoteReceipts(undone.map((t) => ({ medId: t.medId!, qty: t.qty, ts: t.ts })));
+      void unnoteReceipts(undone.map((t) => ({ medId: t.medId!, qty: receivedOf(t), ts: t.ts })));
       void voidPricePoints(undone.filter((t) => t.note?.includes('ใบคลัง')).map((t) => ({ medId: t.medId!, txId: t.id }))).then(() => { medPricesCache.current = null; });
       if (undone.some((t) => t.note?.includes(ADVANCE_NOTE))) void refreshAdvances();
     }
     if (lost) { toastErr(lost, (undone.length ? 'ยกเลิกแล้ว ' + nf(undone.length) + ' จาก ' + nf(rows.length) + ' รายการ ที่เหลือ' : '') + 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
-    if (kept.length) { await confirmAsync('ยกเลิกแล้ว ' + nf(undone.length) + ' รายการ · เว้นไว้ ' + nf(kept.length) + ' รายการที่ถูกเติม/ใช้ไปแล้ว\n' + kept.slice(0, 12).map((k) => '• ' + k.t.name + ' (รับ ' + nf(k.t.qty) + ' · ' + k.why + ')').join('\n') + (kept.length > 12 ? '\n… อีก ' + nf(kept.length - 12) + ' รายการ' : '') + '\nตัวที่เว้นไว้ ให้แก้ด้วย “ปรับยอด” พร้อมเหตุผล'); return; }
+    if (kept.length) { await confirmAsync('ยกเลิกแล้ว ' + nf(undone.length) + ' รายการ · เว้นไว้ ' + nf(kept.length) + ' รายการที่ถูกเติม/ใช้ไปแล้ว\n' + kept.slice(0, 12).map((k) => '• ' + k.t.name + ' (รับ ' + nf(receivedOf(k.t)) + ' · ' + k.why + ')').join('\n') + (kept.length > 12 ? '\n… อีก ' + nf(kept.length - 12) + ' รายการ' : '') + '\nตัวที่เว้นไว้ ให้แก้ด้วย “ปรับยอด” พร้อมเหตุผล'); return; }
     toast('ยกเลิกรับเข้าแล้ว · ' + title + ' ' + nf(undone.length) + ' รายการ');
   }), [state.txs, state.meds, state.role, userName, toast, toastErr, guardOnce, confirmAsync, runTx, netWaiting, slipReceipts, unnoteReceipts, refreshAdvances, patch]);
 
@@ -7162,9 +7220,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           let need = -delta;
           for (const l of lots.filter((x) => x.qty > 0).sort((a, b) => a.exp - b.exp)) { if (need <= 0) break; const take = Math.min(need, l.qty); trx.update(lotRef(l.id), { qty: l.qty - take }); need -= take; }
         } else if (delta > 0) {
-          const old = lots.find((l) => l.lotNo === 'ปรับยอด (นับสต็อก)' && l.qty > 0);
+          const old = lots.find((l) => l.lotNo === COUNT_LOT && l.qty > 0);
           if (old) trx.update(lotRef(old.id), { qty: old.qty + delta });
-          else { const ref = newLotRef(); trx.set(ref, { code: genLotCode(m.code, m.id, ref.id), medId: m.id, lotNo: 'ปรับยอด (นับสต็อก)', exp: ts + 100 * 365 * DAY, qty: delta, loc: 'ปรับยอด' }); }
+          else { const ref = newLotRef(); trx.set(ref, { code: genLotCode(m.code, m.id, ref.id), medId: m.id, lotNo: COUNT_LOT, exp: ts + 100 * 365 * DAY, qty: delta, loc: 'ปรับยอด' }); }
         }
         trx.update(medRef(m.id), { lastSubCountTs: ts });
         return write(m, q, delta, row, ' — ตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน', ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ');
@@ -8566,7 +8624,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    refreshAdvances, loadMedPrices, closeAdvance, returnAdvance, setRecvAdvance, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
+    refreshAdvances, rowsSince, fetchFullRows, loadMedPrices, closeAdvance, returnAdvance, setRecvAdvance, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

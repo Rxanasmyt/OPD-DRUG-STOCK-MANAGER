@@ -22,7 +22,7 @@ export default function ConfirmDialog() {
   // anywhere in the app, the exact same gap Toast.tsx was already fixed for. See ChromeCtx's own
   // doc comment in AppContext.tsx.
   const { confirmDialog, respondConfirm } = useChrome();
-  const [shown, setShown] = useState<{ message: string; exiting: boolean } | null>(null);
+  const [shown, setShown] = useState<{ message: string; options?: string[] | undefined; exiting: boolean } | null>(null);
   const exitTimer = useRef<number>();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -38,7 +38,7 @@ export default function ConfirmDialog() {
     window.clearTimeout(exitTimer.current);
     if (confirmDialog) {
       triggerRef.current = document.activeElement;
-      setShown({ message: confirmDialog.message, exiting: false });
+      setShown({ message: confirmDialog.message, options: confirmDialog.options, exiting: false });
     } else {
       setShown((s) => (s ? { ...s, exiting: true } : s));
       exitTimer.current = window.setTimeout(() => setShown(null), 180);
@@ -120,6 +120,10 @@ export default function ConfirmDialog() {
             </div>
           )}
         </div>
+        {/* A question with answers of its own: none of them stands out, because none is the usual one. */}
+        {shown.options?.map((o, i) => (
+          <button key={o} type="button" onClick={() => respondConfirm(i)} className="btn-outline" style={{ width: '100%', padding: '10px 12px', marginBottom: 8, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}>{o}</button>
+        ))}
         <div style={{ display: 'flex', gap: 8 }}>
           <button
             ref={cancelRef}
@@ -129,13 +133,13 @@ export default function ConfirmDialog() {
           >
             ยกเลิก
           </button>
-          <button
+          {!shown.options && <button
             onClick={() => respondConfirm(true)}
             className={stop ? 'btn-danger' : 'btn-primary'}
             style={{ flex: 1, padding: 12, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}
           >
             ยืนยัน
-          </button>
+          </button>}
         </div>
       </div>
     </div>

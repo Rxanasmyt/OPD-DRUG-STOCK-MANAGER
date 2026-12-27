@@ -101,10 +101,10 @@ async function eventsOfDay(db, date, meds) {
     if (cancelled.has(t.id) && t.type !== 'return') continue;
     const of = originalOf(t);
     if (of && !today.has(of)) {
-      if (t.reason === CANCEL + 'รับเข้า') { receivedQty -= Math.abs(t.qty || 0); receivedCount--; }
+      if (t.reason === CANCEL + 'รับเข้า') { receivedQty -= Math.abs(t.reportedQty ?? t.qty ?? 0); receivedCount--; }
       else if (t.reason === CANCEL + 'เติมหน้างาน' && t.loc === 'floor') { transferredQty -= Math.abs(t.qty || 0); if (t.medId) floorRefillCounts[t.medId] = (floorRefillCounts[t.medId] || 0) - 1; } // its second row puts the units back in the substock
     }
-    if (t.type === 'receive_from_central') { receivedQty += t.qty || 0; receivedCount++; }
+    if (t.type === 'receive_from_central') { receivedQty += t.reportedQty ?? t.qty ?? 0; receivedCount++; } // reportedQty: goods a count had taken in already, entered for the record (utils/countedGoods.ts)
     else if (t.type === 'transfer_to_floor') {
       transferredQty += t.qty || 0;
       if (t.medId) floorRefillCounts[t.medId] = (floorRefillCounts[t.medId] || 0) + 1;
