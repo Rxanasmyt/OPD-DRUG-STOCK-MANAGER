@@ -47,6 +47,12 @@ describe('สมุดรับยาจากคลัง', () => {
     expect(screen.getByTestId('goods-gaps')).not.toHaveTextContent('Testazole');
   });
 
+  it('does not call a month in order when little came in and stock at hand may explain it', async () => {
+    seedCollection('txs', [row('2', 'b', 20, NOW - 7 * DAY, '7001', 'ภก. สมมติ หนึ่ง'), { ...ROWS.find((r) => r.id === 'h')!, qty: -110, reportedQty: 110 }]); await open(); // 18%, and 120 fit in both places
+    await waitFor(() => expect(screen.getByText('ช่วงสั้นไป ดูรายไตรมาส')).toBeInTheDocument());
+    expect(screen.getByText('18%')).toBeInTheDocument(); expect(screen.queryByText('ไม่พบในช่วงนี้')).toBeNull(); expect(screen.queryByTestId('goods-gaps')).toBeNull();
+  });
+
   it('shows what was received and cancelled since the history was read', async () => {
     seedCollection('txs', ROWS); await open([row('5', 'a', 10, NOW - 60000, '7003', 'ทดสอบ')]);
     await waitFor(() => expect(list()).toHaveLength(3));

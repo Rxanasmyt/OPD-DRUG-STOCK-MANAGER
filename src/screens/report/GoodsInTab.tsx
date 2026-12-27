@@ -110,7 +110,7 @@ export function GoodsInTab() {
             <ExecStat label="มูลค่าที่รับเข้า" value={baht(f.value)} note="ตามราคาขาย" />
             <ExecStat label="รับเข้า" value={nf(f.receipts) + ' ครั้ง'} note={nf(f.lines) + ' รายการ · ยา ' + nf(f.drugs) + ' ตัว'} />
             <ExecStat label="เทียบกับยาที่จ่าย" value={f.pct == null ? '–' : nf(f.pct) + '%'} note={f.pct == null ? 'ยังไม่มีไฟล์ HOSxP ในช่วงนี้' : 'จ่ายไป ' + baht(f.dispensedValue)} tone={f.pct != null && f.gaps.length > 0 && f.pct < 70 ? 'var(--amber)' : undefined} />
-            <ExecStat label="ยาที่น่าจะลงรับไม่ครบ" value={nf(f.gaps.length) + ' ตัว'} note={f.gaps.length ? 'อย่างน้อย ' + baht(f.gapValue) : 'ไม่พบในช่วงนี้'} tone={f.gaps.length ? 'var(--amber)' : undefined} />
+            <ExecStat label="ยาที่น่าจะลงรับไม่ครบ" value={f.tooShort ? '–' : nf(f.gaps.length) + ' ตัว'} note={f.gaps.length ? 'อย่างน้อย ' + baht(f.gapValue) : f.tooShort ? (period.kind === 'month' ? 'ช่วงสั้นไป ดูรายไตรมาส' : 'ช่วงสั้นไป ยังบอกไม่ได้') : 'ไม่พบในช่วงนี้'} tone={f.gaps.length ? 'var(--amber)' : undefined} />
           </div>
 
           {f.gaps.length > 0 && (

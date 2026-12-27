@@ -46,6 +46,7 @@ export interface GoodsFigures {
   receipts: number; lines: number; drugs: number; value: number; /** of `value`, what had been counted before */ countedValue: number; cancelled: number;
   dispensedValue: number; /** received as a share of dispensed, both at today's price; null when nothing was dispensed */ pct: number | null;
   /** the dearest first */ gaps: GoodsGap[]; gapValue: number;
+  /** Far less came in than went out and yet no drug stands out: in a few weeks full shelves can cover all of it (Max is 28 days), so "none" would be saying too much. */ tooShort: boolean;
 }
 export function goodsFigures(rows: readonly ArchiveRow[], meds: readonly Med[], lines: readonly GoodsLine[], from: string, to: string, today: string): GoodsFigures {
   const live = lines.filter((l) => !l.cancelled), out = dispensedReport(rows, meds, from, to, today), sum = (l: readonly { value: number }[]) => l.reduce((n, x) => n + x.value, 0);
@@ -58,9 +59,10 @@ export function goodsFigures(rows: readonly ArchiveRow[], meds: readonly Med[], 
     const missing = Math.floor(qty - (got.get(med.id) ?? 0) - (back.get(med.id) ?? 0) - room + 1e-6);
     return missing > 0 ? [{ med, out: Math.round(qty), in: got.get(med.id) ?? 0, missing, value: missing * (med.price || 0) }] : [];
   }).sort((a, b) => b.value - a.value || b.missing - a.missing);
-  const value = sum(live);
+  const value = sum(live), pct = out.value > 0 ? Math.round((value / out.value) * 100) : null;
+  const days = Math.round((Date.parse(to < today ? to : today) - Date.parse(from)) / 86400000) + 1;
   return {
     receipts: receiptsOf(live).length, lines: live.length, drugs: got.size, value, countedValue: sum(live.filter((l) => l.counted)), cancelled: lines.length - live.length,
-    dispensedValue: out.value, pct: out.value > 0 ? Math.round((value / out.value) * 100) : null, gaps, gapValue: sum(gaps),
+    dispensedValue: out.value, pct, gaps, gapValue: sum(gaps), tooShort: !gaps.length && pct != null && pct < 70 && days < 45,
   };
 }
