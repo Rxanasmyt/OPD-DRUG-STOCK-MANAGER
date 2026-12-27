@@ -33,7 +33,7 @@ function Harness() {
   return (
     <div>
       <button onClick={processHosxp}>process</button>
-      <button onClick={commitReconcile} disabled={!state.hosxpRows}>commit</button>
+      <button onClick={() => commitReconcile()} disabled={!state.hosxpRows}>commit</button>
     </div>
   );
 }

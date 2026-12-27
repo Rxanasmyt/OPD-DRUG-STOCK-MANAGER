@@ -24,7 +24,7 @@ function Harness() {
   return (
     <div>
       <button onClick={processHosxp}>process</button>
-      <button onClick={commitReconcile} disabled={!state.hosxpRows}>commit-reconcile</button>
+      <button onClick={() => commitReconcile()} disabled={!state.hosxpRows}>commit-reconcile</button>
       <button onClick={undoLastReconcile} disabled={!state.reconcileResult}>undo</button>
       <div data-testid="range">{state.reconcileResult ? state.reconcileResult.from + '|' + state.reconcileResult.to : ''}</div>
     </div>

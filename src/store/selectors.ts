@@ -381,6 +381,8 @@ export function liveReconcileRows(txs: readonly Tx[]): Tx[] {
   return txs.filter((t) => t.type === 'reconcile_hosxp' && !((t.reportedQty ?? 0) < 0) && !(reversed.has(key(t)) && (net.get(key(t)) ?? 0) <= 0));
 }
 
+/** On a refill that was entered only when the HOSxP file showed the shelf had been too low. */
+export const LATE_REFILL_REASON = 'ลงย้อนหลังตอนตัดยอด HOSxP';
 /** Reason on the 'reconcile_hosxp' row of a drug whose shelf was counted AFTER the days the file covers: the count already excludes what was dispensed, so
  * the shelf is left alone (qty 0) and only the dispensed amount (reportedQty) is kept for the usage statistics. Not a shortage. scripts/recompute-usage-stats.mjs keeps its own copy. */
 export const COUNTED_AFTER_REASON = 'นับหลังช่วงของไฟล์ — ไม่ตัดซ้ำ';

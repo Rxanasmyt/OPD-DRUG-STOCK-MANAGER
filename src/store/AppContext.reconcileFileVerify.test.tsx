@@ -29,7 +29,7 @@ function Harness({ csv, fileName = 'hosxp-report.csv' }: { csv: string; fileName
       <button onClick={() => processHosxpFile(new File([csv], fileName, { type: 'text/csv' }))}>attach</button>
       <button onClick={() => { setHosxpCoveredFrom(YESTERDAY); setHosxpCoveredTo(YESTERDAY); }}>set-range</button>
       <button onClick={() => setHosxpDateConfirmed(true)}>confirm-date</button>
-      <button onClick={commitReconcile} disabled={!state.hosxpRows}>commit</button>
+      <button onClick={() => commitReconcile()} disabled={!state.hosxpRows}>commit</button>
       <div data-testid="range">{state.hosxpCoveredFrom + '|' + state.hosxpCoveredTo + '|' + (state.hosxpDateConfirmed ? 'confirmed' : 'unconfirmed')}</div>
       <div data-testid="file">{state.hosxpFileInfo ? state.hosxpFileInfo.name + '|' + (state.hosxpFileInfo.dateRange ? 'dated' : 'undated') : 'none'}</div>
     </div>

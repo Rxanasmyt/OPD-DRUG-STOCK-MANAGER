@@ -885,6 +885,8 @@ export interface ReconcileResult {
   from: string;
   to: string;
   fileName: string | null;
+  /** Drugs whose forgotten refill was booked right before this deduction. */
+  late?: number;
   applied: number;
   alreadyDone: number;
   zeroQty: number;

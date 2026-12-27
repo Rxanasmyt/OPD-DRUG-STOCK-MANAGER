@@ -160,7 +160,7 @@ export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress,
         <div className="rc-status-icon" aria-hidden="true">{result.undone ? '↶' : stopped ? '!' : '✓'}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 15.5, fontWeight: 800 }}>{result.undone ? 'ย้อนการตัดยอดแล้ว' : stopped ? 'ยังตัดไม่ครบ — เหลืออีก ' + nf(stopped.rows) + ' รายการ' : 'ตัดยอดเสร็จแล้ว'}</div>
-          <div style={{ fontSize: 12, opacity: 0.92 }}>{range}</div>
+          <div style={{ fontSize: 12, opacity: 0.92 }}>{range}{result.late && !result.undone ? ' · ลงเติมย้อนหลังให้ ' + nf(result.late) + ' ตัว' : ''}</div>
         </div>
         {!stopped && <button type="button" onClick={onDismiss} aria-label="ปิดสรุปผล" style={{ border: 0, background: 'rgba(255,255,255,.2)', color: '#fff', fontSize: 18, borderRadius: 999, minWidth: 38, minHeight: 38 }}>×</button>}
       </div>

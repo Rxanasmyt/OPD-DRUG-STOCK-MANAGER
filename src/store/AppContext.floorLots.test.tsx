@@ -219,7 +219,7 @@ function ReconcileHarness() {
   return (
     <div>
       <button onClick={processHosxp}>process</button>
-      <button onClick={commitReconcile} disabled={!state.hosxpRows}>commit-reconcile</button>
+      <button onClick={() => commitReconcile()} disabled={!state.hosxpRows}>commit-reconcile</button>
     </div>
   );
 }
@@ -234,7 +234,7 @@ function ReconcileHarnessBigDispense() {
   return (
     <div>
       <button onClick={processHosxp}>process</button>
-      <button onClick={commitReconcile} disabled={!state.hosxpRows}>commit-reconcile</button>
+      <button onClick={() => commitReconcile()} disabled={!state.hosxpRows}>commit-reconcile</button>
     </div>
   );
 }

@@ -42,7 +42,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { HOLE_LOOKBACK_DAYS, coveredTooLong, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -792,10 +792,6 @@ export interface AppCtx {
   setMedsFocusId: (id: MedId | null) => void;
   goSubstockCardFor: (medId: MedId) => void;
   /** Open / close the one-drug overview sheet (stock on shelf + substock, lots & expiry, recent movement, shortcuts). */
-  /** HOSxP says more was dispensed than the shelf holds → "substock was probably refilled but not recorded": jump to เติมหน้างาน with this drug's quantity filled in and its confirm sheet open. */
-  startLateTransfer: (medId: MedId, wanted: number) => void;
-  /** Same as startLateTransfer for several drugs at once: fills the transfer cart with every shortfall (each capped at what substock holds) and opens เติมหน้างาน. */
-  startLateTransferBulk: (items: { medId: MedId; wanted: number }[]) => void;
   openLookup: (medId: MedId) => void;
   closeLookup: () => void;
   /** Jump to the drug's record in จัดการรายการยา (admin editing). */
@@ -866,7 +862,8 @@ export interface AppCtx {
   setHosxpConfirmFuzzy: (v: boolean) => void;
   setHosxpCoveredFrom: (v: string) => void;
   setHosxpCoveredTo: (v: string) => void;
-  commitReconcile: () => void;
+  /** `late`: refills made earlier and never entered, booked right before the deduction. */
+  commitReconcile: (late?: readonly { medId: MedId; qty: number }[]) => void;
   fetchReconcileGaps: (days: number) => Promise<ReconcileGapDay[]>;
   /** Every calendar day of `monthIso` ('YYYY-MM') with its HOSxP attach status and, for days a
    * regularly-dispensed med got no deduction, the best-known reason. Powers ReconcileScreen's calendar. */
@@ -2932,14 +2929,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!printRequisitionCheckSheet([...rows, ...hand, ...large], { title: reqCategoryLabel(category).replace(/^\S+\s/, ''), printedBy: userName() })) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
 
-  const commitTransfer = useCallback(guardOnce('transfer', async () => {
-    const cart = { ...state.cart }, from = screenNow.current;
+  /** Books a refill of the shelf from substock: the basket, or — `late` — drugs that were carried to the shelf earlier and never entered, booked from the HOSxP
+   *  screen right before the deduction (one booking either way; `late.of`: the days of the file, so a repeated press finds its own booking). True = on the shelf. */
+  const bookRefill = useCallback(guardOnce('transfer', async (late?: { of: string; cart: Record<string, number> }): Promise<boolean> => {
+    const cart: Record<string, number> = { ...(late ? late.cart : state.cart) }, from = screenNow.current, slot = late ? 'late:' + late.of : 'transfer';
     const ids = Object.keys(cart) as MedId[];
-    if (!ids.length) return;
+    if (!ids.length) return false;
     // Entry guard: a refill that would push a shelf past its Max is usually a typed-quantity slip (or the wrong drug's row).
-    const overMax = ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: m.parFloor }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
+    const overMax = late ? [] : ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: m.parFloor }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
       .filter((x): x is { name: string; f: Finding[] } => !!x && x.f.length > 0);
-    if (overMax.length && !(await confirmAsync(summarizeFlagged('เติมหน้างาน', ids.length, overMax)))) return;
+    if (overMax.length && !(await confirmAsync(summarizeFlagged('เติมหน้างาน', ids.length, overMax)))) return false;
     // Counted the shelf a moment ago and found about this many more? Then the refill was probably on the shelf already (see countLikelyIncludes).
     const undoneCounts = cancelledMoveIds(state.txs, isReversalReason);
     const alreadyIn = ids.flatMap((id) => {
@@ -2947,17 +2946,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const c = m ? countLikelyIncludes(state.txs, undoneCounts, id, 'floor', 'transfer_to_floor', cart[id] ?? 0) : null;
       return m && c ? ['• ' + m.name + ': นับหน้างานเมื่อ ' + hhmmBkk(c.ts) + ' น. ได้เพิ่ม ' + nf(c.qty) + ' ' + m.unit + ' · กำลังเติม ' + nf(cart[id] ?? 0) + ' → ชั้นจะเป็น ' + nf(m.floor + (cart[id] ?? 0))] : [];
     });
-    if (alreadyIn.length && !(await confirmAsync('⚠ ยาที่จะเติมอยู่บนชั้นแล้วตอนนับหรือเปล่า?\n' + alreadyIn.join('\n') + '\nถ้าอยู่แล้ว กด “ยกเลิก” แล้วไปยกเลิกการนับที่ท้ายหน้านับสต็อก จากนั้นค่อยเติม — ยอดชั้นและ substock จะถูกทั้งคู่\nถ้าเพิ่งหยิบมาเติมหลังนับ กด “ยืนยัน”'))) return;
+    if (alreadyIn.length && !(await confirmAsync('⚠ ยาที่จะเติมอยู่บนชั้นแล้วตอนนับหรือเปล่า?\n' + alreadyIn.join('\n') + '\nถ้าอยู่แล้ว กด “ยกเลิก” แล้วไปยกเลิกการนับที่ท้ายหน้านับสต็อก จากนั้นค่อยเติม — ยอดชั้นและ substock จะถูกทั้งคู่\nถ้าเพิ่งหยิบมาเติมหลังนับ กด “ยืนยัน”'))) return false;
     const meds = state.meds;
     let resultRows: AppState['doneRows'] = [];
     // One id per drug of this cart, fixed before anything is sent and kept until it is booked: the whole cart is one transaction, so if one row is there all are.
-    const sent = bookings().get('transfer'), again = !!sent && Date.now() - sent.at < 30 * 60000;
+    const sent = bookings().get(slot), again = !!sent && Date.now() - sent.at < 30 * 60000 && (!late || sent.sig === JSON.stringify(cart));
     const key = again ? sent.key : newKey(), rowId = (id: string) => txRef(key + 'c' + id.replace(/[^A-Za-z0-9]/g, ''));
     let tries = again;
     try {
       if (sent && !again) { // an old try nobody finished: say so if it was saved, then start afresh
         const [first] = Object.keys(JSON.parse(sent.sig) as object), landed = !!first && (await withTimeout(getDoc(txRef(sent.key + 'c' + first.replace(/[^A-Za-z0-9]/g, ''))))).exists();
-        keepBooking('transfer', null);
+        keepBooking(slot, null);
         if (landed) throw new Error('booked-before');
       }
       await sendOnce(async () => {
@@ -2966,7 +2965,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (seen.every(Boolean)) { resultRows = ids.map((id) => { const m = meds.find((x) => x.id === id); return { name: m?.name ?? id, sub: 'บันทึกแล้วตั้งแต่ครั้งก่อน', qty: nf(cart[id]!) + ' ' + (m?.unit ?? ''), medId: id }; }); return; }
           if (seen.some(Boolean)) throw new Error('part-booked:' + seen.filter(Boolean).join(','));
         }
-        if (!tries) keepBooking('transfer', { sig: JSON.stringify(cart), key, at: Date.now() });
+        if (!tries) keepBooking(slot, { sig: JSON.stringify(cart), key, at: Date.now() });
         tries = true;
         await runTx(async (trx) => {
         const rows: AppState['doneRows'] = [];
@@ -3161,14 +3160,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const boxNote = boxBreakdownLabel(m, cart[medId]);
           trx.set(rowId(medId), {
             type: 'transfer_to_floor', name: m.name, medId, qty: cart[medId], unit: m.unit, from: 'substock', to: 'floor',
-            note: transferNote(takes, boxNote || undefined), by: userName(), ts,
+            note: transferNote(takes, boxNote || undefined), ...(late ? { reason: LATE_REFILL_REASON } : {}), by: userName(), ts,
           } satisfies Omit<import('../types').Tx, 'id'>);
           rows.push({ name: m.name, sub: 'lot ' + takes.map((t) => lotLabel(t.lotNo) + ' (' + nf(t.take) + ')').join(', '), qty: nf(cart[medId]) + ' ' + m.unit, medId });
         }
         resultRows = rows;
         }, async (trx) => (await trx.get(rowId(ids[0]!))).exists()); // one transaction for the whole cart: one row there, all there
       }, netWaiting);
-      keepBooking('transfer', null);
+      keepBooking(slot, null);
+      if (late) return true;
       hapticSuccess();
       const moved = screenNow.current !== from;
       setState((st) => {
@@ -3176,13 +3176,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return moved ? next : { ...next, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'transfer', doneRows: resultRows };
       });
       if (moved) toast('เติมหน้างานสำเร็จ · ' + nf(ids.length) + ' รายการ');
+      return true;
     } catch (e) {
       const msg = (e as Error)?.message || '';
+      if (late && (msg.startsWith('part-booked:') || msg === 'booked-before' || msg === 'missing-med')) {
+        keepBooking(slot, null);
+        toast(msg === 'missing-med' ? 'มียาที่ถูกลบออกจากระบบไปแล้ว — ตรวจรายการแล้วกดอีกครั้ง' : 'ครั้งก่อนลงเติมย้อนหลังไปแล้ว — ตรวจรายการที่ยังขาดแล้วกดอีกครั้ง'); return false;
+      }
+      if (late && msg.startsWith('insufficient:')) { toast('substock เหลือไม่พอสำหรับ ' + msg.slice('insufficient:'.length) + ' — ยังไม่ตัดยอด ตรวจรายการแล้วกดอีกครั้ง'); return false; }
       if (msg.startsWith('part-booked:')) { // the cart was changed after a try whose answer was lost: those drugs are on the shelf already
         const done = msg.slice('part-booked:'.length).split(','); keepBooking('transfer', null);
         setState((st) => ({ ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !done.includes(id))) }));
         toast('ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — เอาออกจากตะกร้าให้แล้ว ตรวจที่เหลือแล้วยืนยันอีกครั้ง');
-        return;
+        return false;
       }
       if (msg === 'missing-med') {
         // Bug fix (audit finding): TConfirmScreen hides a cart row whose med no longer exists, so
@@ -3195,9 +3201,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return { ...st, cart: nextCart };
         });
         toast('มียาในตะกร้าที่ถูกลบออกจากระบบไปแล้ว — ตัดรายการนั้นออกให้แล้ว ตรวจตะกร้าที่เหลือแล้วกดยืนยันอีกครั้ง');
-        return;
+        return false;
       }
-      if (msg.startsWith('insufficient:')) { toast('substock เหลือไม่พอสำหรับ ' + msg.slice('insufficient:'.length) + ' — น่าจะมีคนอื่นเบิกไปพร้อมกัน กลับไปปรับจำนวนในตะกร้าแล้วลองใหม่'); return; }
+      if (msg.startsWith('insufficient:')) { toast('substock เหลือไม่พอสำหรับ ' + msg.slice('insufficient:'.length) + ' — น่าจะมีคนอื่นเบิกไปพร้อมกัน กลับไปปรับจำนวนในตะกร้าแล้วลองใหม่'); return false; }
       // Bug fix (debugging gap, same class as commitReconcile's failedMedName — v3.236.0): this
       // whole cart commits as ONE shared transaction (unlike commitReconcile/commitReceive's
       // per-item transactions), so there's no single med to blame for an unexpected failure —
@@ -3207,8 +3213,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // diagnostic signal that would otherwise exist at all.
       const cartNames = ids.map((id) => meds.find((x) => x.id === id)?.name || id).join(', ');
       toastErr(e, 'เติมหน้างานไม่สำเร็จ' + (cartNames ? ' (รายการ: ' + cartNames + ')' : '') + ' ลองใหม่อีกครั้ง');
+      return false;
     }
   }), [state.cart, state.meds, state.txs, userName, toast, toastErr, guardOnce, confirmAsync, runTx, netWaiting, bookings, keepBooking]);
+  const commitTransfer = useCallback(async () => { await bookRefill(); }, [bookRefill]);
 
   // ---------- receive ----------
   const setRecvNo = useCallback((v: string) => patch({ recvNo: v }), [patch]);
@@ -6662,26 +6670,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const goSubstockCardFor = useCallback((medId: MedId) => {
     setState((st) => ({ ...st, screen: 'substockcard', navStack: pushNav(st.navStack, st.screen), substockFocusId: medId }));
   }, []);
-  const startLateTransfer = useCallback((medId: MedId, wanted: number) => {
-    setState((st) => {
-      const q = Math.max(0, Math.min(subQty(st, medId), Math.round(wanted)));
-      // so "ยกเลิกรายการนี้" in the confirm sheet puts the cart back exactly as it was
-      lastScanConfirm.current = { medId, prevQty: st.cart[medId] || 0 };
-      const cart = { ...st.cart };
-      if (q > 0) cart[medId] = q;
-      return { ...st, screen: 'transfer', navStack: pushNav(st.navStack, st.screen), cart, scanConfirmMedId: medId };
-    });
-  }, []);
-  const startLateTransferBulk = useCallback((items: { medId: MedId; wanted: number }[]) => {
-    setState((st) => {
-      const cart = { ...st.cart };
-      for (const it of items) {
-        const q = Math.max(0, Math.min(subQty(st, it.medId), Math.round(it.wanted)));
-        if (q > 0) cart[it.medId] = Math.max(cart[it.medId] || 0, q);
-      }
-      return { ...st, screen: 'transfer', navStack: pushNav(st.navStack, st.screen), cart, scanConfirmMedId: null };
-    });
-  }, []);
   const openLookup = useCallback((medId: MedId) => patch({ lookupMedId: medId, qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '' }), [patch]);
   const closeLookup = useCallback(() => patch({ lookupMedId: null }), [patch]);
   const goMedsFor = useCallback((medId: MedId) => {
@@ -7406,7 +7394,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return got;
   }, [state.txs]);
 
-  const commitReconcile = useCallback(guardOnce('reconcile', async () => {
+  const commitReconcile = useCallback(guardOnce('reconcile', async (late?: readonly { medId: MedId; qty: number }[]) => {
     const rows = state.hosxpRows || [];
     const meds = state.meds;
     // Real-world request: "แนบไฟล์ไปแล้ว ยืนยันตัดจ่าย แต่เหมือนมีข้อผิดพลาด...ถ้ายาถูกตัดไปแล้ว มียา
@@ -7508,6 +7496,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...dayNotes,
         ...rangeWarnings,
         ...hosxpReadWarnings(fileInfo).map((w) => '⚠ ' + w),
+        ...(late?.length ? ['↺ ลงเติมย้อนหลังจาก substock ก่อนตัด ' + nf(late.length) + ' ตัว'] : []),
         ...(countedRows > 0 ? ['✓ นับหน้างานหลังช่วงนี้แล้ว ' + nf(countedRows) + ' ตัว — ไม่ตัดซ้ำ (เก็บจำนวนจ่ายไว้ในสถิติ)'] : []),
       ];
       const mismatch = !!fileInfo.dateRange && (fileInfo.dateRange.from !== state.hosxpCoveredFrom || fileInfo.dateRange.to !== state.hosxpCoveredTo);
@@ -7524,6 +7513,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .find((x) => x.r && x.r.fingerprint === fileInfo.fingerprint);
       if (dup) lines.push('⚠ ไฟล์นี้เหมือนกับไฟล์ที่เคยตัดยอดไปแล้วเมื่อ ' + thDate(dup.e.ts) + ' (ของ ' + thRangeLabelIso(dup.r!.fromIso, dup.r!.toIso) + ') — น่าจะแนบซ้ำ');
       if (!(await confirmAsync(lines.join('\n') + '\nใช่ไหม?'))) return;
+    }
+    // Drugs the shelf is short of because a refill was never entered: book that refill first, so that the whole amount comes off the shelf and the substock figure
+    // is right again (live data: 28 % of the lines were cut short, more than half of them with enough in the substock).
+    let lateDone = 0;
+    if (late?.length) {
+      const add = Object.fromEntries(late.filter((x) => x.qty > 0).map((x) => [x.medId, x.qty]));
+      const onShelf = (id: string) => stateForUpdateRef.current.floorLots.reduce((n, l) => n + (l.medId === id ? l.qty : 0), 0);
+      const had = new Map(Object.keys(add).map((id) => [id, onShelf(id)]));
+      if (!(await bookRefill({ of: state.hosxpCoveredFrom + state.hosxpCoveredTo, cart: add }))) return;
+      lateDone = had.size;
+      for (let i = 0; i < 20 && [...had].some(([id, n]) => onShelf(id) < n + add[id]!); i++) await new Promise((r) => setTimeout(r, 100)); // this device must know the new lots before the deduction draws on them
     }
     const key = state.hosxpKey ?? newKey(); if (!state.hosxpKey) patch({ hosxpKey: key });
     // Going on with a file that stopped halfway: what the first part deducted stays in the result, or "ย้อนการตัดยอด" would give back only the second part.
@@ -7544,7 +7544,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const resultFileName = state.hosxpFileInfo?.name ?? null;
     const resultFrom = state.hosxpCoveredFrom, resultTo = state.hosxpCoveredTo;
     const buildResult = (): import('../types').ReconcileResult => ({
-      at: Date.now(), from: resultFrom, to: resultTo, fileName: resultFileName, applied, alreadyDone, zeroQty,
+      at: Date.now(), from: resultFrom, to: resultTo, fileName: resultFileName, ...(lateDone ? { late: lateDone } : {}), applied, alreadyDone, zeroQty,
       skipped: inOrder(skippedAt), leftOut: inOrder(leftOut), units: { rows: rows.length, file: rows.reduce((n, r) => n + r.qty, 0), cut: cutUnits, already: alreadyUnits, left: inOrder(leftOut).reduce((n, r) => n + r.qty, 0) }, clamped: [...earlier.filter((e) => !e.counted && e.deducted < e.reported).map((e) => ({ name: e.name, reported: e.reported, deducted: e.deducted, unit: e.unit })), ...inOrder(resultClamped)], entries: [...earlier, ...inOrder(resultEntries)], undone: false,
     });
     /** The same, for a run that stopped: says how much of the file is still to be deducted. */
@@ -8515,7 +8515,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory, recomputeUsageStats, analyzeWeekdayUsage, updateGlobalSettings,
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
-    goSubstockCardFor, startLateTransfer, startLateTransferBulk, openLookup, closeLookup, goMedsFor, goCountFor, goCountList, clearCountFocus, setSubstockFocusId,
+    goSubstockCardFor, openLookup, closeLookup, goMedsFor, goCountFor, goCountList, clearCountFocus, setSubstockFocusId,
     fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchDispensing, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
     setHosxpText, processHosxp, processHosxpFile, attachFiles, nextHosxpFile, takeSlipFile, dropQueued, clearAttachNotes, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
     openScanSearch, closeQr, qrDecoded, qrManual, setQrCode, setQrManualReason, startHadScan,

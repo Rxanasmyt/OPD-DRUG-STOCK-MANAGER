@@ -12,7 +12,7 @@ const MED = { id: 'm1', code: 'MED-0001', name: 'Paracetamol 500mg', unit: 'เน€เ
 function Harness() {
   const { state, setHosxpText, processHosxp, commitReconcile } = useApp();
   useEffect(() => { setHosxpText('Paracetamol 500mg,10'); }, [setHosxpText]);
-  return <><button onClick={processHosxp}>process</button><button onClick={commitReconcile} disabled={!state.hosxpRows}>commit</button></>;
+  return <><button onClick={processHosxp}>process</button><button onClick={() => commitReconcile()} disabled={!state.hosxpRows}>commit</button></>;
 }
 /** 10 dispensed from a shelf of 40; returns what each shelf lot was left with. */
 async function run(lots: { id: string; qty: number; exp: number }[], live: object = {}) {

@@ -149,7 +149,7 @@ function HosxpReconcileHarness() {
     <>
       <button onClick={() => setHosxpText('Paracetamol 500mg,5')}>paste</button>
       <button onClick={processHosxp}>process</button>
-      <button onClick={commitReconcile}>commit-reconcile</button>
+      <button onClick={() => commitReconcile()}>commit-reconcile</button>
       <div data-testid="rowCount">{state.hosxpRows?.length ?? 'none'}</div>
     </>
   );
