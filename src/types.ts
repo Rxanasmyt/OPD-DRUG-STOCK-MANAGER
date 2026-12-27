@@ -899,6 +899,8 @@ export interface ReconcileResult {
   clamped: { name: string; reported: number; deducted: number; unit: string }[];
   /** One entry per real deduction — the data the "ย้อนการตัดยอด" button replays in reverse. */
   entries: { medId: string; name: string; txId: string; /** when the line was taken */ ts?: number; deducted: number; reported: number; unit: string; /** shelf counted after the covered days → left alone on purpose */ counted?: true }[];
+  /** Another device deducted files sharing a day with this one at the same moment: those days came off the shelf twice (racedFiles). */
+  raced?: { files: { from: string; to: string }[]; drugs: number };
   undone: boolean;
   /** Stopped before the end of the file: this many lines are still to be deducted. */
   todo?: { rows: number; units: number };

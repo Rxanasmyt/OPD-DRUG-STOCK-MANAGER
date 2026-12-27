@@ -64,6 +64,26 @@ describe('commitReconcile — re-attaching the same range', () => {
     const floorWrite = w.find((x) => 'floor' in (x.data as object));
     expect((floorWrite!.data as { floor: number }).floor).toBe(90 - 15);
   });
+  it('deducts a file again that was undone a moment ago, though this screen has not seen the undo yet', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<><Harness text="Paracetamol 500mg,10" /><Toast /><ConfirmDialog /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    await waitFor(() => expect(hasListener('txs')).toBe(true));
+    const took = { id: 't1', type: 'reconcile_hosxp', medId: 'm1', qty: -10, ts: Date.now() - 60000, coveredFrom: YEST, coveredTo: YEST };
+    fireCollection('txs', [took]); // the screen: only the deduction
+    seedCollection('txs', [took, { ...took, id: 't1u', qty: 10, reportedQty: -10, ts: Date.now() - 1000 }]); // the server: undone
+    await user.click(screen.getByRole('button', { name: 'process' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'commit-reconcile' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: 'set-range' }));
+    seedDoc('meds/m1', { floor: MED.floor });
+    await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
+    await waitFor(async () => {
+      const ok = screen.queryByRole('button', { name: /ตกลง|ยืนยัน|ดำเนินการ/ }); if (ok) await user.click(ok);
+      expect(getLastTransactionWrites().find((x) => 'floor' in (x.data as object))?.data).toEqual({ floor: 80 });
+    });
+  });
   it('still never double-deducts when the earlier reconcile has scrolled out of the live 300-row txs window', async () => {
     await run('Paracetamol 500mg,10', 10, { liveWindow: false });
     await screen.findByText(/เคยตัดครบแล้ว/);

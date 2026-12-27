@@ -40,6 +40,7 @@ import { loadAppModule } from './auto-par.mjs';
 import { logPrivate } from './public-log.mjs';
 
 const DAY = 86400000;
+const CANCEL = '↩ ยกเลิกรายการคืน · '; // REVERSAL_PREFIX, src/utils/returnReasons.ts
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000; // Asia/Bangkok is a fixed UTC+7, no DST
 
 // ---- kept in sync BY HAND with src/store/selectors.ts (same convention notify-low-stock.mjs
@@ -79,7 +80,7 @@ async function eventsOfDay(db, date, meds) {
   const txSnap = await db.collection('txs')
     .where('ts', '>=', dayStart).where('ts', '<', dayEnd)
     .get();
-  const txs = txSnap.docs.map((d) => d.data());
+  const txs = txSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
   let receivedQty = 0, receivedCount = 0, transferredQty = 0, dispensedQty = 0, adjustQty = 0;
   let damagedLossValue = 0, expiredLossValue = 0;
   let countDiscrepancyCount = 0, reconciledToday = false, reconcileNet = 0;
@@ -91,8 +92,18 @@ async function eventsOfDay(db, date, meds) {
   // however many days it fetched (see recurringStockouts' identical stockoutMedIds pattern in
   // selectors.ts) and flag a drug refilled unusually often.
   const floorRefillCounts = {};
+  // A refill, a receipt or a count that was cancelled ("↩ …" count row, its note begins with '#<id of the original>') did not happen: cancelled the same day it is left
+  // out, cancelled the day after (24 hours are allowed) it is taken off that day, so that a month adds up. Returns net themselves out below.
+  const originalOf = (t) => (t.type === 'count' && String(t.reason || '').startsWith('↩') ? /^#([A-Za-z0-9]+)/.exec(t.note || '')?.[1] : undefined);
+  const today = new Set(txs.map((t) => t.id)), cancelled = new Set(txs.map(originalOf).filter(Boolean));
   for (const t of txs) {
     if (t.by) txByUser[t.by] = (txByUser[t.by] || 0) + 1;
+    if (cancelled.has(t.id) && t.type !== 'return') continue;
+    const of = originalOf(t);
+    if (of && !today.has(of)) {
+      if (t.reason === CANCEL + 'รับเข้า') { receivedQty -= Math.abs(t.qty || 0); receivedCount--; }
+      else if (t.reason === CANCEL + 'เติมหน้างาน' && t.loc === 'floor') { transferredQty -= Math.abs(t.qty || 0); if (t.medId) floorRefillCounts[t.medId] = (floorRefillCounts[t.medId] || 0) - 1; } // its second row puts the units back in the substock
+    }
     if (t.type === 'receive_from_central') { receivedQty += t.qty || 0; receivedCount++; }
     else if (t.type === 'transfer_to_floor') {
       transferredQty += t.qty || 0;

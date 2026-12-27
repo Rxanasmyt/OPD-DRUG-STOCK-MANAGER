@@ -1,3 +1,4 @@
+import { isCutReversal, undoneCuts } from '../utils/undoneCuts';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { SHEET_MAX, SHEET_ONLY } from '../data/sheetMax';
 import { WAREHOUSE_BULK } from '../data/warehouseBulk';
@@ -12,7 +13,7 @@ export const HISTORY_MIN_CAP = 0.7;
 /** The P90 × days shelf floor never exceeds this × the real busiest run of the same length (parBreakdown). */
 export const P90_HISTORY_CAP = 1.25;
 import { formClash, isTablet, measureClash } from '../utils/drugForm';
-import { ADR_RETURN_REASON, REVERSAL_PREFIX } from '../utils/returnReasons';
+import { ADR_RETURN_REASON, REVERSAL_PREFIX, cancelledReturnRows, isReversalReason, reversalTargetId } from '../utils/returnReasons';
 import type { AppState, User, FileCompleteness, HosxpLeftOut, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
 import { hasRealExp, DAY, daysUntil, isoDate, nf, thRangeLabelIso } from '../utils/format';
@@ -372,17 +373,10 @@ export function lastReconcileDateIso(txs: Tx[]): string | null {
 
 /** The 'reconcile_hosxp' rows that are still IN EFFECT, in the order given (newest first). "ย้อนการตัดยอด HOSxP" does not delete anything (txs are
  * append-only): it writes a reversal row (positive qty + NEGATIVE reportedQty) for the same drug and covered range. Counting that row — or the original it
- * cancelled — as "a reconcile happened" made the app and the LINE reminder believe a day/range was accounted for right after it was undone. A forward row
- * is dropped only when a reversal exists for its drug + covered range AND the signed total for that range is back to ≤ 0 (a re-import after an undo keeps it). */
+ * cancelled — as "a reconcile happened" made the app and the LINE reminder believe a day/range was accounted for right after it was undone. */
 export function liveReconcileRows(txs: readonly Tx[]): Tx[] {
-  const key = (t: Tx) => (t.medId ?? t.name) + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
-  const net = new Map<string, number>(); const reversed = new Set<string>();
-  for (const t of txs) {
-    if (t.type !== 'reconcile_hosxp') continue;
-    net.set(key(t), (net.get(key(t)) ?? 0) + (t.reportedQty ?? -t.qty));
-    if ((t.reportedQty ?? 0) < 0) reversed.add(key(t));
-  }
-  return txs.filter((t) => t.type === 'reconcile_hosxp' && !((t.reportedQty ?? 0) < 0) && !(reversed.has(key(t)) && (net.get(key(t)) ?? 0) <= 0));
+  const undone = undoneCuts(txs);
+  return txs.filter((t) => t.type === 'reconcile_hosxp' && !isCutReversal(t) && !undone.has(t));
 }
 
 /** On a refill that was entered only when the HOSxP file showed the shelf had been too low. */
@@ -602,6 +596,16 @@ export function usageAnomalies(meds: Med[], threshold = 0.4): UsageAnomaly[] {
     .filter((x) => Math.abs(x.changePct) >= threshold)
     .map((x) => ({ med: x.med, changePct: x.changePct, direction: (x.changePct > 0 ? 'up' : 'down') as 'up' | 'down' }))
     .sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct));
+}
+
+/** Entries where something was not as it should be: goods lost, handed back or adjusted, a count that did not match, a HOSxP line the shelf could not cover. An
+ * ordinary deduction is none (it made "หมวดยาที่มีรายการผิดปกติบ่อย" a list of what is dispensed most: live, 147 of 232 rows), nor is a count that matched, nor
+ * anything that was cancelled together with the row that cancels it. */
+export function discrepancyRows(txs: readonly Tx[]): Tx[] {
+  const off = new Set([...txs.flatMap((t) => (isReversalReason(t.reason) ? [reversalTargetId(t.note)] : [])), ...cancelledReturnRows(txs)]), cuts = new Set(liveReconcileRows(txs));
+  return txs.filter((t) => !isReversalReason(t.reason) && !off.has(t.id) && (t.type === 'reconcile_hosxp'
+    ? cuts.has(t) && t.reason !== COUNTED_AFTER_REASON && (t.reportedQty ?? -t.qty) > -t.qty
+    : t.type !== 'count' || t.qty !== 0));
 }
 
 export interface CategoryDiscAgg { category: string; count: number; byType: Partial<Record<TxType, number>> }
@@ -2375,6 +2379,20 @@ export function reconcileCoverage(txs: readonly Tx[], from: string, to: string):
     else crossing.push(s);
   }
   return { byMed, crossing: crossing.sort((a, b) => a.from.localeCompare(b.from)) };
+}
+/** How a deduction says that it took only what a file has above an earlier one of the same days. */
+export const DELTA_NOTE = 'ส่วนต่างจากที่เคยตัดไว้';
+/** Files of other days that share a day with from–to and were deducted WHILE this one was: none of their rows was there when this deduction looked. Both took the
+ * shared days, which neither could see beforehand. Only drugs this deduction took too (`mine`); a file undone meanwhile nets to nothing and is left out,
+ * and so is a line that says it is the difference to what these days had already taken: that device did see this one. */
+export function racedFiles(txs: readonly Tx[], seen: ReadonlySet<string>, from: string, to: string, mine: ReadonlySet<string>): { files: CoveredSpan[]; drugs: number } {
+  const fresh = txs.filter((t) => !seen.has(t.id) && !!t.medId && mine.has(t.medId) && !t.note?.includes(DELTA_NOTE)), files: CoveredSpan[] = [], drugs = new Set<string>();
+  const spans = new Map(fresh.filter((t) => t.type === 'reconcile_hosxp' && t.coveredFrom && t.coveredTo && t.coveredFrom <= to && t.coveredTo >= from && !(t.coveredFrom === from && t.coveredTo === to)).map((t) => [t.coveredFrom + '|' + t.coveredTo, { from: t.coveredFrom!, to: t.coveredTo! }]));
+  for (const x of spans.values()) {
+    const took = priorReconcileByMed(fresh, x.from, x.to);
+    if (took.size) { files.push(x); for (const id of took.keys()) drugs.add(id); }
+  }
+  return { files: files.sort((x, y) => x.from.localeCompare(y.from)), drugs: drugs.size };
 }
 /** The days of from–to that the given files cover, and those they do not, each as stretches. */
 export function splitCovered(from: string, to: string, files: readonly CoveredSpan[]): { shared: CoveredSpan[]; free: CoveredSpan[] } {

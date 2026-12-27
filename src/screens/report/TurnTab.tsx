@@ -32,6 +32,7 @@ export function TurnTab({
           </span>
         </button>
       ))}
+      <div className="muted" style={{ padding: '10px 13px', fontSize: 12, lineHeight: 1.6 }}>{turnRows.length} ตัวที่หมุนเร็วที่สุดเทียบกับชั้นวาง (จ่าย 30 วัน ÷ Max หน้างาน) · “วันคงคลัง” คิดจากยอดในแอปทั้งชั้นและ substock</div>
     </div>
   );
 }

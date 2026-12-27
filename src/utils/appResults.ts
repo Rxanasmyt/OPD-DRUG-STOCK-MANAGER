@@ -5,7 +5,7 @@ import type { ArchiveRow } from './txArchive';
 import type { DailyMetrics, Med } from '../types';
 import { COUNTED_AFTER_REASON, LATE_REFILL_REASON, emptyShelves, liveReconcileRows, usesSubstock } from '../store/selectors';
 import { cancelledMoveIds } from './moveUndo';
-import { isReversalReason, reversalTargetId } from './returnReasons';
+import { cancelledReturnRows, isReversalReason } from './returnReasons';
 import { businessDaysIn } from './parModel';
 import { refillIntervalShares } from './refillIntervals';
 import { isWorkingDay, nextWorkingIso } from './thaiHolidays';
@@ -45,7 +45,7 @@ export interface Ledger {
 export function ledgerOf(rows: readonly ArchiveRow[], meds: readonly Med[]): Ledger {
   const price = new Map(meds.map((m) => [m.id as string, m.price || 0]));
   const undone = cancelledMoveIds([...rows], isReversalReason);
-  for (const r of rows) if (r.type === 'return' && isReversalReason(r.reason)) { const id = reversalTargetId(r.note); if (id) undone.add(id); }
+  for (const id of cancelledReturnRows(rows)) undone.add(id);
   const cuts = (liveReconcileRows(rows as never) as unknown as ArchiveRow[]).map((r) => ({ r, day: r.coveredTo ?? isoDate(r.ts), out: r.reportedQty ?? -r.qty }));
   const spans = new Map<string, { from: string; to: string; at: number }>(), covered = new Set<string>();
   for (const { r, day } of cuts) { const f = r.coveredFrom ?? day, k = f + day, s = spans.get(k); if (!s) spans.set(k, { from: f, to: day, at: r.ts }); else if (r.ts < s.at) s.at = r.ts; }

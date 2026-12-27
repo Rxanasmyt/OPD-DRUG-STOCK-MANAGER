@@ -42,7 +42,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -7425,19 +7425,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state.hosxpRows, state.hosxpAppliedRowIndexes, patch]);
 
   const priorRowsRef = useRef(new Map<string, number>());
+  const priorIdsRef = useRef<readonly (readonly [id: string, ts: number])[]>([]);
   const fetchPriorReconcile = useCallback(async (from: string, to: string): Promise<ReconcileCoverage> => {
     // Typing a year into a date field passes through 0002, 0020 and 0202: nothing to look up, and asking would read every deduction ever made.
     if (!isPlausibleCoveredDay(from) || from > to || coveredTooLong(from, to)) return reconcileCoverage(state.txs, from, to);
     const snap = await withTimeout(fetchTxsCoveringSince(from, to), 20000);
     const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as unknown as import('../types').Tx);
-    const got = reconcileCoverage(rows, from, to);
+    priorIdsRef.current = rows.map((t) => [t.id, t.ts] as const);
     // the row ids of a deduction count the rows of exactly these days (see commitReconcile)
     priorRowsRef.current = rows.reduce((n, t) => (t.type === 'reconcile_hosxp' && t.medId && t.coveredFrom === from && t.coveredTo === to ? n.set(t.medId, (n.get(t.medId) ?? 0) + 1) : n), new Map<string, number>());
-    // union with whatever the live window already shows (never LESS protective than before)
-    const live = reconcileCoverage(state.txs, from, to);
-    for (const [k, v] of live.byMed) got.byMed.set(k, Math.max(got.byMed.get(k) || 0, v));
-    for (const c of live.crossing) if (!got.crossing.some((x) => x.from === c.from && x.to === c.to)) got.crossing.push(c);
-    return got;
+    // With what this screen already has, never less protective than before: put together row by row, not as two totals of which the larger counts. The screen is a
+    // few seconds behind the server, and a file undone a moment ago then still looked deducted: attached again at once, its lines were passed over as done.
+    const has = new Set(rows.map((t) => t.id));
+    return reconcileCoverage([...rows, ...state.txs.filter((t) => !has.has(t.id))], from, to);
   }, [state.txs]);
 
   const commitReconcile = useCallback(guardOnce('reconcile', async (late?: readonly { medId: MedId; qty: number }[]) => {
@@ -7480,6 +7480,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let priorByMed: Map<string, number>, crossing: ReconcileCoverage['crossing'];
     try { ({ byMed: priorByMed, crossing } = await fetchPriorReconcile(state.hosxpCoveredFrom, state.hosxpCoveredTo)); }
     catch (e) { toastErr(e, 'ตรวจประวัติการตัดยอดของช่วงวันที่นี้ไม่สำเร็จ — ยังไม่ตัดยอด (กันตัดซ้ำ) ลองใหม่อีกครั้ง'); return; }
+    const idsBefore = priorIdsRef.current; // the screen asks the same question while this runs
     // Lines whose answer never came at the end of the last press: the server knows. They belong to this file's own result, or "ย้อนการตัดยอด" would leave them out.
     const own = state.hosxpKey && hosxpSent().key === state.hosxpKey ? hosxpSent() : null;
     if (own) {
@@ -7589,8 +7590,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const resultClamped: import('../types').ReconcileResult['clamped'] = [];
     const resultFileName = state.hosxpFileInfo?.name ?? null;
     const resultFrom = state.hosxpCoveredFrom, resultTo = state.hosxpCoveredTo;
+    let raced: import('../types').ReconcileResult['raced'];
     const buildResult = (): import('../types').ReconcileResult => ({
-      at: Date.now(), from: resultFrom, to: resultTo, fileName: resultFileName, ...(lateDone ? { late: lateDone } : {}), applied, alreadyDone, zeroQty,
+      at: Date.now(), from: resultFrom, to: resultTo, fileName: resultFileName, ...(raced ? { raced } : {}), ...(lateDone ? { late: lateDone } : {}), applied, alreadyDone, zeroQty,
       skipped: inOrder(skippedAt), leftOut: inOrder(leftOut), units: { rows: rows.length, file: rows.reduce((n, r) => n + r.qty, 0), cut: cutUnits, already: alreadyUnits, left: inOrder(leftOut).reduce((n, r) => n + r.qty, 0) }, clamped: [...earlier.filter((e) => !e.counted && e.deducted < e.reported).map((e) => ({ name: e.name, reported: e.reported, deducted: e.deducted, unit: e.unit })), ...inOrder(resultClamped)], entries: [...earlier, ...inOrder(resultEntries)], undone: false,
     });
     /** The same, for a run that stopped: says how much of the file is still to be deducted. */
@@ -7678,7 +7680,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               trx.set(j.row, {
                 type: 'reconcile_hosxp', name: m.name, medId: m.id, qty: deducted ? -deducted : 0, unit: m.unit,
                 reason: counted ? COUNTED_AFTER_REASON : 'นำเข้าจากไฟล์ HOSxP',
-                note: 'จ่ายจริง ' + nf(r.qty) + ' ' + m.unit + ' ตามไฟล์ HOSxP' + (j.asked !== r.qty ? ' (ส่วนต่างจากที่เคยตัดไว้ ' + nf(j.asked - r.qty) + ')' : '') + (r.match.kind === 'fuzzy' ? ' (จับคู่ชื่อแบบไม่ตรงเป๊ะ — ยืนยันโดยผู้ใช้แล้ว)' : ''),
+                note: 'จ่ายจริง ' + nf(r.qty) + ' ' + m.unit + ' ตามไฟล์ HOSxP' + (j.asked !== r.qty ? ' (' + DELTA_NOTE + ' ' + nf(j.asked - r.qty) + ')' : '') + (r.match.kind === 'fuzzy' ? ' (จับคู่ชื่อแบบไม่ตรงเป๊ะ — ยืนยันโดยผู้ใช้แล้ว)' : ''),
                 loc: 'floor', by: userName(), ts,
                 // the days the medicine was dispensed on (Fri–Sun on a Monday), apart from `ts`, the moment it was deducted
                 coveredFrom: state.hosxpCoveredFrom, coveredTo: state.hosxpCoveredTo,
@@ -7774,6 +7776,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             + leftOutNote(leftRows),
         }));
       }
+      // Two devices, two files that share a day but not all of them, at the same moment: neither found the other when it looked, and their rows have different ids.
+      // It cannot be prevented without a lock, but whoever finishes last can see it, say so, and offer the undo while the file is still at hand.
+      const mineNow = inOrder(resultEntries).concat(earlier), began = isResuming && earlier.length ? Math.min(...earlier.map((e) => e.ts ?? Infinity)) : Infinity;
+      if (mineNow.length) notes.push(withTimeout(fetchTxsCoveringSince(resultFrom, resultTo), 8000).then((snap) => {
+        const now = snap.docs.map((d) => ({ ...(d.data() as object), id: d.id }) as Tx), found = racedFiles(now, new Set(idsBefore.filter(([, ts]) => ts < began).map(([id]) => id)), resultFrom, resultTo, new Set(mineNow.map((e) => e.medId)));
+        if (found.files.length) raced = found;
+      }).catch((e) => console.error('overlap check after the deduction failed', e)));
       await Promise.all(notes); // together: each was a round trip of its own
       patch({ hosxpRows: null, hosxpText: '', hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: buildResult() });
       hosxpSentRef.current = null; writeDraft('hosxp-sent', auth.currentUser?.uid, null);
@@ -7781,9 +7790,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // applied + skipped could undercount rows.length with no explanation, which reads as
       // a miscount when a pharmacist checks the math. Named separately from "จับคู่ไม่ได้"
       // since it's a different reason (nothing to deduct, not a matching failure).
-      if (applied > 0) hapticSuccess();
+      if (raced) hapticError(); else if (applied > 0) hapticSuccess();
       toast(
-        'ตัดยอดแล้ว ' + applied + ' รายการ'
+        (raced ? '⚠ มีวันที่ถูกหักซ้ำจากอีกเครื่อง — ดูในสรุปผล · ' : '') + 'ตัดยอดแล้ว ' + applied + ' รายการ'
         + (skipped ? ' · ข้าม ' + skipped + ' รายการที่จับคู่ไม่ได้' : '')
         + (alreadyDone ? ' · ' + alreadyDone + ' รายการเคยตัดครบแล้ว (ไม่ตัดซ้ำ)' : '')
       );

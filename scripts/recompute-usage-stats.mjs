@@ -227,18 +227,11 @@ async function main() {
   const prevById = {};
   const curDaysByName = {};
   const curDaysById = {};
-  // A cancelled deduction ("ย้อนการตัดยอด HOSxP": reversal row = positive qty + NEGATIVE reportedQty, same drug + covered range) must not leave its days behind as
-  // "dispensing days" — net the signed total per drug+range, count a day only while it is still positive (same rule as the app's recomputeUsageStats / liveReconcileRows).
-  const cdKey = (t) => (t.medId ?? t.name) + '|' + (t.coveredFrom ?? '') + '|' + (t.coveredTo ?? '');
-  const cdNet = new Map(); const cdReversed = new Set();
-  for (const d of txSnap.docs) {
-    const t = withLegacyReported(d.data());
-    if (t.type !== 'reconcile_hosxp' || typeof t.qty !== 'number') continue;
-    cdNet.set(cdKey(t), (cdNet.get(cdKey(t)) ?? 0) + (t.reportedQty ?? -t.qty));
-    if ((t.reportedQty ?? 0) < 0) cdReversed.add(cdKey(t));
-  }
-  for (const d of txSnap.docs) {
-    const x = withLegacyReported(d.data());
+  // A cancelled deduction ("ย้อนการตัดยอด HOSxP": reversal row = positive qty + NEGATIVE reportedQty) must not leave its days behind as "dispensing days", nor what
+  // the shelf was short of; the file attached again afterwards must. The app's own rule, row by row, no copy.
+  const { undoneCuts } = await loadAppModule('src/utils/undoneCuts.ts');
+  const cutRows = txSnap.docs.map((d) => withLegacyReported(d.data())), undone = undoneCuts(cutRows.filter((t) => t.type === 'reconcile_hosxp' && t.name && typeof t.qty === 'number'));
+  for (const x of cutRows) {
     // txSnap is now `ts`-range-bounded but type-UNfiltered (see the comment at its own fetch
     // above) — every other tx type in this window must be excluded here, same as Part 2 below.
     if (x.type !== 'reconcile_hosxp') continue;
@@ -262,7 +255,7 @@ async function main() {
       map[x.name] = (map[x.name] || 0) + dispensedQty;
     }
     if (bucket !== 30) continue; // dispenseDays30 only ever covers the current 30-day bucket
-    if ((x.reportedQty ?? 0) < 0 || (cdReversed.has(cdKey(x)) && (cdNet.get(cdKey(x)) ?? 0) <= 0)) continue; // a reversal row / a cancelled deduction is not a dispensing day
+    if ((x.reportedQty ?? 0) < 0 || undone.has(x)) continue; // a reversal row / a cancelled deduction is not a dispensing day
     const fromIso = x.coveredFrom || isoDate(x.ts);
     const toIso = x.coveredTo || isoDate(x.ts);
     const fromTs = new Date(fromIso + 'T00:00:00+07:00').getTime();
@@ -287,10 +280,9 @@ async function main() {
   // rows as above, so no extra read; mirrors shelfShortages() in src/store/selectors.ts, which adds the days after this run and hides a drug once counted.
   const shortById = {};
   const medById = Object.fromEntries(meds.map((m) => [m.id, m]));
-  for (const d of txSnap.docs) {
-    const x = withLegacyReported(d.data());
+  for (const x of cutRows) {
     if (x.type !== 'reconcile_hosxp' || !x.medId || typeof x.qty !== 'number' || typeof x.ts !== 'number') continue;
-    if ((x.reportedQty ?? 0) < 0 || (cdReversed.has(cdKey(x)) && (cdNet.get(cdKey(x)) ?? 0) <= 0)) continue;
+    if ((x.reportedQty ?? 0) < 0 || undone.has(x)) continue;
     const short = (x.reportedQty ?? -x.qty) + x.qty;
     if (short <= 0 || x.reason === 'นับหลังช่วงของไฟล์ — ไม่ตัดซ้ำ' /* COUNTED_AFTER_REASON */ || x.ts > now || now - x.ts > 14 * DAY || x.ts <= (medById[x.medId]?.lastCountTs ?? 0)) continue;
     const e = (shortById[x.medId] ??= { days: new Set(), qty: 0, last: 0 });

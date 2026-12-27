@@ -525,8 +525,10 @@ export default function ReconcileScreen() {
       {(() => {
         const res = state.reconcileResult;
         if (!res || (res.todo && state.busy['reconcile'])) return null;
+        // one of the two devices has to give its file back; once the other one did, nothing is left to do here
+        const givenBack = (f: { from: string; to: string }) => state.txs.some((t) => t.type === 'reconcile_hosxp' && t.coveredFrom === f.from && t.coveredTo === f.to && t.ts > res.at && (t.reportedQty ?? -t.qty) < 0);
         const card = (
-          <ReconcileResultCard result={res}  busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult}
+          <ReconcileResultCard raced={!!res.raced?.files.some((f) => !givenBack(f))} result={res}  busy={!!state.busy['reconcile-undo']} progress={state.busy['reconcile-undo'] ? state.reconcileProgress : null} onUndo={() => void undoLastReconcile()} onDismiss={dismissReconcileResult}
             next={(
               <div className="rc-next" data-testid="reconcile-next">
                 <span>ขั้นต่อไป</span>

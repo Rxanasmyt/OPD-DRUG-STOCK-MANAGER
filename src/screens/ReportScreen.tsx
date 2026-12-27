@@ -3,7 +3,7 @@ import { hasRealExp, inclusiveDays } from '../utils/format';
 import { iconText } from '../components/Glyph';
 import { useApp } from '../store/AppContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { subQty, daysUntil, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes, discrepancyByCategory, repeatAdrReturns, frequentFloorRefills, replenishByMed } from '../store/selectors';
+import { subQty, daysUntil, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, leadTimeTrend, recurringStockouts, parAdjustmentOutcomes, discrepancyByCategory, discrepancyRows, repeatAdrReturns, frequentFloorRefills, replenishByMed } from '../store/selectors';
 import { nf, isoDate, DAY } from '../utils/format';
 import { fetchLossTxs } from '../store/repositories/txsRepo';
 import { takeReturnsDeepLink } from '../utils/deepLink';
@@ -191,7 +191,7 @@ export default function ReportScreen() {
   // discrepancy-type dataset), deliberately NOT `discRows` (the user's own current type/search
   // filter on the Discrepancy-log tab) — a pattern insight should reflect the real picture
   // regardless of whatever filter someone happens to have picked on a different tab.
-  const discByCategory = useMemo(() => discrepancyByCategory(discAllTyped, meds), [discAllTyped, meds]);
+  const discByCategory = useMemo(() => discrepancyByCategory(discrepancyRows(discAllTyped), meds), [discAllTyped, meds]);
   const discByCategoryTotal = discByCategory.reduce((s2, c) => s2 + c.count, 0);
   // Same `discAllTyped` input as discByCategory above — the whole recent discrepancy-type
   // dataset, not whatever filter the Discrepancy-log tab's own type/search picker happens to have.
@@ -203,7 +203,8 @@ export default function ReportScreen() {
   // actual LLM call from here would mean shipping that key in public client code. Two useful
   // things fall straight out of data already on hand: which drugs' usage swung sharply enough
   // to need attention, and which are projected to run out soonest at their current pace.
-  const anomalies = useMemo(() => usageAnomalies(meds), [meds]);
+  // Ordered by what the change means for the shelf (units against Max), not by percent: 1 → 4 ampoules is +300 % and stood above drugs whose use grew by two full shelves.
+  const anomalies = useMemo(() => { const w = (m: (typeof meds)[number]) => Math.abs(m.used30 - m.usedPrev30) / Math.max(1, m.parFloor); return usageAnomalies(meds).sort((a, b) => w(b.med) - w(a.med)); }, [meds]);
   // A shelf number HOSxP has proved too low says nothing about the days left: those drugs are counted, not forecast.
   const shelfDoubt = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
   const stockoutAll = useMemo(() => meds

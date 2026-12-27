@@ -1,3 +1,5 @@
+import { cancelledMoveIds } from '../utils/moveUndo';
+import { isReversalReason } from '../utils/returnReasons';
 import { COUNT_GOAL, countTodoIds, effectiveLastCoveredTo, missingReconcileDays, reconcileHoles, refillSplit, unknownExpiry } from '../store/selectors';
 import { TodayPlan, type PlanStep } from '../components/TodayPlan';
 import { UnsavedWork } from '../components/UnsavedWork';
@@ -190,7 +192,8 @@ export default function HomeScreen() {
 
   const pendingApprovals = myProfile?.role !== 'tech' ? state.pending : 0;
 
-  const refilledToday = new Set(state.txs.filter((t) => t.type === 'transfer_to_floor' && t.medId && isoDate(t.ts) === todayIso).map((t) => t.medId)).size;
+  const cancelledMoves = cancelledMoveIds(state.txs, isReversalReason);
+  const refilledToday = new Set(state.txs.filter((t) => t.type === 'transfer_to_floor' && t.medId && !cancelledMoves.has(t.id) && isoDate(t.ts) === todayIso).map((t) => t.medId)).size;
   const countedToday = state.meds.filter((m) => m.active && !!m.lastCountTs && isoDate(m.lastCountTs) === todayIso).length;
   const chase = overdueDeliveries.length, urgentOrder = belowSubMin.length;
   const todoSet = new Set(countTodo), urgentUnsure = belowSubMin.filter((m) => todoSet.has(m.id)).length;
