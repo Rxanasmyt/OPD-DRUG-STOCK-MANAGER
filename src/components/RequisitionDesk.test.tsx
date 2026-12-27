@@ -64,7 +64,7 @@ describe('requisition day', () => {
     try {
       const sent = { printedAt: at('2026-12-15'), printedBy: 'x', lines: { qa: { qty: 100, curBalanceAtPrint: 0 } } };
       vi.setSystemTime(at('2027-01-02')); await open([A, B], sent);
-      await waitFor(() => expect(screen.getByTestId('req-liquid')).toHaveTextContent('ส่งใบแล้ว'));
+      await waitFor(() => expect(screen.getByTestId('req-liquid')).toHaveTextContent('พิมพ์แล้ว ยังไม่ส่ง'));
       expect(screen.getByTestId('req-early-liquid')).toHaveTextContent('นับล่วงหน้ารอบ 04 ม.ค. 70');
       fireEvent.click(screen.getByTestId('req-early-liquid'));
       expect(await screen.findByTestId('walk-progress')).toBeInTheDocument();

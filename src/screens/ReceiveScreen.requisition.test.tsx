@@ -36,7 +36,7 @@ describe('Receive — requisition vs receipt', () => {
     const panel = await screen.findByTestId('requisition-tracker');
     expect(panel).toHaveTextContent('ค้างส่งจากคลัง 1 ตัวเกินกำหนด 1');
     await user.click(within(panel).getByRole('button', { name: /ค้างส่งจากคลัง/ }));
-    expect(panel).toHaveTextContent('ขอ 400 · ได้ 150 · ค้าง 250 เม็ด · คงเหลือ 100 · ขอเมื่อ');
+    expect(panel).toHaveTextContent('ขอ 400 · ได้ 150 · ค้าง 250 เม็ด · คงเหลือ 100 · พิมพ์ใบ');
     expect(within(panel).queryByLabelText(/จำนวนที่ได้รับ/)).toBeNull(); // reading only: goods are booked from the slip file
   });
   it('ค้างส่งจากคลัง: with paper only, books what arrived in one go — short amounts are said, "ครบ" fills what is owed', async () => {

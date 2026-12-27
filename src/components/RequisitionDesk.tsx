@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { binDisplayAll, boxOverMax, bulkOf, orderQty, subSupplyOf, reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
 import { REQ_CATEGORIES, REQ_SIGNERS, type ReqCategory, type ReqSigners } from '../data/reqCategories';
-import type { Med } from '../types';
+import type { Med, WhRoundInfo } from '../types';
 import { binCompare } from '../utils/binRange';
-import { requisitionRoundFor } from '../utils/requisitionRounds';
-import { fetchWhRequestSheets, type WhRequestSheet } from '../store/repositories/whRequestRoundsRepo';
+import { SENT_UNKNOWN, isRoundKey, requisitionRoundFor, roundKeyOf, roundLabel, sentLabel, shiftRound, type RoundKey } from '../utils/requisitionRounds';
+import { fetchWhRequestSheets, periodOf, type WhRequestSheet } from '../store/repositories/whRequestRoundsRepo';
 import { isoDate, nf, thDate, thTime } from '../utils/format';
 import { BottomSheet } from './BottomSheet';
 import { CountWalk } from './CountWalk';
@@ -15,15 +15,21 @@ const plain = (label: string) => label.replace(/^\S+\s/, '');
 const shelfOf = (m: Med) => (reqCountPlace(m) === 'floor' ? binDisplayAll(m) : m.binSub ?? '');
 const NONE = new Map<string, never>();
 
-/** The four requisitions, each in the order the work is done: check the room, put the app right, then send one sheet. The check never counts as a requisition;
- * the sheet that goes to the warehouse is issued once and can be printed again as it was. */
+type SheetInfo = Pick<WhRoundInfo, 'printedAt' | 'printedBy' | 'period' | 'sheetId' | 'sentOn' | 'sentBy' | 'editedAt' | 'editedBy'> & { category: ReqCategory; /** drugs of it that have come; null for a sheet that has been replaced */ got: number | null };
+const nameOf = (cat: ReqCategory) => plain(REQ_CATEGORIES.find((c) => c.id === cat)!.label);
+const pill = (r: Pick<WhRoundInfo, 'sentOn'>): [string, string] => (r.sentOn === undefined ? ['wait', 'พิมพ์แล้ว ยังไม่ส่ง'] : r.sentOn === SENT_UNKNOWN ? ['none', 'พิมพ์แล้ว ไม่ทราบวันส่ง'] : ['ok', 'ส่งคลังแล้ว']);
+
+/** The four requisitions, each in the order the work is done: check the room, put the app right, print one sheet, hand it over. The check never counts as a
+ * requisition; the sheet is issued once and can be printed again as it was. The month and round it belongs to, the day it was printed and the day it was handed
+ * over are three separate things and are shown as such. */
 export function RequisitionDesk() {
-  const { state, printRequisitionCheck, reprintRequisition } = useApp();
+  const { state, printRequisitionCheck, reprintRequisition, editRequisitions } = useApp();
   const [walk, setWalk] = useState<{ cat: ReqCategory; ids: string[] } | null>(null);
   const [issue, setIssue] = useState<ReqCategory | null>(null);
+  const [edit, setEdit] = useState<SheetInfo | null>(null);
   const now = Date.now();
-  const info = requisitionRoundFor(isoDate(now)), due = Date.parse(info.current.iso + 'T00:00:00+07:00');
-  // A count stands for 3 days, so the next round can be counted from 3 days before it — while this round's sheet is still the one shown as sent.
+  const info = requisitionRoundFor(isoDate(now)), key = roundKeyOf(info.current);
+  // A count stands for 3 days, so the next round can be counted from 3 days before it — while this round's sheet is still the one shown.
   const early = info.daysToNext <= 3 && !info.isDueToday;
   const cats = useMemo(() => REQ_CATEGORIES.map((c) => { const meds = requisitionMeds(state.meds, c.id); return { ...c, meds, todo: meds.filter((m) => !reqCountFresh(m, Date.now())) }; }), [state.meds]);
   const startWalk = (cat: ReqCategory) => {
@@ -31,29 +37,47 @@ export function RequisitionDesk() {
     const ids = (c.todo.length ? c.todo : c.meds).slice().sort((a, b) => Number(reqCountPlace(a) === 'floor') - Number(reqCountPlace(b) === 'floor') || binCompare(shelfOf(a), shelfOf(b)) || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string); // the substock room first, then the shelves, each as it is walked (the paper check sheet has the same order)
     setIssue(null); setWalk({ cat, ids });
   };
+  const sheetOf = (cat: ReqCategory): SheetInfo | null => { const r = state.whRounds[cat]; return r ? { ...r, category: cat, got: r.full + r.part } : null; };
+  const unsent = REQ_CATEGORIES.map((c) => sheetOf(c.id)).filter((r): r is SheetInfo => !!r && r.period >= key && r.sentOn === undefined);
+  const saving = !!state.busy['editReq'], sentToday = (rows: SheetInfo[]) => void editRequisitions(rows, { sentOn: isoDate(Date.now()) });
   return (
     <>
+      {unsent.length > 1 && (
+        <div className="rd-all" data-testid="req-unsent">
+          <span>พิมพ์แล้ว <b>{nf(unsent.length)} ใบ</b> ยังไม่บันทึกวันส่งคลัง</span>
+          <button type="button" className="btn-primary" disabled={saving} onClick={() => sentToday(unsent)}>{saving ? 'กำลังบันทึก…' : 'ส่งคลังแล้ววันนี้ ทั้ง ' + nf(unsent.length) + ' ใบ'}</button>
+        </div>
+      )}
       <div className="rd" data-testid="requisition-desk">
         {cats.map((c) => {
-          const at = state.whRoundPrintedByCat[c.id], done = !!at && at >= due, sheet = state.whRoundSheetByCat[c.id];
-          const n = c.meds.length, ok = n - c.todo.length;
+          const sheet = sheetOf(c.id), done = !!sheet && sheet.period >= key;
+          const n = c.meds.length, ok = n - c.todo.length, [tone, badge] = done ? pill(sheet) : ['none', 'ยังไม่พิมพ์'];
+          const fix = (what: string) => <button type="button" className="rd-fix" aria-label={'แก้' + what + ' ใบ' + plain(c.label)} onClick={() => setEdit(sheet)}>แก้</button>;
           return (
             <section key={c.id} className="rd-cat" data-done={done ? '1' : undefined} data-testid={'req-' + c.id} aria-label={'ใบขอเบิก' + plain(c.label)}>
-              <div className="rd-top"><b>{iconText(c.label, 19)}</b>{done ? <em data-tone="ok">ส่งใบแล้ว {thDate(at)} {thTime(at)}</em> : <em>ยังไม่ออกใบรอบนี้</em>}</div>
-              <div className="rd-bar" role="img" aria-label={'นับยืนยันแล้ว ' + ok + ' จาก ' + n}><i style={{ width: n ? (ok / n) * 100 + '%' : 0 }} /></div>
-              <small>{n === 0 ? 'ยังไม่มียาในหมวดนี้' : ok === n ? 'นับยืนยันครบ ' + nf(n) + ' ตัวใน 3 วันนี้' : 'นับยืนยันแล้ว ' + nf(ok) + '/' + nf(n) + ' ตัวใน 3 วันนี้'}</small>
+              <div className="rd-top"><b>{iconText(c.label, 19)}</b><em data-tone={tone}>{badge}</em></div>
+              <dl className="rd-facts">
+                <div><dt>รอบ</dt><dd>{roundLabel(done ? sheet.period : key)}{done && fix('รอบ')}</dd></div>
+                <div><dt>พิมพ์</dt><dd>{done ? thDate(sheet.printedAt) + ' ' + thTime(sheet.printedAt) + (sheet.printedBy ? ' · ' + sheet.printedBy : '') : '—'}</dd></div>
+                {done && <div><dt>ส่งคลัง</dt><dd>{sentLabel(sheet.sentOn)}{fix('วันส่งคลัง')}</dd></div>}
+                {!done && sheet && <div><dt>ใบก่อน</dt><dd>{roundLabel(sheet.period)} · {sheet.sentOn && sheet.sentOn !== SENT_UNKNOWN ? 'ส่ง ' + sentLabel(sheet.sentOn) : sheet.sentOn ? 'ไม่ทราบวันส่ง' : 'ยังไม่บันทึกวันส่ง'}{fix('ใบก่อน')}</dd></div>}
+              </dl>
+              {(!done || early) && <>
+                <div className="rd-bar" role="img" aria-label={'นับยืนยันแล้ว ' + ok + ' จาก ' + n}><i style={{ width: n ? (ok / n) * 100 + '%' : 0 }} /></div>
+                <small>{n === 0 ? 'ยังไม่มียาในหมวดนี้' : ok === n ? 'นับยืนยันครบ ' + nf(n) + ' ตัวใน 3 วันนี้' : 'นับยืนยันแล้ว ' + nf(ok) + '/' + nf(n) + ' ตัวใน 3 วันนี้'}</small>
+              </>}
               {done ? (
                 <div className="rd-act">
-                  {sheet && <button type="button" className="btn-outline" onClick={() => reprintRequisition(sheet)}>พิมพ์ซ้ำใบเดิม</button>}
-                  <button type="button" className="btn-outline" onClick={() => setIssue(c.id)}>ออกใบใหม่แทน</button>
-                  {early && <button type="button" className="btn-outline" data-testid={'req-early-' + c.id} disabled={!n} onClick={() => startWalk(c.id)}>นับล่วงหน้ารอบ {thDate(Date.parse(info.next.iso + 'T12:00:00+07:00'))}</button>}
-                  {early && <button type="button" className="btn-outline" disabled={!n} onClick={() => printRequisitionCheck(c.id)}>พิมพ์ใบตรวจนับ</button>}
+                  {sheet.sentOn === undefined && <button type="button" className="btn-primary" data-testid={'req-sent-' + c.id} disabled={saving} onClick={() => sentToday([sheet])}>ส่งคลังแล้ววันนี้</button>}
+                  {sheet.sheetId && <button type="button" className="btn-outline" onClick={() => reprintRequisition(sheet.sheetId!)}>พิมพ์ซ้ำใบเดิม</button>}
+                  {early && sheet.period === key && <button type="button" className="btn-outline" data-testid={'req-early-' + c.id} disabled={!n} onClick={() => startWalk(c.id)}>นับล่วงหน้ารอบ {thDate(Date.parse(info.next.iso + 'T12:00:00+07:00'))}</button>}
+                  {early && sheet.period === key && <button type="button" className="btn-outline" disabled={!n} onClick={() => printRequisitionCheck(c.id)}>พิมพ์ใบตรวจนับ</button>}
                 </div>
               ) : (
                 <div className="rd-act">
                   <button type="button" className="btn-outline" data-testid={'req-count-' + c.id} disabled={!n} onClick={() => startWalk(c.id)}>1. นับในแอป</button>
                   <button type="button" className="btn-outline" disabled={!n} onClick={() => printRequisitionCheck(c.id)}>หรือพิมพ์ใบตรวจนับ</button>
-                  <button type="button" className={n > 0 && ok === n ? 'btn-primary' : 'btn-outline'} data-testid={'req-issue-' + c.id} disabled={!n} onClick={() => setIssue(c.id)}>2. ออกใบส่งคลัง</button>
+                  <button type="button" className={n > 0 && ok === n ? 'btn-primary' : 'btn-outline'} data-testid={'req-issue-' + c.id} disabled={!n} onClick={() => setIssue(c.id)}>2. ออกใบขอเบิก</button>
                 </div>
               )}
             </section>
@@ -61,10 +85,78 @@ export function RequisitionDesk() {
         })}
       </div>
       <Signers />
-      <PastSheets />
-      <CountWalk ids={walk?.ids ?? null} shortages={NONE} forReq={walk ? plain(REQ_CATEGORIES.find((c) => c.id === walk.cat)!.label) : ''} onClose={() => setWalk(null)} onMore={null} />
+      <PastSheets onEdit={setEdit} />
+      <CountWalk ids={walk?.ids ?? null} shortages={NONE} forReq={walk ? nameOf(walk.cat) : ''} onClose={() => setWalk(null)} onMore={null} />
       {issue && <IssueSheet key={issue} cat={issue} todo={cats.find((c) => c.id === issue)!.todo.length} onCount={() => startWalk(issue)} onClose={() => setIssue(null)} />}
+      {edit && <EditSheet key={edit.category + edit.printedAt} sheet={edit} onReissue={() => { setEdit(null); setIssue(edit.category); }} onClose={() => setEdit(null)} />}
     </>
+  );
+}
+
+/** Month and round of a sheet. The calendar's answer is chosen already; the neighbour most likely to be meant is one tap away, any other is in the list. */
+function RoundPick({ value, onChange, min }: { value: RoundKey; onChange: (k: RoundKey) => void; /** nothing before this one: a sheet replaces the one it follows */ min?: RoundKey | undefined }) {
+  const info = requisitionRoundFor(isoDate(Date.now())), key = roundKeyOf(info.current);
+  const [first] = useState(value);
+  const near = info.daysToNext <= 7 ? [shiftRound(key, 1), key, shiftRound(key, -1)] : [key, shiftRound(key, -1), shiftRound(key, 1)];
+  const chips = [first, ...near.filter((k) => k !== first && (!min || k >= min)).slice(0, 1)];
+  const rest = Array.from({ length: 12 }, (_, i) => shiftRound(key, 2 - i)).filter((k) => !min || k >= min);
+  if (!rest.includes(value)) rest.push(value);
+  return (
+    <div className="rd-pick" data-testid="round-pick">
+      <b>ใบนี้เป็นของรอบไหน</b>
+      <div role="group" aria-label="รอบของใบขอเบิก">
+        {chips.map((k) => <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}>{roundLabel(k).replace('ที่ ', ' ')}</button>)}
+        <select aria-label="รอบอื่น" value={chips.includes(value) ? '' : value} data-on={chips.includes(value) ? undefined : '1'} onChange={(e) => { if (isRoundKey(e.target.value)) onChange(e.target.value); }}>
+          <option value="">รอบอื่น</option>
+          {rest.filter((k) => !chips.includes(k)).map((k) => <option key={k} value={k}>{roundLabel(k)}</option>)}
+        </select>
+      </div>
+      <small>{value === key ? 'ตรงกับรอบตามปฏิทินวันนี้' : 'รอบตามปฏิทินวันนี้คือ ' + roundLabel(key) + ' — ใบนี้บันทึกเป็น' + (value > key ? 'รอบล่วงหน้า' : 'รอบที่ผ่านมา')}</small>
+    </div>
+  );
+}
+
+/** Puts right what the app cannot know by itself: which round a sheet was for, and the day it reached the warehouse. The day it was printed is a fact and stays. */
+function EditSheet({ sheet, onReissue, onClose }: { sheet: SheetInfo; onReissue: () => void; onClose: () => void }) {
+  const { state, editRequisitions, voidRequisition } = useApp();
+  const [period, setPeriod] = useState(sheet.period);
+  const [sent, setSent] = useState<string | null>(sheet.sentOn ?? null);
+  const [kill, setKill] = useState(false);
+  const today = isoDate(Date.now()), day = sent && sent !== SENT_UNKNOWN ? sent : '';
+  const busy = !!state.busy['editReq'] || !!state.busy['voidReq'];
+  const moved = period !== sheet.period, resent = sent !== (sheet.sentOn ?? null);
+  const save = async () => { if (await editRequisitions([sheet], { ...(moved ? { period } : {}), ...(resent ? { sentOn: sent } : {}) })) onClose(); };
+  return (
+    <BottomSheet open onClose={onClose} title={'แก้ใบขอเบิก — ' + nameOf(sheet.category)}>
+      <div className="rd-issue" data-testid="req-edit">
+        <p className="ws-sub">พิมพ์เมื่อ <b>{thDate(sheet.printedAt)} {thTime(sheet.printedAt)}</b>{sheet.printedBy && ' โดย ' + sheet.printedBy} (แอปบันทึกเอง แก้ไม่ได้)</p>
+        <RoundPick value={period} onChange={setPeriod} />
+        <div className="rd-pick">
+          <b>ส่งใบให้คลังวันไหน</b>
+          <div role="group" aria-label="วันที่ส่งคลัง">
+            <button type="button" aria-pressed={sent === today} onClick={() => setSent(today)}>วันนี้</button>
+            <button type="button" aria-pressed={sent === SENT_UNKNOWN} onClick={() => setSent(SENT_UNKNOWN)}>ไม่ทราบวันส่ง</button>
+            <button type="button" aria-pressed={sent === null} onClick={() => setSent(null)}>ยังไม่ส่ง</button>
+          </div>
+          <label><span>หรือเลือกวันที่</span><input type="date" max={today} value={day} onChange={(e) => { if (e.target.value && e.target.value <= today) setSent(e.target.value); }} /></label>
+          <small>{day ? 'แอปนับกำหนดส่งของจาก ' + sentLabel(day) : sent === SENT_UNKNOWN ? 'ยาในใบนี้ยังค้างส่ง แต่จะไม่ขึ้นว่าเกินกำหนด' : 'ระหว่างนี้แอปนับกำหนดส่งของจากวันพิมพ์'}</small>
+        </div>
+        {sheet.editedAt && <p className="ws-sub">แก้ล่าสุด {thDate(sheet.editedAt)} {thTime(sheet.editedAt)}{sheet.editedBy && ' โดย ' + sheet.editedBy}</p>}
+        {sheet.got !== null && (kill ? (
+          <div className="ws-note rd-kill" data-tone="red" data-testid="req-void">
+            <Glyph e="⚠️" size={18} />
+            <span>ยกเลิกเมื่อ<b>พิมพ์ผิดหรือไม่ได้ส่งคลัง</b>เท่านั้น — ยาในใบนี้จะไม่ค้างส่งอีก ถ้าใบนี้เคยแทนใบก่อนหน้า แอปจะกลับไปใช้ใบนั้น{sheet.got > 0 && <> · <b>รับของตามใบนี้แล้ว {nf(sheet.got)} ตัว</b> ถ้าคลังได้ใบนี้ไปแล้ว ไม่ต้องยกเลิก</>}
+              <button type="button" disabled={busy} data-testid="req-void-go" onClick={() => { void voidRequisition(sheet).then((ok) => { if (ok) onClose(); }); }}>{state.busy['voidReq'] ? 'กำลังยกเลิก…' : 'ยืนยันยกเลิกใบนี้'}</button></span>
+          </div>
+        ) : (
+          <div className="rd-act rd-more">
+            <button type="button" className="btn-outline" onClick={onReissue}>ออกใบใหม่แทน</button>
+            <button type="button" className="btn-outline" data-tone="red" onClick={() => setKill(true)}>ยกเลิกใบนี้</button>
+          </div>
+        ))}
+        <button type="button" className="btn-primary ws-go" data-testid="req-edit-save" disabled={busy || (!moved && !resent)} onClick={() => void save()}>{state.busy['editReq'] ? 'กำลังบันทึก…' : 'บันทึก'}</button>
+      </div>
+    </BottomSheet>
   );
 }
 
@@ -74,18 +166,22 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
   useEffect(() => { void refreshWhRequested(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- what is owed must be as of now, not the ten-minute-old copy
   const [coming, setComing] = useState<string[]>([]);
   const meds = requisitionMeds(state.meds, cat);
-  const at = state.whRoundPrintedByCat[cat] ?? null;
+  const cur = state.whRounds[cat], at = cur?.printedAt ?? null;
+  const key = roundKeyOf(requisitionRoundFor(isoDate(Date.now())).current);
+  const [period, setPeriod] = useState<RoundKey>(cur && cur.period > key ? cur.period : key);
   const owed = meds.filter((m) => !bulkOf(m)).flatMap((m) => { const l = state.whRequested[m.id]; const o = whOutstanding(l); return o > 0 ? [{ m, o }] : []; });
   // Whole boxes larger than Max: right for a slow mover, wrong when the box size was typed wrong. Only the person sending the sheet can tell.
   const big = meds.filter((m) => boxOverMax(m) && !bulkOf(m)).flatMap((m) => { const s = usesSubstock(m); const need = Math.max(0, (s ? m.parSub : m.parFloor) - (s ? subSupplyOf(m, subQty(state, m.id)) : m.floor)); return need > 0 ? [{ m, need, qty: orderQty(m, need) }] : []; });
   const label = plain(REQ_CATEGORIES.find((c) => c.id === cat)!.label);
-  const reissue = !!at && at >= Date.parse(requisitionRoundFor(isoDate(Date.now())).current.iso + 'T00:00:00+07:00');
+  const reissue = !!cur && cur.period === period;
   const busy = !!state.busy['issueReq:' + cat];
-  const go = async () => { if (await printWarehouseRequestByCategory(cat, { seen: at, coming })) onClose(); };
+  const go = async () => { if (await printWarehouseRequestByCategory(cat, { seen: at, coming, period })) onClose(); };
   return (
     <BottomSheet open onClose={onClose} title={'ออกใบขอเบิก — ' + label}>
       <div className="rd-issue" data-testid="issue-sheet">
-        {reissue && <p className="ws-note" data-tone="red"><Glyph e="⚠️" size={18} /> <span>รอบนี้ออกใบ{label}ไปแล้วเมื่อ {thDate(at)} {thTime(at)} — ใบใหม่จะ<b>แทนใบนั้น</b> ต้องแจ้งคลังให้ทิ้งใบเดิม ถ้าแค่กระดาษหาย ใช้ “พิมพ์ซ้ำใบเดิม”</span></p>}
+        <RoundPick value={period} onChange={setPeriod} min={cur?.period} />
+        <p className="rd-day"><span>วันที่พิมพ์</span><b>{thDate(Date.now())} {thTime(Date.now())} (บันทึกให้เอง)</b></p>
+        {reissue && at && <p className="ws-note" data-tone="red"><Glyph e="⚠️" size={18} /> <span>{roundLabel(period).replace(' · ', ' ')} ออกใบ{label}ไปแล้วเมื่อ {thDate(at)} {thTime(at)} — ใบใหม่จะ<b>แทนใบนั้น</b> ต้องแจ้งคลังให้ทิ้งใบเดิม ถ้าแค่กระดาษหาย ใช้ “พิมพ์ซ้ำใบเดิม”</span></p>}
         {state.recvItems.length > 0 && <p className="ws-note" data-tone="amber"><Glyph e="📦" size={18} /> <span>ในใบรับมี {nf(state.recvItems.length)} รายการที่ยังไม่ได้กดรับเข้า — รับเข้าก่อน ไม่อย่างนั้นใบนี้จะขอเกิน</span></p>}
         {todo > 0
           ? <p className="ws-note" data-tone="amber"><Glyph e="🔢" size={18} /> <span>ยังไม่ได้นับยืนยัน <b>{nf(todo)} จาก {nf(meds.length)} ตัว</b> — ยอดที่ผิดทำให้ขอผิด <button type="button" onClick={onCount}>นับตัวที่เหลือ</button></span></p>
@@ -140,16 +236,43 @@ function Signers() {
   );
 }
 
-/** Earlier sheets, read only when somebody opens the list. */
-function PastSheets() {
-  const { reprintRequisition } = useApp();
+/** Every sheet by month and round, read only when somebody opens the list. */
+function PastSheets({ onEdit }: { onEdit: (s: SheetInfo) => void }) {
+  const { state, reprintRequisition } = useApp();
+  const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<WhRequestSheet[] | null | 'err'>(null);
-  const load = () => { fetchWhRequestSheets().then(setRows, () => setRows('err')); };
+  useEffect(() => { if (!open) return; let on = true; fetchWhRequestSheets().then((r) => { if (on) setRows(r); }, () => { if (on) setRows('err'); }); return () => { on = false; }; }, [open, state.whRounds]); // again after a sheet was issued, corrected or called off
+  const groups = useMemo(() => {
+    const by = new Map<RoundKey, WhRequestSheet[]>();
+    for (const s of Array.isArray(rows) ? rows : []) { const k = periodOf(s); by.set(k, [...(by.get(k) ?? []), s]); }
+    const at = (s: WhRequestSheet) => REQ_CATEGORIES.findIndex((c) => c.id === s.category);
+    return [...by].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([k, l]) => [k, l.sort((a, b) => at(a) - at(b) || b.printedAt - a.printedAt)] as const);
+  }, [rows]);
   return (
-    <details className="ws-skip rd-past" onToggle={(e) => { if (e.currentTarget.open) load(); }}>
+    <details className="ws-skip rd-past" data-testid="req-past" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>ใบขอเบิกที่ผ่านมา</summary>
       {rows === null ? <p className="ws-sub">กำลังอ่าน…</p> : rows === 'err' ? <p className="ws-sub">อ่านไม่สำเร็จ — ปิดแล้วเปิดใหม่อีกครั้ง</p> : !rows.length ? <p className="ws-sub">ยังไม่มี — แอปเริ่มเก็บสำเนาตั้งแต่ใบถัดไป</p>
-        : rows.map((s) => <div key={s.id}><span><b>{plain(REQ_CATEGORIES.find((c) => c.id === s.category)?.label ?? '')}</b> {thDate(s.printedAt)} {thTime(s.printedAt)} · {s.printedBy}{s.closedAt ? ' — ขอ ' + nf(s.asked ?? 0) + ' ได้ครบ ' + nf(s.full ?? 0) + ' ได้บางส่วน ' + nf(s.part ?? 0) + ' ไม่ได้ ' + nf(Math.max(0, (s.asked ?? 0) - (s.full ?? 0) - (s.part ?? 0))) : ' — ใบที่ใช้อยู่'}</span>{s.sheet ? <button type="button" onClick={() => reprintRequisition(s.id)}>พิมพ์ซ้ำ</button> : null}</div>)}
+        : groups.map(([k, list]) => (
+          <section key={k} aria-label={roundLabel(k)}>
+            <h4>{roundLabel(k)}</h4>
+            {list.map((s) => {
+              const cur = state.whRounds[s.category], now = cur?.printedAt === s.printedAt ? cur : null, t = now ?? s;
+              const asked = t.asked ?? 0, full = t.full ?? 0, part = t.part ?? 0;
+              return (
+                <div key={s.id} data-void={s.voidedAt ? '1' : undefined}>
+                  <span><b>{nameOf(s.category)}</b> พิมพ์ {thDate(s.printedAt)} {thTime(s.printedAt)}{s.printedBy && ' · ' + s.printedBy}
+                    <small>{s.voidedAt ? 'ยกเลิกแล้ว ' + thDate(s.voidedAt) + (s.voidedBy ? ' โดย ' + s.voidedBy : '')
+                      : (s.sentOn === undefined ? 'ยังไม่บันทึกวันส่ง' : s.sentOn === SENT_UNKNOWN ? 'ไม่ทราบวันส่ง' : 'ส่งคลัง ' + sentLabel(s.sentOn))
+                        + (now || s.closedAt ? ' · ขอ ' + nf(asked) + ' ได้ครบ ' + nf(full) + (part ? ' ได้บางส่วน ' + nf(part) : '') + ' ' + (now ? 'ยังไม่มา ' : 'ไม่ได้ ') + nf(Math.max(0, asked - full - part)) : '')}</small></span>
+                  <p>
+                    {!s.voidedAt && <button type="button" aria-label={'แก้ใบ' + nameOf(s.category) + ' ' + roundLabel(k)} onClick={() => onEdit({ ...s, period: k, sheetId: s.id, got: now ? full + part : null })}>แก้</button>}
+                    {s.sheet && !s.voidedAt && <button type="button" onClick={() => reprintRequisition(s.id)}>พิมพ์ซ้ำ</button>}
+                  </p>
+                </div>
+              );
+            })}
+          </section>
+        ))}
     </details>
   );
 }

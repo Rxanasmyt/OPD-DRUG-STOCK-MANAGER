@@ -1,9 +1,9 @@
 import { iconText } from '../components/Glyph';
 import { useMemo } from 'react';
 import { useApp } from '../store/AppContext';
-import { requisitionRoundFor } from '../utils/requisitionRounds';
+import { requisitionRoundFor, roundKeyOf, roundLabel } from '../utils/requisitionRounds';
 import { SHEET_MAX } from '../data/sheetMax';
-import { sheetHandRows } from '../store/selectors';
+import { reqCatsLeft, sheetHandRows } from '../store/selectors';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 import { isoDate, thDateWithWeekday } from '../utils/format';
 
@@ -14,11 +14,11 @@ export default function RequisitionStatus() {
   const { state } = useApp();
   const today = isoDate(Date.now());
   const info = useMemo(() => requisitionRoundFor(today), [today]);
-  const dueStart = Date.parse(info.current.iso + 'T00:00:00+07:00');
-  // newest print across the 4 sheets (also true when every quantity on it was 0); the per-med map is only the fallback for a state loaded without it
   // every category sheet must be printed for the round to count as done — printing only the tablets used to show ✓ for the whole round
-  const printedCats = REQ_CATEGORIES.filter((c) => (state.whRoundPrintedByCat[c.id] ?? 0) >= dueStart);
-  const missingCats = REQ_CATEGORIES.filter((c) => !printedCats.includes(c));
+  const missingCats = reqCatsLeft(state.whRounds, today);
+  const printedCats = REQ_CATEGORIES.filter((c) => !missingCats.includes(c));
+  const unsent = printedCats.filter((c) => state.whRounds[c.id]!.sentOn === undefined).length;
+  const name = roundLabel(roundKeyOf(info.current)).replace(' · ', ' ');
   const printedThisRound = missingCats.length === 0;
   const partlyPrinted = printedCats.length > 0 && !printedThisRound;
 
@@ -32,20 +32,20 @@ export default function RequisitionStatus() {
   }, [state.meds, hand]);
   const catLabel = (id: string) => REQ_CATEGORIES.find((c) => c.id === id)?.label ?? id;
 
-  const tone = printedThisRound ? 'green' : info.daysSinceDue === 0 || partlyPrinted ? 'amber' : 'red';
+  const tone = printedThisRound ? (unsent ? 'amber' : 'green') : info.daysSinceDue === 0 || partlyPrinted ? 'amber' : 'red';
   const bg = tone === 'green' ? 'var(--green-tint)' : tone === 'amber' ? 'var(--amber-bg)' : 'var(--red-bg)';
   const color = tone === 'green' ? 'var(--green)' : tone === 'amber' ? 'var(--amber-ink)' : 'var(--red)';
-  const nextLabel = thDateWithWeekday(info.next.iso) + ' (รอบที่ ' + info.next.round + ')';
+  const nextLabel = thDateWithWeekday(info.next.iso);
   return (
     <div data-testid="requisition-status" style={{ marginBottom: 8 }}>
       <div data-testid="requisition-round" data-tone={tone} style={{ background: bg, color, borderRadius: 10, padding: '8px 11px', fontSize: 12.5, fontWeight: 600, lineHeight: 1.55, marginBottom: 6 }}>
         {printedThisRound
-          ? <>✓ ออกใบขอเบิกรอบที่ {info.current.round} ครบแล้ว · รอบถัดไป {nextLabel} อีก {info.daysToNext} วัน</>
+          ? <>{unsent ? '◐' : '✓'} ออกใบขอเบิก {name} ครบแล้ว{unsent > 0 && ' · ยังไม่บันทึกวันส่งคลัง ' + unsent + ' ใบ'} · รอบถัดไป {nextLabel} อีก {info.daysToNext} วัน</>
           : partlyPrinted
-            ? <>◐ ออกใบขอเบิกรอบที่ {info.current.round} แล้ว {printedCats.length}/{REQ_CATEGORIES.length} หมวด — ยังไม่ออก: {missingCats.map((c) => c.label.replace(/^\S+\s/, '')).join(', ')} · รอบถัดไป {nextLabel}</>
+            ? <>◐ ออกใบขอเบิก {name} แล้ว {printedCats.length}/{REQ_CATEGORIES.length} หมวด — ยังไม่ออก: {missingCats.map((c) => c.label.replace(/^\S+\s/, '')).join(', ')} · รอบถัดไป {nextLabel}</>
           : info.daysSinceDue === 0
-            ? <>{iconText('📅 วันนี้ถึงรอบเบิกที่ ')}{info.current.round} — นับให้ตรงก่อน แล้วออกใบทั้ง 4 หมวดด้านล่าง</>
-            : <>{iconText('⚠ รอบเบิกที่ ')}{info.current.round} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่ได้ออกใบขอเบิก · รอบถัดไป {nextLabel}</>}
+            ? <>{iconText('📅 วันนี้ถึงรอบเบิก ')}{name} — นับให้ตรงก่อน แล้วออกใบทั้ง 4 หมวดด้านล่าง</>
+            : <>{iconText('⚠ รอบเบิก ')}{name} เริ่มเมื่อ {thDateWithWeekday(info.current.iso)} (เกินมา {info.daysSinceDue} วัน) — ยังไม่ได้ออกใบขอเบิก · รอบถัดไป {nextLabel}</>}
       </div>
       {(hand.length > 0 || offInApp.length > 0) && (
         <details data-testid="requisition-gaps" style={{ fontSize: 12, color: 'var(--muted)' }}>

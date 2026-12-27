@@ -556,10 +556,19 @@ service cloud.firestore {
     // estimate, never a real stock quantity, so (unlike lots/txs) its inner `lines` map isn't
     // deep-validated field-by-field; worst case a malformed write only shows a wrong "ยาที่ค้าง"
     // number next round, it can never corrupt real stock data. ----
+    // The dates of one requisition (WhRequestDates): which month and round, when it was handed to the warehouse, who corrected or called it off.
+    function requisitionDatesOk(d) {
+      return (!('period' in d) || (d.period is string && d.period.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-[12]$')))
+          && (!('sentOn' in d) || (d.sentOn is string && d.sentOn.matches('^(unknown|20[0-9]{2}-[0-9]{2}-[0-9]{2})$')))
+          && (!('sentBy' in d) || (d.sentBy is string && d.sentBy.size() <= 200))
+          && (!('editedAt' in d) || d.editedAt is number) && (!('editedBy' in d) || (d.editedBy is string && d.editedBy.size() <= 200))
+          && (!('voidedAt' in d) || d.voidedAt is number) && (!('voidedBy' in d) || (d.voidedBy is string && d.voidedBy.size() <= 200));
+    }
     match /whRequestRounds/{category} {
       allow read: if isActive();
       allow create, update: if isActive()
-                            && request.resource.data.keys().hasOnly(['printedAt', 'printedBy', 'lines', 'firstReceivedAt', 'leadHistory', 'sheetId'])
+                            && request.resource.data.keys().hasOnly(['printedAt', 'printedBy', 'lines', 'firstReceivedAt', 'leadHistory', 'sheetId', 'period', 'sentOn', 'sentBy', 'editedAt', 'editedBy', 'voidedAt', 'voidedBy'])
+                            && requisitionDatesOk(request.resource.data)
                             && request.resource.data.printedAt is number
                             && request.resource.data.printedBy is string
                             && request.resource.data.lines is map
@@ -571,21 +580,29 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ---- whRequests: every requisition sent to the warehouse, as printed. Never edited; closed once, by whoever issues the sheet that replaces it. ----
+    // ---- whRequests: every requisition issued, as printed. What was printed is never edited. It is closed by whoever issues the sheet that replaces it, opened
+    // again when that one is called off, and its dates (requisitionDatesOk) can be put right later, each under the own name. ----
     match /whRequests/{id} {
       allow read: if isActive();
       allow create: if isActive()
-                    && request.resource.data.keys().hasOnly(['category', 'printedAt', 'printedBy', 'sheet', 'closedAt', 'closedBy', 'asked', 'full', 'part'])
+                    && request.resource.data.keys().hasOnly(['category', 'printedAt', 'printedBy', 'sheet', 'before', 'closedAt', 'closedBy', 'asked', 'full', 'part', 'period', 'sentOn', 'sentBy', 'editedAt', 'editedBy', 'voidedAt', 'voidedBy'])
+                    && requisitionDatesOk(request.resource.data)
+                    && (!('before' in request.resource.data) || (request.resource.data.before is string && request.resource.data.before.size() <= 400000))
                     && request.resource.data.category in ['tab', 'liquid', 'injection', 'external']
                     && request.resource.data.printedAt is number
                     && request.resource.data.printedBy is string
                     && request.resource.data.sheet is string
                     && request.resource.data.sheet.size() <= 400000;
       allow update: if isActive()
-                    && !('closedAt' in resource.data)
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closedAt', 'closedBy', 'asked', 'full', 'part'])
-                    && request.resource.data.closedAt is number
-                    && request.resource.data.closedBy == myProfile().name;
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closedAt', 'closedBy', 'asked', 'full', 'part', 'period', 'sentOn', 'sentBy', 'editedAt', 'editedBy', 'voidedAt', 'voidedBy'])
+                    && requisitionDatesOk(request.resource.data)
+                    && !('voidedAt' in resource.data)
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedAt', 'closedBy', 'asked', 'full', 'part'])
+                        || !request.resource.data.keys().hasAny(['closedAt', 'closedBy', 'asked', 'full', 'part'])
+                        || (!('closedAt' in resource.data) && request.resource.data.closedAt is number && request.resource.data.closedBy == myProfile().name))
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['editedAt', 'editedBy']) || request.resource.data.editedBy == myProfile().name)
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['voidedAt', 'voidedBy']) || request.resource.data.voidedBy == myProfile().name)
+                    && (!('sentBy' in request.resource.data) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sentBy']) || request.resource.data.sentBy == myProfile().name);
       allow delete: if isAdmin();
     }
 

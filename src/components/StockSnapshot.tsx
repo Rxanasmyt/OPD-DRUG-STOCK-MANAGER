@@ -1,3 +1,4 @@
+import { SENT_UNKNOWN } from '../utils/requisitionRounds';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { binDisplayAll, floorMinOf, subMinOf, usesSubstock, whOutstanding, isAwaitingRequest, isOnStockHold } from '../store/selectors';
@@ -134,7 +135,7 @@ export function StockSnapshot({ med, mode, qty, compact = false, countLoc = 'flo
     'ย้ายขึ้นชั้นด้วย เติมหน้างาน หรือเปิด substock ให้ยานี้ที่ จัดการรายการยา',
   ] : [
     par > 0 ? 'Min ' + nf(subMin) + ' · par ' + nf(par) : 'ยังไม่ได้ตั้ง par',
-    owed > 0 && mode !== 'receive' ? '📋 ค้างส่งจากคลังใหญ่ ' + nf(owed) + ' ' + med.unit + (awaiting ? ' (รอของ)' : ' — เกินกำหนด ควรตามคลัง') : null,
+    owed > 0 && mode !== 'receive' ? '📋 ค้างส่งจากคลังใหญ่ ' + nf(owed) + ' ' + med.unit + (awaiting ? ' (รอของ)' : req?.sentOn === SENT_UNKNOWN ? ' (ไม่ทราบวันส่งใบ)' : ' — เกินกำหนด ควรตามคลัง') : null,
     held ? '⏸ ขาดชั่วคราว — คลังยังไม่มีของ'
       : par > 0 && subAfter < par && subNeed > 0 ? 'ควรเบิก' + (moving ? 'เพิ่มอีก ' : 'เพิ่ม ') + nf(subNeed) + ' ' + med.unit + (boxBreakdown(subNeed, med.packSize, med.unit) ? ' (' + boxBreakdown(subNeed, med.packSize, med.unit) + ')' : '') + ' ถึง par'
       : par > 0 && subAfter >= par ? '✓ ถึง par แล้ว' : null,

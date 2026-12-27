@@ -13,7 +13,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, bulkOf, orderQty, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { reqCatsLeft, countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, bulkOf, orderQty, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate, thDateWithWeekday } from '../utils/format';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { unacceptedByMed } from '../utils/unaccepted';
@@ -24,7 +24,6 @@ import StockHoldBanner from '../components/StockHoldBanner';
 import { WhRequestStatus } from '../components/WhRequestStatus';
 import type { Med, MedId } from '../types';
 import { asMedId } from '../types';
-import { REQ_CATEGORIES } from '../data/reqCategories';
 import MaxCompare from './MaxCompare';
 import RequisitionStatus from './RequisitionStatus';
 
@@ -187,10 +186,8 @@ export default function ReceiveScreen() {
     [state.meds]
   );
   const canApprove = state.role !== 'tech';
-  const roundFullyPrinted = useMemo(() => {
-    const due = Date.parse(requisitionRoundFor(isoDate(Date.now())).current.iso + 'T00:00:00+07:00');
-    return REQ_CATEGORIES.every((c) => (state.whRoundPrintedByCat[c.id] ?? 0) >= due);
-  }, [state.whRoundPrintedByCat]);
+  const reqLeft = reqCatsLeft(state.whRounds, isoDate(Date.now())).length;
+  const roundFullyPrinted = reqLeft === 0;
   // Open on the round's own day and the day after; later the red line above it already says the round is unprinted, and this block pushed the box used
   // on every delivery ~200px down a phone for the rest of the fortnight.
   const printToday = !roundFullyPrinted && requisitionRoundFor(isoDate(Date.now())).daysSinceDue <= 1;
@@ -200,12 +197,11 @@ export default function ReceiveScreen() {
   // Three jobs that never happen at the same moment, one at a time: goods arriving, papers still missing, goods to ask for.
   const tab = state.recvTab;
   const waitingN = unacceptedByMed(state.advances).length;
-  const reqLeft = REQ_CATEGORIES.length - REQ_CATEGORIES.filter((c) => (state.whRoundPrintedByCat[c.id] ?? 0) >= Date.parse(requisitionRoundFor(isoDate(Date.now())).current.iso + 'T00:00:00+07:00')).length;
   const slipBox = useRef<HTMLDivElement>(null);
   const attachReal = () => { setRecvTab('in'); window.setTimeout(() => { const f = slipBox.current?.querySelector<HTMLInputElement>('input[type=file]'); f?.click(); }, 60); };
   const tabs = (
     <div className="rcv-tabs" role="tablist" aria-label="งานในหน้ารับเข้า">
-      {([['in', 'รับของเข้า', state.recvItems.length + (canApprove ? pending.length : myPending.length), 'รายการในใบรับหรือรออนุมัติ'], ['wait', 'รอตรวจรับ', waitingN, 'ตัวที่ยังไม่ผ่านตรวจรับ'], ['order', 'ขอเบิก', printToday ? reqLeft : 0, 'หมวดที่ยังไม่ออกใบ']] as const).map(([k, label, n, what]) => (
+      {([['in', 'รับของเข้า', state.recvItems.length + (canApprove ? pending.length : myPending.length), 'รายการในใบรับหรือรออนุมัติ'], ['wait', 'รอตรวจรับ', waitingN, 'ตัวที่ยังไม่ผ่านตรวจรับ'], ['order', 'ขอเบิก', printToday || Object.keys(state.whRounds).length ? reqLeft : 0, 'หมวดที่ยังไม่ออกใบ']] as const).map(([k, label, n, what]) => (
         <button key={k} type="button" role="tab" id={'rcv-' + k} aria-selected={tab === k} data-testid={'recv-tab-' + k} onClick={() => setRecvTab(k)}>
           {label}{n > 0 && <em aria-label={nf(n) + ' ' + what}>{nf(n)}</em>}
         </button>
@@ -219,7 +215,7 @@ export default function ReceiveScreen() {
     <>
         {state.whLeadStats && (
           <div data-testid="lead-time-line" className="muted" style={{ fontSize: 11.5, margin: '0 2px 8px' }}>
-            ⏱ ของจากคลังมาส่งจริง: เฉลี่ย <b>{state.whLeadStats.avg}</b> วัน · ช้าสุด <b>{state.whLeadStats.max}</b> วัน (จาก {state.whLeadStats.n} รอบล่าสุด) — ถือว่ารอปกติถึง {leadDays + 2} วันหลังพิมพ์ใบขอ
+            ⏱ ของจากคลังมาส่งจริง: เฉลี่ย <b>{state.whLeadStats.avg}</b> วัน · ช้าสุด <b>{state.whLeadStats.max}</b> วัน (จาก {state.whLeadStats.n} รอบล่าสุด) — ถือว่ารอปกติถึง {leadDays + 2} วันหลังส่งใบ
           </div>
         )}
         {needsReceiveAll.length > 0 && (

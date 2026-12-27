@@ -35,9 +35,9 @@ export const floorLots = [
 /** The last printed requisitions (whRequestRounds/{category}): asked, and what has been received since. */
 const rl = (qty, receivedQty) => ({ qty, curBalanceAtPrint: 0, ...(receivedQty ? { receivedQty } : {}) });
 export const requestRounds = {
-  tab: { printedAt: now - 10 * DAY, printedBy: 'ภก.ตัวอย่าง ใจดี', firstReceivedAt: now - 5 * DAY, lines: { m1: rl(900, 900), m2: rl(4000, 2000), m3: rl(1500), m4: rl(600), m5: rl(1000, 1000), m6: rl(600), m10: rl(600), m11: rl(600) } },
-  injection: { printedAt: now - 5 * DAY, printedBy: 'ภก.ตัวอย่าง ใจดี', lines: { m7: rl(200), m8: rl(100), m9: rl(30, 30) } },
-  external: { printedAt: now - 5 * DAY, printedBy: 'ภก.ตัวอย่าง ใจดี', lines: { m12: rl(60) } },
+  tab: { sheetId: 'tab-demo', printedAt: now - 10 * DAY, printedBy: 'ภก.ตัวอย่าง ใจดี', firstReceivedAt: now - 5 * DAY, lines: { m1: rl(900, 900), m2: rl(4000, 2000), m3: rl(1500), m4: rl(600), m5: rl(1000, 1000), m6: rl(600), m10: rl(600), m11: rl(600) } },
+  injection: { sheetId: 'injection-demo', printedAt: now - 5 * DAY, printedBy: 'ภก.ตัวอย่าง ใจดี', lines: { m7: rl(200), m8: rl(100), m9: rl(30, 30) } },
+  external: { sheetId: 'external-demo', printedAt: now - 5 * DAY, printedBy: 'ภก.ตัวอย่าง ใจดี', lines: { m12: rl(60) } },
 };
 export const users = [
   { id: 'demo', role: 'admin', name: 'ภก.ตัวอย่าง ใจดี', username: 'demo.admin', dept: 'เภสัชกรรม', active: true, createdAt: now - 90 * DAY },

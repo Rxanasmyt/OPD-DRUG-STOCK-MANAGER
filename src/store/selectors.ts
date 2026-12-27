@@ -1,7 +1,8 @@
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { SHEET_MAX, SHEET_ONLY } from '../data/sheetMax';
 import { WAREHOUSE_BULK } from '../data/warehouseBulk';
-import { requisitionRoundFor } from '../utils/requisitionRounds';
+import { REQ_CATEGORIES } from '../data/reqCategories';
+import { SENT_UNKNOWN, roundKeyOn, requisitionRoundFor } from '../utils/requisitionRounds';
 import { isWorkingDay } from '../utils/thaiHolidays';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
 import { businessDaysIn, cycleNeed, shelfNeed, type ParForecast } from '../utils/parModel';
@@ -244,7 +245,7 @@ export function isAwaitingDelivery(requestedAt: number | undefined, now: number,
   return typeof requestedAt === 'number' && now - requestedAt >= 0 && now - requestedAt < (leadDays + 2) * DAY;
 }
 
-/** Measured warehouse delivery lead time (days from printing the requisition to the first receipt), from the last ≤ 12 rounds. */
+/** Measured warehouse delivery lead time (days from handing the requisition over to the first receipt), from the last ≤ 12 rounds. */
 export interface WhLeadStats { n: number; avg: number; p90: number; max: number }
 export function whLeadStatsOf(samples: number[]): WhLeadStats | null {
   const xs = samples.filter((x) => Number.isFinite(x) && x > 0 && x <= 60).sort((a, b) => a - b);
@@ -263,16 +264,21 @@ export function recommendedSubCoverDays(roundDays: number, stats: WhLeadStats | 
   return roundDays + whLeadDaysOf(stats);
 }
 
-/** One drug's line on the latest printed requisition: asked, received since, still owed by the warehouse. */
-export interface WhRequestLine { printedAt: number; qty: number; received: number }
+/** One drug's line on the latest printed requisition: asked, received since, still owed by the warehouse. `sentOn`: see WhRequestDates. */
+export interface WhRequestLine { printedAt: number; sentOn?: string | undefined; qty: number; received: number }
+const isDay = (d: string | undefined): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
+/** When the warehouse's time started: the day the sheet was handed over, or the moment it was printed as long as nobody has recorded that day. */
+export const whSince = (r: { printedAt: number; sentOn?: string | undefined }): number => (isDay(r.sentOn) ? Date.parse(r.sentOn + 'T07:00:00+07:00') : r.printedAt);
 export const whOutstanding = (r: WhRequestLine | undefined): number => (r ? Math.max(0, r.qty - r.received) : 0);
-/** Still owed AND the delivery window (WH_LEAD_DAYS + 2) has passed → time to chase the warehouse. */
+/** The categories with no sheet yet for the round the calendar is in. */
+export const reqCatsLeft = (rounds: Partial<Record<string, { period: string }>>, todayIso: string) => { const key = roundKeyOn(todayIso); return REQ_CATEGORIES.filter((c) => (rounds[c.id]?.period ?? '') < key); };
+/** Still owed AND the delivery window (WH_LEAD_DAYS + 2) has passed → time to chase the warehouse. Never for a sheet nobody knows the sending day of: "late" would be a guess. */
 export function isDeliveryOverdue(r: WhRequestLine | undefined, now: number, leadDays: number = WH_LEAD_DAYS): boolean {
-  return !!r && whOutstanding(r) > 0 && now - r.printedAt >= (leadDays + 2) * DAY;
+  return !!r && r.sentOn !== SENT_UNKNOWN && whOutstanding(r) > 0 && now - whSince(r) >= (leadDays + 2) * DAY;
 }
 /** Waiting for a delivery that is not yet due: something is still owed and we are inside the window. A fully received request is NOT awaited. */
 export function isAwaitingRequest(r: WhRequestLine | undefined, now: number, leadDays: number = WH_LEAD_DAYS): boolean {
-  return !!r && whOutstanding(r) > 0 && isAwaitingDelivery(r.printedAt, now, leadDays);
+  return !!r && whOutstanding(r) > 0 && isAwaitingDelivery(whSince(r), now, leadDays);
 }
 
 /** Before a gap with no refill (Saturday–Sunday, or any holiday the staff know of) a shelf must hold enough to last until the next working day —
@@ -2690,7 +2696,7 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
   let arrivalMs: number;
   let basis: EmergencyAssessment['basis'];
   if (ordered && opts.request) {
-    arrivalMs = Math.max(opts.request.printedAt + lead * DAY, opts.now + DAY);
+    arrivalMs = Math.max(whSince(opts.request) + lead * DAY, opts.now + DAY);
     basis = 'ordered';
   } else {
     // This round still to be printed today → it can ride on today's requisition; otherwise it waits for the next round.

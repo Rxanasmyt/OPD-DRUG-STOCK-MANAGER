@@ -9,7 +9,7 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { shelfShortages, toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, assessEmergency, isDeliveryOverdue, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { shelfShortages, toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, assessEmergency, isDeliveryOverdue, reqCatsLeft, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { LATE_DAYS, unacceptedByMed, waitedDays } from '../utils/unaccepted';
 import { MedDot } from '../components/MedDot';
@@ -21,8 +21,7 @@ import { MENU, MENU_SHORT } from '../navLabels';
 import StockHoldBanner from '../components/StockHoldBanner';
 import BackupReminder from '../components/BackupReminder';
 import NotifyHealthBanner from '../components/NotifyHealthBanner';
-import { REQ_CATEGORIES } from '../data/reqCategories';
-import { requisitionRoundFor } from '../utils/requisitionRounds';
+import { requisitionRoundFor, roundKeyOf, roundLabel } from '../utils/requisitionRounds';
 import { isWorkingDay } from '../utils/thaiHolidays';
 
 const GREETING_DATE_FMT: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' };
@@ -196,8 +195,7 @@ export default function HomeScreen() {
   const todoSet = new Set(countTodo), urgentUnsure = belowSubMin.filter((m) => todoSet.has(m.id)).length;
   // Two requisition rounds a month: on the list from the round's first working day until all four sheets are out.
   const reqRound = requisitionRoundFor(todayIso);
-  const reqDue = Date.parse(reqRound.current.iso + 'T00:00:00+07:00');
-  const reqLeft = Object.keys(state.whRoundPrintedByCat).length ? REQ_CATEGORIES.filter((c) => (state.whRoundPrintedByCat[c.id] ?? 0) < reqDue).length : 0;
+  const reqLeft = Object.keys(state.whRounds).length ? reqCatsLeft(state.whRounds, todayIso).length : 0;
   const goOrder = () => { setRecvTab('order'); go('receive'); }, goArrive = () => { setRecvTab('in'); go('receive'); };
   const waiting = unacceptedByMed(state.advances);
   const waitingLate = waiting.filter((u) => waitedDays(u.since) >= LATE_DAYS).length;
@@ -212,7 +210,7 @@ export default function HomeScreen() {
     },
     { id: 'refill', icon: '🚚', title: 'เติมหน้างาน', left: refill.ready.length, done: refill.ready.length === 0, note: (refill.ready.length ? 'เฉพาะตัวที่เติมได้เลย' : 'ไม่มีตัวที่ต้องเติมตอนนี้') + (refilledToday ? ' · วันนี้เติมแล้ว ' + nf(refilledToday) + ' ตัว' : ''), cta: 'เติม', onGo: () => { setFilter(refill.ready.length ? 'ready' : 'low'); go('transfer'); } },
     ...(countFirst > 0 || countedToday > 0 ? [{ id: 'count', icon: '🔢', title: 'นับชั้นวันละ ' + COUNT_GOAL + ' ตัว', left: Math.min(countFirst, Math.max(0, COUNT_GOAL - countedToday)), done: countFirst === 0 || countedToday >= COUNT_GOAL, progress: countedToday / COUNT_GOAL, note: 'วันนี้นับแล้ว ' + nf(countedToday) + (countFirst ? ' · ยอดที่ไม่น่าเชื่อเหลือ ' + nf(countFirst) + ' ตัว' : ' · ไม่มียอดที่น่าสงสัยแล้ว'), cta: 'นับ', onGo: () => goCountList('first') } satisfies PlanStep] : []),
-    ...(reqLeft > 0 ? [{ id: 'requisition', icon: '📝', title: 'ออกใบขอเบิกรอบที่ ' + reqRound.current.round, left: reqLeft, unit: 'หมวด', done: false, note: 'นับให้ตรงก่อน แล้วออกใบส่งคลังใหญ่', cta: 'ออกใบ', onGo: () => { setRecvTab('order'); go('receive'); } } satisfies PlanStep] : []),
+    ...(reqLeft > 0 ? [{ id: 'requisition', icon: '📝', title: 'ออกใบขอเบิก ' + roundLabel(roundKeyOf(reqRound.current)), left: reqLeft, unit: 'หมวด', done: false, note: 'นับให้ตรงก่อน แล้วออกใบส่งคลังใหญ่', cta: 'ออกใบ', onGo: () => { setRecvTab('order'); go('receive'); } } satisfies PlanStep] : []),
     ...(preGapCount > 0 ? [{ id: 'pregap', icon: '🗓', title: bangkokWeekday(Date.now()) === 5 ? 'เติมก่อนหยุดสุดสัปดาห์' : 'เติมก่อนวันหยุด', left: preGapCount, done: false, note: 'ชั้นต่ำกว่า 85% ของ Max', cta: 'เติม', onGo: () => { setFilter('pregap'); go('transfer'); } } satisfies PlanStep] : []),
     ...(myProfile?.role !== 'tech' && pendingApprovals > 0 ? [{ id: 'approve', icon: '📥', title: 'อนุมัติคำขอรับเข้า', left: pendingApprovals, unit: 'รายการ', done: false, note: 'ยอดจะเข้าเมื่ออนุมัติ', cta: 'อนุมัติ', onGo: () => goArrive() } satisfies PlanStep] : []),
     ...(waitingLate > 0 ? [{ id: 'accept', icon: '⏳', title: 'ตามใบที่ยังไม่ผ่านตรวจรับ', left: waitingLate, done: false, note: 'รับมาเกิน ' + LATE_DAYS + ' วัน ใบจริงยังไม่มา', cta: 'ดูรายการ', onGo: () => { setRecvTab('wait'); go('receive'); } } satisfies PlanStep] : []),

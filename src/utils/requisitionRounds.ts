@@ -7,6 +7,7 @@
 export interface RequisitionDue { round: 1 | 2; iso: string }
 
 import { isWorkingDay } from './thaiHolidays';
+import { TH_MONTH_LONG, TH_MONTH_SHORT, thDate } from './format';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dow = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay(); // 0=Sun … 6=Sat
@@ -57,3 +58,24 @@ export function requisitionRoundFor(todayIso: string): Readonly<RequisitionRound
   known.set(todayIso, info);
   return info;
 }
+
+/** Which requisition a sheet belongs to: 'YYYY-MM-R', the month (CE) and the round in it. Sorts as text in the order of time. Kept on the sheet itself since
+ * 3.431.0: working it out from the day it was printed made a December sheet printed late a January one. */
+export type RoundKey = string;
+export const isRoundKey = (k: unknown): k is RoundKey => typeof k === 'string' && /^20\d\d-(0[1-9]|1[0-2])-[12]$/.test(k);
+export const roundKeyOf = (d: RequisitionDue): RoundKey => d.iso.slice(0, 7) + '-' + d.round;
+/** The round the calendar gives for a day. */
+export const roundKeyOn = (dayIso: string): RoundKey => roundKeyOf(requisitionRoundFor(dayIso).current);
+/** `by` rounds later (or earlier, when negative). */
+export function shiftRound(key: RoundKey, by: number): RoundKey {
+  const n = Number(key.slice(0, 4)) * 24 + (Number(key.slice(5, 7)) - 1) * 2 + (Number(key.slice(8)) - 1) + by;
+  return Math.floor(n / 24) + '-' + pad(Math.floor((n % 24) / 2) + 1) + '-' + ((n % 2) + 1);
+}
+/** 'ธ.ค. 69 · รอบที่ 2' */
+export const roundLabel = (key: RoundKey): string => TH_MONTH_SHORT[Number(key.slice(5, 7)) - 1] + ' ' + pad((Number(key.slice(0, 4)) + 543) % 100) + ' · รอบที่ ' + key.slice(8);
+/** 'ประจำเดือนธันวาคม 2569 รอบที่ 2', for the printed forms */
+export const roundLong = (key: RoundKey): string => 'ประจำเดือน' + TH_MONTH_LONG[Number(key.slice(5, 7)) - 1] + ' ' + (Number(key.slice(0, 4)) + 543) + ' รอบที่ ' + key.slice(8);
+
+/** What stands in for the day a sheet was handed to the warehouse when nobody remembers it. */
+export const SENT_UNKNOWN = 'unknown';
+export const sentLabel = (sentOn: string | undefined): string => (sentOn === undefined ? 'ยังไม่บันทึก' : sentOn === SENT_UNKNOWN ? 'ไม่ทราบวันส่ง' : thDate(Date.parse(sentOn + 'T12:00:00+07:00')));

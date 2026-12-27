@@ -227,7 +227,8 @@ export function stockHoldDetail(
   };
 }
 
-const TH_MONTH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+export const TH_MONTH_LONG = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+export const TH_MONTH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 /** "4–7 ธ.ค. 2569" / "4 ธ.ย. 2569" / "28 พ.ย. – 3 ธ.ค. 2569" for an inclusive ISO date range (Buddhist-era year) — how a covered range is read back to a person. */
 export function thRangeLabelIso(fromIso: string, toIso: string): string {
   const [fy, fm, fd] = fromIso.split('-').map(Number);
