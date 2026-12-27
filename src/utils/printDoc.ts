@@ -14,6 +14,7 @@ export const num = (v: number | string | null | undefined): string => (v == null
 export interface DocSigner { role: string; name?: string | undefined }
 export interface Doc {
   title: string;
+  /** which one of a series this is (month and round), bold right under the title and at the foot of every page */ series?: string | undefined;
   /** one quiet line under the title */ sub?: string | undefined;
   /** one bold line in a box above the table, for what the reader must not miss */ banner?: string | undefined;
   /** facts beside the title, under the print date and the name */ facts?: string[];
@@ -30,7 +31,7 @@ const BASE = `
   .lh { display: grid; grid-template-columns: 52mm 1fr 52mm; align-items: center; gap: 3mm; padding-bottom: 2mm; border-bottom: 1.2pt solid #111; }
   .lh .org { display: flex; align-items: center; gap: 2mm; } .lh img { height: 11mm; width: auto; display: block; }
   .lh .org b { display: block; white-space: nowrap; font-size: 11pt; line-height: 1.25; } .lh .org span { font-size: 8.5pt; color: #333; }
-  .lh .ttl { text-align: center; } .lh h1 { margin: 0 -4mm; font-size: 14.5pt; font-weight: 700; line-height: 1.25; }
+  .lh .ttl { text-align: center; } .lh h1 { margin: 0 -4mm; font-size: 14.5pt; font-weight: 700; line-height: 1.25; } .lh .ser { display: block; margin: 0.6mm -4mm 0; font-size: 12.5pt; font-weight: 700; line-height: 1.3; }
   .lh .facts { text-align: right; font-size: 8.5pt; line-height: 1.45; color: #222; }
   .dsub { margin: 1.4mm 0 0; text-align: center; font-size: 9pt; color: #333; }
   .dban { margin: 1.8mm 0 0; padding: 1mm 3mm; border: 1pt solid #111; text-align: center; font-size: 10pt; font-weight: 700; }
@@ -72,14 +73,14 @@ export function docHtml(d: Doc): string {
 <style>
 ${printFontCss()}
   @page { size: A4 portrait; margin: 8mm 8mm 11mm;
-    @bottom-left { content: "${cssText(d.title)}"; font-family: 'Sarabun', sans-serif; font-size: 8.5pt; color: #444; }
+    @bottom-left { content: "${cssText(d.title + (d.series ? ' · ' + d.series : ''))}"; font-family: 'Sarabun', sans-serif; font-size: 8.5pt; color: #444; }
     @bottom-right { content: "หน้า " counter(page) " / " counter(pages); font-family: 'Sarabun', sans-serif; font-size: 8.5pt; color: #444; } }
 ${BASE}${d.css ?? ''}
 </style></head>
 <body><div class="sheet">
   <div class="lh">
     <div class="org"><img src="${HOSPITAL_CREST_DATA_URI}" alt="ตรารพ.กรงปินัง"><div><b>โรงพยาบาลกรงปินัง</b><span>ห้องยา ฝ่ายเภสัชกรรม</span></div></div>
-    <div class="ttl"><h1>${escapeHtml(d.title)}</h1></div>
+    <div class="ttl"><h1>${escapeHtml(d.title)}</h1>${d.series ? `<b class="ser">${escapeHtml(d.series)}</b>` : ''}</div>
     <div class="facts">พิมพ์เมื่อ ${escapeHtml(when)} น.<br>ผู้จัดทำ ${escapeHtml(d.printedBy || '—')}${(d.facts ?? []).map((f) => '<br>' + escapeHtml(f)).join('')}</div>
   </div>
   ${d.sub ? `<p class="dsub">${escapeHtml(d.sub)}</p>` : ''}
