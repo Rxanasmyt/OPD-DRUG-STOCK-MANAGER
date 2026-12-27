@@ -30,7 +30,7 @@ import { handlePop, setScreenDepth } from '../utils/backStack';
 import { REVERSAL_PREFIX, RETURN_LOAN, RETURN_LOAN_REASON, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
 import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef } from './repositories/pendingReceivesRepo';
 import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
-import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMedId, fetchActiveFloorLotsByMedId } from './repositories/floorLotsRepo';
+import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMedId } from './repositories/floorLotsRepo';
 import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './repositories/usersRepo';
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
 import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchOpenAdvances } from './repositories/advancesRepo';
@@ -830,9 +830,9 @@ export interface AppCtx {
   fetchParAdjustments: (sinceMs: number) => Promise<ParAdjustmentRecord[]>;
   setCountInput: (medId: MedId, v: string) => void;
   /** `placeKnown`: the app itself sent the person to this place (counting for a requisition), so the "did you switch tabs?" question is not asked. */
-  commitCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean) => void;
-  /** Commits every count typed on the นับสต็อก screen in one action — same per-med
-   * transaction + discrepancy-log line as commitCount(), just without making someone
+  commitCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void) => Promise<boolean | undefined>;
+  /** Commits every count typed on the นับสต็อก screen in one action — same discrepancy-log
+   * line per drug as commitCount(), about twenty drugs to a commit, just without making someone
    * tap "บันทึก" once per row down a 40-item cycle count. */
   commitAllCounts: () => void;
 
@@ -846,7 +846,7 @@ export interface AppCtx {
    * shrinkage and comes out of the actual lots FEFO, the same order transfer_to_floor already
    * consumes them in. */
   setSubCountInput: (medId: MedId, v: string) => void;
-  commitSubCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean) => void;
+  commitSubCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void) => Promise<boolean | undefined>;
   /** Batch version of commitSubCount(), mirroring commitAllCounts(). */
   commitAllSubCounts: () => void;
 
@@ -1088,6 +1088,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const row = (i: number) => txRef(b.key + 'r' + i);
     const out = await sendOnce(() => runTx(async (trx) => { const seen = await trx.get(row(0)); return seen.exists() ? booked(seen.data() as Record<string, unknown>) : book(trx, row); }), netWaiting);
     keepBooking(slot, null, absolute);
+    return out;
+  }, [runTx, netWaiting, bookings, keepBooking]);
+  /** Several `absolute` bookings (see bookOnce) in one commit: a sheet of a hundred counts used to wait for a hundred commits in a row. Each keeps its own row and
+   * its own id, so whichever of them landed before is found again and left alone. */
+  const bookGroup = useCallback(async <J extends { slot: string; sig: string }, T>(jobs: readonly J[], book: (trx: Transaction, open: readonly { job: J; row: DocumentReference }[]) => Promise<T[]>, booked: (row: Record<string, unknown>) => T): Promise<T[]> => {
+    const keys = jobs.map(({ slot, sig }): OpenBooking => { const old = bookings().get(slot); return old && old.sig === sig && Date.now() - old.at < 3 * 60000 ? old : { sig, key: newKey(), at: Date.now() }; });
+    jobs.forEach((j, i) => keepBooking(j.slot, keys[i]!, true));
+    const out = await sendOnce(() => runTx(async (trx) => {
+      const refs = keys.map((k) => txRef(k.key + 'r0')), seen = await Promise.all(refs.map((r) => trx.get(r)));
+      const open = jobs.flatMap((job, i) => (seen[i]!.exists() ? [] : [{ job, row: refs[i]! }])), done = open.length ? await book(trx, open) : [];
+      let n = 0;
+      return seen.map((x) => (x.exists() ? booked(x.data() as Record<string, unknown>) : done[n++]!));
+    }), netWaiting);
+    jobs.forEach((j) => keepBooking(j.slot, null, true));
     return out;
   }, [runTx, netWaiting, bookings, keepBooking]);
   /** The lines of the attached file (`key`) that are on their way and not answered yet. Also on the device, for whoever reloads a page that hangs.
@@ -3883,7 +3897,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // search+tap on every single commit, several times a shift, with no safety benefit: only
       // qty/reason/note actually need clearing between adjustments, not which med is selected.
       patch({ adjQty: '', adjReason: '', adjNote: '' });
-      if (after < before) void trimFloorLotsTo(m.id, after); // the expiry notes of the shelf must not add up to more than what is left on it
+      if (after < before) void trimShelfLots([{ id: m.id, took: 0, after }]); // the expiry notes of the shelf must not add up to more than what is left on it
       hapticSuccess();
       toast('บันทึกแล้ว · ' + m.name + ' ' + (appliedQty > 0 ? '+' : appliedQty < 0 ? '−' : '') + nf(Math.abs(appliedQty)) + ' ' + m.unit);
     } catch (e) {
@@ -7028,28 +7042,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ---------- count ----------
   const setCountInput = useCallback((medId: MedId, v: string) => patch((st) => ({ countInputs: { ...st.countInputs, [medId]: digitsOnly(v) } })), [patch]);
 
-  // A floor count sets med.floor but used to leave the floorLots (per-lot shelf batches) untouched, so after counting a shelf
-  // down to 0 the transfer list still showed "บนชั้น: lot X · เหลือ 60" for stock that is no longer there (and the lot tracker
-  // overstated the shelf). Mirrors the HOSxP reconcile: when the counted total is BELOW what the lots add up to, take the excess
-  // out soonest-expiry-first. Best-effort and after the count itself committed — it can never block or fail a count.
-  const trimFloorLotsTo = useCallback(async (medId: MedId, counted: number) => {
+  /** The lots on the shelf after a deduction, earliest expiry first. HOSxP says nothing about batches, so this is a best guess and never blocks: it has its own
+   * commit after the real one (twice a refused lot had taken the deduction down with it, 13 and 30 Oct 2026). What was dispensed is taken, and whatever else
+   * stands above the shelf's own balance — a run this step missed would otherwise leave the lots too high for good, and the expiry warnings with them. A shelf
+   * counted after the file's days had its lots trimmed by that count: only the excess. A count or a write-off (`took: 0`) likewise leaves no more in the lots than
+   * is on the shelf: counted down to 0, the refill list used to go on saying "บนชั้น: lot X เหลือ 60". */
+  const trimShelfLots = useCallback(async function trim(list: readonly { id: string; took: number; after: number }[]): Promise<void> {
+    const LOTS = list.length === 1 && !list[0]!.took ? 12 : 7;
+    const lots = new Map(list.map((x) => [x.id, stateForUpdateRef.current.floorLots.filter((l) => l.medId === x.id && l.qty > 0).sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity)).slice(0, LOTS)] as const));
+    const some = list.filter((x) => lots.get(x.id)!.length);
+    if (!some.length) return;
+    let left: { id: FloorLotId; qty: number }[] = [];
+    const qtyOf = async (trx: Transaction, id: FloorLotId) => ((await trx.get(floorLotRef(id))).data() as { qty?: number } | undefined)?.qty ?? 0;
     try {
-      const docs = await fetchActiveFloorLotsByMedId(medId);
-      const lots = docs.map((d) => ({ id: d.id, exp: (d.data() as { exp?: number }).exp ?? Infinity })).sort((a, b) => a.exp - b.exp);
-      if (!lots.length) return;
       await runTx(async (trx) => {
-        const cur: { id: string; qty: number }[] = [];
-        for (const l of lots.slice(0, 12)) { const sn = await trx.get(floorLotRef(l.id)); cur.push({ id: l.id, qty: (sn.data() as { qty?: number } | undefined)?.qty ?? 0 }); }
-        let need = cur.reduce((s, l) => s + Math.max(0, l.qty), 0) - Math.max(0, counted);
-        for (const l of cur) {
-          if (need <= 0) break;
-          if (l.qty <= 0) continue;
-          const take = Math.min(need, l.qty);
-          trx.update(floorLotRef(l.id), { qty: l.qty - take });
-          need -= take;
+        const cur = await Promise.all(some.map(async (x) => ({ x, l: await Promise.all(lots.get(x.id)!.map(async (l) => ({ id: l.id, qty: await qtyOf(trx, l.id) }))) })));
+        left = [];
+        for (const { x, l } of cur) {
+          let need = Math.max(x.took, l.reduce((n, y) => n + Math.max(0, y.qty), 0) - x.after);
+          for (const y of l) { if (need <= 0) break; if (y.qty <= 0) continue; const take = Math.min(need, y.qty); left.push({ id: y.id, qty: y.qty - take }); need -= take; }
         }
-      });
-    } catch { /* best-effort */ }
+        for (const y of left) trx.update(floorLotRef(y.id), { qty: y.qty });
+      }, async (trx) => left.length > 0 && (await Promise.all(left.map(async (y) => (await qtyOf(trx, y.id)) === y.qty))).every(Boolean));
+    } catch (e) { if (some.length > 1 && !isLost(e)) for (const x of some) await trim([x]); /* best-effort — the real deduction is saved already */ }
   }, [runTx]);
 
   // Real incident (a substock count session where 8 rows in a row were saved on the หน้างาน tab): the place being counted is
@@ -7076,370 +7091,119 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       + '\n\nตั้งใจนับ ' + place(loc) + ' จริงใช่ไหม? (ถ้าไม่ใช่ ให้ยกเลิก แล้วสลับแท็บด้านบน)');
   }, [state.txs, userName, confirmAsync]);
 
-  const commitCount = useCallback(guardOnce('count', async (medId: MedId, quiet = false, value?: number, placeKnown = false) => {
-    const q = value ?? parseInt(state.countInputs[medId] ?? '', 10);
-    if (isNaN(q)) return;
-    const m = state.meds.find((x) => x.id === medId);
-    // Bug fix (silent no-op): this used to just `return` here with no toast at all — a med
-    // deleted by another device before this row got committed left the button tap do
-    // absolutely nothing with zero explanation, worse than even a vague error message since
-    // there's nothing to read. commitTransfer/commitReceive already toast a clear, specific
-    // message for this exact same "deleted-med" gap; this one never got the equivalent.
-    if (!m) { toast('รายการนี้ถูกลบออกจากระบบไปแล้ว — ลบแถวนี้ออกจากหน้านับสต็อกแล้วรีเฟรชหน้าจอ'); return; }
-    // Same guard the "บันทึกทั้งหมด" path already has: a med deactivated (not deleted) on another device must not get a real write from a stale row.
-    if (!m.active) { toast('ยานี้ถูกปิดใช้งานแล้ว — ไม่บันทึกการนับ (รีเฟรชหน้าจอเพื่ออัปเดตรายการ)'); return; }
-    // Bug fix (typo safety net): nothing here ever checked the typed count against anything —
-    // digitsOnly() only guards against overflow/corruption (caps at 9 digits), not plausibility.
-    // Typing several rows quickly on a shelf walk is exactly the situation an extra digit (e.g.
-    // "990" instead of "90") slips in unnoticed, and the old flow committed it with the same
-    // zero friction as a correct entry, logging a wildly wrong "discrepancy" tx with no warning
-    // at all. Flags (not blocks) a count that implies a delta far outside anything this med's
-    // own par level would ever plausibly produce — cheap for a legitimate large count (one
-    // extra tap), but catches the real, common typo case.
-    // Entry guard (utils/entryGuard.ts): counted number looks like the OTHER store's (นับหน้างานแต่เลขเป็นของ substock), an extra
-    // digit, a 0 for stock that exists, or far outside par — reads the numbers back and asks before saving.
-    if (!placeKnown && !(await confirmCountPlace('floor', 1))) return;
-    noteCountPlace('floor');
-    const countFindings = assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, medId), par: m.parFloor, pack: m.packSize });
-    if (countFindings.length && !(await confirmAsync(describeFindings('นับ หน้างาน — ' + m.name, countFindings)))) return;
-    try {
-      let delta = 0;
-      let note = '';
-      // Bug fix (data integrity): tx-log write folded into the same transaction as the floor
-      // write (was a separate logTx() call after commit) — see commitAdjust's note on this
-      // exact class of gap.
-      ({ delta, note } = await bookOnce('count:' + medId, String(q), async (trx, row) => {
-        const ref = medRef(medId);
-        const snap = await trx.get(ref);
-        const curFloor = (snap.data() as { floor?: number } | undefined)?.floor ?? m.floor;
-        delta = q - curFloor;
-        note = (delta < 0
-          ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + ' — คาดว่าจ่ายผ่าน HOSxP แต่ยังไม่ reconcile'
-          : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ควรตรวจสอบย้อนหลัง' : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
-        trx.update(ref, { floor: q, lastCountTs: Date.now() });
-        trx.set(row(0), {
-          type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit,
-          reason: 'นับสต็อกหน้างานประจำรอบ', note, loc: 'floor', by: userName(), ts: Date.now(),
-        } satisfies Omit<import('../types').Tx, 'id'>);
+  /** Counted numbers, several drugs in one commit: each is set to what was counted, with a ledger row of its own holding the difference to the LIVE number, not to
+   * what this device last heard. One commit per drug made a sheet of forty wait half a minute.
+   * The substock is the sum of a drug's lots, and a total cannot say which lot a difference belongs to. Short: real shrinkage, out of the lots earliest expiry
+   * first, the order a refill takes them in. Over: stock the app has no lot for goes into one generic "ปรับยอด" lot per drug, dated a hundred years ahead so it can
+   * never raise a false expiry warning — a guessed date would be worse than admitting it is not known. An existing lot of that kind is topped up, not joined by another. */
+  const bookCounts = useCallback(async (loc: 'floor' | 'sub', list: readonly { m: Med; q: number }[], reason: string): Promise<{ delta: number; note: string }[]> => {
+    // The set of lots has to be fresh, not only what is in them: goods received while the shelves were being walked are a lot this device may not know, and a
+    // surplus booked beside it would count them twice. A transaction cannot query, so the list is read immediately before.
+    const lotIds = loc === 'sub' ? new Map(await Promise.all(list.map(async ({ m }) => [m.id, (await fetchActiveLotsByMedId(m.id)).map((d) => d.id)] as const))) : null;
+    const jobs = list.map((x) => ({ ...x, slot: (lotIds ? 'subcount:' : 'count:') + x.m.id, sig: String(x.q) }));
+    const out = await bookGroup(jobs, async (trx, open) => {
+      const ts = Date.now(), by = userName();
+      const write = (m: Med, q: number, delta: number, row: DocumentReference, less: string, more: string) => {
+        const note = (delta < 0 ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + less : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + more : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
+        trx.set(row, { type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit, reason, note, loc: lotIds ? 'substock' : 'floor', by, ts } satisfies Omit<import('../types').Tx, 'id'>);
         return { delta, note };
-      }, countOf, { absolute: true }));
-      patch((st) => { const ci = { ...st.countInputs }; delete ci[medId]; return { countInputs: ci }; });
-      if (delta < 0) void trimFloorLotsTo(medId, q);
-      hapticSuccess();
-      if (!quiet) toast(m.name + ' — ' + note); // นับทีละตัว shows the result itself: a toast would lie over the next drug's buttons
-    } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }), [state.countInputs, state.meds, state.lots, userName, toast, toastErr, patch, guardOnce, confirmAsync, runTx, trimFloorLotsTo, confirmCountPlace, noteCountPlace]);
-
-  // Batch version of commitCount() for a real cycle count: someone walks the shelf typing
-  // numbers into 20-40 rows, then commits the lot in one tap. Deliberately NOT one big
-  // Firestore batch write — each med still goes through its own transaction that re-reads the
-  // live floor before computing the delta (exactly as commitCount does), because the whole
-  // point of the count is the difference against the CURRENT number, not against whatever this
-  // device last synced. Five at a time (inLanes): each one touches its own drug only, so they never retry against each other, and a requisition count of a
-  // hundred drugs no longer waits for a hundred answers in a row.
-  // Each med also keeps its own discrepancy-log line — the log is the audit trail, and one
-  // lumped "counted 30 things" entry would destroy its per-drug usefulness.
-  const commitAllCounts = useCallback(guardOnce('countAll', async () => {
-    const entries = Object.entries(state.countInputs)
-      .map(([medId, raw]) => ({ medId, q: parseInt(raw, 10) }))
-      .filter((e) => !isNaN(e.q));
-    if (!entries.length) { toast('ยังไม่ได้กรอกจำนวนที่นับได้สักรายการ'); return; }
-    // Bug fix (typo safety net — bulk gap): commitCount's own plausibility check (flags a count
-    // implying a delta far outside anything the med's own par level would plausibly produce)
-    // never applied here — a shelf walk that fills 20-40 rows then hits ONE "บันทึกทั้งหมด"
-    // button, arguably the more common real path than committing row by row, had zero
-    // protection against the exact fat-finger typo (an extra digit) that button was built to
-    // catch. One summary confirm for the whole batch, not one popup per row, since asking N
-    // separate times for a single bulk action would defeat the point of batching it.
-    const flaggedRows = entries
-      .map((e) => { const m = state.meds.find((x) => x.id === e.medId); return m ? { m, q: e.q, f: assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: e.q, system: m.floor, other: subQty(state, m.id), par: m.parFloor, pack: m.packSize }) } : null; })
-      .filter((x): x is { m: Med; q: number; f: Finding[] } => !!x && x.f.length > 0);
-    if (!(await confirmCountPlace('floor', entries.length))) return;
-    noteCountPlace('floor');
-    if (flaggedRows.length && !(await confirmAsync(summarizeFlagged('นับ หน้างาน', entries.length, flaggedRows.map((r) => ({ name: r.m.name, f: r.f })))))) return;
-    let ok = 0;
-    let diffs = 0;
-    let failed = 0;
-    // Bug fix (debugging gap, found auditing "หน้างานจริง" use — same class as commitReconcile's
-    // failedMedName/failedDebug and commitReceive's equivalent, both fixed earlier this session):
-    // a per-row failure here used to be swallowed into `console.error(e)` plus an incremented
-    // counter, with the final toast only ever saying "ไม่สำเร็จ N รายการ" — no med name, no error
-    // code at all. Ward tablets have no DevTools console, so a real failure partway through a
-    // 20-40 row shelf-walk batch left staff no way to tell WHICH rows failed or why, weaker
-    // diagnosability than this same function's own single-row sibling commitCount (which at
-    // least calls toastErr, appending the raw Firestore code).
-    const failedNames: string[] = [];
-    let dead = false; // no connection for a whole minute: the rest would only wait as long, one after another
-    await inLanes(entries, async ({ medId, q }) => {
-      const m = state.meds.find((x) => x.id === medId);
-      if (dead) { failed++; failedNames.push(m?.name ?? medId); return; }
-      // Bug fix (silent no-op): this used to `continue` here with no record at all — a deleted
-      // med's row was silently dropped from both the "ok" and "failed" counts, so the final
-      // toast's tally undercounted with no indication that row even existed. Counting it as
-      // failed at least surfaces it, instead of the total quietly not adding up to what was
-      // actually typed on screen.
-      // Bug fix (data integrity): this checked only `!m` (the med doc deleted outright) — a med
-      // DEACTIVATED (not deleted) on another device/tab while this batch was being typed out
-      // still passes that check, so a stock write for a drug the operator can no longer even see
-      // on their own screen (CountScreen's `active`/`typedIds` already filter it out of the UI
-      // the moment it goes inactive) still silently landed, with the "บันทึกทั้งหมด" button's own
-      // displayed count having already dropped by one to reflect the disappearance — the write
-      // that happens disagrees with what the UI just told the operator would happen.
-      if (!m || !m.active) { failed++; failedNames.push((m?.name ?? medId) + ' (ไม่มีในระบบ/ปิดใช้งาน)'); return; }
-      try {
-        let delta = 0;
-        // Bug fix (data integrity): tx-log write folded into the same per-med transaction —
-        // see commitCount's note on this exact class of gap.
-        ({ delta } = await bookOnce('count:' + medId, String(q), async (trx, row) => {
-          const ref = medRef(medId);
-          const snap = await trx.get(ref);
-          const curFloor = (snap.data() as { floor?: number } | undefined)?.floor ?? m.floor;
-          delta = q - curFloor;
-          const note = (delta < 0
-            ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + ' — คาดว่าจ่ายผ่าน HOSxP แต่ยังไม่ reconcile'
-            : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ควรตรวจสอบย้อนหลัง' : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
-          trx.update(ref, { floor: q, lastCountTs: Date.now() });
-          trx.set(row(0), {
-            type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit,
-            reason: 'นับสต็อกหน้างานประจำรอบ (บันทึกทั้งชุด)', note, loc: 'floor', by: userName(), ts: Date.now(),
-          } satisfies Omit<import('../types').Tx, 'id'>);
-          return { delta, note };
-        }, countOf, { absolute: true }));
-        patch((st) => { const ci = { ...st.countInputs }; delete ci[medId]; return { countInputs: ci }; });
-        if (delta < 0) await trimFloorLotsTo(asMedId(medId), q);
-        ok++;
-        if (delta !== 0) diffs++;
-      } catch (e) {
-        console.error(e);
-        failed++; if (isLost(e)) dead = true;
-        failedNames.push(m.name + ((e as { code?: string } | null)?.code ? ' (' + (e as { code?: string }).code + ')' : ''));
+      };
+      if (!lotIds) {
+        const live = await Promise.all(open.map(({ job }) => trx.get(medRef(job.m.id))));
+        return open.map(({ job: { m, q }, row }, k) => {
+          const delta = q - ((live[k]!.data() as { floor?: number } | undefined)?.floor ?? m.floor);
+          trx.update(medRef(m.id), { floor: q, lastCountTs: ts });
+          return write(m, q, delta, row, ' — คาดว่าจ่ายผ่าน HOSxP แต่ยังไม่ reconcile', ' — ควรตรวจสอบย้อนหลัง');
+        });
       }
-    });
-    // A partial failure leaves the rows it couldn't save still filled in on screen (they're
-    // only cleared per-med on success above), so retrying is just tapping the button again.
-    if (ok > 0) hapticSuccess();
-    toast(failed > 0
-      ? 'บันทึกแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + failed + ' รายการ: ' + failedNames.slice(0, 5).join(', ')
-        + (failedNames.length > 5 ? ' และอีก ' + (failedNames.length - 5) + ' รายการ' : '') + ' (ยังค้างอยู่ในหน้าจอ ลองกดบันทึกอีกครั้ง)'
-      : 'บันทึกครบ ' + ok + ' รายการ' + (diffs > 0 ? ' · มีส่วนต่าง ' + diffs + ' รายการ (ดูได้ใน Discrepancy log)' : ' · ตรงกับระบบทุกรายการ'));
-  }), [state.countInputs, state.meds, state.lots, userName, toast, patch, guardOnce, confirmAsync, runTx, trimFloorLotsTo, confirmCountPlace, noteCountPlace]);
-
-  // ---------- substock count ----------
-  const setSubCountInput = useCallback((medId: MedId, v: string) => patch((st) => ({ subCountInputs: { ...st.subCountInputs, [medId]: digitsOnly(v) } })), [patch]);
-
-  // Applies one counted substock total against the med's real lots. Unlike floor (a single
-  // number on the med doc), substock is the SUM of however many lots this med has, each with
-  // its own real lotNo/exp — a counted total alone can't say which lot a difference belongs
-  // to, so the two directions are handled differently:
-  //  - short (counted < system): real shrinkage, taken out of the real lots FEFO (soonest-
-  //    expiring first) — the same order transfer_to_floor already consumes them in, so a
-  //    shortfall reads the same way an unrecorded dispense against those lots would.
-  //  - over (counted > system): stock the system has no lot for at all. There's no honest way
-  //    to guess which lot/expiry it belongs to from a bulk count alone, so it lands in one
-  //    generic adjustment lot per med with an explicit "unknown expiry" sentinel far enough out
-  //    (100 years) that it can never trip a false near-expiry/expired warning — a wrong GUESS at
-  //    a plausible-looking near date would be actively worse than admitting the date isn't
-  //    known. Whoever finds the real lot/expiry later can scrap this placeholder and log a
-  //    proper "รับเข้า" instead.
-  const commitSubCount = useCallback(guardOnce('subCount', async (medId: MedId, quiet = false, value?: number, placeKnown = false) => {
-    const q = value ?? parseInt(state.subCountInputs[medId] ?? '', 10);
-    if (isNaN(q)) return;
-    const m = state.meds.find((x) => x.id === medId);
-    // Bug fix (silent no-op): same class of gap as commitCount's own fix — this used to just
-    // `return` here with no toast, leaving a tap on a deleted med's row do nothing at all.
-    if (!m) { toast('รายการนี้ถูกลบออกจากระบบไปแล้ว — ลบแถวนี้ออกจากหน้านับสต็อกแล้วรีเฟรชหน้าจอ'); return; }
-    // Same guard the "บันทึกทั้งหมด" path already has: a med deactivated (not deleted) on another device must not get a real write from a stale row.
-    if (!m.active) { toast('ยานี้ถูกปิดใช้งานแล้ว — ไม่บันทึกการนับ (รีเฟรชหน้าจอเพื่ออัปเดตรายการ)'); return; }
-    // Bug fix (typo safety net): same gap as commitCount's own fix above — nothing here ever
-    // checked the typed count against anything plausible before committing it.
-    const curSub = subQty(state, medId);
-    if (!placeKnown && !(await confirmCountPlace('sub', 1))) return;
-    noteCountPlace('sub');
-    const subFindings = assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: q, system: curSub, other: m.floor, par: m.parSub });
-    if (subFindings.length && !(await confirmAsync(describeFindings('นับ substock — ' + m.name, subFindings)))) return;
-    try {
-      let delta = 0;
-      let note = '';
-      // Bug fix (data integrity — fabricated stock): the LOT SET itself, not just each lot's
-      // qty, must be fresh. state.lots is the onSnapshot cache — if a receive/approve lands a
-      // brand-new lot for this med between opening the count screen and hitting "save" (a
-      // multi-minute shelf walk is exactly the case this can happen in), that lot's id is
-      // invisible to a list built from the stale cache, so curSub below undercounts it. The
-      // "over" branch then fabricates a whole extra ปรับยอด lot for the gap — double-counting
-      // stock that a real, just-received lot already accounts for. The Firestore client SDK
-      // can't run a query inside a transaction (trx.get() only takes a doc ref), so the lot-id
-      // list has to be refreshed via a plain query immediately before the transaction starts —
-      // this can't close the window to zero, but it shrinks it from "however long the count
-      // screen was open" down to a single round trip. fetchActiveLotsByMedId (qty > 0 only) —
-      // a lot excluded here contributes 0 to curSub below either way, same as before, just
-      // without re-reading this med's entire spent-lot history to find that out every count
-      // (see its own doc comment, lotsRepo.ts).
-      const lotIds = (await fetchActiveLotsByMedId(medId)).map((d) => d.id);
-      // Bug fix (data integrity): tx-log write folded into the same transaction as the lot
-      // writes — see commitCount's note on this exact class of gap.
-      ({ delta, note } = await bookOnce('subcount:' + medId, String(q), async (trx, row) => {
-        const liveLots: { id: string; qty: number; exp: number; lotNo: string | undefined }[] = [];
-        for (const lotId of lotIds) {
-          const snap = await trx.get(lotRef(lotId));
-          const data = snap.data() as { qty?: number; exp?: number; lotNo?: string } | undefined;
-          liveLots.push({ id: lotId, qty: data?.qty ?? 0, exp: data?.exp ?? Infinity, lotNo: data?.lotNo }); // FEFO fix: unknown exp sorts last, not first (see commitTransfer's own note on this bug)
-        }
-        const curSub = liveLots.reduce((s, l) => s + l.qty, 0);
-        delta = q - curSub;
+      const live = await Promise.all(open.map(({ job }) => Promise.all(lotIds.get(job.m.id)!.map(async (id) => {
+        const d = (await trx.get(lotRef(id))).data() as { qty?: number; exp?: number; lotNo?: string } | undefined;
+        return { id, qty: d?.qty ?? 0, exp: d?.exp ?? Infinity, lotNo: d?.lotNo }; // no expiry known: last, not first
+      }))));
+      return open.map(({ job: { m, q }, row }, k) => {
+        const lots = live[k]!, delta = q - lots.reduce((n, l) => n + l.qty, 0);
         if (delta < 0) {
           let need = -delta;
-          for (const l of [...liveLots].filter((x) => x.qty > 0).sort((a, b) => a.exp - b.exp)) {
-            if (need <= 0) break;
-            const take = Math.min(need, l.qty);
-            trx.update(lotRef(l.id), { qty: l.qty - take });
-            need -= take;
-          }
+          for (const l of lots.filter((x) => x.qty > 0).sort((a, b) => a.exp - b.exp)) { if (need <= 0) break; const take = Math.min(need, l.qty); trx.update(lotRef(l.id), { qty: l.qty - take }); need -= take; }
         } else if (delta > 0) {
-          // Bug fix (data integrity — unbounded lot growth): this used to ALWAYS create a brand
-          // new 'ปรับยอด (นับสต็อก)' lot on every over-count, even when this med already has one
-          // sitting active from a previous count — a med that regularly counts slightly over
-          // (normal variance, not a real event each time) accumulated one more placeholder lot
-          // per occurrence forever, with no consolidation. Beyond the clutter, every one of
-          // those extra lots is one more doc this same transaction (and commitAllSubCounts'
-          // sibling one) must read via trx.get() above on every future count of this med —
-          // exactly the Firestore 20-get-per-transaction rules budget this app already hit once
-          // for real (see commitReconcile's FEFO_LOT_CAP fix) — so letting this lot count grow
-          // without bound on a med that counts over repeatedly risks the same permission-denied
-          // failure, just from a different direction. Merges into the existing one instead, same
-          // "find by lotNo match among the already-read liveLots, trx.update if found" precedent
-          // commitReceive uses for a genuine duplicate delivery (see its own comment).
-          const existingAdj = liveLots.find((l) => l.lotNo === 'ปรับยอด (นับสต็อก)' && l.qty > 0);
-          if (existingAdj) {
-            trx.update(lotRef(existingAdj.id), { qty: existingAdj.qty + delta });
-          } else {
-            const lotRef = newLotRef();
-            trx.set(lotRef, {
-              code: genLotCode(m.code, medId, lotRef.id), medId, lotNo: 'ปรับยอด (นับสต็อก)',
-              exp: Date.now() + 100 * 365 * DAY, qty: delta, loc: 'ปรับยอด',
-            });
-          }
+          const old = lots.find((l) => l.lotNo === 'ปรับยอด (นับสต็อก)' && l.qty > 0);
+          if (old) trx.update(lotRef(old.id), { qty: old.qty + delta });
+          else { const ref = newLotRef(); trx.set(ref, { code: genLotCode(m.code, m.id, ref.id), medId: m.id, lotNo: 'ปรับยอด (นับสต็อก)', exp: ts + 100 * 365 * DAY, qty: delta, loc: 'ปรับยอด' }); }
         }
-        trx.update(medRef(medId), { lastSubCountTs: Date.now() });
-        note = (delta < 0
-          ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + ' — ตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน'
-          : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ' : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
-        trx.set(row(0), {
-          type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit,
-          reason: 'นับสต็อก substock ประจำรอบ', note, loc: 'substock', by: userName(), ts: Date.now(),
-        } satisfies Omit<import('../types').Tx, 'id'>);
-        return { delta, note };
-      }, countOf, { absolute: true }));
-      patch((st) => { const ci = { ...st.subCountInputs }; delete ci[medId]; return { subCountInputs: ci }; });
-      hapticSuccess();
-      if (!quiet) toast(m.name + ' — ' + note);
-    } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }), [state, userName, toast, toastErr, patch, guardOnce, confirmAsync, confirmCountPlace, noteCountPlace]);
+        trx.update(medRef(m.id), { lastSubCountTs: ts });
+        return write(m, q, delta, row, ' — ตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน', ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ');
+      });
+    }, countOf);
+    if (!lotIds) { const low = list.filter((_, i) => out[i]!.delta < 0); if (low.length) void trimShelfLots(low.map(({ m, q }) => ({ id: m.id, took: 0, after: q }))); }
+    const saved = new Map(list.map(({ m, q }) => [m.id as string, q])), key = lotIds ? 'subCountInputs' : 'countInputs';
+    patch((st) => ({ [key]: Object.fromEntries(Object.entries(st[key]).filter(([id, v]) => !saved.has(id) || parseInt(v, 10) !== saved.get(id))) })); // a number typed while this one was on its way stays
+    return out;
+  }, [bookGroup, trimShelfLots, userName, patch]);
 
-  /** Batch version of commitSubCount(), mirroring commitAllCounts() — per-med
-   * transactions (never one lumped write) for the same reason: each has to re-read its own
-   * live lots before computing its delta, and a slow connection should degrade to "slower",
-   * not a burst of concurrent transactions contending on the same docs. */
-  const commitAllSubCounts = useCallback(guardOnce('subCountAll', async () => {
-    const entries = Object.entries(state.subCountInputs)
-      .map(([medId, raw]) => ({ medId: asMedId(medId), q: parseInt(raw, 10) }))
-      .filter((e) => !isNaN(e.q));
+  /** One drug. True once saved. `onSend`: every question has been answered and the count is on its way — the walk goes on to the next shelf without waiting for it. */
+  const countOne = useCallback(async (loc: 'floor' | 'sub', medId: MedId, quiet: boolean, value: number | undefined, placeKnown: boolean, onSend?: () => void): Promise<boolean> => {
+    const q = value ?? parseInt((loc === 'sub' ? state.subCountInputs : state.countInputs)[medId] ?? '', 10);
+    if (isNaN(q)) return false;
+    const m = state.meds.find((x) => x.id === medId);
+    if (!m) { toast('รายการนี้ถูกลบออกจากระบบไปแล้ว — ลบแถวนี้ออกจากหน้านับสต็อกแล้วรีเฟรชหน้าจอ'); return false; }
+    if (!m.active) { toast('ยานี้ถูกปิดใช้งานแล้ว — ไม่บันทึกการนับ (รีเฟรชหน้าจอเพื่ออัปเดตรายการ)'); return false; }
+    if (!placeKnown && !(await confirmCountPlace(loc, 1))) return false;
+    noteCountPlace(loc);
+    // The number of the OTHER store, an extra digit, a 0 for stock that exists, or far outside par (utils/entryGuard.ts): read back and asked before saving.
+    const odd = loc === 'sub'
+      ? assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: q, system: subQty(state, m.id), other: m.floor, par: m.parSub })
+      : assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, m.id), par: m.parFloor, pack: m.packSize });
+    if (odd.length && !(await confirmAsync(describeFindings((loc === 'sub' ? 'นับ substock — ' : 'นับ หน้างาน — ') + m.name, odd)))) return false;
+    onSend?.();
+    try {
+      const [r] = await bookCounts(loc, [{ m, q }], loc === 'sub' ? 'นับสต็อก substock ประจำรอบ' : 'นับสต็อกหน้างานประจำรอบ');
+      hapticSuccess();
+      if (!quiet) toast(m.name + ' — ' + r!.note); // นับทีละตัว shows the result itself: a toast would lie over the next drug's buttons
+      return true;
+    } catch (e) { toastErr(e, (quiet ? m.name + ' — ' : '') + 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
+  }, [state, toast, toastErr, confirmAsync, confirmCountPlace, noteCountPlace, bookCounts]);
+  type CountOne = [medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void];
+  const commitCount = useCallback(guardOnce('count', (...[id, quiet = false, value, known = false, onSend]: CountOne) => countOne('floor', id, quiet, value, known, onSend)), [guardOnce, countOne]);
+  const commitSubCount = useCallback(guardOnce('subCount', (...[id, quiet = false, value, known = false, onSend]: CountOne) => countOne('sub', id, quiet, value, known, onSend)), [guardOnce, countOne]);
+
+  /** Every number typed in the list, saved with one press. What could not be saved stays filled in and is named: a tablet on the ward has no console to look at. */
+  const countAll = useCallback(async (loc: 'floor' | 'sub') => {
+    const place = loc === 'sub' ? 'นับ substock' : 'นับ หน้างาน';
+    const entries = Object.entries(loc === 'sub' ? state.subCountInputs : state.countInputs).map(([medId, raw]) => ({ medId, q: parseInt(raw, 10), m: state.meds.find((x) => x.id === medId) })).filter((e) => !isNaN(e.q));
     if (!entries.length) { toast('ยังไม่ได้กรอกจำนวนที่นับได้สักรายการ'); return; }
-    // Bug fix (typo safety net — bulk gap): same gap as commitAllCounts's own fix — commitSubCount's
-    // plausibility check never applied to the "บันทึกทั้งหมด" bulk path. One summary confirm for
-    // the whole batch rather than one popup per row.
-    const flaggedSubRows = entries
-      .map((e) => { const m = state.meds.find((x) => x.id === e.medId); return m ? { m, q: e.q, f: assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: e.q, system: subQty(state, m.id), other: m.floor, par: m.parSub }) } : null; })
-      .filter((x): x is { m: Med; q: number; f: Finding[] } => !!x && x.f.length > 0);
-    if (!(await confirmCountPlace('sub', entries.length))) return;
-    noteCountPlace('sub');
-    if (flaggedSubRows.length && !(await confirmAsync(summarizeFlagged('นับ substock', entries.length, flaggedSubRows.map((r) => ({ name: r.m.name, f: r.f })))))) return;
-    let ok = 0;
-    let diffs = 0;
-    let failed = 0;
-    // Bug fix (debugging gap, found auditing "หน้างานจริง" use): same class of gap as
-    // commitAllCounts's own fix above — a per-row failure here used to be swallowed into
-    // `console.error(e)` plus an incremented counter, with the final toast only ever saying
-    // "ไม่สำเร็จ N รายการ", no med name or error code. See commitAllCounts's own comment for the
-    // full reasoning (ward tablets have no DevTools).
-    const failedNames: string[] = [];
-    let dead = false; // no connection for a whole minute: the rest would only wait as long, one after another
-    await inLanes(entries, async ({ medId, q }) => {
-      const m = state.meds.find((x) => x.id === medId);
-      if (dead) { failed++; failedNames.push(m?.name ?? medId); return; }
-      // Bug fix (silent no-op): same fix as commitAllCounts's own sibling gap — a deleted med's
-      // row used to silently drop out of both the "ok" and "failed" tallies here too.
-      // Bug fix (data integrity): same sibling gap as commitAllCounts's own fix above — a med
-      // DEACTIVATED (not deleted) mid-batch still passed the old `!m` check alone and got a real
-      // lot write for a drug no longer visible on the operator's own screen.
-      if (!m || !m.active) { failed++; failedNames.push((m?.name ?? medId) + ' (ไม่มีในระบบ/ปิดใช้งาน)'); return; }
+    const odd = entries.flatMap(({ m, q }) => {
+      const f = !m ? [] : loc === 'sub'
+        ? assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: q, system: subQty(state, m.id), other: m.floor, par: m.parSub })
+        : assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, m.id), par: m.parFloor, pack: m.packSize });
+      return m && f.length ? [{ name: m.name, f }] : [];
+    });
+    if (!(await confirmCountPlace(loc, entries.length))) return;
+    noteCountPlace(loc);
+    if (odd.length && !(await confirmAsync(summarizeFlagged(place, entries.length, odd)))) return; // one question for the whole sheet
+    const missed: string[] = [], good: { m: Med; q: number }[] = [];
+    for (const { m, q, medId } of entries) if (m?.active) good.push({ m, q }); else missed.push((m?.name ?? medId) + ' (ไม่มีในระบบ/ปิดใช้งาน)');
+    let ok = 0, diffs = 0, dead = false; // `dead`: no connection for a whole minute, the rest would only wait as long
+    const save = async (part: readonly { m: Med; q: number }[]): Promise<void> => {
+      if (dead) { missed.push(...part.map((x) => x.m.name)); return; }
       try {
-        let delta = 0;
-        // Bug fix (data integrity — fabricated stock): see commitSubCount's matching note
-        // right above — the lot-id set itself must be re-queried live, not read off the
-        // onSnapshot cache, or a lot created concurrently (e.g. a receive landing mid-batch)
-        // is invisible here and gets double-counted as a fabricated ปรับยอด lot.
-        // fetchActiveLotsByMedId (qty > 0 only) — same no-op-on-curSub reasoning as
-        // commitSubCount's own fix above.
-        const lotIds = (await fetchActiveLotsByMedId(medId)).map((d) => d.id);
-        // Bug fix (data integrity): tx-log write folded into the same transaction — see
-        // commitCount's note on this exact class of gap.
-        ({ delta } = await bookOnce('subcount:' + medId, String(q), async (trx, row) => {
-          const liveLots: { id: string; qty: number; exp: number; lotNo: string | undefined }[] = [];
-          for (const lotId of lotIds) {
-            const snap = await trx.get(lotRef(lotId));
-            const data = snap.data() as { qty?: number; exp?: number; lotNo?: string } | undefined;
-            liveLots.push({ id: lotId, qty: data?.qty ?? 0, exp: data?.exp ?? Infinity, lotNo: data?.lotNo }); // FEFO fix: unknown exp sorts last, not first (see commitTransfer's own note on this bug)
-          }
-          const curSub = liveLots.reduce((s, l) => s + l.qty, 0);
-          delta = q - curSub;
-          if (delta < 0) {
-            let need = -delta;
-            for (const l of [...liveLots].filter((x) => x.qty > 0).sort((a, b) => a.exp - b.exp)) {
-              if (need <= 0) break;
-              const take = Math.min(need, l.qty);
-              trx.update(lotRef(l.id), { qty: l.qty - take });
-              need -= take;
-            }
-          } else if (delta > 0) {
-            // Bug fix (data integrity — unbounded lot growth): see commitSubCount's matching
-            // fix right above for the full explanation — same merge-into-existing-ปรับยอด-lot
-            // fix, applied to this sibling batch path.
-            const existingAdj = liveLots.find((l) => l.lotNo === 'ปรับยอด (นับสต็อก)' && l.qty > 0);
-            if (existingAdj) {
-              trx.update(lotRef(existingAdj.id), { qty: existingAdj.qty + delta });
-            } else {
-              const lotRef = newLotRef();
-              trx.set(lotRef, {
-                code: genLotCode(m.code, medId, lotRef.id), medId, lotNo: 'ปรับยอด (นับสต็อก)',
-                exp: Date.now() + 100 * 365 * DAY, qty: delta, loc: 'ปรับยอด',
-              });
-            }
-          }
-          trx.update(medRef(medId), { lastSubCountTs: Date.now() });
-          const note = (delta < 0
-            ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + ' — ตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน'
-            : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ' : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
-          trx.set(row(0), {
-            type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit,
-            reason: 'นับสต็อก substock ประจำรอบ (บันทึกทั้งชุด)', note, loc: 'substock', by: userName(), ts: Date.now(),
-          } satisfies Omit<import('../types').Tx, 'id'>);
-          return { delta, note };
-        }, countOf, { absolute: true }));
-        patch((st) => { const ci = { ...st.subCountInputs }; delete ci[medId]; return { subCountInputs: ci }; });
-        ok++;
-        if (delta !== 0) diffs++;
+        const out = await bookCounts(loc, part, (loc === 'sub' ? 'นับสต็อก substock ประจำรอบ' : 'นับสต็อกหน้างานประจำรอบ') + ' (บันทึกทั้งชุด)');
+        ok += out.length; diffs += out.filter((x) => x.delta !== 0).length;
       } catch (e) {
         console.error(e);
-        failed++; if (isLost(e)) dead = true;
-        failedNames.push(m.name + ((e as { code?: string } | null)?.code ? ' (' + (e as { code?: string }).code + ')' : ''));
+        if (isLost(e)) dead = true;
+        if (dead || part.length === 1) { const code = (e as { code?: string } | null)?.code; missed.push(...part.map((x) => x.m.name + (code ? ' (' + code + ')' : ''))); return; }
+        for (const x of part) await save([x]); // refused together: one bad drug holds back only itself
       }
-    });
+    };
+    await inLanes(inParts(good, (x) => x.m.id, LINES_PER_COMMIT), save, 4);
     if (ok > 0) hapticSuccess();
-    toast(failed > 0
-      ? 'บันทึกแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + failed + ' รายการ: ' + failedNames.slice(0, 5).join(', ')
-        + (failedNames.length > 5 ? ' และอีก ' + (failedNames.length - 5) + ' รายการ' : '') + ' (ยังค้างอยู่ในหน้าจอ ลองกดบันทึกอีกครั้ง)'
+    toast(missed.length
+      ? 'บันทึกแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + missed.length + ' รายการ: ' + missed.slice(0, 5).join(', ') + (missed.length > 5 ? ' และอีก ' + (missed.length - 5) + ' รายการ' : '') + ' (ยังค้างอยู่ในหน้าจอ ลองกดบันทึกอีกครั้ง)'
       : 'บันทึกครบ ' + ok + ' รายการ' + (diffs > 0 ? ' · มีส่วนต่าง ' + diffs + ' รายการ (ดูได้ใน Discrepancy log)' : ' · ตรงกับระบบทุกรายการ'));
-  }), [state, userName, toast, patch, guardOnce, confirmAsync, confirmCountPlace, noteCountPlace]);
+  }, [state, toast, confirmAsync, confirmCountPlace, noteCountPlace, bookCounts]);
+  const commitAllCounts = useCallback(guardOnce('countAll', () => countAll('floor')), [guardOnce, countAll]);
+  const commitAllSubCounts = useCallback(guardOnce('subCountAll', () => countAll('sub')), [guardOnce, countAll]);
+  const setSubCountInput = useCallback((medId: MedId, v: string) => patch((st) => ({ subCountInputs: { ...st.subCountInputs, [medId]: digitsOnly(v) } })), [patch]);
 
   // ---------- hosxp reconcile ----------
   const setHosxpText = useCallback((v: string) => patch({ hosxpText: v }), [patch]);
@@ -7641,30 +7405,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     for (const c of live.crossing) if (!got.crossing.some((x) => x.from === c.from && x.to === c.to)) got.crossing.push(c);
     return got;
   }, [state.txs]);
-
-  /** The lots on the shelf after a deduction, earliest expiry first. HOSxP says nothing about batches, so this is a best guess and never blocks: it has its own
-   * commit after the real one (twice a refused lot had taken the deduction down with it, 13 and 30 Oct 2026). What was dispensed is taken, and whatever else
-   * stands above the shelf's own balance — a run this step missed would otherwise leave the lots too high for good, and the expiry warnings with them. A shelf
-   * counted after the file's days had its lots trimmed by that count: only the excess. */
-  const trimShelfLots = useCallback(async function trim(list: readonly { id: string; took: number; after: number }[]): Promise<void> {
-    const LOTS = 7;
-    const lots = new Map(list.map((x) => [x.id, stateForUpdateRef.current.floorLots.filter((l) => l.medId === x.id && l.qty > 0).sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity)).slice(0, LOTS)] as const));
-    const some = list.filter((x) => lots.get(x.id)!.length);
-    if (!some.length) return;
-    let left: { id: FloorLotId; qty: number }[] = [];
-    const qtyOf = async (trx: Transaction, id: FloorLotId) => ((await trx.get(floorLotRef(id))).data() as { qty?: number } | undefined)?.qty ?? 0;
-    try {
-      await runTx(async (trx) => {
-        const cur = await Promise.all(some.map(async (x) => ({ x, l: await Promise.all(lots.get(x.id)!.map(async (l) => ({ id: l.id, qty: await qtyOf(trx, l.id) }))) })));
-        left = [];
-        for (const { x, l } of cur) {
-          let need = Math.max(x.took, l.reduce((n, y) => n + Math.max(0, y.qty), 0) - x.after);
-          for (const y of l) { if (need <= 0) break; if (y.qty <= 0) continue; const take = Math.min(need, y.qty); left.push({ id: y.id, qty: y.qty - take }); need -= take; }
-        }
-        for (const y of left) trx.update(floorLotRef(y.id), { qty: y.qty });
-      }, async (trx) => left.length > 0 && (await Promise.all(left.map(async (y) => (await qtyOf(trx, y.id)) === y.qty))).every(Boolean));
-    } catch (e) { if (some.length > 1 && !isLost(e)) for (const x of some) await trim([x]); /* best-effort — the real deduction is saved already */ }
-  }, [runTx]);
 
   const commitReconcile = useCallback(guardOnce('reconcile', async () => {
     const rows = state.hosxpRows || [];

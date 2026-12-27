@@ -366,7 +366,7 @@ describe('a renamed drug', () => {
 describe('writing off broken drugs', () => {
   it('brings the shelf lots down with the shelf', async () => {
     await boot([med('a', { floor: 50 })]);
-    seedCollection('floorLots', [{ id: 'f1', medId: 'a', qty: 50 }]); seedDoc('floorLots/f1', { medId: 'a', qty: 50 });
+    act(() => { fireCollection('floorLots', [{ id: 'f1', medId: 'a', qty: 50 }] as never); }); seedDoc('floorLots/f1', { medId: 'a', qty: 50 });
     act(() => { app.pickAdjType('damaged'); });
     act(() => { app.pickAdjMed(asMedId('a')); app.setAdjQty('20'); app.setAdjReason('ภาชนะแตก/หก'); });
     await act(async () => { await app.commitAdjust(); });

@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import App from '../App';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc, getLastTransactionWrites, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
 
 const DAY = 86400000, now = Date.now();
 const med = (id: string, name: string, bin: string, o = {}) => ({ id, code: 'MED-' + id, name, unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 0, parFloor: 100, floor: 60, bin, used30: 0, usedPrev30: 0, volatility: 0, shortDays14: 5, shortQty14: 80, shortLastTs: now - DAY, ...o });
@@ -60,5 +60,34 @@ describe('นับทีละตัว', () => {
     expect(w.getByLabelText('นับได้ Midthree 10mg')).toHaveFocus();
     fireEvent.click(w.getByRole('button', { name: 'ข้าม' })); // B10: boxes first
     expect(w.getByLabelText('กล่องที่นับได้ Farone 10mg')).toHaveFocus();
+  });
+
+  it('goes on to the next shelf at once, and comes back to a count that could not be saved', async () => {
+    MEDS = [med('1', 'Farone 10mg', 'B10'), med('2', 'Neartwo 10mg', 'A2'), med('3', 'Midthree 10mg', 'B9', { shortDays14: 9 })];
+    renderWithApp(<App />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    MEDS.forEach((m) => seedDoc('meds/' + m.id, m));
+    fireCollection('meds', MEDS); fireCollection('lots', []);
+    fireEvent.click(await screen.findByRole('button', { name: /ยอดบนชั้นไม่ตรง — ควรนับก่อน/ }));
+    fireEvent.click(await screen.findByTestId('walk-start'));
+    const w = within(await screen.findByTestId('count-walk'));
+    const type = (name: string, v: string) => { fireEvent.change(w.getByLabelText('นับได้ ' + name), { target: { value: v } }); fireEvent.click(screen.getByTestId('walk-save')); };
+    failNextTransactionCommitWritingPathPrefix('meds/2', 2);
+    type('Neartwo 10mg', '58');
+    await w.findByText('B9'); // the live records have not said anything yet
+    expect(screen.getByTestId('walk-progress')).toHaveTextContent('1 / 3');
+    await waitFor(() => expect(screen.getByTestId('walk-progress')).toHaveTextContent('0 / 3')); // refused
+    type('Midthree 10mg', '60'); await w.findByText('B10');
+    type('Farone 10mg', '60');
+    await w.findByLabelText('นับได้ Neartwo 10mg'); // back to the one that is still missing, with what was typed
+    expect(w.getByLabelText('นับได้ Neartwo 10mg')).toHaveValue('58');
+    fireEvent.click(screen.getByTestId('walk-save'));
+    const end = within(await screen.findByTestId('walk-end'));
+    expect(end.getByTestId('walk-open')).toHaveTextContent('กำลังบันทึกอีก 3 ตัว'); // saved, but this device has not heard it back yet
+    counted('1', 60); counted('2', 58); counted('3', 60);
+    await waitFor(() => expect(screen.queryByTestId('walk-open')).toBeNull());
+    expect(end.getByText('นับแล้ว 3 ตัว')).toBeInTheDocument();
+    expect(end.getByText(/แก้ยอดให้ตรงของจริง 1 ตัว/)).toBeInTheDocument();
   });
 });
