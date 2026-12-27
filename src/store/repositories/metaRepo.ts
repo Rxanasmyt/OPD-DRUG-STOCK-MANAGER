@@ -6,6 +6,7 @@
 // code).
 import { deleteField, doc, getDoc, onSnapshot, setDoc, type DocumentReference, type DocumentSnapshot, type FirestoreError, type Unsubscribe } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { readParHistory, type ParHistory } from '../../utils/parHistory';
 
 export function settingsRef(): DocumentReference {
   return doc(db, 'meta', 'settings');
@@ -40,6 +41,9 @@ export async function fetchBackupStatus(): Promise<{ lastBackupAt: number } | nu
   const t = snap.exists() ? (snap.data() as { lastBackupAt?: unknown }).lastBackupAt : undefined;
   return typeof t === 'number' && isFinite(t) ? { lastBackupAt: t } : null;
 }
+
+/** How well Min/Max did, week by week (written each night, see utils/parHistory.ts). One read; null = not written yet. */
+export const fetchParHistory = async (): Promise<ParHistory | null> => readParHistory((await getDoc(doc(db, 'meta', 'parHistory'))).data());
 
 export interface NotifyRun { ranAt: number; result: string; error?: string; why?: string }
 export type NotifyStatus = Partial<Record<'stock' | 'hosxp' | 'monthly', NotifyRun>>;

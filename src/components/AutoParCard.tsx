@@ -8,7 +8,7 @@ import { StatusDot } from './Badge';
 
 /** "ปรับ Min/Max อัตโนมัติทุกสัปดาห์" — the switch, what the last run did, and the drugs it changed. */
 export function AutoParCard() {
-  const { state, updateGlobalSettings, fetchParAdjustments, toast } = useApp();
+  const { state, updateGlobalSettings, fetchParAdjustments, toast, go, setReportTab } = useApp();
   const canEdit = state.role === 'admin', on = state.autoPar, last = state.autoParLast;
   const [rows, setRows] = useState<ParAdjustmentRecord[] | null>(null);
   const [open, setOpen] = useState(false);
@@ -44,6 +44,7 @@ export function AutoParCard() {
         <div data-testid="par-check" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 6 }}>
           ระบบตรวจตัวเอง 4 สัปดาห์ล่าสุด: Max ชั้นพอใช้ <b>{share(check.shelf)}</b>{check.sub.n > 0 && <> · par substock พอใช้ทั้งรอบ <b>{share(check.sub)}</b></>}
           <span className="muted"> (เรียนจากไฟล์ HOSxP {nf(model.days)} วันทำการ)</span>
+          <button type="button" className="btn-outline" onClick={() => { setReportTab('parsim'); go('report'); }} style={{ display: 'block', marginTop: 6, padding: '8px 12px', borderRadius: 9, fontSize: 12.5, minHeight: 44 }}>ดูผลรายสัปดาห์ ›</button>
           {check.shelf.ok < check.shelf.n * 0.9 && <div style={{ color: 'var(--amber-ink)' }}>ต่ำกว่า 90% ตรวจว่ามีไฟล์ HOSxP ขาดหรือจับคู่ชื่อยาผิดหรือไม่ ถ้ายอดใช้เพิ่มจริง ระบบเผื่อเพิ่มให้เองทุกคืน</div>}
         </div>
       )}

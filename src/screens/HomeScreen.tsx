@@ -120,8 +120,9 @@ export default function HomeScreen() {
   const preGapDay = isPreGapDay(Date.now());
   const preGapCount = useMemo(() => (preGapDay ? meds.filter((m) => m.active && needsPreGapTopUp(m)).length : 0), [meds, preGapDay]);
   // Emergency requisition: the stock on hand will not last until the next regular delivery lands (assessEmergency — not a fixed % of par,
-  // which every normally-used drug crosses a few days before each round).
-  const belowSubMin = useMemo(() => meds.filter((m) => m.active && assessEmergency(m, sub(m.id), { now: Date.now(), request: state.whRequested[m.id], leadDays: whLeadDaysOf(state.whLeadStats) }).emergency), [meds, sub, state.whRequested, state.whLeadStats]);
+  // which every normally-used drug crosses a few days before each round). One not dispensed in 30 days cannot be said to run out: like the LINE message, not
+  // counted here (it did: 139 on this screen, 108 in the message); the list to order from still has it.
+  const belowSubMin = useMemo(() => meds.filter((m) => m.active && assessEmergency(m, sub(m.id), { now: Date.now(), request: state.whRequested[m.id], leadDays: whLeadDaysOf(state.whLeadStats) }).emergency && m.used30 > 0), [meds, sub, state.whRequested, state.whLeadStats]);
   // Requested from the warehouse, still owed, and past the normal delivery window → someone should chase it.
   const overdueDeliveries = useMemo(() => meds.filter((m) => m.active && isDeliveryOverdue(state.whRequested[m.id], Date.now(), whLeadDaysOf(state.whLeadStats))), [meds, state.whRequested, state.whLeadStats]);
   useEffect(() => { void refreshWhRequested(); }, [refreshWhRequested]);

@@ -60,6 +60,25 @@ describe('Receive — substock Min', () => {
   });
 });
 
+describe('Receive — what stands at the top of the list', () => {
+  it('what runs out first and is dispensed on most days, then what nobody was given in 30 days: count that before ordering', async () => {
+    renderWithApp(<ReceiveScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    const d = (id: string, name: string, o: object) => ({ ...base, id, code: id, name, ...o });
+    fireCollection('meds', [d('m1', 'Never 1mg', { floor: 0 }), d('m2', 'Rare 1mg', { floor: 0, used30: 30, dispenseDays30: 2 }), d('m3', 'Later 1mg', { floor: 60, used30: 600, dispenseDays30: 20 }), d('m4', 'Daily 1mg', { floor: 0, used30: 600, dispenseDays30: 20 }),
+      d('m5', 'Counted 1mg', { floor: 0, lastSubCountTs: Date.now() - 86400000, lastCountTs: Date.now() - 86400000 })]);
+    fireCollection('lots', [lot('c', 'm3', 1)]); fireCollection('pendingReceives', []);
+    fireEvent.click(await screen.findByTestId('recv-tab-order'));
+    await waitFor(() => expect(screen.getAllByTestId('below-submin')).toHaveLength(5));
+    const rows = [...document.querySelectorAll('.recv-list--needs .row-interactive')] as HTMLElement[];
+    expect(rows.map((r) => /Never|Rare|Later|Daily|Counted/.exec(r.textContent!)![0])).toEqual(['Daily', 'Rare', 'Later', 'Never', 'Counted']);
+    expect(rows[3]).toHaveTextContent('ต่ำกว่า Min · ไม่มีการจ่ายใน 30 วัน — ถ้านับแล้วไม่มีจริงให้เบิก');
+    expect(within(rows[3]!).getByTestId('count-before-order')).toBeInTheDocument();
+    expect(within(rows[4]!).queryByTestId('count-before-order')).toBeNull();
+  });
+});
+
 describe('Receive — an emergency worked out from a doubtful shelf number', () => {
   it('asks for a count first, only on the drug whose shelf is doubtful, and opens that drug on the counting screen', async () => {
     const seen: { screen?: string } = {};
