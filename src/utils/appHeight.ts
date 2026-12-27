@@ -1,21 +1,21 @@
-// Sets --app-h (px) = the real height the app shell should fill.
-// iPhone home-screen (standalone) PWAs report a 100dvh a few dozen px shorter than the physical screen, which left an empty band
-// under the floating bottom nav. In that one situation (standalone + phone + a small plausible gap) we use screen.height instead.
-// Everywhere else this is simply window.innerHeight, i.e. identical to 100dvh. The shell keeps its own CSS fallback (100dvh).
-export function computeAppHeight(innerH: number, screenH: number, standalone: boolean, isPhoneWidth: boolean): number {
+// Sets --app-h (px) = the height the app shell fills: what the phone really shows, window.innerHeight.
+// An installed app on an iPhone gets a page that is one status bar shorter than the screen (WebKit bug 313800: 894 of 956 px). Until 3.430.0 the shell was
+// made screen-tall there to close the empty strip underneath. The phone never paints below the page, so that only cut the names off the bottom menu and up to
+// 62 px off every sheet that opens from below — and on Android, where the system bars make up the difference, the same. The strip stays; nothing is cut.
+/** An installed iPhone app whose page ends above the bottom of the screen: the strip underneath already clears the home bar (styles.css, data-strip-below). */
+export function endsAboveScreen(innerH: number, screenH: number, iphoneApp: boolean, isPhoneWidth: boolean): boolean {
   const gap = screenH - innerH;
-  if (standalone && isPhoneWidth && gap > 0 && gap <= 140) return screenH;
-  return innerH;
+  return iphoneApp && isPhoneWidth && gap > 0 && gap <= 140;
 }
 
 export function syncAppHeight(): void {
   try {
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-    const portraitScreenH = Math.max(window.screen.height, window.screen.width); // portrait height regardless of how screen reports it
-    const isPortrait = window.innerHeight >= window.innerWidth;
-    const screenH = isPortrait ? portraitScreenH : Math.min(window.screen.height, window.screen.width);
-    const h = computeAppHeight(window.innerHeight, screenH, standalone, window.innerWidth < 560);
-    document.documentElement.style.setProperty('--app-h', h + 'px');
+    const iphoneApp = (navigator as { standalone?: boolean }).standalone === true; // only iOS has it; an Android page may really reach under the gesture bar
+    const { height, width } = window.screen, isPortrait = window.innerHeight >= window.innerWidth;
+    const screenH = isPortrait ? Math.max(height, width) : Math.min(height, width);
+    const root = document.documentElement;
+    root.style.setProperty('--app-h', window.innerHeight + 'px');
+    root.toggleAttribute('data-strip-below', endsAboveScreen(window.innerHeight, screenH, iphoneApp, window.innerWidth < 560));
   } catch { /* keep the CSS fallback */ }
 }
 

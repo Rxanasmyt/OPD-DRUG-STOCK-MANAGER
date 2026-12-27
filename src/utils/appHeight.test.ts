@@ -1,20 +1,25 @@
-import { describe, it, expect } from 'vitest';
-import { computeAppHeight } from './appHeight';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { endsAboveScreen, syncAppHeight } from './appHeight';
 
-describe('computeAppHeight', () => {
-  it('uses the physical screen height for an iPhone home-screen app whose viewport is a bit short', () => {
-    expect(computeAppHeight(759, 852, true, true)).toBe(852);
+describe('endsAboveScreen', () => {
+  it('knows the installed app whose page is one status bar short', () => {
+    expect(endsAboveScreen(894, 956, true, true)).toBe(true); // iPhone, WebKit bug 313800
+    expect(endsAboveScreen(956, 956, true, true)).toBe(false);
   });
-  it('is just innerHeight in a normal browser tab (address bar must not be covered)', () => {
-    expect(computeAppHeight(700, 852, false, true)).toBe(700);
+  it('leaves browser tabs, tablets and split view alone', () => {
+    expect(endsAboveScreen(700, 852, false, true)).toBe(false);
+    expect(endsAboveScreen(900, 1000, true, false)).toBe(false);
+    expect(endsAboveScreen(400, 852, true, true)).toBe(false);
   });
-  it('is just innerHeight on desktop / tablet widths', () => {
-    expect(computeAppHeight(900, 1080, true, false)).toBe(900);
-  });
-  it('ignores an implausibly large gap (split view etc.)', () => {
-    expect(computeAppHeight(400, 852, true, true)).toBe(400);
-  });
-  it('never shrinks below innerHeight', () => {
-    expect(computeAppHeight(852, 800, true, true)).toBe(852);
+});
+
+describe('syncAppHeight', () => {
+  afterEach(() => { vi.unstubAllGlobals(); delete (navigator as { standalone?: boolean }).standalone; document.documentElement.removeAttribute('data-strip-below'); document.documentElement.style.removeProperty('--app-h'); });
+  it('never makes the app taller than what the phone shows (the bottom menu lost its names)', () => {
+    vi.stubGlobal('innerHeight', 894); vi.stubGlobal('innerWidth', 440); vi.stubGlobal('screen', { height: 956, width: 440 });
+    Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+    syncAppHeight();
+    expect(document.documentElement.style.getPropertyValue('--app-h')).toBe('894px');
+    expect(document.documentElement.hasAttribute('data-strip-below')).toBe(true);
   });
 });

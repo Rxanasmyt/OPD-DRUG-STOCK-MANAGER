@@ -409,7 +409,7 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
      back to 100vh where dvh isn't supported. */
   height: 100vh;
   height: 100dvh;
-  height: var(--app-h, 100dvh); /* set by utils/appHeight.ts — see there for the iPhone home-screen case */
+  height: var(--app-h, 100dvh); /* set by utils/appHeight.ts: what the phone really shows, never more */
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -752,6 +752,8 @@ button:not(:disabled):active { transform: scale(.96); filter: brightness(.97); t
   border-radius: 22px;
   box-shadow: var(--shadow-md);
 }
+/* iPhone home-screen app: the page starts under the status bar but is one status bar short, so the strip left below it already clears the home bar (utils/appHeight.ts) */
+[data-strip-below] .nav-float { margin-bottom: calc(8px + max(0px, env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px))); }
 .nav-pill {
   position: absolute; top: 6px; bottom: 6px; border-radius: 16px;
   background: var(--green-tint);
