@@ -14,7 +14,7 @@ export const meds = [
   m(3, 'METFORMIN 500 mg เม็ด', 'เม็ด', 'เม็ด', { floor: 150, parFloor: 800, binSub: 'S1-4', bin: 'C2-1', used30: 5200, parSub: 3000, shortDays14: 3, shortQty14: 240, shortLastTs: now - DAY }),
   m(4, 'SIMVASTATIN 20 mg เม็ด', 'เม็ด', 'เม็ด', { floor: 700, parFloor: 800, binSub: 'S2-1', bin: 'C3-4', used30: 2600 }),
   m(5, 'OMEPRAZOLE 20 mg แคปซูล', 'แคปซูล', 'แคปซูล', { floor: 60, parFloor: 500, binSub: 'S2-2', bin: 'D1-3', used30: 3400, parSub: 2000, shortDays14: 2, shortQty14: 95, shortLastTs: now - 2 * DAY }),
-  m(6, 'AMOXICILLIN 500 mg แคปซูล', 'แคปซูล', 'แคปซูล', { floor: 420, parFloor: 600, binSub: 'S2-4', bin: 'D2-2', used30: 2800 }),
+  m(6, 'AMOXICILLIN 500 mg แคปซูล', 'แคปซูล', 'แคปซูล', { floor: 420, parFloor: 600, binSub: 'S2-4', bin: 'D2-2', used30: 2800, shortDays14: 2, shortQty14: 60, shortLastTs: now - 2 * DAY }),
   m(7, 'CEFTRIAXONE 1 g ขวด', 'ขวด', 'ฉีด', { floor: 25, parFloor: 120, binSub: 'S3-1', bin: 'IPD-1', used30: 600, parSub: 300, reqCategory: 'injection' }),
   m(8, 'ADRENALINE 1 mg/ml amp', 'amp', 'ฉีด', { floor: 18, parFloor: 40, binSub: 'S3-2', bin: 'ER-1', had: true, used30: 90, reqCategory: 'injection' }),
   m(9, 'INSULIN REGULAR 100 u/ml vial', 'vial', 'ฉีด', { floor: 14, parFloor: 30, binSub: 'FR-2', bin: 'FR-1', fridge: true, price: 180, used30: 70, reqCategory: 'injection' }),

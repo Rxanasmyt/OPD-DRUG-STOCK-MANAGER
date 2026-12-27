@@ -6,7 +6,10 @@ import { Glyph, iconText } from '../components/Glyph';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { MedNameBar } from '../components/MedNameBar';
 import RecentMoves from './RecentMoves';
-import { useMemo, useRef, useState } from 'react';
+import { CountWalk } from '../components/CountWalk';
+import { cancelledMoveIds } from '../utils/moveUndo';
+import { isReversalReason } from '../utils/returnReasons';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { Med, MedId } from '../types';
 import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
@@ -114,7 +117,7 @@ function longestWord(name: string): number {
 }
 
 export default function TransferScreen() {
-  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountFor, goCountList, setRecvTab } = useApp();
+  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, refillOne, reverseMove, toast, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountList, setRecvTab } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // already had an indirect path (tap "ดูภาพรวม" to expand MedMiniCard, which has its own "ดู
   // บัตรสต็อกเต็ม →" link at the bottom), but that's an extra tap before the extra tap. Making
@@ -144,7 +147,8 @@ export default function TransferScreen() {
   // the list in shelf-code order instead, which is what someone actually pushing a cart down
   // the aisle wants: one pass past each shelf rather than criss-crossing the room in urgency
   // order. 'name' is for when someone is looking up a specific drug in a familiar list.
-  const [sort, setSort] = useState<'need' | 'bin' | 'pick' | 'name'>('need');
+  // Nothing chosen: what can be refilled now stands in the order the substock shelves are walked, like the printed sheet; every other list, emptiest first.
+  const [sortBy, setSort] = useState<'need' | 'bin' | 'pick' | 'name' | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const reorder = (change: () => void) => flipList(listRef.current, change);
   // Rows whose shelf is at/above Min are folded to one line (nothing to fill); this is the set the user opened for the full picture
@@ -208,14 +212,16 @@ export default function TransferScreen() {
   const readyToFill = split.ready.filter((m) => !state.cart[m.id] && suggestTransferQty(state, m) > 0).map((m) => m.id);
   // Nobody has chosen a filter yet: open on what can be done now. The list used to open on every drug below Min, whose first rows had nothing in substock to take.
   const filter = state.filter === 'auto' ? (split.ready.length ? 'ready' : 'low') : state.filter;
-  const inFilter = (m: Med) => filter === 'ready' ? readyIds.has(m.id) : filter === 'low' ? m.floor < floorMinOf(m) : filter === 'urgent' ? isUrgentLow(m) : filter === 'pregap' ? needsPreGapTopUp(m)
-    : filter === 'had' ? m.had : filter === 'fridge' ? !!m.fridge : true;
+  const usual = filter === 'ready' ? 'pick' : 'need', sort = sortBy ?? usual;
+  // A drug in the basket keeps its card although the shelf was filled meanwhile (another device, or its own last refill): the bar below said "1 ตัว" and no card had it.
+  const inFilter = (m: Med) => (!!state.cart[m.id] && filter !== 'had' && filter !== 'fridge') || (filter === 'ready' ? readyIds.has(m.id) : filter === 'low' ? m.floor < floorMinOf(m) : filter === 'urgent' ? isUrgentLow(m) : filter === 'pregap' ? needsPreGapTopUp(m)
+    : filter === 'had' ? m.had : filter === 'fridge' ? !!m.fridge : true);
   // The screen opens on "ต่ำกว่า Min", so searching a well-stocked drug used to answer "ไม่พบ" as if it were not in the app. Nothing in the filter → show it from all drugs.
   const searchHits = useMemo(() => (search.active ? shown.filter(search.has) : []), [shown, search]);
   const hitsInFilter = searchHits.filter((m) => inFilter(m) && (catTab === 'all' || categoryOf(m) === catTab)).length;
   const widened = searchHits.length > 0 && hitsInFilter === 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const filteredByStatus = useMemo(() => shown.filter((m) => search.has(m) && (widened || inFilter(m))), [shown, search, filter, widened, readyIds]);
+  const filteredByStatus = useMemo(() => shown.filter((m) => search.has(m) && (widened || inFilter(m))), [shown, search, filter, widened, readyIds, state.cart]);
   // Counts per category under the low/all/had + search filter above but BEFORE the category
   // tab itself narrows anything — same reasoning as MedsScreen's catCounts: seeing "ยาแก้ปวด…
   // (18)" next to "ยาฉุกเฉิน… (2)" is what makes a high-volume vs. low-volume group visible at
@@ -274,6 +280,27 @@ export default function TransferScreen() {
   const nonEmptyRouteGroupCount = useMemo(() => routeGroups.filter((g) => visibleRows.some((m) => effectiveRouteOf(m) === g.key)).length, [visibleRows]);
 
   const cartIds = Object.keys(state.cart);
+  // One drug, one card: put in the boxes, save, next. The basket and its two pages stay for whoever carries many at once.
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
+  const [filled, setFilled] = useState<{ id: MedId; qty: number; at: number } | null>(null);
+  const here = useRef(true), basket = useRef(0); basket.current = cartIds.length;
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const amountOf = (m: Med, qty: number) => { const b = boxBreakdown(qty, m.packSize, shortUnit(m.unit)); return b && !b.startsWith('ไม่ครบ') ? b : nf(qty) + ' ' + shortUnit(m.unit); };
+  const saveOne = (m: Med) => {
+    const qty = state.cart[m.id] ?? 0, at = Date.now();
+    void refillOne(m.id, () => setSending((x) => new Set(x).add(m.id))).then((ok) => {
+      setSending((x) => { const n = new Set(x); n.delete(m.id); return n; });
+      if (!ok) return;
+      if (here.current) setFilled({ id: m.id, qty, at });
+      if (!here.current || basket.current > 1) toast('เติม ' + m.name + ' ' + amountOf(m, qty) + ' แล้ว'); // others are waiting in the basket: its bar has the place where the answer would stand
+    });
+  };
+  const filledMed = filled ? state.meds.find((m) => m.id === filled.id) : undefined;
+  const filledTx = filled ? state.txs.find((t) => t.type === 'transfer_to_floor' && t.medId === filled.id && t.qty === filled.qty && t.ts >= filled.at - 60000) : undefined;
+  const undone = !!filledTx && cancelledMoveIds(state.txs, isReversalReason).has(filledTx.id);
+  const [counting, setCounting] = useState<{ ids: string[]; at: 'floor' | 'sub' } | null>(null); // the count sheet, over this list: leaving for another page lost the place
+  const shortages = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
+  const countHere = (id: MedId, at: 'floor' | 'sub' = 'floor') => setCounting({ ids: [id], at });
   const chip = (active: boolean) => ({ border: active ? '1px solid var(--green)' : '1px solid var(--border)', background: active ? 'var(--grad-brand)' : 'var(--bg-card)', color: active ? '#fff' : 'var(--ink)' });
 
   return (
@@ -304,7 +331,7 @@ export default function TransferScreen() {
           search={<SearchInput value={state.search} onChange={setSearch} placeholder="ค้นหาชื่อยา / สแกน QR" />}
           extra={<button onClick={() => openScanSearch('transfer')} title="สแกน QR เติมหน้างาน" aria-label="สแกน QR เติมหน้างาน" className="frow-scan"><Glyph e="scan" size={22} /></button>}
           active={[
-            ...(sort !== 'need' ? [{ label: 'เรียง' + SORT_LABEL[sort], clear: () => reorder(() => setSort('need')) }] : []),
+            ...(sort !== usual ? [{ label: 'เรียง' + SORT_LABEL[sort], clear: () => reorder(() => setSort(null)) }] : []),
             ...(filter === 'had' || filter === 'fridge' ? [{ label: filter === 'had' ? 'High alert' : 'ตู้เย็น', clear: () => reorder(() => setFilter('auto')) }] : []),
             ...(catTab !== 'all' ? [{ label: categoryLabel(catTab), clear: () => reorder(() => setCatTab('all')) }] : []),
           ]}
@@ -448,6 +475,10 @@ export default function TransferScreen() {
                         </>)}
                       </div>
                     </div>
+                    {/* Right under − / +, not at the foot of the card: there it stood behind the bar at the bottom whenever the card was the last one on the screen, and + must not move while it is being pressed. */}
+                    {inCart && usesSubstock(m) && (m.had && state.requireHadScan && !state.hadOk[m.id]
+                      ? <button type="button" className="btn-outline tf-save" onClick={stopRowNav(() => go('tconfirm'))}><Glyph e="scan" size={18} /> ยา high alert — สแกน QR ก่อนบันทึก</button>
+                      : <button type="button" className="btn-primary tf-save" data-testid="card-save" disabled={sending.has(m.id)} onClick={stopRowNav(() => saveOne(m))}><Glyph e="ok" size={18} /> {sending.has(m.id) ? 'กำลังบันทึก…' : 'บันทึกเติม ' + amountOf(m, state.cart[m.id] ?? 0)}</button>)}
                     {calm ? (
                       <div data-testid="calm-row" style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: 'var(--muted)' }}>
                         <span>หน้างาน <b style={{ color: 'var(--ink)' }}>{nf(m.floor)}</b> / Max {nf(m.parFloor)} {m.unit}</span>
@@ -534,7 +565,7 @@ export default function TransferScreen() {
                               {need > 0 && badge}
                               {guide && <span data-testid="press-guide" data-tone={guide.tone} className={'tf-guide tf-guide--' + guide.tone} role="status">{guide.text}</span>}
                               {needsZeroFloorCheck(m) && (
-                                <button data-testid="zero-check" onClick={stopRowNav(() => goCountFor(m.id))} title="ยอดหน้างานในแอปเป็น 0 — ไปนับยืนยันว่ายาหมดจริงหรือไม่" className="tf-zero-check">
+                                <button data-testid="zero-check" onClick={stopRowNav(() => countHere(m.id))} title="ยอดหน้างานในแอปเป็น 0 — ไปนับยืนยันว่ายาหมดจริงหรือไม่" className="tf-zero-check">
                                   {iconText('⚠ ยอด 0 — ยังไม่ได้นับ? นับ ›')}
                                 </button>
                               )}
@@ -550,7 +581,7 @@ export default function TransferScreen() {
                         <div style={{ marginTop: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                           <button
                             data-testid="count-shortcut"
-                            onClick={stopRowNav(() => goCountFor(m.id))}
+                            onClick={stopRowNav(() => countHere(m.id))}
                             title="ไปนับยอดหน้างานของยานี้ทันที"
                             aria-label={'นับหน้างาน ' + m.name}
                             className="tf-quiet"
@@ -559,7 +590,7 @@ export default function TransferScreen() {
                           </button>
                           <button
                             data-testid="count-sub-shortcut"
-                            onClick={stopRowNav(() => goCountFor(m.id, 'sub'))}
+                            onClick={stopRowNav(() => countHere(m.id, 'sub'))}
                             title="ไปนับยอด substock ของยานี้ — ทวนสอบตอนไปหยิบยา"
                             aria-label={'นับ substock ' + m.name}
                             className="tf-quiet"
@@ -590,6 +621,13 @@ export default function TransferScreen() {
       {/* Real-world report: "เมื่อกดบวกจะกดตรวจสอบ ต้องกดเลื่อนล่างสุด ซึ่งใช้งานยาก" — this bar was position:absolute at the bottom of the
           whole (long) list, so after tapping + on a row near the top the "ตรวจสอบ →" button was a full scroll away. Sticky to the bottom of the
           visible area (same as คืนยา's .rt-bar / the HOSxP commit bar): it rides above the tab bar wherever the list is scrolled. */}
+      {filled && filledMed && cartIds.length === 0 && (
+        <div className="tf-bar tf-filled" data-testid="filled-bar" role="status" key={filled.id + filled.at} data-off={undone ? '1' : undefined}>
+          <Glyph e={undone ? '↩️' : 'ok'} size={24} />
+          <span><b>{filledMed.name}</b><small>{undone ? 'ยกเลิกการเติมแล้ว' : 'เติม ' + amountOf(filledMed, filled.qty) + ' แล้ว'} {filledTx ? ' · บนชั้น ' + nf(filledMed.floor) + ' · substock ' + nf(sub(filledMed.id)) : ''}</small></span>
+          {filledTx && !undone && <button type="button" className="btn-outline" disabled={!!state.busy['moveReverse']} onClick={() => void reverseMove(filledTx)}>ยกเลิก</button>}
+        </div>
+      )}
       {cartIds.length > 0 && (
         <div className="tf-bar" data-testid="transfer-cart-bar" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <div className="muted" style={{ fontSize: 12.5, flex: 1, lineHeight: 1.35 }}>
@@ -600,9 +638,10 @@ export default function TransferScreen() {
           </div>
           <button onClick={clearCart} title="ล้างตะกร้าทั้งหมด" aria-label="ล้างตะกร้าทั้งหมด" style={{ flex: 'none', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--muted)', width: 50, height: 50, borderRadius: 12, display: 'grid', placeItems: 'center' }}><Glyph e="🗑" size={21} /></button>
           <button onClick={printPickList} title="พิมพ์ใบจัดยาเติมชั้น" aria-label="พิมพ์ใบจัดยาเติมชั้น" style={{ flex: 'none', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--ink)', width: 50, height: 50, borderRadius: 12, display: 'grid', placeItems: 'center' }}><Glyph e="🖨" size={21} /></button>
-          <button onClick={() => go('tconfirm')} className="btn-primary" style={{ padding: '14px 22px', borderRadius: 12, fontSize: 15, fontWeight: 600, minHeight: 50, boxShadow: '0 6px 18px -6px rgba(23,85,47,.7)' }}>ตรวจสอบ →</button>
+          <button onClick={() => go('tconfirm')} className={cartIds.length > 1 ? 'btn-primary' : 'btn-outline'} style={{ padding: '14px 22px', borderRadius: 12, fontSize: 15, fontWeight: 600, minHeight: 50, ...(cartIds.length > 1 ? { boxShadow: '0 6px 18px -6px rgba(23,85,47,.7)' } : {}) }}>ตรวจสอบ →</button>
         </div>
       )}
+      <CountWalk ids={counting?.ids ?? null} place={counting?.at} shortages={shortages} onClose={() => setCounting(null)} onMore={null} />
     </div>
   );
 }

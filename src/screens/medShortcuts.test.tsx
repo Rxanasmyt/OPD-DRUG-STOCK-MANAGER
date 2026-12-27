@@ -1,6 +1,6 @@
 // "Do the next job for THIS drug" shortcuts: stock-card action bar, auto-return after a shortcut count, HOSxP short-floor rows.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor, act } from '@testing-library/react';
+import { screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import SubstockCardScreen from './SubstockCardScreen';
@@ -60,8 +60,8 @@ describe('count shortcut returns to the list once the count is saved', () => {
     const user = userEvent.setup();
     await boot(<Screens />, [A, B]);
     await screen.findByText(B.name);
-    await user.click(screen.getByRole('button', { name: 'นับหน้างาน ' + B.name }));
-    await screen.findByLabelText('จำนวนที่นับได้ ' + B.name);
+    await user.click((await screen.findAllByTitle('ดูบัตรสต็อกยานี้')).slice(-1)[0]!);
+    await user.click(await within(await screen.findByTestId('card-actions')).findByRole('button', { name: /นับหน้างาน/ }));
     expect(screen.getByTestId('screen').textContent).toBe('count');
     await act(async () => { fireCollection('meds', [A, { ...B, lastCountTs: Date.now() + 1000 }]); });
     // (this harness renders the list without navigating to it, so "back" lands on the app's initial screen)

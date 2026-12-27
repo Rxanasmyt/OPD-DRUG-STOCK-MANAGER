@@ -187,6 +187,13 @@ await page.locator('button:has-text("ยืนยันการเติมห�
 await page.waitForTimeout(500);
 if (await page.locator('text=ตรวจก่อนบันทึก').count()) { await shot('03c2-transfer-warn'); await page.locator('button:has-text("ยืนยัน")').last().click(); }
 await page.waitForTimeout(1200); await shot('03d-transfer-done');
+// one drug saved on its own card, then the sheet after a scan (the code typed by hand: there is no camera here)
+await nav('หน้าหลัก'); await nav('เติมหน้างาน'); await page.locator('.chip:has-text("เติมได้เลย")').first().click(); await page.waitForTimeout(700); await scrollMain(0);
+await plus.first().click(); await page.click('[data-testid=card-save]'); await page.waitForSelector('[data-testid=filled-bar] button'); await page.waitForTimeout(3000); await shot('03f-transfer-saved');
+await page.click('[aria-label="สแกน QR เติมหน้างาน"]'); await page.locator('button:has-text("กรอกรหัสด้วยมือ")').first().click(); await page.waitForTimeout(400);
+await page.fill('input[placeholder="เช่น MED-0035"]', await page.evaluate(() => window.__demo.dump('meds').find((m) => /metformin/i.test(m.name)).code)); await page.click('button:has-text("ยืนยันรหัส")');
+await page.waitForSelector('[data-testid=scan-save-next]'); await page.waitForTimeout(3600); await shot('03g-transfer-scan');
+await page.locator('button:has-text("ยกเลิกรายการนี้")').click(); await page.waitForTimeout(500);
 // --- รับเข้า
 await nav('รับเข้า'); await scrollMain(0); await shot('08-receive');
 // --- ใบขอเบิก: the four categories, the check walk, and the last look before a sheet is issued
@@ -372,8 +379,9 @@ await page.evaluate(() => {
   const add = (n, type, medId, qty, more = {}) => rows.push({ id: 'ar' + rows.length, type, medId, name: medId, qty, unit: 'เม็ด', by: 'x', ts: Date.now() - n * D, ...more });
   for (let n = 1; n <= 85; n++) {
     const iso = new Date((today - n) * D).toISOString().slice(0, 10), wd = new Date((today - n) * D).getUTCDay();
-    ids.forEach((id, i) => { const q = Math.round(per[id] * (wd === 0 || wd === 6 ? 0.2 : 0.75)); add(n - 1, 'reconcile_hosxp', id, (n * 5 + i * 7) % 60 < n / 5 ? -Math.round(q / 2) : -q, { reportedQty: q, coveredFrom: iso, coveredTo: iso }); });
-    if (wd % 6) { add(n, 'transfer_to_floor', ids[n % 6], 300); add(n, 'transfer_to_floor', ids[(n + 2) % 6], 200); add(n, 'count', ids[(n + 1) % 6], n % 3 ? 0 : 12); }
+    ids.forEach((id, i) => { const q = Math.round(per[id] * (wd === 0 || wd === 6 ? 0.2 : 0.75)); add(n - 1, 'reconcile_hosxp', id, (n * 5 + i * 7) % 60 < n / 5 || (i > 3 && n < 31 && n % 2) ? -Math.round(q / 2) : -q, { reportedQty: q, coveredFrom: iso, coveredTo: iso }); });
+    const at = (k) => ids[k % (n > 31 ? 6 : 4)]; // nobody enters what happens in cabinet D this month
+    if (wd % 6) { add(n, 'transfer_to_floor', at(n), 300); add(n, 'transfer_to_floor', at(n + 2), 200); add(n, 'count', at(n + 1), n % 3 ? 0 : 12); }
     if (n % 14 === 5) ids.forEach((id) => add(n, 'receive_from_central', id, 2500));
     if (n % 4 === 1) add(n, 'return', ids[n % 6], 20 + n % 9);
   }

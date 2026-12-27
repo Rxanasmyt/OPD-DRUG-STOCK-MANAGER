@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ledgerOf, maxFit, nextSteps, nightFigures, partsOf, sheetFigures, stepFigures } from './appResults';
+import { cabinetFigures, ledgerOf, maxFit, nextSteps, nightFigures, partsOf, sheetFigures, stepFigures } from './appResults';
 import type { ArchiveRow } from './txArchive';
 import type { DailyMetrics, Med } from '../types';
 import { REVERSAL_PREFIX } from './returnReasons';
@@ -54,6 +54,34 @@ describe('stepFigures', () => {
   it('is empty, not wrong, before the app was used', () => {
     expect(stepFigures(ledgerOf([file('2026-12-01', '2026-12-02', 10)], MEDS), '2025-10-01', '2025-12-31', T)).toMatchObject({ workdays: 0, lines: 0, entries: 0 });
     expect(stepFigures(ledgerOf([], MEDS), '2026-12-01', '2026-12-31', T)).toMatchObject({ workdays: 0, files: 0, entries: 0 });
+  });
+});
+
+describe('cabinetFigures', () => {
+  const meds = [med('a', { bin: 'FR2-1' }), med('b', { bin: 'fr1-1' }), med('c', { bin: 'ส5-3' }), med('d', { bin: '' }), med('off', { bin: 'FR9', active: false })];
+  const cut = (medId: string, day: string, q: number, got = q) => file(day, day, q, { medId, qty: -got });
+  it('groups by the letters of the shelf code, most shortages first, and counts who had anything entered on the shelf', () => {
+    const rows = [cut('a', '2026-12-01', 10, 0), cut('a', '2026-12-02', 10, 4), cut('b', '2026-12-02', 5), cut('c', '2026-12-02', 5, 1), cut('d', '2026-12-02', 5), cut('off', '2026-12-02', 5, 0),
+      row('transfer_to_floor', '2026-12-02', 10, { medId: 'b' }), row('count', '2026-12-02', 0, { medId: 'c', loc: 'substock' })];
+    expect(cabinetFigures(ledgerOf(rows, meds), meds, '2026-12-01', '2026-12-31')).toEqual([
+      { zone: 'FR', drugs: 2, entered: 1, lines: 3, short: 2 },
+      { zone: 'ส', drugs: 1, entered: 0, lines: 1, short: 1 }, // its substock was counted, its shelf was not
+      { zone: '', drugs: 1, entered: 0, lines: 1, short: 0 },
+    ]);
+  });
+  it('over a longer period only its last 30 days: the first count of every drug, when the app was started, is not looking after a cabinet', () => {
+    const rows = [row('count', '2026-10-01', 50), cut('a', '2026-10-02', 10), cut('a', '2026-12-10', 10, 0), cut('b', '2026-12-10', 10, 2)];
+    expect(cabinetFigures(ledgerOf(rows, meds), meds, '2026-10-01', '2026-12-13')).toEqual([{ zone: 'FR', drugs: 2, entered: 0, lines: 2, short: 2 }]);
+  });
+  it('the cabinets nobody enters are named in what to do next, once they matter', () => {
+    const f = stepFigures(ledgerOf([file('2026-12-02', '2026-12-03', 10)], MEDS), '2026-12-02', '2026-12-02', T), c = (zone: string, entered: number, short: number) => ({ zone, drugs: 10, entered, lines: 50, short });
+    expect(nextSteps(f, null, [c('FR', 1, 30), c('A', 9, 30), c('T', 3, 20)])).toEqual([expect.stringMatching(/^ตู้ FR, T ยังไม่ค่อยมีการลงเติมหรือนับ \(ลงแล้ว 4 จาก 20 ตัว\) และเป็น 62\.5% /)]);
+    expect(nextSteps(f, null, [c('FR', 6, 30), c('T', 3, 9), c('', 0, 40)])).toEqual([]);
+  });
+  it('goods that go straight to the shelf are an entry there; a cancelled refill and another period are not', () => {
+    const wrong = row('transfer_to_floor', '2026-12-02', 10), rows = [cut('a', '2026-12-01', 10, 0), cut('b', '2026-12-01', 10, 0), cut('b', '2026-11-20', 10, 0),
+      row('receive_from_central', '2026-12-03', 50, { medId: 'b', to: 'floor' }), wrong, row('count', '2026-12-02', -10, { reason: REVERSAL_PREFIX + 'ผิดตัว', note: '#' + wrong.id }), row('count', '2026-11-20', 5)];
+    expect(cabinetFigures(ledgerOf(rows, meds), meds, '2026-12-01', '2026-12-31')).toEqual([{ zone: 'FR', drugs: 2, entered: 1, lines: 2, short: 2 }]);
   });
 });
 

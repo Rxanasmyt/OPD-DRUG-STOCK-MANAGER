@@ -53,6 +53,15 @@ describe('ผลการใช้แอป', () => {
     await waitFor(() => expect(step(5)).toHaveTextContent('ช่วงก่อน 6 บาท')); // 10 Nov, not 25 Nov: December has only reached the 15th
   });
 
+  it('shows which cabinet the app hears nothing from, and leads to counting it', async () => {
+    seedCollection('txs', ROWS.filter((r) => r.type !== 'transfer_to_floor'));
+    await open();
+    const card = within(await screen.findByTestId('results-cabinets'));
+    expect(card.getAllByRole('row')[1]).toHaveTextContent(/^A1 ตัว0 ตัว \(0%\)1 จาก 3$/);
+    fireEvent.click(card.getByRole('button', { name: /ไปนับทีละตู้/ }));
+    expect(await screen.findByTestId('count-first-note')).toBeInTheDocument();
+  });
+
   it('a step opens the report with its entries, and coming back keeps the period', async () => {
     seedCollection('txs', ROWS);
     await open();

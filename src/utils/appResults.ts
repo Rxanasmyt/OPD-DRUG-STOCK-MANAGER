@@ -10,6 +10,7 @@ import { businessDaysIn } from './parModel';
 import { refillIntervalShares } from './refillIntervals';
 import { isWorkingDay, nextWorkingIso } from './thaiHolidays';
 import { DAY, isoDate, thRangeLabelIso, nf } from './format';
+import { shelfZone } from './binRange';
 
 export const addDays = (iso: string, n: number): string => new Date(Date.parse(iso + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
 const daysBetween = (from: string, to: string): string[] => { const out: string[] = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; };
@@ -84,6 +85,30 @@ export function stepFigures(l: Ledger, from: string, to: string, today: string, 
   };
 }
 
+export interface CabinetFigures { zone: string; /** drugs dispensed from it */ drugs: number; /** of those, how many had anything entered on the shelf: a refill, a count, goods in */ entered: number; lines: number; short: number }
+/** Cabinet by cabinet: is what happens at that shelf entered in the app? Live data, December 2026: 55 drugs with no
+ * entry in three weeks — injections, the fridge, the TB rack, syrups — made 58% of all the shortages. Most shortages first.
+ * Only the last 30 days of a longer period: every drug was counted once when the app was started, and over a year that one count would make each cabinet look looked after. */
+export function cabinetFigures(l: Ledger, meds: readonly Med[], since: string, to: string): CabinetFigures[] {
+  const from = cabinetsFrom(since, to);
+  const use = new Map<string, { lines: number; short: number }>(), touched = new Set<string>(), out = new Map<string, CabinetFigures>();
+  for (const { r, day, out: q } of l.cuts) {
+    if (!r.medId || q <= 0 || day < from || day > to) continue;
+    const u = use.get(r.medId) ?? { lines: 0, short: 0 }; u.lines++; if (-r.qty < q && r.reason !== COUNTED_AFTER_REASON) u.short++; use.set(r.medId, u);
+  }
+  for (const { r, day } of l.rest) if (r.medId && day >= from && day <= to && (r.type === 'transfer_to_floor' || (r.type === 'count' && r.loc !== 'substock') || (r.type === 'receive_from_central' && r.to === 'floor'))) touched.add(r.medId);
+  for (const m of meds) {
+    const u = m.active ? use.get(m.id) : undefined; if (!u) continue;
+    const zone = shelfZone(m.bin), c = out.get(zone) ?? { zone, drugs: 0, entered: 0, lines: 0, short: 0 };
+    c.drugs++; if (touched.has(m.id)) c.entered++; c.lines += u.lines; c.short += u.short; out.set(zone, c);
+  }
+  return [...out.values()].sort((a, b) => b.short - a.short || b.drugs - a.drugs || a.zone.localeCompare(b.zone, 'th'));
+}
+
+export const cabinetsFrom = (since: string, to: string): string => { const d = addDays(to, -30); return d > since ? d : since; };
+/** Cabinets where less than half of what was dispensed had anything entered, and it shows. */
+export const leftAlone = (c: CabinetFigures): boolean => c.entered < c.drugs / 2;
+
 /** Would the Max of today have been enough for what was dispensed in these days? Every run of as many working days as the Max has to last, for every drug in use. */
 export interface MaxFit { shelfPct: number | null; subPct: number | null; drugs: number; noMax: number }
 export function maxFit(l: Ledger, meds: readonly Med[], from: string, to: string, shelfDays: number, subDays: number, now: number): MaxFit {
@@ -129,12 +154,14 @@ export function nightFigures(rows: readonly DailyMetrics[]): NightFigures {
 }
 
 /** What the figures say should be done next, the most useful first. Only what they prove. */
-export function nextSteps(f: StepFigures, fit: MaxFit | null): string[] {
+export function nextSteps(f: StepFigures, fit: MaxFit | null, cabinets: readonly CabinetFigures[] = []): string[] {
   const out: string[] = [];
   const runs = f.missing.reduce<{ from: string; to: string }[]>((l, d) => { const p = l[l.length - 1]; if (p && nextWorkingIso(p.to) === d) p.to = d; else l.push({ from: d, to: d }); return l; }, []);
   if (runs.length) out.push('ยังไม่มีไฟล์ HOSxP ' + nf(f.missing.length) + ' วันทำการ: ' + runs.slice(-4).map((r) => thRangeLabelIso(r.from, r.to)).join(', ') + (runs.length > 4 ? ' และก่อนหน้านั้น' : ''));
   const s = pct(f.short, f.lines) ?? 0;
   if (s >= 10) out.push('รายการจ่าย ' + s + '% ชั้นในแอปมีน้อยกว่าที่จ่าย — ลงการเติมชั้นทุกครั้ง หรือกด “ใช่ — ลงเติม … ตัว แล้วตัดยอด” ตอนแนบไฟล์');
+  const low = cabinets.filter((c) => c.zone && c.short >= 10 && leftAlone(c)).slice(0, 5), sum = (l: readonly CabinetFigures[], k: 'short' | 'drugs' | 'entered') => l.reduce((n, c) => n + c[k], 0);
+  if (low.length && sum(low, 'short') >= sum(cabinets, 'short') * 0.2) out.push('ตู้ ' + low.map((c) => c.zone).join(', ') + ' ยังไม่ค่อยมีการลงเติมหรือนับ (ลงแล้ว ' + nf(sum(low, 'entered')) + ' จาก ' + nf(sum(low, 'drugs')) + ' ตัว) และเป็น ' + (pct(sum(low, 'short'), sum(cabinets, 'short')) ?? 0) + '% ของรายการที่ตัดไม่ครบ — แบ่งคนดูแลรายตู้ แล้วเริ่มจาก “นับทั้งตู้” ในหน้านับสต็อก');
   if (f.subFoundValue > 5000 && f.subFoundValue > f.receivedValue * 0.5) out.push('การนับ substock ซ้ำพบของเพิ่ม ' + nf(Math.round(f.subFoundValue)) + ' บาท เทียบกับรับเข้าในแอป ' + nf(Math.round(f.receivedValue)) + ' บาท — ของที่คลังส่งควรรับเข้าด้วยการแนบใบเบิก จะรู้ว่าของมาวันไหนและราคาเท่าไร');
   if (f.lateRefills > 0 && f.lateRefills > f.refills * 0.2) out.push('การเติมชั้น ' + (pct(f.lateRefills, f.refills) ?? 0) + '% ลงย้อนหลังตอนตัดยอด — ลงตอนเติมจริงจะเห็นชั้นที่ใกล้หมดทันเวลา');
   if (fit && fit.noMax > 0) out.push('ยาที่มีการจ่าย ' + nf(fit.noMax) + ' ตัวยังไม่มี Max หน้างาน');

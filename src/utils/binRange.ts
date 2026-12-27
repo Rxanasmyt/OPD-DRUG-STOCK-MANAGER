@@ -25,6 +25,9 @@ export function parseBinRange(raw: string): BinRange | null {
   return { prefix: p1, from, to };
 }
 
+/** The cabinet or rack a shelf code belongs to: the letters it starts with ("FR2-1-1" → "FR", "ส5-3" → "ส"). '' when nobody has given the drug a shelf. */
+export const shelfZone = (code: string | undefined): string => /^[^\d\s\-/.,]+/.exec((code ?? '').trim().toUpperCase())?.[0] ?? '';
+
 /** Whether shelf/bin `code` falls inside `range` — same prefix, numeric suffix within
  * [from, to] inclusive. A code that isn't cleanly "prefix + number" (rare, hand-typed oddities)
  * never matches; range picking only makes sense for that common convention. */

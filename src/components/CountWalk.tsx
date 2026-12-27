@@ -19,13 +19,13 @@ import { MedNameBar } from './MedNameBar';
  * one tap to say it is right.
  * A shelf counted higher than the app had was filled from the substock without a word, so the app's substock is too high by as much: at the end the walk goes on
  * there, for those drugs only. */
-export function CountWalk({ ids: given, shortages, forReq, onClose, onMore }: { ids: readonly string[] | null; shortages: Map<string, ShelfShortage>; forReq?: string | undefined; onClose: () => void; onMore: (() => void) | null }) {
+export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMore }: { ids: readonly string[] | null; shortages: Map<string, ShelfShortage>; forReq?: string | undefined; /** one drug counted here from another page's row: the sheet closes itself */ place?: 'floor' | 'sub' | undefined; onClose: () => void; onMore: (() => void) | null }) {
   const { state, setCountInput, commitCount, setSubCountInput, commitSubCount } = useApp();
   const [back, setBack] = useState<PairCount[] | null>(null); // the second half: the substock of what the shelves had too much of
   const wentBack = useRef(false); // the walk itself sent the person from one place to the other: "did you switch tabs?" is not asked
   useEffect(() => { setBack(null); if (!given) wentBack.current = false; }, [given]);
   const ids = useMemo(() => (back && given ? back.map((p) => p.med.id as string) : given), [back, given]);
-  const placeOf = (m: Med) => (forReq ? reqCountPlace(m) : back ? 'sub' : 'floor');
+  const placeOf = (m: Med) => (forReq ? reqCountPlace(m) : back ? 'sub' : place ?? 'floor');
   const tsOf = (id: string) => { const m = byId.get(id); return (m ? (placeOf(m) === 'sub' ? m.lastSubCountTs : m.lastCountTs) : 0) ?? 0; };
   const binOf = (m: Med) => (placeOf(m) === 'sub' ? m.binSub : binDisplayAll(m));
   const base = useRef(new Map<string, number>());
@@ -59,7 +59,9 @@ export function CountWalk({ ids: given, shortages, forReq, onClose, onMore }: { 
   useEffect(() => { if (at && nowDone) { setBox(null); setAt(after(at, skipped)); } }, [nowDone, at]); // eslint-disable-line react-hooks/exhaustive-deps
   // One that could not be saved is still to do: past the last shelf the walk goes back to it.
   const missed = !at && begun === ids ? (ids ?? []).find((id) => !isDone(id) && !skipped.includes(id)) ?? null : null;
-  useEffect(() => { if (missed) setAt(missed); }, [missed]);
+  useEffect(() => { if (missed && !place) setAt(missed); }, [missed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const over = !!place && !at && !!ids && begun === ids; // its one drug is on the way: back to the row it was opened from (a refused save says so there)
+  useEffect(() => { if (over) onClose(); }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
   // The next drug's first box takes the cursor in the same step that shows the drug. It used to follow 60 ms later, and on a slow phone that was after the
   // person had tapped the loose-units box: "346" landed in the box field as 346 boxes. Only the opening sheet still needs the wait, and a tap there wins.
   // Checking a sheet is mostly one tap, so there no keyboard is raised.
@@ -98,7 +100,7 @@ export function CountWalk({ ids: given, shortages, forReq, onClose, onMore }: { 
     if (!m || busy) return;
     const id = m.id as string, d = v === undefined ? diff : v - sys, no = walkId.current;
     const send = () => { setSent((x) => new Set(x).add(id)); setDiffs((x) => ({ ...x, [id]: d })); setLast({ id, diff: d, name: m.name, unit: m.unit }); };
-    void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, true, v, !!forReq || wentBack.current, send).then((ok) => {
+    void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, !place, v, !!forReq || !!place || wentBack.current, send).then((ok) => {
       if (ok || no !== walkId.current) return;
       setSent((x) => { const n = new Set(x); n.delete(id); return n; }); setDiffs(({ [id]: _gone, ...x }) => { void _gone; return x; }); setLast((x) => (x?.id === id ? null : x));
     });
@@ -118,14 +120,14 @@ export function CountWalk({ ids: given, shortages, forReq, onClose, onMore }: { 
   const enter = (go: () => void) => (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
 
   return (
-    <BottomSheet open={!!ids} onClose={onClose} title={forReq ? 'ตรวจนับก่อนเบิก — ' + forReq : back ? 'นับ substock ทีละตัว' : 'นับชั้นทีละตัว'} header={(
+    <BottomSheet open={!!ids} onClose={onClose} title={forReq ? 'ตรวจนับก่อนเบิก — ' + forReq : place ? (place === 'sub' ? 'นับ substock' : 'นับหน้างาน') : back ? 'นับ substock ทีละตัว' : 'นับชั้นทีละตัว'} header={(
       <div className="cw-head" data-loc={loc}>
         <span className="cw-place"><Glyph e={loc === 'sub' ? '📦' : '🏥'} size={16} /> {loc === 'sub' ? 'นับ substock' : forReq ? 'ไม่มี substock — นับบนชั้น' : 'นับหน้างาน (ชั้นจ่ายยา)'}</span>
-        <b data-testid="walk-progress">{nf(doneN)} / {nf(list.length)}</b>
+        {!place && <b data-testid="walk-progress">{nf(doneN)} / {nf(list.length)}</b>}
       </div>
     )}>
       <div className="cw" data-testid="count-walk" data-loc={loc}>
-        {list.length > 24 ? <div className="cw-bar" aria-hidden="true"><i style={{ width: (doneN / list.length) * 100 + '%' }} /></div> : <div className="cw-dots" aria-hidden="true">{list.map((id) => <i key={id} data-s={isDone(id) ? 'done' : id === at ? 'now' : skipped.includes(id) ? 'skip' : ''} />)}</div>}
+        {list.length > 24 ? <div className="cw-bar" aria-hidden="true"><i style={{ width: (doneN / list.length) * 100 + '%' }} /></div> : !place && <div className="cw-dots" aria-hidden="true">{list.map((id) => <i key={id} data-s={isDone(id) ? 'done' : id === at ? 'now' : skipped.includes(id) ? 'skip' : ''} />)}</div>}
         {m ? (
           <>
             <div key={m.id} className="cw-card">
@@ -150,13 +152,13 @@ export function CountWalk({ ids: given, shortages, forReq, onClose, onMore }: { 
             </div>
             {warn && <div className="eg-warn" data-severity={warn.severity} role="alert"><Glyph e="⚠️" size={20} /><span>{warn.message}</span></div>}
             <div className="cw-go">
-              <button type="button" className="btn-outline" onPointerDown={keepKeyboard} onClick={() => { const s = [...skipped, m.id as string]; setSkipped(s); setAt(after(m.id, s)); }}>ข้าม</button>
-              <button type="button" className="btn-primary" data-testid="walk-save" disabled={!has || busy} onPointerDown={keepKeyboard} onClick={save}>{busy ? 'กำลังบันทึก…' : next ? 'บันทึก แล้วไปตัวถัดไป' : 'บันทึกตัวสุดท้าย'}</button>
+              <button type="button" className="btn-outline" onPointerDown={keepKeyboard} onClick={() => { if (place) { type(''); onClose(); return; } const s = [...skipped, m.id as string]; setSkipped(s); setAt(after(m.id, s)); }}>{place ? 'ไม่นับแล้ว' : 'ข้าม'}</button>
+              <button type="button" className="btn-primary" data-testid="walk-save" disabled={!has || busy} onPointerDown={keepKeyboard} onClick={save}>{busy ? 'กำลังบันทึก…' : place ? 'บันทึก' : next ? 'บันทึก แล้วไปตัวถัดไป' : 'บันทึกตัวสุดท้าย'}</button>
             </div>
-            {last && <p className="cw-last" role="status" key={'last-' + last.id}><Glyph e="ok" size={16} /> {open > 0 ? 'กำลังบันทึก ' + nf(open) + ' ตัว · ล่าสุด' : 'บันทึกแล้ว'}: {last.name} {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
+            {last && !place && <p className="cw-last" role="status" key={'last-' + last.id}><Glyph e="ok" size={16} /> {open > 0 ? 'กำลังบันทึก ' + nf(open) + ' ตัว · ล่าสุด' : 'บันทึกแล้ว'}: {last.name} {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
             {next && <p className="cw-next">ถัดไป: ชั้น <b>{binOf(byId.get(next)!) || '–'}</b> · {byId.get(next)!.name}</p>}
           </>
-        ) : ids && (
+        ) : ids && !place && (
           <div className="cw-end" data-testid="walk-end">
             {doneN > 0 && <span className="cw-ok" aria-hidden="true"><Glyph e="ok" size={44} /></span>}
             <b>{doneN ? 'นับแล้ว ' + nf(doneN) + ' ตัว' : 'ยังไม่ได้นับ'}</b>

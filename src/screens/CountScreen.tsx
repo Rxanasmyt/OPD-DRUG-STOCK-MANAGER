@@ -2,7 +2,7 @@ import { CountWalk } from '../components/CountWalk';
 import { useGrowing } from '../utils/useGrowing';
 import { LotExpiryRow } from '../components/ExpiryFill';
 import { expiryMatters } from '../store/selectors';
-import { binCompare } from '../utils/binRange';
+import { binCompare, shelfZone } from '../utils/binRange';
 import { hasRealExp } from '../utils/format';
 import { COUNT_GOAL, countBatch, countTodoIds, shelfAccuracy, subToPairCount } from '../store/selectors';
 import { cancelledMoveIds } from '../utils/moveUndo';
@@ -222,6 +222,12 @@ export default function CountScreen() {
   const nextBatch = () => {
     return countBatch(state.meds, [...firstRank.keys()], countedToday < COUNT_GOAL ? COUNT_GOAL - countedToday : COUNT_GOAL);
   };
+  // A whole cabinet in one go: whoever is standing at the fridge does all of it, instead of ten drugs on ten different shelves.
+  const zones = useMemo(() => {
+    const by = new Map<string, string[]>(), of = new Map(state.meds.map((m) => [m.id as string, m]));
+    for (const id of firstRank.keys()) { const m = of.get(id), z = m ? shelfZone(m.bin) : ''; if (z) by.set(z, [...(by.get(z) ?? []), id]); }
+    return [...by].filter(([, ids]) => ids.length > 1).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'th'));
+  }, [firstRank, state.meds]);
   const printList = (n: number) => {
     const rows = meds.slice(0, n).map((m) => { const sh = shortages.get(m.id); return { bin: binOf(m), name: m.name, unit: m.unit, packSize: m.packSize, note: sh ? 'จ่ายเกินยอดบนชั้น ' + sh.days + ' วัน' : undefined }; });
     if (!printCountSheet(rows, { place: 'หน้างาน (ชั้นจ่ายยา)', printedBy: userName() })) toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');
@@ -342,6 +348,12 @@ export default function CountScreen() {
             </div>
           </div>
           {firstRank.size > 0 && <button type="button" className="btn-primary cw-start" data-testid="walk-start" onClick={() => setWalk(nextBatch())}><Glyph e="🔢" size={18} /> {countedToday >= COUNT_GOAL ? 'นับเพิ่มอีก' : 'เริ่มนับทีละตัว'} {nf(Math.min(firstRank.size, countedToday < COUNT_GOAL ? COUNT_GOAL - countedToday : COUNT_GOAL))} ตัว ตามลำดับชั้น</button>}
+          {zones.length > 1 && (
+            <div className="cf-zones" role="group" aria-label="นับทั้งตู้" data-testid="count-zones">
+              <span>หรือนับทั้งตู้</span>
+              <div className="scroll-fade-x">{zones.map(([z, ids]) => <button key={z} type="button" onClick={() => setWalk(countBatch(state.meds, ids, ids.length))}><b>{z}</b> {nf(ids.length)} ตัว</button>)}</div>
+            </div>
+          )}
           <details><summary>ทำไมต้องนับยากลุ่มนี้</summary>รวมสองกลุ่มไว้ที่เดียว: (1) ยอดบนชั้นไม่ตรงกับการจ่าย (2) ยอดเป็น 0 ที่ไม่มีใครยืนยันใน 7 วัน — กลุ่มแรก HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด ยอดในแอปจึงต่ำกว่าของจริง มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · ตัวที่เกิดบ่อยสุดอยู่บนสุด นับแล้วหายจากรายการทันที</details>
           <div className="count-first-print">
             {([[10, 'พิมพ์ใบเดินนับ 10 ตัวแรก'], [Infinity, 'พิมพ์ทั้งรายการ']] as const).filter(([n]) => n === 10 || meds.length > 10).map(([n, label]) => (
