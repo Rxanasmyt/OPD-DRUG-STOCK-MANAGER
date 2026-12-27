@@ -53,6 +53,24 @@ describe('ผลการใช้แอป', () => {
     await waitFor(() => expect(step(5)).toHaveTextContent('ช่วงก่อน 6 บาท')); // 10 Nov, not 25 Nov: December has only reached the 15th
   });
 
+  it('says how well the Max set at the time did, beside the month before and beside the Max of today', async () => {
+    seedCollection('txs', [...ROWS, cut('7', '2026-11-02', 5), cut('8', '2026-12-04', 30), cut('9', '2026-12-03', 30)]);
+    seedDoc('meta/parHistory', { since: '2026-12-14', max: '{}', weeks: JSON.stringify([{ w: '2026-11-09', shelf: [5, 10], sub: [1, 4], value: [1, 2] }, { w: '2026-12-07', shelf: [9, 10], sub: [3, 4], value: [1, 2] }]) });
+    await open();
+    await screen.findByTestId('results-steps');
+    fireEvent.click(screen.getByTestId('dash-kind-month'));
+    await waitFor(() => expect(screen.getByTestId('results-title')).toHaveTextContent('ธันวาคม 2569'));
+    await waitFor(() => expect(step(6)).toHaveTextContent('90%Max ชั้นวางพอใช้'));
+    expect(step(6)).toHaveTextContent('ช่วงก่อน 50%'); expect(step(6)).toHaveTextContent('Max ที่ตั้งไว้ในแต่ละสัปดาห์'); expect(step(6)).toHaveTextContent('ถ้าใช้ Max วันนี้กับช่วงเดียวกัน'); expect(step(6)).toHaveTextContent('Max substock พอใช้ 75%');
+    expect(within(screen.getByTestId('results-max')).getByRole('img')).toHaveAccessibleName(/1–7 90/);
+    // its report has the weeks one by one
+    fireEvent.click(step(6));
+    const card = within(await screen.findByTestId('par-history'));
+    expect(card.getAllByRole('img')[0]).toHaveAccessibleName('Max ชั้นวางพอใช้ เป็นเปอร์เซ็นต์ รายสัปดาห์: 9/11 50, 7/12 90');
+    expect(card.getAllByRole('row')[1]).toHaveTextContent('90%75%12');
+    expect(card.getByText(/คำนวณย้อนหลังจากบันทึกการปรับ/)).toBeInTheDocument();
+  });
+
   it('shows which cabinet the app hears nothing from, and leads to counting it', async () => {
     seedCollection('txs', ROWS.filter((r) => r.type !== 'transfer_to_floor'));
     await open();

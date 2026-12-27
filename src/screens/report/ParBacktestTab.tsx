@@ -7,6 +7,7 @@ import { nf } from '../../utils/format';
 import { downloadCsv } from '../../utils/csv';
 import { EmptyState } from '../../components/EmptyState';
 import { chip, ExecStat } from './shared';
+import { ParHistoryCard } from './ParHistoryCard';
 
 type Filter = 'all' | 'short' | 'excess' | 'better';
 
@@ -80,6 +81,7 @@ export function ParBacktestTab() {
 
   return (
     <>
+      <ParHistoryCard />
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, padding: '0 2px', marginBottom: 11 }}>
         เอาประวัติการจ่ายยาจริงย้อนหลัง (จากไฟล์ HOSxP) มาจำลองว่า ถ้าชั้นหน้างานใช้ Min/Max ที่ตั้งอยู่ — และที่แอพแนะนำ — ของจะ <b>หมดชั้นกี่วัน</b> และ <b>ค้างชั้นกี่วันครอบคลุม</b>
         ทดสอบเฉพาะยาที่มี substock โดยสมมติว่าเติมข้ามคืน (เช้าวันทำการถัดไป) และ substock มีของเสมอ — เป็นการทดสอบ "ชั้น" ไม่ใช่คลังใหญ่

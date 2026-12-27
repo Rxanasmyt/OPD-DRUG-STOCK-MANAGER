@@ -396,6 +396,9 @@ await page.evaluate(() => {
     if (n % 4 === 1) add(n, 'return', ids[n % 6], 20 + n % 9);
   }
   window.__demo.seedCollection('txs', rows);
+  // how well the Max set each week did: invented, getting better
+  const mon = today - ((today + 3) % 7), iso = (d) => new Date(d * D).toISOString().slice(0, 10), ok = [97, 95, 96, 92, 90, 91, 84, 80, 76, 71, 69, 66];
+  window.__demo.seedDoc('meta/parHistory', { since: iso(mon - 21), max: '{}', weeks: JSON.stringify([[0, 0], ...ok.map((v) => [v, 100])].map((shelf, i) => ({ w: iso(mon - i * 7), shelf, sub: i < 4 ? [0, 0] : [shelf[0] - 5, 100], value: [52000 - i * 700, 148000 - i * 2600] })).reverse()) });
 });
 await page.getByRole('button', { name: '🏆 ผลการใช้แอป' }).click(); await page.waitForSelector('[data-testid=results-steps]'); await page.waitForTimeout(1200);
 await shot('15k-results');
@@ -409,6 +412,11 @@ await page.evaluate(() => { const D = window.__demo, days = [];
     return { ...t, qty: 900 + k * 150, ts: t.ts - (t.ts % 864e5) + 3.2 * 36e5, to: 'substock', by: i % 2 ? 'จพ.ตัวอย่าง' : 'ภก.ตัวอย่าง', note: 'ใบเบิก ' + (7099050 - i * 13) + ' · lot T' + (70000 + i * 31 + k) + ' exp 31 ' + (k % 2 ? 'ส.ค.' : 'ธ.ค.') + ' 72 · ' + (2 + k) + ' กล่อง' }; })); });
 await page.getByRole('button', { name: '📥 สมุดรับยาจากคลัง' }).click(); await page.waitForSelector('[data-testid=dash-kind-quarter]'); await page.click('[data-testid=dash-kind-quarter]'); await page.waitForSelector('[data-testid=goods-receipt]'); await page.waitForTimeout(1500);
 await page.locator('[data-testid=goods-receipt]').first().click(); await page.waitForTimeout(500); await scrollMain(0); await shot('15m-goods-in');
+// --- 🧪 ทดสอบ Min/Max ย้อนหลัง: how well the Max did, week by week
+await more('รายงานและ Export');
+if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
+await page.getByRole('button', { name: '🧪 ทดสอบ Min/Max ย้อนหลัง' }).click(); await page.waitForSelector('[data-testid=par-history]'); await page.locator('[data-testid=par-history] summary').click(); await page.waitForTimeout(1200);
+await page.evaluate(() => { const c = document.querySelector('[data-testid=par-history]'); c.style.scrollMarginTop = '96px'; c.scrollIntoView({ block: 'start' }); }); await shot('15n-par-history');
 // --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
 await more('รายงานและ Export');
 if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');

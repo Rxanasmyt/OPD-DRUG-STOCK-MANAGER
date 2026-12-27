@@ -14,7 +14,7 @@ import RecentMoves from './RecentMoves';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRefocusSearch } from '../utils/useRefocusSearch';
 import { useApp } from '../store/AppContext';
-import { whOutstanding, reqCatsLeft, countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, bulkOf, orderQty, boxBreakdownLabel, reqCategoryOf } from '../store/selectors';
+import { whOutstanding, reqCatsLeft, countTodoIds, shelfShortages, usesSubstock, assessEmergency, isAwaitingRequest, subSupplyOf, shelfSurplus, needsWarehouseRequest, isBelowSubMin, whLeadDaysOf, subMinOf, subTone, daysOfStockLeft, bulkOf, orderQty, boxBreakdownLabel, reqCategoryOf, reqCountFresh } from '../store/selectors';
 import { nf, lotLabel, expLabel, thDate, thTime, isoDate, thDateWithWeekday } from '../utils/format';
 import { requisitionRoundFor } from '../utils/requisitionRounds';
 import { unacceptedByMed } from '../utils/unaccepted';
@@ -71,7 +71,6 @@ export default function ReceiveScreen() {
   const leadDays = whLeadDaysOf(state.whLeadStats);
   // 🚨 = the stock on hand will not last until the next delivery lands (assessEmergency) — not merely "under 40 % of par".
   const emergencyOf = (m: Med) => assessEmergency(m, sub(m.id), { now: Date.now(), request: state.whRequested[m.id], leadDays });
-  const isEmergency = (m: Med) => emergencyOf(m).emergency;
   // An emergency worked out from a shelf number nobody trusts is a count to do, not an order to place (live, 24 Dec 2026: 35 of the 50 emergencies).
   const doubtful = useMemo(() => new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs), sub)), [state.meds, state.txs, sub]);
   // Receiving a delivery is a run of drugs: cursor goes back to the search box when a drug is added / its sheet closes (see useRefocusSearch).
@@ -129,9 +128,10 @@ export default function ReceiveScreen() {
   const needsReceiveAll = useMemo(() => (state.recvTab === 'order'
     ? state.meds
         .filter((m) => m.active && needsWarehouseRequest(m, sub(m.id)))
-        // below-Min (emergency) rows first, then the most depleted; both worked out once per drug, not once per comparison
-        .map((m) => ({ m, urgent: isEmergency(m) ? 0 : 1, ratio: needsReceiveRatio(m, sub(m.id)) }))
-        .sort((a, b) => a.urgent - b.urgent || a.ratio - b.ratio)
+        // What runs out first, and of those the one dispensed on most days; then the urgent ones nothing says when they will be needed (no use in 30 days), then the
+        // most depleted. By the substock ratio alone 4 of the first 5 rows were drugs never dispensed (live, 28 Dec 2026: 31 of the 139 urgent ones).
+        .map((m) => { const e = emergencyOf(m); return { m, group: !e.emergency ? 2 : e.daysLeft == null ? 1 : 0, days: e.emergency ? e.daysLeft ?? 0 : 0, ratio: needsReceiveRatio(m, sub(m.id)) }; })
+        .sort((a, b) => a.group - b.group || a.days - b.days || (a.group ? 0 : (b.m.dispenseDays30 ?? 0) - (a.m.dispenseDays30 ?? 0)) || a.ratio - b.ratio)
         .map((x) => x.m)
     : []), [state.recvTab, state.meds, state.lots, state.whRequested, leadDays]); // eslint-disable-line react-hooks/exhaustive-deps
   const [needsMax, setNeedsMax] = useState(needsShown);
@@ -238,9 +238,9 @@ export default function ReceiveScreen() {
                         const e = emergencyOf(m);
                         if (e.emergency) return (
                           <><span data-testid="below-submin" className="emergency-badge" title={'ของที่มีอยู่ (substock + หน้างาน) จะหมดก่อนของรอบปกติมาถึง ' + thDate(Date.parse(e.arrivalIso + 'T00:00:00+07:00'))} style={{ fontSize: 11, fontWeight: 800, color: 'var(--red)', background: 'var(--red-bg)', borderRadius: 12, padding: '3px 9px', maxWidth: '100%', overflowWrap: 'anywhere', lineHeight: 1.45 }}>
-                            {iconText('🚨', 14)} {e.daysLeft != null ? 'พอใช้อีก ~' + e.daysLeft + ' วัน · ของรอบปกติมาใน ' + e.horizonDays + ' วัน' : 'ต่ำกว่า Min'} — เตรียมเบิกฉุกเฉิน{e.emergencyQty > 0 ? ' ~' + nf(e.emergencyQty) + ' ' + m.unit : ''}
+                            {iconText('🚨', 14)} {e.daysLeft != null ? 'พอใช้อีก ~' + e.daysLeft + ' วัน · ของรอบปกติมาใน ' + e.horizonDays + ' วัน' : 'ต่ำกว่า Min · ไม่มีการจ่ายใน 30 วัน'} — {e.daysLeft != null ? 'เตรียมเบิกฉุกเฉิน' : 'ถ้านับแล้วไม่มีจริงให้เบิก'}{e.emergencyQty > 0 ? ' ~' + nf(e.emergencyQty) + ' ' + m.unit : ''}
                           </span>
-                          {doubtful.has(m.id) && (
+                          {(doubtful.has(m.id) || (e.daysLeft == null && !reqCountFresh(m, Date.now()))) && (
                             <button type="button" className="count-first-chip" data-testid="count-before-order" onClick={(ev) => { ev.stopPropagation(); goCountFor(m.id); }} title="ยอดบนชั้นในแอปไม่ตรงกับที่จ่ายจริง หรือเป็น 0 ที่ยังไม่มีใครนับยืนยัน">
                               {iconText('🔢', 14)} ยอดบนชั้นไม่น่าเชื่อ · นับก่อนเบิก
                             </button>

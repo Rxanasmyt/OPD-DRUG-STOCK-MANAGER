@@ -3,6 +3,7 @@ import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { setDoc } from 'firebase/firestore';
 import { AutoParCard } from './AutoParCard';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { useApp } from '../store/AppContext';
 import { signInAs, fireCollection, fireDoc, hasListener, seedCollection } from '../test-utils/firebaseTestDouble';
 
 const AT = Date.parse('2026-12-28T00:30:00+07:00');
@@ -41,6 +42,13 @@ describe('AutoParCard', () => {
     expect(screen.getByTestId('par-check')).toHaveTextContent('Max ชั้นพอใช้ 97% · par substock พอใช้ทั้งรอบ 89% (เรียนจากไฟล์ HOSxP 58 วันทำการ)'); expect(card).not.toHaveTextContent('ต่ำกว่า 90%');
     fireDoc('meta/settings', m(150) as never); await waitFor(() => expect(card).toHaveTextContent('ต่ำกว่า 90%'));
     fireDoc('meta/settings', { parModel: 'x' } as never); await waitFor(() => expect(screen.queryByTestId('par-check')).toBeNull());
+  });
+  it('leads to the weeks before', async () => {
+    const At = () => { const { state } = useApp(); return <i data-testid="at">{state.screen + ' ' + state.reportTab}</i>; };
+    renderWithApp(<><AutoParCard /><At /></>); await signInAs('u1', { role: 'tech', name: 'ทดสอบ', username: 'test' }); await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireDoc('meta/settings', { parModel: { days: 58, drugs: 3, k: [1, 1, 1, 1], check: { shelf: { n: 200, ok: 194 }, sub: { n: 0, ok: 0 } }, at: AT } } as never);
+    fireEvent.click(await screen.findByRole('button', { name: 'ดูผลรายสัปดาห์ ›' }));
+    expect(screen.getByTestId('at')).toHaveTextContent('report parsim');
   });
   it('says why it held back, and which drugs are locked', async () => {
     const card = await open('admin', { autoParLast: { at: AT, changed: 0, up: 0, down: 0, limited: 0, problem: 'ยังไม่ได้ตัดยอด HOSxP 5 จาก 10 วันทำการล่าสุด' } }, [{ id: 'm1', ...med({ parLocked: true }) }]);

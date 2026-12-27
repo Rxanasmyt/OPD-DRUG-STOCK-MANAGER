@@ -112,7 +112,8 @@ export const cabinetsFrom = (since: string, to: string): string => { const d = a
 /** Cabinets where less than half of what was dispensed had anything entered, and it shows. */
 export const leftAlone = (c: CabinetFigures): boolean => c.entered < c.drugs / 2;
 
-/** Would the Max of today have been enough for what was dispensed in these days? Every run of as many working days as the Max has to last, for every drug in use. */
+/** Would the Max of today have been enough for what was dispensed in these days? Every run of as many working days as the Max has to last, for every drug in use; a run
+ * that used nothing proves nothing (utils/parHistory.ts counts the same way with the Max that was set at the time). */
 export interface MaxFit { shelfPct: number | null; subPct: number | null; drugs: number; noMax: number }
 export function maxFit(l: Ledger, meds: readonly Med[], from: string, to: string, shelfDays: number, subDays: number, now: number): MaxFit {
   const use = new Map<string, Map<string, number>>(), days = new Set<string>();
@@ -126,7 +127,7 @@ export function maxFit(l: Ledger, meds: readonly Med[], from: string, to: string
     }
   }
   const cal = [...days].sort(), wSub = businessDaysIn(subDays), n = { shelf: [0, 0], sub: [0, 0] }; let drugs = 0, noMax = 0;
-  const runs = (h: readonly number[], w: number, max: number, t: number[]) => { let s = 0; h.forEach((q, i) => { s += q - (i >= w ? h[i - w]! : 0); if (i >= w - 1) { t[1]!++; if (s <= max + 1e-6) t[0]!++; } }); };
+  const runs = (h: readonly number[], w: number, max: number, t: number[]) => { let s = 0; h.forEach((q, i) => { s += q - (i >= w ? h[i - w]! : 0); if (i >= w - 1 && s > 1e-6) { t[1]!++; if (s <= max + 1e-6) t[0]!++; } }); };
   for (const m of meds) {
     const d = m.active ? use.get(m.id) : undefined; if (!d) continue;
     if (!(m.parFloor > 0)) { noMax++; continue; }
