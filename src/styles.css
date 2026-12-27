@@ -1837,6 +1837,8 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .nav-tab { flex: 1; min-width: 0; min-height: 62px; border: 0; background: transparent; padding: 8px 2px 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; position: relative; z-index: 1; color: var(--muted); }
 .nav-tab-ico { position: relative; display: grid; transition: transform var(--dur-slow) var(--ease-spring); }
 .nav-tab-label { font-size: 11px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 374px) { .app-header-title { font-size: 15px !important; } } /* the longest screen names on one line beside the two buttons */
+@media (max-width: 345px) { .nav-tab-label { font-size: 9.5px; letter-spacing: -.01em; } } /* the five names ran into each other */
 .nav-tab .glyph-fill { opacity: 0; }
 .nav-tab[data-on='1'] { color: var(--green); }
 .nav-tab[data-on='1'] .nav-tab-ico { transform: translateY(-1px) scale(1.08); }
