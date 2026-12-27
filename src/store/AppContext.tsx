@@ -32,6 +32,7 @@ import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef
 import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
 import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMedId } from './repositories/floorLotsRepo';
 import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './repositories/usersRepo';
+import { QUIET_MS, SaveWatch } from '../utils/quiet';
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
 import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchOpenAdvances } from './repositories/advancesRepo';
 import { ADVANCE_LOT, advanceLot } from '../utils/whSlip';
@@ -1047,16 +1048,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const netWaiting = useCallback((w: boolean) => setState((s) => ({ ...s, netWait: Math.max(0, s.netWait + (w ? 1 : -1)) })), []);
   /** Firestore runs `fn` again by itself when the answer to its commit was lost, whether or not that commit was saved. `landed` tells the second run that the first one was:
    * without it a refill that emptied the substock came back as "substock เหลือไม่พอ", and an expiry typed for part of a lot moved that part twice. */
+  const saves = useRef(new SaveWatch()).current;
   const runTx = useCallback(<T,>(fn: (trx: Transaction) => Promise<T>, landed?: (trx: Transaction) => Promise<boolean>) => {
     let last: { out: T } | null = null;
-    return withTimeout(runTransaction(db, async (trx) => {
+    return withTimeout(saves.track(runTransaction(db, async (trx) => {
       if (last && landed && (await landed(trx))) return last.out;
       last = null;
       const out = await fn(trx);
       last = { out };
       return out;
-    }));
-  }, []);
+    })));
+  }, [saves]);
   // The screen on show right now. A save can take a while on hospital wifi; whoever has moved on to another screen stays there and gets a message instead.
   const screenNow = useRef(state.screen);
   screenNow.current = state.screen;
@@ -7806,7 +7808,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // reconcile) covers the permission check; a tech-performed reconcile still just no-ops, same
       // as always, with the nightly scheduled job still catching it up.
       if (applied > 0) {
-        void recomputeUsageStats({ silent: true })
+        void saves.quiet(QUIET_MS).then(() => recomputeUsageStats({ silent: true }))
           .then(() => analyzeWeekdayUsage({ silent: true }))
           .catch((e) => console.error('Auto recompute after HOSxP reconcile failed:', e));
       }
@@ -8410,7 +8412,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const skippedNote = (alreadyReversed > 0 ? ' · ข้าม ' + alreadyReversed + ' รายการที่ถูกย้อนไปแล้ว (ไม่บวกยอดคืนซ้ำ)' : '') + (keptCounts > 0 ? ' · ' + keptCounts + ' ตัวนับใหม่หลังตัดแล้ว คงยอดที่นับไว้' : '');
     toast(left.length === 0 ? 'ย้อนการตัดยอดครบ ' + ok + ' รายการแล้ว' + skippedNote : 'ย้อนแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + left.length + ' รายการ — กดย้อนอีกครั้งเพื่อทำส่วนที่เหลือ');
     if (ok > 0) {
-      void recomputeUsageStats({ silent: true })
+      void saves.quiet(QUIET_MS).then(() => recomputeUsageStats({ silent: true }))
         .then(() => analyzeWeekdayUsage({ silent: true }))
         .catch((e) => console.error('Auto recompute after reconcile undo failed:', e));
     }

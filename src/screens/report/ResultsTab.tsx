@@ -89,8 +89,8 @@ export function ResultsTab() {
     const out = await downloadCsv([
       ['ผลการใช้แอป', labelOf(period), 'ข้อมูล ' + day(r.f.from) + ' – ' + day(r.f.to)], [],
       ['ขั้นตอน', 'ตัวเลขหลัก', 'หน่วย', 'ช่วงก่อน', 'รายละเอียด'], ...r.steps.map((s, i) => [i + 1 + '. ' + s.title, s.main, s.unit, s.before ?? '', s.lines.join(' / ')]), [],
-      ['ช่วง', 'วันทำการ', 'วันที่แนบไฟล์แล้ว', 'รายการจ่าย', 'รายการที่ตัดได้ไม่ครบ', 'มูลค่ายาที่จ่าย', 'เติมชั้น (ครั้ง)', 'ลงเติมย้อนหลัง (ครั้ง)', 'นับหน้างาน (ครั้ง)', 'นับ substock (ครั้ง)', 'รับเข้า (ครั้ง)', 'มูลค่ารับเข้า', 'คืนยา (ครั้ง)', 'มูลค่าคืนยา', 'มูลค่ายาเสีย/หมดอายุ'],
-      ...r.parts.map(({ label, f }) => [label, f.workdays, f.covered, f.lines, f.short, Math.round(f.dispensedValue), f.refills, f.lateRefills, f.countsShelf, f.countsSub, f.receipts, Math.round(f.receivedValue), f.returns, Math.round(f.returnedValue), Math.round(f.lostValue)]), [],
+      ['ช่วง', 'วันทำการ', 'วันที่แนบไฟล์แล้ว', 'รายการจ่าย', 'รายการที่ตัดได้ไม่ครบ', 'ในนั้นเป็นยาที่ไม่มี substock', 'มูลค่ายาที่จ่าย', 'เติมชั้น (ครั้ง)', 'ลงเติมย้อนหลัง (ครั้ง)', 'นับหน้างาน (ครั้ง)', 'นับ substock (ครั้ง)', 'รับเข้า (ครั้ง)', 'มูลค่ารับเข้า', 'คืนยา (ครั้ง)', 'มูลค่าคืนยา', 'มูลค่ายาเสีย/หมดอายุ'],
+      ...r.parts.map(({ label, f }) => [label, f.workdays, f.covered, f.lines, f.short, f.shortDirect, Math.round(f.dispensedValue), f.refills, f.lateRefills, f.countsShelf, f.countsSub, f.receipts, Math.round(f.receivedValue), f.returns, Math.round(f.returnedValue), Math.round(f.lostValue)]), [],
       ['ตู้ / ชั้น', 'ยาที่จ่าย', 'ลงแล้ว', 'รายการจ่าย', 'ตัดไม่ครบ'], ...r.cabinets.map((c) => [c.zone || 'ไม่ระบุชั้น', c.drugs, c.entered, c.lines, c.short]),
     ], REPORT_FILES.results);
     if (out === 'unavailable') toast('ดาวน์โหลดไม่ได้ในหน้านี้');

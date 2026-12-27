@@ -22,7 +22,7 @@ export interface StepFigures {
   /** 1. HOSxP file */
   workdays: number; covered: number; missing: string[];
   files: number; /** taken on the working day after the last day in them, or sooner */ onTime: number;
-  lines: number; /** the shelf in the app held less than was dispensed */ short: number; dispensedValue: number; shortValue: number;
+  lines: number; /** the shelf in the app held less than was dispensed */ short: number; /** of those, drugs without a substock: no refill was forgotten, goods in were */ shortDirect: number; dispensedValue: number; shortValue: number;
   /** 2. shelf refilled from substock */
   refills: number; refillDrugs: number; refillDays: number; /** entered only when the file showed the shelf too low */ lateRefills: number;
   /** 3. counted */
@@ -41,6 +41,7 @@ export interface Ledger {
   /** every other row that stands, with the day it was entered */ rest: { r: ArchiveRow; day: string }[];
   files: { from: string; to: string; /** the day it was first attached */ on: string }[]; covered: ReadonlySet<string>; /** first day with a file */ start: string;
   /** the first substock count of each drug */ firstSub: ReadonlySet<ArchiveRow>; baht: (r: ArchiveRow, q: number) => number;
+  /** drugs without a substock: goods go straight onto the shelf */ direct: ReadonlySet<string>;
 }
 export function ledgerOf(rows: readonly ArchiveRow[], meds: readonly Med[]): Ledger {
   const price = new Map(meds.map((m) => [m.id as string, m.price || 0]));
@@ -59,6 +60,7 @@ export function ledgerOf(rows: readonly ArchiveRow[], meds: readonly Med[]): Led
   return {
     cuts, rest, covered, files: [...spans.values()].map((s) => ({ from: s.from, to: s.to, on: isoDate(s.at) })), start: [...spans.values()].reduce((d, s) => (s.from < d ? s.from : d), '9999'),
     firstSub: new Set(first.values()), baht: (r, q) => q * (price.get(r.medId ?? '') ?? 0),
+    direct: new Set(meds.filter((m) => !usesSubstock(m)).map((m) => m.id as string)),
   };
 }
 
@@ -75,7 +77,7 @@ export function stepFigures(l: Ledger, from: string, to: string, today: string, 
   return {
     from: a, to: b, workdays: work.length, covered: work.length - missing.length, missing,
     files: files.length, onTime: files.filter((s) => s.on <= nextWorkingIso(s.to)).length,
-    lines: mine.length, short: short.length, dispensedValue: sum(mine, (c) => baht(c.r, c.out)), shortValue: sum(short, (c) => baht(c.r, c.out + c.r.qty)),
+    lines: mine.length, short: short.length, shortDirect: short.filter((c) => l.direct.has(c.r.medId ?? '')).length, dispensedValue: sum(mine, (c) => baht(c.r, c.out)), shortValue: sum(short, (c) => baht(c.r, c.out + c.r.qty)),
     refills: refill.length, refillDrugs: drugs(refill), refillDays: new Set(rest.filter((x) => x.r.type === 'transfer_to_floor').map((x) => x.day)).size, lateRefills: refill.filter((r) => r.reason === LATE_REFILL_REASON).length,
     countsShelf: count.length - sub.length, countsSub: sub.length, countDrugs: drugs(count), matched: count.filter((r) => r.qty === 0).length,
     subFoundValue: Math.max(0, sum(sub, (r) => (l.firstSub.has(r) ? 0 : baht(r, r.qty)))), // setting a drug's substock up for the first time is not a find
@@ -160,6 +162,7 @@ export function nextSteps(f: StepFigures, fit: MaxFit | null, cabinets: readonly
   if (runs.length) out.push('ยังไม่มีไฟล์ HOSxP ' + nf(f.missing.length) + ' วันทำการ: ' + runs.slice(-4).map((r) => thRangeLabelIso(r.from, r.to)).join(', ') + (runs.length > 4 ? ' และก่อนหน้านั้น' : ''));
   const s = pct(f.short, f.lines) ?? 0;
   if (s >= 10) out.push('รายการจ่าย ' + s + '% ชั้นในแอปมีน้อยกว่าที่จ่าย — ลงการเติมชั้นทุกครั้ง หรือกด “ใช่ — ลงเติม … ตัว แล้วตัดยอด” ตอนแนบไฟล์');
+  if (s >= 10 && f.shortDirect >= 10 && f.shortDirect >= f.short * 0.1) out.push((pct(f.shortDirect, f.short) ?? 0) + '% ของรายการที่ตัดไม่ครบเป็นยาที่ไม่มี substock ของเข้าชั้นตรงจึงไม่มีการเติมให้ลง — ลงรับเข้าทุกครั้งที่คลังส่ง (แนบใบเบิก แอปลงให้ทั้งใบ) และนับชั้นหนึ่งครั้งให้ยอดตั้งต้นถูก');
   const low = cabinets.filter((c) => c.zone && c.short >= 10 && leftAlone(c)).slice(0, 5), sum = (l: readonly CabinetFigures[], k: 'short' | 'drugs' | 'entered') => l.reduce((n, c) => n + c[k], 0);
   if (low.length && sum(low, 'short') >= sum(cabinets, 'short') * 0.2) out.push('ตู้ ' + low.map((c) => c.zone).join(', ') + ' ยังไม่ค่อยมีการลงเติมหรือนับ (ลงแล้ว ' + nf(sum(low, 'entered')) + ' จาก ' + nf(sum(low, 'drugs')) + ' ตัว) และเป็น ' + (pct(sum(low, 'short'), sum(cabinets, 'short')) ?? 0) + '% ของรายการที่ตัดไม่ครบ — แบ่งคนดูแลรายตู้ แล้วเริ่มจาก “นับทั้งตู้” ในหน้านับสต็อก');
   if (f.subFoundValue > 5000 && f.subFoundValue > f.receivedValue * 0.5) out.push('การนับ substock ซ้ำพบของเพิ่ม ' + nf(Math.round(f.subFoundValue)) + ' บาท เทียบกับรับเข้าในแอป ' + nf(Math.round(f.receivedValue)) + ' บาท — ของที่คลังส่งควรรับเข้าด้วยการแนบใบเบิก จะรู้ว่าของมาวันไหนและราคาเท่าไร');

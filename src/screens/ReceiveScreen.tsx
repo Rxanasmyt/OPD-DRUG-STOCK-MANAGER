@@ -73,7 +73,7 @@ export default function ReceiveScreen() {
   const emergencyOf = (m: Med) => assessEmergency(m, sub(m.id), { now: Date.now(), request: state.whRequested[m.id], leadDays });
   const isEmergency = (m: Med) => emergencyOf(m).emergency;
   // An emergency worked out from a shelf number nobody trusts is a count to do, not an order to place (live, 24 Dec 2026: 35 of the 50 emergencies).
-  const doubtful = useMemo(() => new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs))), [state.meds, state.txs]);
+  const doubtful = useMemo(() => new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs), sub)), [state.meds, state.txs, sub]);
   // Receiving a delivery is a run of drugs: cursor goes back to the search box when a drug is added / its sheet closes (see useRefocusSearch).
   const searchRowRef = useRef<HTMLDivElement>(null);
   useRefocusSearch(searchRowRef, !!state.recvMed);

@@ -186,7 +186,7 @@ describe('LINE message plan matches the app (countTodoIds / refillSplit / assess
     })) as unknown as Med[];
     const lots = meds.filter((_, i) => i % 3).map((m) => ({ medId: m.id, qty: rnd(4) * 10, exp: now + 900 * D }));
     const sub = (id: string) => lots.filter((l) => l.medId === id).reduce((a, l) => a + l.qty, 0);
-    const todo = countTodoIds(meds, shelfShortages(meds, []), now);
+    const todo = countTodoIds(meds, shelfShortages(meds, []), sub, now);
     const split = refillSplit(meds, new Set(todo), sub);
     const r = buildReport({ meds, lots, now, horizonDays: daysToNextRegularDelivery(now) });
     // "เบิกฉุกเฉิน": the same drugs, days left and quantity as on ใบขอเบิก in the app

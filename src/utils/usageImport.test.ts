@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { parseUsageCsvText, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, splitCsvRows, decodeTextBytes, parseHosxpUsageWorkbook, detectDateRange, detectDateFromFilename, detectDaysFromFilename, parseQty } from './usageImport';
+import { parseUsageCsvText, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, splitCsvRows, decodeTextBytes, parseHosxpUsageWorkbook, detectDateRange, detectDateFromFilename, detectDaysFromFilename, parseQty, thaiFromOldExcel } from './usageImport';
 
 // Builds a minimal in-memory .xlsx workbook (same shape parseHosxpUsageWorkbook reads via
 // XLSX.read) from plain header/data rows, so these tests exercise the real header-detection
@@ -305,7 +305,22 @@ describe('CSV saved from the HOSxP report table', () => {
   });
   it('returns null for a header-less name,qty file so the simple reader still handles it', () => {
     expect(parseHosxpUsageCsvTable('AMLODIPINE 10 mg,121\nPARA,5')).toBeNull();
-    expect(parseHosxpUsageCsvTable('ชื่อยา,จำนวน\nAMLODIPINE 10 mg,121')).toBeNull();
+  });
+  it('a two-column list keeps its commas, its day and its total; what is not clearly one drug and one amount is named', () => {
+    const r = parseHosxpUsageCsvTable('รายงานการใช้ยา วันที่ 24/12/2569\nชื่อยา,จำนวน\nVitamin B, forte,50\nPARA 500 mg,1,234\nVitamin B1,6,12,50\n"Gauze 4""",3\nรวม,1,287')!;
+    expect(r.rows).toEqual([{ name: 'Vitamin B, forte', qty: 50 }, { name: 'PARA 500 mg', qty: 1234 }, { name: 'Gauze 4"', qty: 3 }]);
+    expect(r).toMatchObject({ dateRange: { from: '2026-12-24', to: '2026-12-24' }, totals: { ok: 1, wrong: null }, skipped: 1 });
+    expect(r.unread[0]).toContain('Vitamin B1');
+  });
+  it('finds the separator by the heading, not by the commas inside names and amounts', () => {
+    for (const d of ['\t', ';']) {
+      expect(parseHosxpUsageCsvTable(['ชื่อยา', 'จำนวน'].join(d) + '\nVitamin B1,6,12' + d + '1,200\nGauze 4"' + d + '5\nPARA' + d + '7')!.rows).toEqual([{ name: 'Vitamin B1,6,12', qty: 1200 }, { name: 'Gauze 4"', qty: 5 }, { name: 'PARA', qty: 7 }]);
+    }
+    expect(parseHosxpUsageCsvTable('รายการยา; จำนวนที่ใช้ประจำวัน\nNo.,รายการยา,หน่วย,จำนวน\n1,PARA,เม็ด,7')!.rows).toEqual([{ name: 'PARA เม็ด', qty: 7 }]);
+  });
+  it('reads a list without a heading that is set apart by tabs; two amounts on a line, or an unreadable first line, are reported and never guessed', () => {
+    expect(parseUsageCsvTextWithSkipped('Vitamin B1,6,12\t1,200\nPARA\t500 mg\tเม็ด\t30\nAMLO;45')).toEqual({ rows: [{ name: 'Vitamin B1,6,12', qty: 1200 }, { name: 'PARA 500 mg เม็ด', qty: 30 }, { name: 'AMLO', qty: 45 }], skipped: 0, unread: [] });
+    expect(parseUsageCsvTextWithSkipped('PARA 5x\nAMLO\t12\t1,440.00\nDrug B,3')).toEqual({ rows: [{ name: 'Drug B', qty: 3 }], skipped: 2, unread: ['PARA 5x', 'AMLO\t12\t1,440.00'] });
   });
   it('splitCsvRows handles CRLF, escaped quotes and a missing final newline', () => {
     expect(splitCsvRows('a,"b ""c""",d\r\ne,f')).toEqual([['a', 'b "c"', 'd'], ['e', 'f']]);
@@ -351,6 +366,10 @@ describe('every line of the file is accounted for', () => {
     expect(r.rows).toHaveLength(1);
     expect(r.sheetsIgnored).toBe(1);
   });
+  it('is not misled by a title that names both columns in one cell', async () => {
+    const r = await parseHosxpUsageWorkbook(workbookBuffer([['รายงานรายการยาและจำนวนที่ใช้ วันที่ 24/12/2569'], ['No.', 'รายการยา', 'หน่วย', 'จำนวน'], [1, 'PARA', 'เม็ด', 7]]));
+    expect(r).toMatchObject({ rows: [{ name: 'PARA เม็ด', qty: 7 }], dateRange: { from: '2026-12-24' } });
+  });
   it('refuses two amount columns, and finds a heading that spans two rows', async () => {
     await expect(parseHosxpUsageWorkbook(workbookBuffer([['รายการยา', 'จำนวน', 'จำนวน'], ['Drug A', 5, 6]]))).rejects.toThrow('คอลัมน์จำนวน 2 คอลัมน์');
     const r = await parseHosxpUsageWorkbook(workbookBuffer([['No.', 'รายการยา', 'การใช้', ''], ['', '', 'รายการ', 'จำนวน'], [1, 'Drug A', 3, 5]]));
@@ -362,6 +381,16 @@ describe('every line of the file is accounted for', () => {
     for (const buf of [thai(html), new TextEncoder().encode(html).buffer as ArrayBuffer, thai('รายการยา\tความแรง\tหน่วย\tจำนวน\r\nDrug A\t1-2 mg\tเม็ด\t"1,558.00"')]) {
       expect((await parseHosxpUsageWorkbook(buf)).rows).toEqual([{ name: 'Drug A 1-2 mg เม็ด', qty: 1558 }]);
     }
+  });
+  it('reads Thai from an Excel 95 file, and leaves every other workbook alone', async () => {
+    // the writer cannot store Thai in this format: same-length placeholders first, then the Windows-874 bytes in their place
+    const put = new Map<string, string>(), ph = (t: string) => { const k = ('Q' + String(put.size).padStart(2, '0') + 'Z'.repeat(99)).slice(0, t.length); put.set(k, t); return k; };
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[ph('รายงานการใช้ยา 24 ธ.ค. 2569')], [ph('รายการยา'), ph('ความแรง'), ph('หน่วยนับ'), ph('จำนวนที่ใช้')], [ph('ยาหม่อง'), '15 g', ph('ขวดแก้ว'), 5]]), 'S');
+    const b = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'biff5' }) as ArrayBuffer), at = (k: string) => { let i = 0; while (![...k].every((ch, j) => b[i + j] === ch.charCodeAt(0))) i++; return i; };
+    for (const [k, t] of put) b.set([...t].map((ch) => { const c = ch.charCodeAt(0); return c < 128 ? c : c - 0xe00 + 0xa0; }), at(k));
+    expect(await parseHosxpUsageWorkbook(b.buffer as ArrayBuffer)).toMatchObject({ rows: [{ name: 'ยาหม่อง 15 g ขวดแก้ว', qty: 5 }], dateRange: { from: '2026-12-24', to: '2026-12-24' } });
+    for (const s of [[[['Fentanyl 50 µg', '±5 °C', 3]]], [[['ยา', 'Fentanyl 50 µg']]]]) expect(thaiFromOldExcel(s)).toBe(s);
   });
   it('takes an amount only when it is clearly one number', () => {
     expect(['1,234.50', '1 234', '๑๒', '30 เม็ด', 7, '0'].map(parseQty)).toEqual([1234.5, 1234, 12, 30, 7, 0]);

@@ -207,7 +207,7 @@ export default function TransferScreen() {
   const q = state.search.trim().toLowerCase();
   const search = useMemo(() => drugSearch(shown, q), [shown, q]);
   // What can be refilled right now: below Min, substock has some, and the shelf number has not been proved wrong (see refillSplit).
-  const split = useMemo(() => refillSplit(shown, new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs))), (id) => sub(id)), [shown, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
+  const split = useMemo(() => refillSplit(shown, new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs), sub)), sub), [shown, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const readyIds = useMemo(() => new Set<string>(split.ready.map((m) => m.id)), [split]);
   const readyToFill = split.ready.filter((m) => !state.cart[m.id] && suggestTransferQty(state, m) > 0).map((m) => m.id);
   // Nobody has chosen a filter yet: open on what can be done now. The list used to open on every drug below Min, whose first rows had nothing in substock to take.
@@ -401,7 +401,7 @@ export default function TransferScreen() {
                 {bulk && <button type="button" className="btn-primary ready-fill" data-testid={bulk.id} title={bulk.hint} onClick={bulk.run}><Glyph e="🚚" size={18} /> {bulk.text}</button>}
                 <button type="button" className="btn-outline ready-print" onClick={printTodayReplenishList} disabled={low.length === 0} aria-label="พิมพ์ใบเติมหน้างานวันนี้" title="พิมพ์รายการที่ต้องเติมวันนี้ — ไม่กระทบตะกร้า"><Glyph e="🖨" size={18} /> พิมพ์ใบเติม</button>
               </div>
-              {filter === 'ready' && (split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <> · substock หมด <button type="button" onClick={() => { setRecvTab('order'); go('receive'); }}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
+              {filter === 'ready' && (split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <>{split.countFirst.length > 0 ? ' · ' : ' '}substock หมด <button type="button" onClick={() => { setRecvTab('order'); go('receive'); }}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
             </div>
           );
         })()}

@@ -17,12 +17,16 @@ describe('subToPairCount — the shelf had more than the app, so the substock pr
     const q = (m: Med, t: Tx, s = 900, c = none) => subToPairCount([m], [t], c, sub(s)).length;
     expect(q(med('a'), cnt('a', 79))).toBe(0); // under a fifth of Max
     expect(q(med('a'), cnt('a', -300))).toBe(0);
-    expect(q(med('a'), cnt('a', 300), 0)).toBe(0);
     expect(q(med('a', { noSubstock: true }), cnt('a', 300))).toBe(0);
     expect(q(med('a', { lastSubCountTs: NOW + H }), cnt('a', 300))).toBe(0); // counted after
     expect(q(med('a', { lastSubCountTs: NOW - H / 2 }), cnt('a', 300))).toBe(0); // same round, substock first
     expect(q(med('a', { lastSubCountTs: NOW - 5 * H }), cnt('a', 300))).toBe(1);
     expect(q(med('a'), cnt('a', 300), 900, new Set(['ca']))).toBe(0); // cancelled
+  });
+  it('asks for a substock the app has at 0 as well: the shelf got goods nobody received, and the rest of them lies there', () => {
+    expect(subToPairCount([med('a')], [cnt('a', 300)], none, sub(0))).toMatchObject([{ over: 300, taken: 0 }]);
+    expect(subToPairCount([med('a', { lastSubCountTs: NOW + H })], [cnt('a', 300)], none, sub(0))).toEqual([]); // counted: there really is none
+    expect(subToPairCount([med('a')], [cnt('a', 79)], none, sub(0))).toEqual([]);
   });
   it('a count made right after the deduction already knows how much the shelf was short that day', () => {
     const cut = (o: Partial<Tx> = {}) => ({ id: 'h1', type: 'reconcile_hosxp', name: 'a', medId: 'a', qty: -10, reportedQty: 45, unit: 'เม็ด', by: 'x', ts: NOW - H, coveredFrom: '2026-12-23', coveredTo: '2026-12-23', ...o } as unknown as Tx);

@@ -36,9 +36,9 @@ async function open(extra: ReactNode = null) {
 describe('แผนวันนี้', () => {
   it('splits "below Min" into what can be done, every drug in one place only', () => {
     const meds = MEDS as unknown as Med[];
-    const todo = countTodoIds(meds, shelfShortages(meds, []));
+    const subOf = (id: string) => (LOTS.some((l) => l.medId === id) ? 300 : 0), todo = countTodoIds(meds, shelfShortages(meds, []), subOf);
     expect(todo).toEqual(['2', '3']);
-    const r = refillSplit(meds, new Set(todo), (id) => (LOTS.some((l) => l.medId === id) ? 300 : 0));
+    const r = refillSplit(meds, new Set(todo), subOf);
     expect(r.ready.map((m) => m.id)).toEqual(['1', '6']);
     expect(r.countFirst.map((m) => m.id)).toEqual(['2', '3']);
     expect(r.noStock.map((m) => m.id)).toEqual(['4']);

@@ -145,10 +145,12 @@ function needsZeroFloorCheck(m, now) {
 }
 
 // Same as selectors.ts countTodoIds(): shelves whose number in the app should not be trusted, each once and in the app's own order — proved too low by HOSxP
-// on two or more days since the last count (worst first), then shelves at 0 nobody confirmed within a week. The app also adds today's file; at 08:30 there is none.
-function countTodoIds(meds, now) {
+// on two or more days since the last count (first those that only a count can put right: no substock, or none left in the app; then the most days), then shelves at 0
+// nobody confirmed within a week. The app also adds today's file; at 08:30 there is none.
+function countTodoIds(meds, subOf, now) {
+  const only = (m) => Number(!usesSubstock(m) || subOf(m.id) <= 0);
   const daysShort = (m) => ((m.shortDays14 || 0) > 0 && (m.shortLastTs || 0) > (m.lastCountTs || 0) ? m.shortDays14 : 0);
-  const first = meds.filter((m) => m.active && daysShort(m) >= 2).sort((a, b) => b.shortDays14 - a.shortDays14 || (b.shortQty14 || 0) - (a.shortQty14 || 0));
+  const first = meds.filter((m) => m.active && daysShort(m) >= 2).sort((a, b) => only(b) - only(a) || b.shortDays14 - a.shortDays14 || (b.shortQty14 || 0) - (a.shortQty14 || 0));
   const seen = new Set(first.map((m) => m.id));
   const zero = meds.filter((m) => !seen.has(m.id) && needsZeroFloorCheck(m, now) && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 7 * 86400000))
     .sort((a, b) => (b.used30 || 0) - (a.used30 || 0) || String(a.name).localeCompare(String(b.name), 'th'));
@@ -159,7 +161,7 @@ function refillSplit(meds, doubtful, subOf) {
   const out = { ready: [], countFirst: [], noStock: [] };
   for (const m of meds) {
     if (!m.active || !(usesSubstock(m) || subOf(m.id) > 0) || isOnStockHold(m) || !((m.floor || 0) < floorMinOf(m))) continue;
-    (subOf(m.id) <= 0 ? out.noStock : doubtful.has(m.id) ? out.countFirst : out.ready).push(m);
+    (doubtful.has(m.id) ? out.countFirst : subOf(m.id) <= 0 ? out.noStock : out.ready).push(m);
   }
   return out;
 }
@@ -263,7 +265,7 @@ export function buildReport({ meds, lots, floorLots = [], expiryWarnDays = 30, n
   const surplusOf = (m) => (usesSubstock(m) && (m.parFloor || 0) > 0 ? Math.max(0, (m.floor || 0) - m.parFloor) : 0);
   const supplyOf = (m) => subQty(m.id) + surplusOf(m);
   const hadOf = new Map(active.map((m) => [m.id, !!m.had]));
-  const todoIds = countTodoIds(active, now);
+  const todoIds = countTodoIds(active, subQty, now);
   const split = refillSplit(active, new Set(todoIds), subQty);
   const readyIds = new Set(split.ready.map((m) => m.id));
   const belowMinAll = active.filter((m) => !isOnStockHold(m) && (m.floor || 0) < floorMinOf(m))
