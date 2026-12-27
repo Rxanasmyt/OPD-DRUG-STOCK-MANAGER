@@ -1496,6 +1496,13 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 .tf-filled > span { flex: 1; min-width: 0; color: var(--ink); } .tf-filled b { display: block; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; } .tf-filled small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .tf-filled button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 11px; font-size: 13px; font-weight: 700; }
 .tf-filled[data-off] { color: var(--muted); }
+.sync-at { position: relative; flex: none; height: 0; z-index: 25; display: flex; justify-content: center; align-items: flex-start; pointer-events: none; }
+.sync-paused { margin: 6px 12px 0; padding: 6px 14px; border: 1px solid var(--amber-border); border-radius: 99px; background: linear-gradient(var(--amber-bg), var(--amber-bg)), var(--bg-card); color: var(--amber-ink); font-size: 12px; line-height: 1.5; font-weight: 600; text-align: center; box-shadow: 0 6px 18px rgba(20, 40, 36, .18); animation: fade .3s var(--ease-out) both; }
+.tf-filled { flex-wrap: wrap; }
+.tf-below { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; padding-top: 9px; border-top: 1px dashed var(--amber-border); color: var(--amber-ink); font-size: 12.5px; line-height: 1.55; }
+.tf-below span { flex: 1; min-width: 0; } .tf-filled .tf-below button { border-color: var(--amber-ink); color: var(--amber-ink); }
+.done-below { display: grid; gap: 10px; margin: 14px 0 0; padding: 13px 14px; border: 1px solid var(--amber-border); border-radius: 14px; background: var(--amber-bg); color: var(--amber-ink); text-align: left; font-size: 13px; line-height: 1.6; }
+.done-below button { min-height: 46px; border-radius: 11px; font-weight: 700; font-size: 14px; }
 .sc-save { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; margin-top: 8px; border-radius: 13px; font-size: 15px; font-weight: 700; }
 .sc-alt { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 48px; padding: 6px 8px; border-radius: 11px; font-size: 13px; font-weight: 700; line-height: 1.35; } .sc-alt small { font-size: 11px; font-weight: 600; color: var(--amber-ink); }
 @media (prefers-reduced-motion: reduce) { .tf-save.btn-primary { animation: none; } }

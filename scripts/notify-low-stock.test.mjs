@@ -162,7 +162,7 @@ describe('notify-low-stock — report sections', () => {
   const meds = [
     { ...base, id: 'z', name: 'ZERO DRUG', floor: 0 },
     { ...base, id: 'zc', name: 'ZERO COUNTED TODAY', floor: 0, lastCountTs: NOW - 3600000 },
-    { ...base, id: 'ok', name: 'OK DRUG', floor: 90 },
+    { ...base, id: 'ok', name: 'OK DRUG', floor: 80 },
   ];
   const lots = [
     { id: 'a', medId: 'ok', qty: 5, lotNo: 'L1', exp: NOW + 10 * 86400000 },

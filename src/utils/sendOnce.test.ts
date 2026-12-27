@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { isLost, newKey, sendOnce } from './sendOnce';
+import { isLost, newKey, sendOnce, slipRowId } from './sendOnce';
 import { TimeoutError } from './timeout';
 
 const refused = () => Object.assign(new Error('no'), { code: 'permission-denied' });
@@ -28,5 +28,15 @@ describe('sendOnce', () => {
     expect(k.size).toBe(300);
     for (const x of k) expect(x).toMatch(/^[A-Za-z0-9]{16}$/);
     expect(isLost(refused())).toBe(false);
+  });
+});
+
+describe('slipRowId', () => {
+  it('is letters and digits only (a cancellation quotes it as "#<id>") and differs whenever anything differs', () => {
+    const ids = [slipRowId('7099001', 'm1', 'AE 2', 5, 0), slipRowId('7099001', 'm1', 'AE2', 5, 0), slipRowId('7099001', 'm1', 'AE/2', 5, 0), slipRowId('7099001', 'm1', 'AE 2', 6, 0), slipRowId('7099001', 'm1', 'AE 2', undefined, 0),
+      slipRowId('7099001', 'm1', undefined, 5, 0), slipRowId('7099001', 'm12', '', 5, 0), slipRowId('7099001', 'm1', 'AE 2', 5, 1), slipRowId('OOC-1', 'm1', 'ล็อต', 5, 0), slipRowId('7099001', 'm', 'Z1', 5, 0), slipRowId('7099001', 'mZ', '1', 5, 0)];
+    ids.forEach((id) => expect(id).toMatch(/^[A-Za-z0-9]+$/));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(slipRowId(' 7099001 ', 'm1', 'AE 2', 5, 0)).toBe(ids[0]);
   });
 });

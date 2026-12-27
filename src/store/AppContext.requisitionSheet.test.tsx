@@ -100,4 +100,19 @@ describe('printWarehouseRequestByCategory — replaces the Google Sheet', () => 
     expect(row.qty).toBe(350); // 600 − 250, rounded to the usual step
     expect(row.note).toMatch(/หักบนชั้น 250/);
   });
+
+  it('a drug set to have no substock while some still lies there: that rest is taken off and the row says so', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<Harness />);
+    await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
+    await waitFor(() => expect(hasListener('lots')).toBe(true));
+    fireCollection('meds', [{ ...ALLOPURINOL, noSubstock: true, parFloor: 600, floor: 100, packSize: 50 }]);
+    fireCollection('lots', [{ id: 'l1', medId: 'M036', lotNo: 'X', qty: 150, exp: 0 }]);
+    const before = vi.mocked(printModule.printPickListSheet).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'print-tab' }));
+    await waitFor(() => expect(vi.mocked(printModule.printPickListSheet).mock.calls.length).toBeGreaterThan(before));
+    const row = vi.mocked(printModule.printPickListSheet).mock.calls[before]![0].find((r) => r.name.startsWith('ALLOPURINOL'))!;
+    expect(row.note).toBe('หักที่ค้างใน substock 150');
+    expect(row.qty).toBe(350); // 600 − 100 on the shelf − 150 left in the substock
+  });
 });

@@ -27,11 +27,11 @@ async function boot(meds: object[], lots: object[] = [], txs: object[] = [], rol
 }
 
 describe('filling the whole list', () => {
-  it('takes only the drugs the list shows: not a switched-off one, nor one without substock, that still has a lot', async () => {
-    await boot([med('a'), med('off', { active: false }), med('nosub', { noSubstock: true })], [lot('1', 'a', 500), lot('2', 'off', 500), lot('3', 'nosub', 500)]);
+  it('takes only the drugs the list shows: a switched-off one with a lot stays out; one without substock is in while something is left there', async () => {
+    await boot([med('a'), med('off', { active: false }), med('nosub', { noSubstock: true }), med('none', { noSubstock: true })], [lot('1', 'a', 500), lot('2', 'off', 500), lot('3', 'nosub', 500)]);
     for (const fill of ['fillAll', 'fillUrgent', 'fillPreGap'] as const) {
       act(() => { app[fill](); });
-      expect(Object.keys(app.state.cart), fill).toEqual(['a']);
+      expect(Object.keys(app.state.cart), fill).toEqual(['a', 'nosub']);
     }
   });
 });

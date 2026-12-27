@@ -5,7 +5,7 @@ import { useState, useEffect, useMemo, useRef, Fragment, type ReactNode, type CS
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { subQty, wardOf, subTone, usesSubstock, toneFor, boxBreakdownLabel } from '../store/selectors';
+import { subQty, wardOf, subTone, usesSubstock, hasSubToMove, toneFor, boxBreakdownLabel } from '../store/selectors';
 import { unacceptedQty } from '../utils/unaccepted';
 import { nf, thDate, fiscalYear } from '../utils/format';
 import { totalsOf, auditCard, cardCellOf } from '../utils/cardAudit';
@@ -522,8 +522,8 @@ export default function SubstockCardScreen() {
             <div data-testid="card-actions" className="card-actions-row" style={{ display: 'flex', gap: 7, flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', padding: '10px 12px', background: 'var(--bg-subtle)', borderTop: '1px solid var(--border-soft)', borderBottom: '1px solid var(--border-soft)' }}>
               {([
                 ['🔢 นับหน้างาน', () => goCountFor(med.id), true],
-                ['📦 นับ substock', () => goCountFor(med.id, 'sub'), usesSubstock(med)],
-                ['🔄 เติมหน้างาน', () => { setAppSearch(med.name); go('transfer'); }, usesSubstock(med)],
+                ['📦 นับ substock', () => goCountFor(med.id, 'sub'), hasSubToMove(med, subQty(state, med.id))],
+                ['🔄 เติมหน้างาน', () => { setAppSearch(med.name); go('transfer'); }, hasSubToMove(med, subQty(state, med.id))],
                 ['📦 รับเข้า', () => goReceiveFor(med.id), true],
                 ['↩️ คืนยา', () => { pickAdjType('return'); pickAdjMed(med.id); go('returns'); }, true],
               ] as const).filter(([, , show]) => show).map(([label, fn]) => (

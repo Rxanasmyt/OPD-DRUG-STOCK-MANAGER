@@ -158,7 +158,7 @@ function countTodoIds(meds, now) {
 function refillSplit(meds, doubtful, subOf) {
   const out = { ready: [], countFirst: [], noStock: [] };
   for (const m of meds) {
-    if (!m.active || !usesSubstock(m) || isOnStockHold(m) || !((m.floor || 0) < floorMinOf(m))) continue;
+    if (!m.active || !(usesSubstock(m) || subOf(m.id) > 0) || isOnStockHold(m) || !((m.floor || 0) < floorMinOf(m))) continue;
     (subOf(m.id) <= 0 ? out.noStock : doubtful.has(m.id) ? out.countFirst : out.ready).push(m);
   }
   return out;
@@ -268,17 +268,17 @@ export function buildReport({ meds, lots, floorLots = [], expiryWarnDays = 30, n
   const readyIds = new Set(split.ready.map((m) => m.id));
   const belowMinAll = active.filter((m) => !isOnStockHold(m) && (m.floor || 0) < floorMinOf(m))
     .map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: floorMinOf(m), ready: readyIds.has(m.id), how: readyIds.has(m.id) ? 'เติมได้เลย' : usesSubstock(m) ? 'substock หมด รอเบิก' : 'ไม่มี substock เบิกจากคลังใหญ่' }));
-  const belowSubParAll = active.filter((m) => !isOnStockHold(m) && (usesSubstock(m) ? supplyOf(m) < (m.parSub || 0) : (m.floor || 0) < (m.parFloor || 0)))
+  const belowSubParAll = active.filter((m) => !isOnStockHold(m) && (usesSubstock(m) ? supplyOf(m) < (m.parSub || 0) : (m.floor || 0) + subQty(m.id) < (m.parFloor || 0)))
     .map((m) => usesSubstock(m)
       ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: supplyOf(m), ref: m.parSub || 0, urgent: supplyOf(m) < subMinOf(m) && !isAwaitingDelivery(requestedAt[m.id], now, leadDays) }
-      : { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: m.parFloor || 0 });
+      : { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: (m.floor || 0) + subQty(m.id), ref: m.parFloor || 0 });
   const wholeBoxes = (m, q) => (m.packSize > 1 && q > 0 ? Math.ceil(q / m.packSize) * m.packSize : Math.ceil(q));
   const followDays = Math.max(horizonDays + 7, daysToFollowingDelivery(now, leadDays));
   const emergencyAll = active
     .filter((m) => !isOnStockHold(m) && m.used30 > 0)
     .map((m) => {
       const daily = workingDailyUse(m) * (BDAYS_IN_30 / 30);
-      const onHand = (m.floor || 0) + (usesSubstock(m) ? subQty(m.id) : 0);
+      const onHand = (m.floor || 0) + subQty(m.id);
       return { m, daily, onHand, cover: onHand / daily };
     })
     // a drug already on the last requisition waits only for THAT delivery (handed over + lead), not for the next regular round
@@ -287,7 +287,7 @@ export function buildReport({ meds, lots, floorLots = [], expiryWarnDays = 30, n
     .map((x) => ({
       id: x.m.id, name: x.m.name, unit: x.m.unit, bin: binOf(x.m), onHand: x.onHand, cover: Math.max(0, Math.floor(x.cover)), level: urgencyLevel(Math.max(0, Math.floor(x.cover))),
       // enough to reach the regular delivery AFTER the one this emergency bridges to (same as the app's assessEmergency emergencyQty), never less than topping substock up to par
-      needQty: wholeBoxes(x.m, Math.max(0, Math.ceil(x.daily * followDays) - x.onHand, usesSubstock(x.m) ? (x.m.parSub || 0) - supplyOf(x.m) : (x.m.parFloor || 0) - (x.m.floor || 0))),
+      needQty: wholeBoxes(x.m, Math.max(0, Math.ceil(x.daily * followDays) - x.onHand, usesSubstock(x.m) ? (x.m.parSub || 0) - supplyOf(x.m) : (x.m.parFloor || 0) - x.onHand)),
     }));
   const zeroFloorAll = todoIds.map((id) => byId.get(id)).map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, why: countWhy(m) }));
 

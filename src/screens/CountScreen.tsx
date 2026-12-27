@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf, digitsOnly, parseIntSafe, isoDate } from '../utils/format';
 import { SearchInput } from '../components/SearchInput';
-import { categoryOf, subQty, usesSubstock, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck, shelfShortages } from '../store/selectors';
+import { categoryOf, subQty, hasSubToMove, binDisplayAll, daysOfStockLeft, needsZeroFloorCheck, shelfShortages } from '../store/selectors';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { FilterRow } from '../components/FilterRow';
 import { flipList } from '../utils/flipList';
@@ -90,7 +90,7 @@ export default function CountScreen() {
   const mountedRef = useRef(false);
   useEffect(() => {
     if (!state.countFocusId || !focusMed) return;
-    const target: Loc = state.countFocusLoc === 'sub' && usesSubstock(focusMed) ? 'sub' : 'floor';
+    const target: Loc = state.countFocusLoc === 'sub' && hasSubToMove(focusMed, subQty(state, focusMed.id)) ? 'sub' : 'floor';
     shortcut.current = mountedRef.current ? null : { id: focusMed.id, loc: target, baseline: (target === 'sub' ? focusMed.lastSubCountTs : focusMed.lastCountTs) ?? 0 };
     setLoc(target); setScope('all'); setCatTab('all'); setQ(focusMed.code);
     clearCountFocus();
@@ -115,7 +115,7 @@ export default function CountScreen() {
   // Substock counting only makes sense for a med that actually keeps a separate substock at
   // all — a noSubstock med (see usesSubstock()) goes straight from the central warehouse to
   // the shelf and has no lots to count in the first place.
-  const active = useMemo(() => state.meds.filter((m) => m.active && (loc === 'floor' || usesSubstock(m))), [state.meds, loc]);
+  const active = useMemo(() => state.meds.filter((m) => m.active && (loc === 'floor' || hasSubToMove(m, subQty(state, m.id)))), [state.meds, state.lots, loc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const countInputs = loc === 'floor' ? state.countInputs : state.subCountInputs;
   const setInput = loc === 'floor' ? setCountInput : setSubCountInput;
@@ -238,7 +238,7 @@ export default function CountScreen() {
   const placeStats = useMemo(() => {
     const now = Date.now();
     const stat = (l: Loc) => {
-      const list = state.meds.filter((m) => m.active && (l === 'floor' || usesSubstock(m)));
+      const list = state.meds.filter((m) => m.active && (l === 'floor' || hasSubToMove(m, subQty(state, m.id))));
       const ids = new Set<string>(list.map((m) => m.id as string));
       const inputs = l === 'floor' ? state.countInputs : state.subCountInputs;
       const recent = list.filter((m) => { const ts = l === 'floor' ? m.lastCountTs : m.lastSubCountTs; return !!ts && now - ts < 30 * DAY; }).length;
@@ -246,7 +246,7 @@ export default function CountScreen() {
       return { total: list.length, recent, pending };
     };
     return { floor: stat('floor'), sub: stat('sub') };
-  }, [state.meds, state.countInputs, state.subCountInputs]);
+  }, [state.meds, state.lots, state.countInputs, state.subCountInputs]); // eslint-disable-line react-hooks/exhaustive-deps
   // Enter on the keypad ("ถัดไป") walks to the next count field down the list — กล่อง → เศษ → next drug — so a whole shelf can
   // be typed without reaching for the screen between rows. The last field just closes the keyboard.
   const focusNext = (e: React.KeyboardEvent<HTMLInputElement>) => {

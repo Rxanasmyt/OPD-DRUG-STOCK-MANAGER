@@ -242,3 +242,6 @@ export function thRangeLabelIso(fromIso: string, toIso: string): string {
 
 /** A unit people can read: a live drug had the unit "1", so the app said "ต้องเติม 5 1". */
 export const isRealUnit = (u: string | undefined): boolean => /[A-Za-z\u0E00-\u0E7F]/.test(u ?? '');
+
+/** 14:05, hospital time. */
+export const hhmmBkk = (ts: number): string => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });

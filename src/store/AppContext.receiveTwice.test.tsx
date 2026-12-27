@@ -1,10 +1,10 @@
 // The same drug received again on the same day, on a separate bill (live: 20, then 200 half a minute later): ask before it is booked.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 import { asMedId } from '../types';
 import { REVERSAL_PREFIX } from '../utils/returnReasons';
 
@@ -54,5 +54,17 @@ describe('receiving a drug that was already received today', () => {
     await press('save');
     await waitFor(() => expect(text('screen')).toBe('done'));
     expect(text('confirm')).toBe('');
+  });
+
+  // From 3.422.0 on everything this device had booked counted as "sent before, answer lost", so the one case the question is there for — the same person, a minute later — was not asked.
+  it('asks just as well when it was this very device a moment ago', async () => {
+    const press = await setup([]);
+    await press('save'); await waitFor(() => expect(text('screen')).toBe('done'));
+    const row = getAllTransactionLogs().flatMap((t) => t.writes).find((w) => w.path.startsWith('txs/'))!;
+    act(() => fireCollection('txs', [{ id: row.path.slice(4), ...row.data }]));
+    await press('pick', 'qty', 'add'); await waitFor(() => expect(text('cart')).toBe('1'));
+    await press('save');
+    await waitFor(() => expect(text('confirm')).toContain('วันนี้รับยานี้เข้าไปแล้ว'));
+    expect(text('confirm')).toMatch(/รับแล้ว 200 แคปซูล .*โดย ทดสอบ.*กำลังรับเพิ่ม 200/);
   });
 });

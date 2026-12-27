@@ -10,7 +10,7 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { shelfShortages, toneFor, daysUntil, usesSubstock, floorMinOf, isUrgentLow, assessEmergency, isDeliveryOverdue, reqCatsLeft, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { shelfShortages, toneFor, daysUntil, usesSubstock, hasSubToMove, floorMinOf, isUrgentLow, assessEmergency, isDeliveryOverdue, reqCatsLeft, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { LATE_DAYS, unacceptedByMed, waitedDays } from '../utils/unaccepted';
 import { MedDot } from '../components/MedDot';
@@ -113,7 +113,7 @@ export default function HomeScreen() {
   const refill = useMemo(() => refillSplit(meds, new Set(countTodo), sub), [meds, countTodo, sub]);
   // What the list below offers: only shelves that can be refilled now (emptiest first), then drugs with no substock, which are received instead. It used to
   // open with drugs whose shelf number should be counted first, right under a plan that said so.
-  const refillRows = useMemo(() => [...refill.ready].sort((a, b) => a.floor / (floorMinOf(a) || 1) - b.floor / (floorMinOf(b) || 1)).concat(low.filter((m) => !usesSubstock(m))), [refill, low]);
+  const refillRows = useMemo(() => [...refill.ready].sort((a, b) => a.floor / (floorMinOf(a) || 1) - b.floor / (floorMinOf(b) || 1)).concat(low.filter((m) => !hasSubToMove(m, sub(m.id)))), [refill, low, sub]);
   // Friday = last working day before the weekend: shelves under 85% of Max should be topped up now, not only those below Min (see needsPreGapTopUp()).
   const preGapDay = isPreGapDay(Date.now());
   const preGapCount = useMemo(() => (preGapDay ? meds.filter((m) => m.active && needsPreGapTopUp(m)).length : 0), [meds, preGapDay]);
@@ -327,7 +327,7 @@ export default function HomeScreen() {
                 {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 14 }}>{iconText('🧊')}</span>}
               </MedNameBar>
             </div>
-            {usesSubstock(m) ? (
+            {hasSubToMove(m, sub(m.id)) ? (
               <button
                 onClick={stopRowNav(() => { bump(m.id, 1); go('transfer'); })}
                 className="btn-outline press-spring"
