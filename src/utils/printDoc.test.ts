@@ -91,6 +91,15 @@ describe('ลำดับและตัวเลขบนกระดาษ', (
     expect(at.every((x) => x > 0)).toBe(true);
     expect(at).toEqual(at.slice().sort((a, b) => a - b));
   });
+  it('KPI sheet: a shelf that only reads 0 is not printed as out of stock', () => {
+    const o = capture();
+    const row = (date: string, x: object) => ({ date, totalStockValue: 1000, receivedQty: 0, receivedCount: 0, dispensedQty: 0, parErrorCount: 0, stockoutCount: 66, usedMedCount: 253, activeUserCount: 1, receiveApprovedCount: 0, ...x }) as unknown as DailyMetrics;
+    printKpiReportSheet([row('2026-12-26', { stockoutUnsure: 63 })], { fromDate: '2026-12-26', toDate: '2026-12-26' });
+    expect(o.html).toContain('ยาที่ชั้นหมดจริงล่าสุด'); expect(o.html).toContain('<b class="red">1.2%</b>'); expect(o.html).toContain('3/253 รายการ · ยอดในแอปเป็น 0 แต่ยังจ่ายได้ 63');
+    expect(o.html).not.toContain('26.1%');
+    printKpiReportSheet([row('2026-12-20', {})], { fromDate: '2026-12-20', toDate: '2026-12-20' }); // a day saved before the two were told apart
+    expect(o.html).toContain('ยอดในแอปเป็น 0 66 รายการ (ยังไม่แยกยอดที่ไม่ตรง)'); expect(o.html).not.toContain('26.1%');
+  });
   it('a chart of small counts has whole-number gridlines, each once', () => {
     const o = capture();
     const row = (date: string, n: number) => ({ date, totalStockValue: 1000, receivedQty: 0, receivedCount: 0, dispensedQty: 0, parErrorCount: n, stockoutCount: 0, usedMedCount: 10, activeUserCount: 1, receiveApprovedCount: 0 }) as unknown as DailyMetrics;

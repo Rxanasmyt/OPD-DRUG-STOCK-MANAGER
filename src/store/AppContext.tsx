@@ -39,8 +39,8 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
-import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, thRangeLabelIso } from '../utils/format';
+import { shelfAccuracy, shelfShortages, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileDateIso, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, hosxpDateCheck, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
 import { addPricePoints, fetchMedPrices, voidPricePoint, type PriceLine } from './repositories/medPricesRepo';
@@ -55,6 +55,7 @@ import { isPlainText, HosxpFormatError, parseHosxpUsageWorkbook, parseUsageCsvTe
 import { LOCS, FRIDGE_LOCS } from '../data/locations';
 import { binCompare } from '../utils/binRange';
 import { isWorkingDay } from '../utils/thaiHolidays';
+import { REPORT_FILES } from '../utils/reportFiles';
 import { suggestCategoryId } from '../data/categorySuggest';
 import { suggestRoute } from '../data/routeSuggest';
 import { categoryLabel } from '../data/categories';
@@ -199,6 +200,10 @@ function normBin(v: string): string {
 // exportAllReports() (both need to turn a raw type string into something a person reading a
 // spreadsheet actually understands) so a newly added type only ever needs a label added once,
 // in one place. Module-scope (not per-render state) since it's a pure constant.
+/** 'floor' as it is called on screen; every other place is already written in words. */
+const placeName = (v: string | undefined): string => (v === 'floor' ? 'หน้างาน' : v || '');
+/** An expiry in an export: a lot nobody has read the date of has none, not the year 2126. */
+const expIso = (exp: number | undefined): string => (exp != null && hasRealExp(exp) ? isoDate(exp) : '-');
 const EVENT_TYPE_LABEL: Record<string, string> = {
   login: 'เข้าสู่ระบบ', user_registered: 'สมัครสมาชิก', user_approved: 'อนุมัติบัญชี', user_rejected: 'ปฏิเสธคำขอสมัคร', user_password_reset: 'รีเซ็ตรหัสผ่านผู้ใช้', user_edited: 'แก้ไขข้อมูลบัญชี', user_role_changed: 'เปลี่ยนบทบาท', user_status_changed: 'เปิด/ปิดบัญชี', par_updated: 'ปรับ par level', qr_manual: 'กรอกรหัส QR ด้วยมือ',
   med_added: 'เพิ่มยาใหม่', med_edited: 'แก้ไขข้อมูลยา', med_status_changed: 'เปิด/ปิดใช้งานยา', med_deleted: 'ลบยาถาวร',
@@ -4465,7 +4470,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // export button for all three in favor of their own date-range-scoped export
     // (exportDailyMetricsCsv / exportUsageHistoryCsv / exportStockAsOfCsv) — but the map still
     // needs every ReportTab key to satisfy state.reportTab's type below.
-    const names = { aging: 'stock_aging.csv', category: 'stock_by_category.csv', turn: 'turnover.csv', disc: 'discrepancy_log.csv', insights: 'usage_insights.csv', exec: 'executive_summary.csv', kpi: 'kpi_metrics.csv', usage: 'usage_history.csv', stockasof: 'stock_as_of.csv', returns: 'drug_returns.csv', rdash: 'returns_dashboard.csv', replenish: 'floor_refills.csv', refcheck: 'refill_vs_dispensed.csv', parsim: 'par_backtest.csv', prices: 'drug_prices.csv' };
+    const names = REPORT_FILES;
     // Bug fix (report accuracy): ReportScreen.tsx dropped OPD/IPD ward tabs a while back ("reports
     // always cover the whole formulary" — see its own comment) and every on-screen computation
     // there (aging/category/turn/insights/exec/disc) reads straight from state.meds.filter(active)
@@ -4490,13 +4495,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const val = ls.reduce((s, l) => s + l.qty * (meds.find((m) => m.id === l.medId)?.price || 0), 0);
         return [label, ls.length, Math.round(val)];
       });
-      outcome = await downloadCsv([['bucket', 'lots', 'value_thb'], ...rows, (() => { const u = unknownExpiry(meds, st.lots); return ['ไม่ทราบวันหมดอายุ', u.lots, Math.round(u.value)]; })()], names.aging);
+      outcome = await downloadCsv([['ช่วงอายุคงเหลือ', 'จำนวน lot', 'มูลค่า (บาท)'], ...rows, (() => { const u = unknownExpiry(meds, st.lots); return ['ไม่ทราบวันหมดอายุ', u.lots, Math.round(u.value)]; })()], names.aging);
     } else if (st.reportTab === 'category') {
       // Same categoryStats() the on-screen table renders from — one source of truth, so an
       // exported spreadsheet can never quietly disagree with what the pharmacist just read.
       const rows = categoryStats(st, meds, st.expiryWarnDays)
         .map((r) => [r.label, r.meds, r.low, Math.round(r.value), Math.round(r.atRisk), r.used30]);
-      outcome = await downloadCsv([['category', 'medications', 'below_min', 'stock_value_thb', 'expiry_risk_value_thb', 'used_30d'], ...rows], names.category);
+      outcome = await downloadCsv([['หมวดยา', 'จำนวนรายการยา', 'ต่ำกว่า Min', 'มูลค่าคงคลัง (บาท)', 'มูลค่าเสี่ยงหมดอายุ (บาท)', 'จ่าย 30 วัน'], ...rows], names.category);
     } else if (st.reportTab === 'turn') {
       const rows = meds.map((m) => {
         const oh = m.floor + subQty(st, m.id);
@@ -4507,20 +4512,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const doh = daysOnHand(m, oh);
         return [m.name, m.unit, oh, m.used30, isFinite(doh) ? doh : ''];
       });
-      outcome = await downloadCsv([['medication', 'unit', 'on_hand', 'used_30d', 'days_on_hand'], ...rows], names.turn);
+      outcome = await downloadCsv([['ชื่อยา', 'หน่วย', 'คงเหลือ (หน้างาน + substock)', 'จ่าย 30 วัน', 'วันคงคลัง'], ...rows], names.turn);
     } else if (st.reportTab === 'insights') {
       const anomalies = usageAnomalies(meds);
       const rows = anomalies.map((a) => [
         a.med.name, a.med.used30, a.med.usedPrev30, Math.round(a.changePct * 100),
         daysOfStockLeft(st, a.med) ?? '',
       ]);
-      outcome = await downloadCsv([['medication', 'used_30d', 'used_prev_30d', 'change_pct', 'days_of_stock_left'], ...rows], names.insights);
+      outcome = await downloadCsv([['ชื่อยา', 'จ่าย 30 วันล่าสุด', 'จ่าย 30 วันก่อนหน้า', 'เปลี่ยนแปลง (%)', 'เหลือใช้ (วัน)'], ...rows], names.insights);
     } else if (st.reportTab === 'exec') {
       const rows = meds.map((m) => {
         const oh = m.floor + subQty(st, m.id);
         return [m.name, m.unit, oh, Math.round(oh * m.price), m.used30];
       }).sort((a, b) => (b[3] as number) - (a[3] as number));
-      outcome = await downloadCsv([['medication', 'unit', 'on_hand', 'value_thb', 'used_30d'], ...rows], names.exec);
+      outcome = await downloadCsv([['ชื่อยา', 'หน่วย', 'คงเหลือ (หน้างาน + substock)', 'มูลค่า (บาท)', 'จ่าย 30 วัน'], ...rows], names.exec);
     } else {
       // The live txs subscription is capped at the most recent 300 (kept small on purpose —
       // it only backs the "recent activity" UI). A compliance report can't silently drop
@@ -4535,9 +4540,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         rows = snap.docs
           .map((d) => d.data() as { type: string; ts: number; name: string; qty: number; unit: string; loc?: string; reason?: string; note?: string; by: string; medId?: string })
           .filter((x) => types.indexOf(x.type) >= 0)
-          .map((x) => [isoDate(x.ts), x.name, x.type, x.qty, x.unit, x.loc || '', x.reason || '', x.note || '', x.by]);
+          .map((x) => [isoDate(x.ts), x.name, EVENT_TYPE_LABEL[x.type] || x.type, x.qty, x.unit, placeName(x.loc), x.reason || '', x.note || '', x.by]);
       } catch (e) { toastErr(e, 'ดึงประวัติไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
-      outcome = await downloadCsv([['date', 'medication', 'type', 'qty', 'unit', 'location', 'reason', 'note', 'performed_by'], ...rows], names.disc);
+      outcome = await downloadCsv([['วันที่', 'ชื่อยา', 'ประเภท', 'จำนวน', 'หน่วย', 'ที่', 'เหตุผล', 'หมายเหตุ', 'ผู้ทำรายการ'], ...rows], names.disc);
     }
     if (outcome === 'saved') toast('ดาวน์โหลด ' + names[state.reportTab] + ' แล้ว');
     else if (outcome === 'unavailable') toast('ดาวน์โหลดไฟล์ไม่ได้ในเบราว์เซอร์นี้');
@@ -4555,6 +4560,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const warn = meds.filter((m) => toneFor(m) === 'var(--amber)').length;
     const critical = meds.length - healthy - warn;
     const healthyPct = meds.length ? Math.round((healthy / meds.length) * 100) : 100;
+    const wrong = shelfAccuracy(state.meds, shelfShortages(state.meds, state.txs)).wrong;
     const riskValue = state.lots.reduce((s, l) => {
       const m = meds.find((x) => x.id === l.medId);
       return m && l.qty > 0 && l.exp != null && daysUntil(l.exp) <= state.expiryWarnDays ? s + l.qty * m.price : s;
@@ -4575,7 +4581,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const unk = unknownExpiry(meds, state.lots);
     const stats: ExecSummaryStat[] = [
       { label: 'มูลค่าคงคลังยาคงเหลือรวมทั้งหมด (หน้างานและสำรองคลังย่อย)', value: nf(Math.round(totalValue)) + ' บาท' },
-      { label: 'สถานภาพคลังยาโดยรวม', value: healthyPct + '% ปกติ', note: `ระดับวิกฤต ${nf(critical)} รายการ · ระดับเริ่มต่ำ ${nf(warn)} รายการ`, tone: healthyPct >= 80 ? 'green' : healthyPct >= 50 ? 'amber' : 'red' },
+      { label: 'สถานภาพคลังยาโดยรวม', value: healthyPct + '% ปกติ', note: `ระดับวิกฤต ${nf(critical)} รายการ · ระดับเริ่มต่ำ ${nf(warn)} รายการ` + (wrong ? ` · ยอดบนชั้นไม่ตรงกับการจ่าย ${nf(wrong)} รายการ (รอนับ)` : ''), tone: healthyPct >= 80 ? 'green' : healthyPct >= 50 ? 'amber' : 'red' },
       { label: `มูลค่ายาที่มีความเสี่ยงหมดอายุภายใน ${state.expiryWarnDays} วัน`, value: nf(Math.round(riskValue)) + ' บาท', ...(unk.lots > 0 ? { note: 'เฉพาะ lot ที่ทราบวันหมดอายุ ' + nf(unk.total - unk.lots) + ' จาก ' + nf(unk.total) + ' lot · ไม่ทราบวัน มูลค่า ' + nf(Math.round(unk.value)) + ' บาท' } : {}), tone: riskValue > 0 || unk.lots > 0 ? 'amber' : 'green' },
       { label: 'จำนวนธุรกรรมในรอบ 30 วันที่ผ่านมา', value: nf(txsThisMonth) + ' รายการ', note: 'จำนวนรายการยาที่เปิดใช้งาน ' + nf(meds.length) + ' รายการ' },
     ];
@@ -4625,7 +4631,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // activeMeds set every other sheet in this export already uses.
       const activeMedIds = new Set(activeMeds.map((m) => m.id));
       const bDef: [string, number, number][] = [['หมดอายุแล้ว', -99999, 0], ['เหลือ ≤ 30 วัน', 0, 30], ['31–90 วัน', 30, 90], ['91–180 วัน', 90, 180], ['มากกว่า 180 วัน', 180, 99999]];
-      addSheet('stock_aging', [['bucket', 'lots', 'value_thb'], ...bDef.map(([label, lo, hi]) => {
+      addSheet('อายุยาคงคลัง', [['ช่วงอายุคงเหลือ', 'จำนวน lot', 'มูลค่า (บาท)'], ...bDef.map(([label, lo, hi]) => {
         const ls = st.lots.filter((l) => activeMedIds.has(l.medId) && l.qty > 0 && l.exp != null && hasRealExp(l.exp) && daysUntil(l.exp) > lo && daysUntil(l.exp) <= hi);
         const val = ls.reduce((s, l) => s + l.qty * (activeMeds.find((m) => m.id === l.medId)?.price || 0), 0);
         return [label, ls.length, Math.round(val)];
@@ -4633,11 +4639,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // 1b) Stock by therapeutic category (มูลค่าคงคลังแยกตามหมวดกลุ่มยา) — same
       // categoryStats() the on-screen report and the per-tab CSV both use.
-      addSheet('stock_by_category', [['category', 'medications', 'below_min', 'stock_value_thb', 'expiry_risk_value_thb', 'used_30d'],
+      addSheet('แยกหมวดยา', [['หมวดยา', 'จำนวนรายการยา', 'ต่ำกว่า Min', 'มูลค่าคงคลัง (บาท)', 'มูลค่าเสี่ยงหมดอายุ (บาท)', 'จ่าย 30 วัน'],
         ...categoryStats(st, activeMeds, st.expiryWarnDays).map((r) => [r.label, r.meds, r.low, Math.round(r.value), Math.round(r.atRisk), r.used30])]);
 
       // 2) Turnover
-      addSheet('turnover', [['medication', 'unit', 'on_hand', 'used_30d', 'days_on_hand'], ...activeMeds.map((m) => {
+      addSheet('อัตราหมุนเวียน', [['ชื่อยา', 'หน่วย', 'คงเหลือ (หน้างาน + substock)', 'จ่าย 30 วัน', 'วันคงคลัง'], ...activeMeds.map((m) => {
         const oh = m.floor + subQty(st, m.id);
         const doh = daysOnHand(m, oh);
         return [m.name, m.unit, oh, m.used30, isFinite(doh) ? doh : ''];
@@ -4646,13 +4652,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // 3) Usage insights — anomalies + stockout forecast, same on-device computations as the
       // "🧠 วิเคราะห์อัตโนมัติ" report tab (see selectors.ts — no external AI call involved).
       const anomalies = usageAnomalies(activeMeds);
-      addSheet('usage_anomalies', [['medication', 'used_30d', 'used_prev_30d', 'change_pct', 'direction'],
-        ...anomalies.map((a) => [a.med.name, a.med.used30, a.med.usedPrev30, Math.round(a.changePct * 100), a.direction])]);
+      addSheet('การใช้ที่เปลี่ยนมาก', [['ชื่อยา', 'จ่าย 30 วันล่าสุด', 'จ่าย 30 วันก่อนหน้า', 'เปลี่ยนแปลง (%)', 'ทิศทาง'],
+        ...anomalies.map((a) => [a.med.name, a.med.used30, a.med.usedPrev30, Math.round(a.changePct * 100), a.direction === 'up' ? 'เพิ่มขึ้น' : 'ลดลง'])]);
       const stockout = activeMeds
         .map((m) => ({ m, days: daysOfStockLeft(st, m) }))
         .filter((x): x is { m: Med; days: number } => x.days !== null)
         .sort((a, b) => a.days - b.days);
-      addSheet('stockout_forecast', [['medication', 'days_of_stock_left'], ...stockout.map((x) => [x.m.name, x.days])]);
+      addSheet('เหลือใช้กี่วัน', [['ชื่อยา', 'เหลือใช้ (วัน)'], ...stockout.map((x) => [x.m.name, x.days])]);
 
       // 4) Every transaction ever logged (receive/transfer/ward-move/adjust/return/damaged/
       // expired/count/reconcile — the FULL txs collection) + 5) the full audit log (login/
@@ -4677,26 +4683,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reason?: string; note?: string; by: string; from?: string; to?: string;
       });
       const discTypes = ['adjust', 'return', 'damaged', 'expired', 'count', 'reconcile_hosxp'];
-      addSheet('discrepancy_log', [['date', 'medication', 'type', 'qty', 'unit', 'location', 'reason', 'note', 'performed_by'],
+      addSheet('ปรับยอดและคลาดเคลื่อน', [['วันที่', 'ชื่อยา', 'ประเภท', 'จำนวน', 'หน่วย', 'ที่', 'เหตุผล', 'หมายเหตุ', 'ผู้ทำรายการ'],
         ...txDocs.filter((x) => discTypes.indexOf(x.type) >= 0)
-          .map((x) => [isoDate(x.ts), x.name, x.type, x.qty, x.unit, x.loc || '', x.reason || '', x.note || '', x.by])]);
-      addSheet('all_transactions', [['date_time', 'type', 'type_label', 'medication', 'qty', 'unit', 'from', 'to', 'location', 'reason', 'note', 'performed_by'],
-        ...txDocs.map((x) => [new Date(x.ts).toISOString(), x.type, EVENT_TYPE_LABEL[x.type] || x.type, x.name, x.qty, x.unit, x.from || '', x.to || '', x.loc || '', x.reason || '', x.note || '', x.by])]);
-      addSheet('audit_log', [['date_time', 'type', 'type_label', 'by', 'note'],
+          .map((x) => [isoDate(x.ts), x.name, EVENT_TYPE_LABEL[x.type] || x.type, x.qty, x.unit, placeName(x.loc), x.reason || '', x.note || '', x.by])]);
+      addSheet('ธุรกรรมทั้งหมด', [['วันเวลา', 'ประเภท', 'ชื่อยา', 'จำนวน', 'หน่วย', 'จาก', 'ไปที่', 'ที่', 'เหตุผล', 'หมายเหตุ', 'ผู้ทำรายการ'],
+        ...txDocs.map((x) => [stampText(x.ts), EVENT_TYPE_LABEL[x.type] || x.type, x.name, x.qty, x.unit, placeName(x.from), placeName(x.to), placeName(x.loc), x.reason || '', x.note || '', x.by])]);
+      addSheet('Audit log', [['วันเวลา', 'เหตุการณ์', 'ผู้ทำรายการ', 'รายละเอียด'],
         ...auditSnap.docs.map((d) => d.data() as { type: string; by: string; ts: number; note: string })
-          .map((x) => [new Date(x.ts).toISOString(), x.type, EVENT_TYPE_LABEL[x.type] || x.type, x.by, x.note])]);
+          .map((x) => [stampText(x.ts), EVENT_TYPE_LABEL[x.type] || x.type, x.by, x.note])]);
 
       // 6) Pending receives — ใบรับที่ยังรออนุมัติ ณ ตอนนี้ (already live-synced for every role
       // that can see the receive screen, no extra fetch needed).
-      addSheet('pending_receives', [['status', 'recv_no', 'medication', 'lot_no', 'expiry', 'qty', 'unit', 'requested_by', 'requested_at'],
-        ...st.pendingReceives.map((r) => [r.status, r.recvNo, r.name, r.lotNo || '-', r.exp != null ? isoDate(r.exp) : '-', r.qty, r.unit, r.requestedBy, new Date(r.ts).toISOString()])]);
+      addSheet('รออนุมัติรับเข้า', [['สถานะ', 'เลขที่ใบเบิก', 'ชื่อยา', 'Lot', 'วันหมดอายุ', 'จำนวน', 'หน่วย', 'ผู้ขอ', 'ขอเมื่อ'],
+        ...st.pendingReceives.map((r) => [r.status === 'pending' ? 'รออนุมัติ' : r.status === 'approved' ? 'อนุมัติแล้ว' : 'ไม่อนุมัติ', r.recvNo, r.name, r.lotNo || '-', expIso(r.exp), r.qty, r.unit, r.requestedBy, stampText(r.ts)])]);
 
       // 7) User accounts — Admin only, same restriction the live subscription itself already
       // enforces (state.users is only ever populated for role === 'admin' — see the live-data
       // effect above), so this sheet comes out simply empty for every other role, no extra guard.
       if (st.users.length) {
-        addSheet('users', [['username', 'name', 'dept', 'role', 'active', 'created_at', 'last_login'],
-          ...st.users.map((u) => [u.username, u.name, u.dept, u.role, u.active ? 'Y' : 'N', new Date(u.createdAt).toISOString(), u.lastLogin ? new Date(u.lastLogin).toISOString() : ''])]);
+        addSheet('ผู้ใช้', [['ชื่อผู้ใช้', 'ชื่อ', 'หน่วยงาน', 'สิทธิ์', 'ใช้งานอยู่', 'สมัครเมื่อ', 'เข้าใช้ล่าสุด'],
+          ...st.users.map((u) => [u.username, u.name, u.dept, u.role, u.active ? 'ใช่' : 'ไม่', stampText(u.createdAt), u.lastLogin ? stampText(u.lastLogin) : ''])]);
       }
 
       // 8) Full formulary master data — every field on Med, not just the subset the pre-built
@@ -4704,14 +4710,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // whole formulary (dosage form, min/max par, noSubstock/shared flags, volatility — the
       // par-suggestion multiplier — and last period's usage for a real week-over-week
       // comparison, not just this period's used_30d).
-      addSheet('meds_master', [
-        ['code', 'name', 'dosage_form', 'ward', 'unit', 'price', 'bin', 'bin_ipd', 'shared',
-         'floor', 'floor_min', 'par_floor', 'par_sub', 'substock', 'used_30d', 'used_prev_30d',
-         'volatility', 'no_substock', 'high_alert', 'active'],
+      addSheet('ข้อมูลยา', [
+        ['รหัส', 'ชื่อยา', 'รูปแบบยา', 'หอผู้ป่วย', 'หน่วย', 'ราคา', 'ชั้นหน้างาน', 'ชั้น IPD', 'ใช้ร่วม OPD/IPD',
+         'หน้างาน', 'Min', 'Max หน้างาน', 'par substock', 'substock', 'จ่าย 30 วันล่าสุด', 'จ่าย 30 วันก่อนหน้า',
+         'ตัวคูณเผื่อ', 'ไม่มี substock', 'High Alert', 'ใช้งานอยู่'],
         ...st.meds.map((m) => [
-          m.code, m.name, m.dosageForm, wardOf(m), m.unit, m.price, m.bin, m.binIpd || '', isSharedMed(m) ? 'Y' : 'N',
+          m.code, m.name, m.dosageForm, wardOf(m), m.unit, m.price, m.bin, m.binIpd || '', isSharedMed(m) ? 'ใช่' : 'ไม่',
           m.floor, floorMinOf(m), m.parFloor, m.parSub, subQty(st, m.id), m.used30, m.usedPrev30,
-          m.volatility, m.noSubstock ? 'Y' : 'N', m.had ? 'Y' : 'N', m.active ? 'Y' : 'N',
+          m.volatility, m.noSubstock ? 'ใช่' : 'ไม่', m.had ? 'ใช่' : 'ไม่', m.active ? 'ใช่' : 'ไม่',
         ]),
       ]);
 
@@ -4725,20 +4731,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // missing `exp` (a real past bug per this codebase's own comments) made `a.exp - b.exp`
       // a NaN comparison (undefined sort order for the WHOLE sheet, not just that row) and
       // `isoDate(l.exp)` render the literal string "NaN-NaN-NaN" in this admin/compliance export.
-      addSheet('lots', [['medication', 'lot_no', 'expiry', 'qty_remaining', 'status'],
+      addSheet('Lot ทั้งหมด', [['ชื่อยา', 'Lot', 'วันหมดอายุ', 'คงเหลือ', 'สถานะ'],
         ...st.lots
           .slice()
           .sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity))
-          .map((l) => [st.meds.find((m) => m.id === l.medId)?.name || l.medId, l.lotNo || '-', l.exp != null ? isoDate(l.exp) : '-', l.qty, l.qty > 0 ? 'คงเหลือ' : 'หมด/ตัดออกแล้ว'])]);
+          .map((l) => [st.meds.find((m) => m.id === l.medId)?.name || l.medId, l.lotNo || '-', expIso(l.exp), l.qty, l.qty > 0 ? 'คงเหลือ' : 'หมด/ตัดออกแล้ว'])]);
 
       // 10) Global settings (หน้าตั้งค่า → เกณฑ์แจ้งเตือน/par อัตโนมัติ) — real, saved app
       // configuration (see the meta/settings Firestore doc this app writes via
       // updateGlobalSettings), never included in any export before this.
-      addSheet('settings', [
-        ['setting', 'value'],
-        ['expiry_warn_days', st.expiryWarnDays],
-        ['par_floor_cover_days', st.parFloorCoverDays],
-        ['par_sub_cover_days', st.parSubCoverDays],
+      addSheet('การตั้งค่า', [
+        ['การตั้งค่า', 'ค่า'],
+        ['เตือนก่อนหมดอายุ (วัน)', st.expiryWarnDays],
+        ['สำรองหน้างาน (วันทำการ)', st.parFloorCoverDays],
+        ['สำรอง substock (วัน)', st.parSubCoverDays],
       ]);
 
       const fname = 'ข้อมูลทั้งหมด_' + isoDate(Date.now()) + '.xlsx';
@@ -6794,7 +6800,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       'มูลค่าของเสียที่ตัดจริง', 'มูลค่าหมดอายุที่ตัดจริง', 'ธุรกรรมรวม',
       'เวลารอเบิกยาเฉลี่ย (ชม.)', 'เบิกที่อนุมัติวันนี้', 'เบิกค้างอนุมัติ (ปัจจุบัน)',
       'par ผิดพลาด', 'par ควรทบทวน', 'นับสต็อกพบส่วนต่าง', 'จับคู่ HOSxP ไม่ได้', 'ตัดยอด HOSxP วันนี้หรือไม่',
-      'ผู้ใช้งานที่ทำรายการ', 'ยาขาดสต็อกจริง', 'ยาที่มีการใช้จริง', 'ยอดชั้นไม่ตรงกับการจ่าย',
+      'ผู้ใช้งานที่ทำรายการ', 'ยอดหน้างานในแอปเป็น 0', 'ในนั้นยอดไม่ตรง (ยังจ่ายได้)', 'ยาที่มีการใช้จริง', 'ยอดชั้นไม่ตรงกับการจ่าย',
     ];
     const body = rows.map((r) => [
       r.date, r.activeMedCount, r.totalFloorQty, r.totalSubQty, r.totalStockValue,
@@ -6803,7 +6809,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       Math.round(r.damagedLossValue || 0), Math.round(r.expiredLossValue || 0), r.txCount,
       r.receiveLeadTimeAvgHours != null ? Math.round(r.receiveLeadTimeAvgHours * 10) / 10 : '', r.receiveApprovedCount, r.receivePendingBacklog,
       r.parErrorCount, r.parReviewCount, r.countDiscrepancyCount, r.hosxpUnmatchedCount, r.reconciledToday ? 'ใช่' : 'ไม่ใช่',
-      r.activeUserCount, r.stockoutCount, r.usedMedCount, r.shelfWrongCount ?? '',
+      r.activeUserCount, r.stockoutCount, r.stockoutUnsure ?? '', r.usedMedCount, r.shelfWrongCount ?? '',
     ]);
     await downloadCsv([header, ...body], 'kpi_' + (rows[0]?.date || '') + '_ถึง_' + (rows[rows.length - 1]?.date || '') + '.csv');
   }, []);
@@ -8660,7 +8666,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .map((x) => ({ type: x.type, by: x.by, ts: x.ts, note: (x.name ? x.name + ' — ' : '') + (x.note || '') })),
       ];
     } catch (e) { toastErr(e, 'ดึงประวัติไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
-    const outcome = await downloadCsv([['date_time', 'event', 'by', 'detail'], ...all.sort((a, b) => b.ts - a.ts).map((e) => [new Date(e.ts).toISOString(), EVENT_TYPE_LABEL[e.type] || e.type, e.by, e.note])], 'audit_log.csv');
+    const outcome = await downloadCsv([['วันเวลา', 'เหตุการณ์', 'ผู้ทำรายการ', 'รายละเอียด'], ...all.sort((a, b) => b.ts - a.ts).map((e) => [stampText(e.ts), EVENT_TYPE_LABEL[e.type] || e.type, e.by, e.note])], 'audit_log.csv');
     if (outcome === 'saved') toast('ดาวน์โหลด audit_log.csv แล้ว');
   }, [toast, toastErr, confirmAsync]);
 

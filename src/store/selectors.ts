@@ -694,7 +694,10 @@ export function leadTimeTrend(rows: DailyMetrics[], recentDays = 7): LeadTimeTre
 export const missedReconcileDays = (rows: readonly Pick<DailyMetrics, 'date' | 'reconciledToday'>[], todayIso: string): number =>
   rows.filter((r) => !r.reconciledToday && r.date < todayIso && isWorkingDay(r.date)).length;
 
-export interface RecurringStockout { med: Med; dayCount: number; totalDays: number }
+/** Drugs in use whose shelf was really empty that day; null for days saved before the wrong records were told apart. */
+export const emptyShelves = (r: Pick<DailyMetrics, 'stockoutCount' | 'stockoutUnsure'>): number | null => (r.stockoutUnsure == null ? null : Math.max(0, r.stockoutCount - r.stockoutUnsure));
+
+export interface RecurringStockout { med: Med; dayCount: number; totalDays: number; real: boolean }
 
 /** Real-world request: "เตือนเมื่อขาดสต็อกจริงซ้ำๆ" — a single day's dailyMetrics.stockoutCount
  * is just a headcount with no memory; this counts, across however many days were fetched, how
@@ -702,7 +705,8 @@ export interface RecurringStockout { med: Med; dayCount: number; totalDays: numb
  * in types.ts for why that field is optional/forward-only). A drug appearing on `minDays` or
  * more separate days is a real recurring-shortage pattern, not one unlucky day — cross-
  * referenced against the live `meds` list so a med deleted/deactivated since never shows up
- * (nothing actionable left to do about it). */
+ * (nothing actionable left to do about it). `real`: the nightly job found real shortages among those days (Med.recentStockoutDays30); without it
+ * the shelf read 0 while the drug kept being dispensed as usual, which a count puts right. */
 export function recurringStockouts(rows: DailyMetrics[], meds: Med[], minDays = 3): RecurringStockout[] {
   const byId = new Map(meds.filter((m) => m.active).map((m) => [m.id, m]));
   const counts = new Map<string, number>();
@@ -712,7 +716,7 @@ export function recurringStockouts(rows: DailyMetrics[], meds: Med[], minDays = 
   const out: RecurringStockout[] = [];
   for (const [medId, dayCount] of counts) {
     const med = byId.get(asMedId(medId));
-    if (med && dayCount >= minDays) out.push({ med, dayCount, totalDays: rows.length });
+    if (med && dayCount >= minDays) out.push({ med, dayCount, totalDays: rows.length, real: (med.recentStockoutDays30 ?? 0) > 0 });
   }
   return out.sort((a, b) => b.dayCount - a.dayCount);
 }

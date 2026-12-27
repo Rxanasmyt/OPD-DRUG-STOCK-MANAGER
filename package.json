@@ -1,7 +1,7 @@
 {
   "name": "kpnhos-drug-substock-opd-ipd-management",
   "private": true,
-  "version": "3.426.0",
+  "version": "3.427.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -470,7 +470,8 @@ describe('recurringStockouts', () => {
       dm({ date: '2026-01-03', stockoutMedIds: ['frequent', 'inactive-but-frequent', 'once'] }),
     ];
     const out = recurringStockouts(rows, meds);
-    expect(out).toEqual([{ med: meds[0], dayCount: 3, totalDays: 3 }]);
+    expect(out).toEqual([{ med: meds[0], dayCount: 3, totalDays: 3, real: false }]); // read 0, but the nightly job saw no shortage
+    expect(recurringStockouts(rows, [{ ...meds[0]!, recentStockoutDays30: 3 }])[0]!.real).toBe(true);
   });
 
   it('treats a day with no stockoutMedIds field (pre-rollout snapshot) as an empty day, not an error', () => {

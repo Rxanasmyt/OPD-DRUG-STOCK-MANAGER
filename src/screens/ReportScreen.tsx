@@ -1,4 +1,4 @@
-import { missedReconcileDays, unknownExpiry } from '../store/selectors';
+import { emptyShelves, missedReconcileDays, shelfAccuracy, shelfShortages, unknownExpiry } from '../store/selectors';
 import { hasRealExp, inclusiveDays } from '../utils/format';
 import { iconText } from '../components/Glyph';
 import { useApp } from '../store/AppContext';
@@ -9,7 +9,8 @@ import { fetchLossTxs } from '../store/repositories/txsRepo';
 import { takeReturnsDeepLink } from '../utils/deepLink';
 import { monthRange, type ReturnsView } from '../utils/returnsSummary';
 import type { DailyMetrics, ParAdjustmentRecord, DrugReturnRecord, Tx, MedId } from '../types';
-import { TABS, REPORT_NAMES, AGING_BUCKETS, DISC_TYPES } from './report/shared';
+import { TABS, AGING_BUCKETS, DISC_TYPES } from './report/shared';
+import { REPORT_FILES } from '../utils/reportFiles';
 import { ExecTab } from './report/ExecTab';
 import { AgingTab } from './report/AgingTab';
 import { CategoryTab } from './report/CategoryTab';
@@ -32,6 +33,7 @@ export default function ReportScreen() {
     state, setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary, goSubstockCardFor, fetchExecTxsThisMonth,
     fetchDailyMetrics, exportDailyMetricsCsv, fetchParAdjustments, fetchStockAsOf, exportStockAsOfCsv, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, userName, toast,
     pickAdjType, go,
+    goCountList,
   } = useApp();
   // ยาเสีย + ยาหมดอายุ in baht for the returns dashboard's "นำกลับมาใช้ได้ เทียบกับ สูญเสีย" card (current list price; reversals net out by sign)
   const medsRef = useRef(state.meds); medsRef.current = state.meds;
@@ -201,11 +203,13 @@ export default function ReportScreen() {
   // things fall straight out of data already on hand: which drugs' usage swung sharply enough
   // to need attention, and which are projected to run out soonest at their current pace.
   const anomalies = useMemo(() => usageAnomalies(meds), [meds]);
-  const stockoutRows = useMemo(() => meds
+  // A shelf number HOSxP has proved too low says nothing about the days left: those drugs are counted, not forecast.
+  const shelfDoubt = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
+  const stockoutAll = useMemo(() => meds
     .map((m) => ({ m, days: daysOfStockLeft(state, m) }))
     .filter((x): x is { m: (typeof meds)[number]; days: number } => x.days !== null && x.days <= 21)
-    .sort((a, b) => a.days - b.days)
-    .slice(0, 20), [meds, state.lots]);
+    .sort((a, b) => a.days - b.days), [meds, state.lots]);
+  const stockoutRows = useMemo(() => stockoutAll.filter((x) => !shelfDoubt.has(x.m.id)), [stockoutAll, shelfDoubt]);
 
   // ---------- เสถียรภาพการเบิก/เติมยา (also "🧠 วิเคราะห์อัตโนมัติ" tab) ----------
   // Real-world request: "ทำยังไงให้การเบิกเติมยาเสถียรที่สุด" — two one-shot fetches, local to
@@ -295,7 +299,8 @@ export default function ReportScreen() {
   const kpiReconcileMissedDays = missedReconcileDays(kpiRows, isoDate(Date.now()));
   // Rate (not a stored/averaged percentage) recomputed from the latest day's raw counts — a
   // rate averaged across days would be wrong the moment usedMedCount itself changes day to day.
-  const kpiStockoutRatePct = kpiLast && kpiLast.usedMedCount > 0 ? (kpiLast.stockoutCount / kpiLast.usedMedCount) * 100 : null;
+  const kpiEmpty = kpiLast ? emptyShelves(kpiLast) : null;
+  const kpiStockoutRatePct = kpiLast && kpiEmpty != null && kpiLast.usedMedCount > 0 ? (kpiEmpty / kpiLast.usedMedCount) * 100 : null;
   // Weighted (not simple) average across the range — a day with 1 approval and a day with 20
   // must not count equally toward the overall figure.
   const kpiLeadTimeWeightedHours = (() => {
@@ -478,7 +483,7 @@ export default function ReportScreen() {
         {state.reportTab !== 'kpi' && state.reportTab !== 'usage' && state.reportTab !== 'stockasof' && state.reportTab !== 'returns' && state.reportTab !== 'rdash' && state.reportTab !== 'replenish' && state.reportTab !== 'refcheck' && state.reportTab !== 'parsim' && state.reportTab !== 'prices' && (
           <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
             <button onClick={exportReportCsv} className="btn-outline" style={{ flex: 1, padding: 12, borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 44 }}>
-              ↓ Export CSV — {REPORT_NAMES[state.reportTab]}
+              ↓ Export CSV — {REPORT_FILES[state.reportTab]}
             </button>
             {state.reportTab === 'exec' && (
               <button onClick={printExecutiveSummary} className="btn-primary" style={{ flex: 1, padding: 12, borderRadius: 11, fontSize: 13, fontWeight: 700, minHeight: 44 }}>
@@ -494,6 +499,7 @@ export default function ReportScreen() {
             execHealthyPct={execHealthyPct}
             execCritical={execCritical}
             execWarn={execWarn}
+            shelfWrong={shelfAccuracy(state.meds, shelfDoubt).wrong}
             riskValue={riskValue}
             unknownExp={unknownExp}
             expiryWarnDays={state.expiryWarnDays}
@@ -521,6 +527,7 @@ export default function ReportScreen() {
           <InsightsTab
             anomalies={anomalies}
             stockoutRows={stockoutRows}
+            stockoutDoubt={stockoutAll.length - stockoutRows.length}
             leadTime={leadTime}
             stockoutStreaks={stockoutStreaks}
             frequentRefills={frequentRefills}
@@ -530,6 +537,8 @@ export default function ReportScreen() {
             discByCategoryTotal={discByCategoryTotal}
             discByCategory={discByCategory}
             repeatAdr={repeatAdr}
+            autoPar={state.autoPar}
+            goCount={() => goCountList('first')}
             goSubstockCardFor={goSubstockCardFor}
           />
         )}

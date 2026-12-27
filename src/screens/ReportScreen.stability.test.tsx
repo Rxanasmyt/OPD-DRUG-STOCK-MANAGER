@@ -20,8 +20,9 @@ const VOLATILE_MED = {
 const STOCKOUT_MED = {
   id: 'm2', code: 'MED-0002', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด',
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 0, bin: 'A2',
-  used30: 50, usedPrev30: 50, volatility: 1,
+  used30: 50, usedPrev30: 50, volatility: 1, recentStockoutDays30: 30,
 };
+const UNSURE_MED = { ...STOCKOUT_MED, id: 'm3', code: 'MED-0003', name: 'Omeprazole 20mg', recentStockoutDays30: undefined }; // reads 0 just as often, but was dispensed all the while
 
 function dailyMetricsRows() {
   const rows = [];
@@ -36,7 +37,7 @@ function dailyMetricsRows() {
       receiveLeadTimeAvgHours: isRecent ? 6 : 2, receiveApprovedCount: 1, receivePendingBacklog: 0,
       parErrorCount: 0, parReviewCount: 0, countDiscrepancyCount: 0, hosxpUnmatchedCount: 0, reconciledToday: true,
       activeUserCount: 1, txByUser: {}, stockoutCount: 1, usedMedCount: 2,
-      stockoutMedIds: ['m2'],
+      stockoutMedIds: ['m2', 'm3'],
     });
   }
   return rows;
@@ -48,7 +49,7 @@ describe('ReportScreen — replenishment-stability cards regression', () => {
     renderWithApp(<ReportScreen />);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [VOLATILE_MED, STOCKOUT_MED]);
+    fireCollection('meds', [VOLATILE_MED, STOCKOUT_MED, UNSURE_MED]);
     fireCollection('lots', []);
     seedCollection('dailyMetrics', dailyMetricsRows());
     seedCollection('parAdjustments', [{
@@ -64,7 +65,8 @@ describe('ReportScreen — replenishment-stability cards regression', () => {
     // The streak-count text is unique to the recurring-stockout card — STOCKOUT_MED.name alone
     // isn't, since its floor===0 also legitimately qualifies it for the pre-existing "คาดว่าจะ
     // หมดใน 21 วัน" projection card right above.
-    await screen.findByText(/ขาด 30\/30 วัน/);
+    await screen.findByText(/ขาด 30\/30 วัน/); // one drug only: the other one's 0 was a wrong record
+    expect(screen.getByTestId('stockout-unsure')).toHaveTextContent('1 ตัว ยอดในแอปเป็น 0 มาหลายวัน แต่ยังจ่ายได้ตามปกติ');
     await screen.findByText(/ผลลัพธ์หลังปรับ par/);
     // Unique to the par-outcome row — VOLATILE_MED.name alone also legitimately appears in the
     // pre-existing "การใช้ยาผิดปกติ" anomalies card above (same +70% swing qualifies there too).

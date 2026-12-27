@@ -126,6 +126,12 @@ export function isoDate(ms: number): string {
   return toIsoDateString(y, m + 1, d);
 }
 
+/** "2026-12-26 08:49" in Thailand time, the form a spreadsheet reads as a date and time. toISOString() is UTC: exports showed every entry seven hours early, and
+ * anything before 07:00 on the day before. */
+export function stampText(ms: number): string {
+  return Number.isFinite(ms) ? new Date(ms + BANGKOK_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ') : '';
+}
+
 // Calendar-day difference, not a raw 24h-window count — matters because it drives both the
 // "ใกล้หมดอายุ" warning threshold and, more importantly, the "หมดอายุแล้ว" cutoff used to scrap
 // stock. A raw `floor((exp - now) / DAY)` doesn't tick over at local midnight — it ticks over

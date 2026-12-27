@@ -118,10 +118,11 @@ export function KpiTab({
               tone={kpiLast && kpiLast.parErrorCount > 0 ? 'var(--red)' : 'var(--green)'}
             />
             <ExecStat
-              label="อัตราขาดสต็อกจริงล่าสุด"
+              label="ยาที่ชั้นหมดจริงล่าสุด"
               value={kpiStockoutRatePct != null ? kpiStockoutRatePct.toFixed(1) + '%' : '—'}
-              note={kpiLast ? nf(kpiLast.stockoutCount) + '/' + nf(kpiLast.usedMedCount) + ' รายการที่มีการใช้จริง' : undefined}
-              tone={kpiStockoutRatePct != null && kpiStockoutRatePct > 0 ? 'var(--red)' : 'var(--green)'}
+              note={!kpiLast ? undefined : kpiLast.stockoutUnsure == null ? 'ยอดในแอปเป็น 0 ' + nf(kpiLast.stockoutCount) + ' ตัว — วันนั้นยังไม่ได้แยกยอดที่ไม่ตรง'
+                : nf(kpiLast.stockoutCount - kpiLast.stockoutUnsure) + '/' + nf(kpiLast.usedMedCount) + ' รายการที่มีการใช้จริง' + (kpiLast.stockoutUnsure ? ' · อีก ' + nf(kpiLast.stockoutUnsure) + ' ตัวยอดในแอปเป็น 0 แต่ยังจ่ายได้ (ควรนับ)' : '')}
+              tone={kpiStockoutRatePct ? 'var(--red)' : kpiStockoutRatePct === 0 ? 'var(--green)' : undefined}
             />
             <ExecStat
               label="เวลารอเบิกยาเฉลี่ย"

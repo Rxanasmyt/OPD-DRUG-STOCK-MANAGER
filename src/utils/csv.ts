@@ -53,8 +53,8 @@ export async function downloadCsv(rows: (string | number)[][], filename: string)
       // (OWASP CSV Injection cheat sheet): it forces text interpretation, at the cost of that
       // literal quote char showing up in the opened cell — an acceptable, visible trade for not
       // silently executing a formula.
-      const s = typeof c === 'string' && /^[=+\-@]/.test(c) ? "'" + c : String(c);
-      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      const s = typeof c === 'string' && /^[=+\-@][\s\S]/.test(c) ? "'" + c : String(c); // a lone "-" is a dash, not a formula
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }).join(','))
     .join('\r\n');
   const csvText = '﻿' + body;
