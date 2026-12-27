@@ -63,7 +63,7 @@ async function setup(user: ReturnType<typeof userEvent.setup>, txTs: string, las
   await waitFor(() => expect(hasListener('txs')).toBe(true));
   fireCollection('txs', [{
     id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: new Date(txTs + 'T09:00:00+07:00').getTime(), // Bangkok time, not the machine's
-    coveredFrom: lastCoveredFrom, coveredTo: lastCoveredTo,
+    qty: -10, reportedQty: 10, coveredFrom: lastCoveredFrom, coveredTo: lastCoveredTo,
   }]);
   await user.click(screen.getByRole('button', { name: 'process' }));
   await screen.findByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ });
@@ -113,7 +113,7 @@ describe('commitReconcile — continuity gap/overlap warning regression', () => 
     fireEvent.change(screen.getByLabelText('จากวันที่'), { target: { value: SUN } });
 
     await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
-    await screen.findByText(/มีวันทำการที่ยังไม่ถูกตัดยอดเลยอยู่ระหว่างนั้น 1 วัน/);
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('ยังไม่มีไฟล์ของ 11–12 ธ.ค. 2569 (1 วันทำการ)');
     expect(getLastTransactionWrites().length).toBe(0);
 
     await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
@@ -126,7 +126,7 @@ describe('commitReconcile — continuity gap/overlap warning regression', () => 
     fireEvent.change(screen.getByLabelText('จากวันที่'), { target: { value: SUN } });
 
     await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
-    await screen.findByText(/มีวันทำการที่ยังไม่ถูกตัดยอดเลยอยู่ระหว่างนั้น/);
+    await screen.findByRole('alertdialog');
     await user.click(screen.getByRole('button', { name: 'ยืนยัน' }));
 
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
@@ -142,8 +142,8 @@ describe('commitReconcile — continuity gap/overlap warning regression', () => 
     expect((screen.getByLabelText('จากวันที่') as HTMLInputElement).value).toBe(MON);
     await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
-    expect(screen.queryByText(/ทับซ้อนกัน/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/มีวันทำการที่ยังไม่ถูกตัดยอดเลยอยู่ระหว่างนั้น/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('range-crossing')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('range-skipped')).not.toBeInTheDocument();
   });
 
   it('warns about an overlap when "จากวันที่" reaches back into days already covered by the last reconcile', async () => {
@@ -154,10 +154,15 @@ describe('commitReconcile — continuity gap/overlap warning regression', () => 
     await setup(user, MON, FRI, SUN);
     fireEvent.change(screen.getByLabelText('จากวันที่'), { target: { value: SAT } });
 
-    await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
-    await screen.findByText(/ทับซ้อนกัน 2 วัน/);
+    // Friday–Sunday is one total, so what of it fell on the weekend is not known: the app names the days to pull instead of deducting them twice.
+    expect(await screen.findByTestId('range-crossing')).toHaveTextContent('12–13 ธ.ค. 2569 ตัดยอดไปแล้วในไฟล์ของ 11–13 ธ.ค. 2569 ถ้าตัดไฟล์นี้จะหักซ้ำ — ดึงรายงาน HOSxP ใหม่เฉพาะ 14 ธ.ค. 2569');
+    expect(screen.getByText('บางวันในไฟล์นี้ตัดยอดไปแล้ว')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ })).toBeDisabled();
     expect(getLastTransactionWrites().length).toBe(0);
 
+    await user.click(screen.getByTestId('ack-crossing')); // the earlier file carried a wrong date: possible, but said once more
+    await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('จะหักซ้ำ');
     await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
     expect(getLastTransactionWrites().length).toBe(0);
   });

@@ -1,5 +1,7 @@
 // What an attached file is, judged by what is inside it — not by its name, and not by which button it was dropped on.
-import { decodeTextBytes, hasReportTable, isPlainText, parseHosxpUsageWorkbook, parseUsageCsvText, sheetsOf, detectDateFromFilename } from './usageImport';
+import { decodeTextBytes, hasReportTable, isPlainText, parseHosxpUsageWorkbook, parseUsageCsvText, sheetsOf, detectDaysFromFilename } from './usageImport';
+import { APP_LIVE_FROM_ISO } from '../store/selectors';
+import { isoDate } from './format';
 import { parseSlipLines } from './whSlip';
 
 export type Door = 'hosxp' | 'slip';
@@ -20,6 +22,8 @@ const isPhoto = (b: Uint8Array): boolean => (b[0] === 0xff && b[1] === 0xd8) || 
   || (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57) || String.fromCharCode(...b.slice(4, 8)) === 'ftyp';
 export const isPdf = (b: Uint8Array): boolean => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
 
+const dayInName = (name: string): string | undefined => detectDaysFromFilename(name, isoDate(Date.now()), APP_LIVE_FROM_ISO)?.from;
+
 /** Which screen a file belongs to. Never throws: what cannot be used comes back with the reason. */
 export async function sortFile(file: File): Promise<Sorted> {
   try {
@@ -31,10 +35,10 @@ export async function sortFile(file: File): Promise<Sorted> {
     const slip = parseSlipLines(sheets.flat()).rows.length;
     if (sheets.some(hasReportTable)) {
       const p = await parseHosxpUsageWorkbook(buf).catch(() => null);
-      if (!p || p.rows.length >= slip) return { file, door: 'hosxp', day: p?.dateRange?.from ?? detectDateFromFilename(file.name) ?? '' };
+      if (!p || p.rows.length >= slip) return { file, door: 'hosxp', day: p?.dateRange?.from ?? dayInName(file.name) ?? '' };
     }
     if (slip) return { file, door: 'slip' };
-    if (isPlainText(buf) && parseUsageCsvText(decodeTextBytes(buf)).length) return { file, door: 'hosxp', day: detectDateFromFilename(file.name) ?? '' }; // a plain "name,qty" list has no heading to go by
+    if (isPlainText(buf) && parseUsageCsvText(decodeTextBytes(buf)).length) return { file, door: 'hosxp', day: dayInName(file.name) ?? '' }; // a plain "name,qty" list has no heading to go by
     return { file, door: null, why: 'ไม่พบตารางยาจาก HOSxP หรือใบเบิกจากคลังในไฟล์นี้' };
   } catch (e) {
     if (readerLost(e)) return { file, door: null, why: READER_LOST_TEXT };

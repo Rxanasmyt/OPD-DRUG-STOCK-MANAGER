@@ -2,8 +2,8 @@
 // diagram audit) — ReconcileScreen's HOSxP daily-dispensing import already has strong safety
 // nets (fuzzy-match confirm, single-day confirm, atomic floor+tx writes), but nothing warned
 // that today's cut had already run before a re-paste silently double-deducted the floor a
-// second time. commitReconcile() now checks lastReconcileDateIso() against today and asks for
-// confirmation first — see its own "Bug fix (double-run risk)" comment.
+// second time. commitReconcile() looks at the DAYS the earlier files cover: the same days again are asked about and take only what is new, other days are not
+// called a repeat (a second file on the same morning used to be, whatever its days).
 import { describe, it, expect } from 'vitest';
 import { useEffect } from 'react';
 import { screen, waitFor } from '@testing-library/react';
@@ -20,6 +20,8 @@ const MED = {
   price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 40, bin: 'A1',
   used30: 0, usedPrev30: 0, volatility: 0,
 };
+
+const YESTERDAY = isoDate(Date.now() - 86400000);
 
 function ReconcileHarness() {
   const { state, setHosxpText, processHosxp, commitReconcile } = useApp();
@@ -40,15 +42,15 @@ describe('commitReconcile — double-run warning regression', () => {
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
     await waitFor(() => expect(hasListener('txs')).toBe(true));
-    // Already reconciled today — the exact same risk a re-paste of the same file would hit.
-    fireCollection('txs', [{ id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: Date.now() }]);
+    // Yesterday's file already deducted — the exact same risk a re-paste of the same file would hit.
+    fireCollection('txs', [{ id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: Date.now(), qty: -10, reportedQty: 10, coveredFrom: YESTERDAY, coveredTo: YESTERDAY }]);
 
     await user.click(screen.getByRole('button', { name: 'process' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-reconcile' })).not.toBeDisabled());
     seedDoc('meds/m1', { floor: MED.floor });
 
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
-    await screen.findByText(/วันนี้ตัดยอด HOSxP ไปแล้ว/);
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('เคยตัดยอด HOSxP ไปแล้ว');
     await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
 
     expect(getLastTransactionWrites().length).toBe(0);
@@ -76,26 +78,25 @@ describe('commitReconcile — double-run warning regression', () => {
 
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
-    expect(screen.queryByText(/วันนี้ตัดยอด HOSxP ไปแล้ว/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('proceeds with the double-run once confirmed', async () => {
+  it('does not call another day a repeat, only because a file was deducted earlier the same morning', async () => {
     const user = userEvent.setup();
     renderWithApp(<><ReconcileHarness /><Toast /><ConfirmDialog /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
     await waitFor(() => expect(hasListener('txs')).toBe(true));
-    fireCollection('txs', [{ id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: Date.now() }]);
+    const before = isoDate(Date.now() - 2 * 86400000);
+    fireCollection('txs', [{ id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: Date.now(), qty: -10, reportedQty: 10, coveredFrom: before, coveredTo: before }]);
 
     await user.click(screen.getByRole('button', { name: 'process' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-reconcile' })).not.toBeDisabled());
     seedDoc('meds/m1', { floor: MED.floor });
-
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
-    await screen.findByText(/วันนี้ตัดยอด HOSxP ไปแล้ว/);
-    await user.click(screen.getByRole('button', { name: 'ยืนยัน' }));
 
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });

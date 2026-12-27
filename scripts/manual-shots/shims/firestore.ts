@@ -1,6 +1,6 @@
 // Fake firebase/firestore for the screenshot build: in-memory docs/collections, live listeners, equality `where`.
 // The driver script seeds it through window.__demo (seedCollection / fireCollection / fireDoc / seedDoc).
-interface Ref { path: string; id: string; filters?: { f: string; op: string; v: unknown }[] }
+interface Ref { path: string; id: string; filters?: { f: string; op: string; v: unknown }[]; sort?: { by?: string; dir?: string } | undefined; max?: number | undefined }
 type Row = { id: string; data: Record<string, unknown> };
 const w = window as unknown as { __demo: Record<string, unknown> };
 w.__demo = w.__demo || {};
@@ -41,10 +41,13 @@ export const doc = (a: unknown, ...segs: string[]) => {
   if (segs.length) return ref(segs.join('/'));
   return ref(((a as Ref | undefined)?.path ?? '') + '/auto' + (++auto));
 };
-export const query = (base: Ref, ...clauses: unknown[]) => ({ ...base, filters: [...(base.filters ?? []), ...(clauses.filter((c) => c && (c as { f?: string }).f) as { f: string; op: string; v: unknown }[])] });
+export const query = (base: Ref, ...clauses: unknown[]) => {
+  const cs = clauses as { f?: string; by?: string; dir?: string; n?: number }[];
+  return { ...base, filters: [...(base.filters ?? []), ...(cs.filter((c) => c?.f) as { f: string; op: string; v: unknown }[])], sort: cs.find((c) => c?.by) ?? base.sort, max: cs.find((c) => c?.n)?.n ?? base.max };
+};
 export const where = (f: string, op: string, v: unknown) => ({ f, op, v });
-export const orderBy = () => ({});
-export const limit = () => ({});
+export const orderBy = (by: string, dir = 'asc') => ({ by, dir });
+export const limit = (n: number) => ({ n });
 export const onSnapshot = (target: Ref, cb: (s: unknown) => void) => {
   const entry = { path: target.path, cb };
   listeners.push(entry);
@@ -62,6 +65,9 @@ export const getDocs = async (t: Ref) => {
     else if (['>', '>=', '<', '<='].includes(f.op)) rows = rows.filter((r) => { const x = r.data[f.f] as number, v = f.v as number; return x == null ? false : f.op === '>' ? x > v : f.op === '>=' ? x >= v : f.op === '<' ? x < v : x <= v; });
     else if (f.op === 'in') rows = rows.filter((r) => (f.v as unknown[]).includes(r.data[f.f]));
   }
+  const by = t.sort?.by;
+  if (by) { const k = (r: (typeof rows)[number]) => r.data[by] as number, sign = t.sort?.dir === 'desc' ? -1 : 1; rows = rows.filter((r) => r.data[by] !== undefined).sort((a, b) => sign * (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : a.id < b.id ? -1 : 1)); }
+  if (t.max) rows = rows.slice(0, t.max);
   const docs = rows.map((r) => ({ id: r.id, data: () => r.data, ref: ref(t.path + '/' + r.id) }));
   return { docs, size: docs.length, empty: docs.length === 0, forEach: (fn: (x: unknown) => void) => docs.forEach(fn) };
 };

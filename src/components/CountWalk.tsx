@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { binDisplayAll, reqCountPlace, subQty, type ShelfShortage } from '../store/selectors';
 import type { Med } from '../types';
@@ -25,6 +25,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
   const [last, setLast] = useState<{ id: string; diff: number; name: string; unit: string } | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [at, setAt] = useState<string | null>(null);
+  const [walkNo, setWalkNo] = useState(0); // so the cursor is also placed when a new walk starts at the drug the last one stopped at
   const boxRef = useRef<HTMLInputElement>(null), oneRef = useRef<HTMLInputElement>(null);
   const [box, setBox] = useState<{ id: string; box: string; rem: string } | null>(null);
   const byId = useMemo(() => new Map(state.meds.map((m) => [m.id as string, m])), [state.meds]);
@@ -32,7 +33,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
   useEffect(() => { // a new walk
     if (!ids) return;
     base.current = new Map(ids.map((id) => [id, tsOf(id)]));
-    saving.current = null; setDiffs({}); setLast(null); setSkipped([]); setBox(null); setAt(ids[0] ?? null);
+    saving.current = null; walking.current = false; setDiffs({}); setLast(null); setSkipped([]); setBox(null); setAt(ids[0] ?? null); setWalkNo((n) => n + 1);
   }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isDone = (id: string) => tsOf(id) > (base.current.get(id) ?? 0) || !byId.get(id)?.active;
@@ -48,7 +49,19 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
     if (s?.id === at) { setDiffs((d) => ({ ...d, [at]: s.diff })); setLast({ id: at, diff: s.diff, name: byId.get(at)?.name ?? '', unit: byId.get(at)?.unit ?? '' }); };
     saving.current = null; setBox(null); setAt(after(at, skipped));
   }, [nowDone, at]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!at || forReq) return; const t = window.setTimeout(() => { const el = boxRef.current ?? oneRef.current; el?.focus(); el?.select(); }, 60); return () => window.clearTimeout(t); }, [at, forReq]); // checking a sheet is mostly one tap, so no keyboard is raised over that button
+  // The next drug's first box takes the cursor in the same step that shows the drug. It used to follow 60 ms later, and on a slow phone that was after the
+  // person had tapped the loose-units box: "346" landed in the box field as 346 boxes. Only the opening sheet still needs the wait, and a tap there wins.
+  // Checking a sheet is mostly one tap, so there no keyboard is raised.
+  const touched = useRef(false), walking = useRef(false);
+  const mine = () => { touched.current = true; };
+  useLayoutEffect(() => {
+    if (!at || forReq) return;
+    const go = () => { const el = boxRef.current ?? oneRef.current; el?.focus(); el?.select(); };
+    if (walking.current) { go(); return; }
+    walking.current = true; touched.current = false;
+    const t = window.setTimeout(() => { if (!touched.current) go(); }, 60);
+    return () => window.clearTimeout(t);
+  }, [at, walkNo, forReq]);
 
   const list = ids ?? [];
   const m = at ? byId.get(at) : undefined;
@@ -95,7 +108,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
               <MedNameBar variant="sheet" name={m.name} code={m.code} />
               <p className="cw-why">{forReq ? <>ในแอป <b className="cw-sys">{nf(sys)} {m.unit}</b>{pack > 0 && sys >= pack ? ' (' + nf(Math.floor(sys / pack)) + ' กล่อง' + (sys % pack ? ' + ' + nf(sys % pack) : '') + ')' : ''}</> : sh ? <>HOSxP จ่ายเกินยอดในแอป <b>{nf(sh.days)} วัน</b> รวม {nf(sh.qty)} {m.unit}</> : m.floor === 0 ? 'ในแอปเป็น 0 ยังไม่มีใครนับยืนยัน' : 'นับยืนยันยอดบนชั้น'}</p>
             </div>
-            <div className="cw-in">
+            <div className="cw-in" onPointerDownCapture={mine} onKeyDownCapture={mine} onInputCapture={mine}>
               {pack ? (
                 <>
                   <label><input ref={boxRef} value={parts.box} onChange={(e) => setPart('box', e.target.value)} onKeyDown={enter(() => document.getElementById('cw-rem')?.focus())} onFocus={(e) => e.currentTarget.select()} inputMode="numeric" enterKeyHint="next" placeholder="0" aria-label={'กล่องที่นับได้ ' + m.name} /><span>กล่อง (×{nf(pack)})</span></label>

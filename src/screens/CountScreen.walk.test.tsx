@@ -41,4 +41,24 @@ describe('นับทีละตัว', () => {
     fireEvent.click(end.getByRole('button', { name: 'กลับไปนับตัวที่ข้าม' }));
     await w.findByText('B9');
   });
+
+  it('puts the cursor in the next drug at once, and never takes it from a field the person has touched', async () => {
+    MEDS = [med('1', 'Farone 10mg', 'B10', { packSize: 10 }), med('2', 'Neartwo 10mg', 'A2', { packSize: 20 }), med('3', 'Midthree 10mg', 'B9', { shortDays14: 9 })];
+    renderWithApp(<App />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    MEDS.forEach((m) => seedDoc('meds/' + m.id, m));
+    fireCollection('meds', MEDS); fireCollection('lots', []);
+    fireEvent.click(await screen.findByRole('button', { name: /ยอดบนชั้นไม่ตรง — ควรนับก่อน/ }));
+    fireEvent.click(await screen.findByTestId('walk-start'));
+    const w = within(await screen.findByTestId('count-walk'));
+    const loose = w.getByLabelText(/เศษนอกกล่องที่นับได้ Neartwo/);
+    fireEvent.pointerDown(loose); loose.focus(); // tapped before the sheet had placed its own cursor
+    await new Promise((r) => setTimeout(r, 120));
+    expect(loose).toHaveFocus();
+    fireEvent.click(w.getByRole('button', { name: 'ข้าม' })); // B9: one field
+    expect(w.getByLabelText('นับได้ Midthree 10mg')).toHaveFocus();
+    fireEvent.click(w.getByRole('button', { name: 'ข้าม' })); // B10: boxes first
+    expect(w.getByLabelText('กล่องที่นับได้ Farone 10mg')).toHaveFocus();
+  });
 });

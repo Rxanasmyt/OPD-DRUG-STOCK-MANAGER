@@ -15,6 +15,11 @@ function cellText(v: unknown): string {
   return String(v ?? '').trim();
 }
 
+/** Thai month names ("19 พฤศจิกายน 2569", abbreviations too): what a real HOSxP title row prints, and people write in file names. */
+const THAI_MONTHS: string[][] = [
+  ['มกราคม', 'ม.ค.'], ['กุมภาพันธ์', 'ก.พ.'], ['มีนาคม', 'มี.ค.'], ['เมษายน', 'เม.ย.'], ['พฤษภาคม', 'พ.ค.'], ['มิถุนายน', 'มิ.ย.'],
+  ['กรกฎาคม', 'ก.ค.'], ['สิงหาคม', 'ส.ค.'], ['กันยายน', 'ก.ย.'], ['ตุลาคม', 'ต.ค.'], ['พฤศจิกายน', 'พ.ย.'], ['ธันวาคม', 'ธ.ค.'],
+];
 /** The date range a HOSxP report states in its own title rows (above the column header), as ISO
  * 'YYYY-MM-DD' strings, or null when no date could be read. Accepts dd/mm/yyyy, dd-mm-yyyy and
  * dd.mm.yyyy (Buddhist-era years like 2569 are converted to CE) and ISO yyyy-mm-dd. With several
@@ -24,10 +29,6 @@ function cellText(v: unknown): string {
 export function detectDateRange(texts: string[]): { from: string; to: string } | null {
   const found = new Set<string>();
   // Thai month names ("19 พฤศจิกายน 2569", abbreviations too) — what a real HOSxP title row prints.
-  const THAI_MONTHS: string[][] = [
-    ['มกราคม', 'ม.ค.'], ['กุมภาพันธ์', 'ก.พ.'], ['มีนาคม', 'มี.ค.'], ['เมษายน', 'เม.ย.'], ['พฤษภาคม', 'พ.ค.'], ['มิถุนายน', 'มิ.ย.'],
-    ['กรกฎาคม', 'ก.ค.'], ['สิงหาคม', 'ส.ค.'], ['กันยายน', 'ก.ย.'], ['ตุลาคม', 'ต.ค.'], ['พฤศจิกายน', 'พ.ย.'], ['ธันวาคม', 'ธ.ค.'],
-  ];
   const re = /(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/g;
   const norm = (y: number, mo: number, d: number): string | null => {
     const year = y > 2400 ? y - 543 : y;
@@ -39,7 +40,7 @@ export function detectDateRange(texts: string[]): { from: string; to: string } |
   for (const t0 of texts) {
     const t = t0.replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0E50));
     for (let mi = 0; mi < 12; mi++) {
-      for (const name of THAI_MONTHS[mi]) {
+      for (const name of THAI_MONTHS[mi]!) {
         const esc = name.replace(/\./g, '\\.');
         for (const m of t.matchAll(new RegExp('(\\d{1,2})\\s*' + esc + '\\s*(\\d{4})', 'g'))) {
           const iso = norm(+m[2], mi + 1, +m[1]);
@@ -99,6 +100,8 @@ export interface HosxpParseResult {
   totals: { ok: number; wrong: { stated: number; read: number } | null };
   /** numbers missing from the file's own "No." column: lines that are in the report but not in this file */
   missingNos: number[];
+  /** When the report was printed ("2026-11-21T09:48"), from its page foot. Proof of what it can NOT cover: a day that was not over yet when it was printed. */
+  printedOn?: string | null;
 }
 
 /** The file cannot be read safely; the message says why, in the reader's own language. */
@@ -125,6 +128,11 @@ function headingsOf(texts: string[]): { name: number; qty: number; strength: num
 /** What the report prints at the foot of a page: who printed it, when, the page number. */
 const PAGE_FOOT = /ผู้พิมพ์|วันที่พิมพ์|พิมพ์จากเครื่อง|พิมพ์เมื่อ|หน้าที่\s*\d|page\s*\d+\s*of\s*\d+/i;
 
+/** "วันที่พิมพ์ 21 พฤศจิกายน 2569 เวลา 09:48 น." → 2026-11-21T09:48 (the day alone when no time is printed) */
+function printTime(texts: string[]): string | null {
+  const t = texts.filter((x) => /พิมพ์/.test(x)), day = detectDateRange(t)?.to, h = /(?:เวลา\s*|\s)(\d{1,2})[:.](\d{2})(?!\d|[/.-])/.exec(t.join(' '));
+  return day ? day + (h ? 'T' + h[1]!.padStart(2, '0') + ':' + h[2] : '') : null;
+}
 type SheetRead = Omit<HosxpParseResult, 'sheetsRead' | 'sheetsIgnored'>;
 /** One sheet, or null when it holds no report table. The columns are found by their headings and never guessed: a guess once read the value in baht as tablets. */
 function parseSheetRows(rows: unknown[][], noBefore = 0, sumBefore = 0): (SheetRead & { lastNo: number; sum: number }) | null {
@@ -141,7 +149,10 @@ function parseSheetRows(rows: unknown[][], noBefore = 0, sumBefore = 0): (SheetR
   if (!col) return null;
   const c = col;
   // Title rows above the header (a real HOSxP report states its own date range there).
-  const dateRange = detectDateRange(rows.slice(0, headerIdx).flatMap((r) => (r || []).map((x) => cellText(x))));
+  // Where the print date stands above the table it is the print date all the same, not the day the report covers.
+  const titles = rows.slice(0, headerIdx).flatMap((r) => (r || []).map((x) => cellText(x)));
+  const dateRange = detectDateRange(titles.filter((x) => !/พิมพ์/.test(x)));
+  let printedOn = printTime(titles);
 
   const out: RawUsageRow[] = [], fractional: { name: string; qty: number }[] = [], unread: string[] = [], missingNos: number[] = [];
   const totals: HosxpParseResult['totals'] = { ok: 0, wrong: null };
@@ -163,7 +174,7 @@ function parseSheetRows(rows: unknown[][], noBefore = 0, sumBefore = 0): (SheetR
       }
       continue;
     }
-    if (texts.some((x) => PAGE_FOOT.test(x)) && qty === null) continue;
+    if (texts.some((x) => PAGE_FOOT.test(x)) && qty === null) { printedOn = printTime(texts) ?? printedOn; continue; }
     const no = c.no >= 0 && /^\d+$/.test(texts[c.no] ?? '') ? Number(texts[c.no]) : null;
     if (no !== null) {
       if (no > lastNo + 1) for (let k = no === 1 ? 1 : lastNo + 1; k < no && missingNos.length < 50; k++) missingNos.push(k);
@@ -180,7 +191,7 @@ function parseSheetRows(rows: unknown[][], noBefore = 0, sumBefore = 0): (SheetR
     out.push({ name, qty });
     sumAll += qty; sumPart += qty;
   }
-  return { rows: out, skipped: unread.length, unread, zeroRows, dateRange, repeatedHeaders, totalsIgnored, fractional, totals, missingNos, lastNo, sum: sumAll };
+  return { rows: out, skipped: unread.length, unread, zeroRows, dateRange, printedOn, repeatedHeaders, totalsIgnored, fractional, totals, missingNos, lastNo, sum: sumAll };
 }
 /** Does this sheet carry the HOSxP report's headings (รายการยา + จำนวน)? */
 export const hasReportTable = (rows: unknown[][]): boolean => rows.slice(0, 40).some((r, i) => { try { return !!headingsOf((r || []).map(cellText)) || !!(rows[i + 1] && headingsOf(Array.from({ length: Math.max((r || []).length, rows[i + 1]!.length) }, (_, k) => cellText((r || [])[k]) || cellText(rows[i + 1]![k])))); } catch { return true; /* two amount columns: a report, and the reader says what is wrong with it */ } });
@@ -213,6 +224,56 @@ export function detectDateFromFilename(fileName: string): string | null {
   const dt = new Date(Date.UTC(year, mo - 1, d));
   if (dt.getUTCMonth() !== mo - 1) return null;
   return year + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+
+/** The days a file NAME states, first to last, or null. After days off people write a range, in every way there is: "25-27-12-69", "25-12-69 ถึง 3-1-70",
+ * "25-27 ธ.ค. 69", "31-12-3-1-70"; the 4–7 December 2026 file was called "4-7-12" and had been read as 4 July 2012. A reading counts only when it is
+ * plausible (not in the future, not before the app, at most a month long), and one without a year only for the last month. Pre-fills the days; see
+ * hosxpDateStatus for when that is proof enough. */
+export function detectDaysFromFilename(fileName: string, todayIso: string, liveFromIso: string): { from: string; to: string } | null {
+  const base = fileName.replace(/\.[A-Za-z0-9]+$/, '').replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0E50)).replace(/\(\d+\)\s*$/, ''); // "… (1)": the browser's second download
+  const day = (d: number, mo: number, y0: number, digits: number): string | null => {
+    const y = digits <= 2 ? (y0 >= 40 ? 2500 + y0 : 2000 + y0) : y0, year = y > 2400 ? y - 543 : y, t = new Date(Date.UTC(year, mo - 1, d));
+    return year >= 2000 && year <= 2100 && mo >= 1 && mo <= 12 && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null;
+  };
+  const now = Number(todayIso.slice(0, 4)), back = (n: number) => new Date(Date.parse(todayIso + 'T12:00:00Z') - n * 86400000).toISOString().slice(0, 10);
+  const bare = (d: number, mo: number): string | null => { const a = day(d, mo, now, 4), x = a && a > todayIso ? day(d, mo, now - 1, 4) : a; return x && x >= back(31) ? x : null; }; // no year: the last such day
+  const ok = (a: string | null | undefined, b: string | null | undefined) => (a && b && a <= b && a >= liveFromIso && b <= todayIso && (Date.parse(b) - Date.parse(a)) / 86400000 <= 31 ? { from: a, to: b } : null);
+  const all = (x: (string | null)[]) => { const y = x.filter((v): v is string => !!v).sort(); return ok(y[0], y[y.length - 1]); };
+
+  // Thai month names, dots or none
+  const months = THAI_MONTHS.map((n) => n.map((x) => x.replace(/\./g, '\\.?')).join('|'));
+  const named = [...base.matchAll(new RegExp('(?:(\\d{1,2})\\s*(?:-|–|_|ถึง)\\s*)?(\\d{1,2})\\s*[-_.]?\\s*(?:' + months.map((x) => '(' + x + ')').join('|') + ')[-_.\\s]*(\\d{4}|\\d{2})?(?!\\d)', 'g'))];
+  if (named.length) {
+    const yr = (i: number) => named.slice(i).map((m) => m[15]).find(Boolean); // "25 ธ.ค. - 3 ม.ค. 70": the year is written once, at the end
+    const got = named.flatMap((m, i) => {
+      const mo = m.slice(3, 15).findIndex(Boolean) + 1, y = yr(i), at = (d: number) => (y ? day(d, mo, +y, y.length) : bare(d, mo));
+      return [m[1] ? at(+m[1]) : null, at(+m[2]!)];
+    });
+    const last = got.filter(Boolean).pop();
+    return all(got.map((x) => (x && last && x > last ? String(+x.slice(0, 4) - 1) + x.slice(4) : x)));
+  }
+
+  const out: (string | null)[] = [];
+  for (const g of base.match(/\d+(?:[-_.]\d+)+/g) ?? []) {
+    const s = g.split(/[-_.]/), n = s.map(Number), L = s.map((x) => x.length);
+    if (L[0] === 4) { // year first: 2026-12-25, 2026-12-25_2027-01-03
+      for (let i = 0; i + 2 < n.length && L[i] === 4; i += 3) out.push(day(n[i + 2]!, n[i + 1]!, n[i]!, 4));
+      continue;
+    }
+    const three = (i: number) => (n.length >= i + 3 ? day(n[i]!, n[i + 1]!, n[i + 2]!, L[i + 2]!) : null);
+    const one = ok(three(0), three(0));
+    let r: { from: string; to: string } | null = null;
+    if (n.length === 6) r = ok(three(0), three(3));
+    if (!r && n.length === 5) { const b = three(2), a = b && day(n[0]!, n[1]!, +b.slice(0, 4), 4); r = ok(a && b && a > b ? day(n[0]!, n[1]!, +b.slice(0, 4) - 1, 4) : a, b); }
+    if (!r && n.length === 4) { const b = three(1); r = ok(b && day(n[0]!, n[2]!, +b.slice(0, 4), 4), b); }
+    if (!r) r = one;
+    if (!r && n.length === 3 && n[0]! < n[1]!) r = ok(bare(n[0]!, n[2]!), bare(n[1]!, n[2]!));
+    if (!r && n.length === 2) { const x = bare(n[0]!, n[1]!); r = ok(x, x); }
+    if (r) out.push(r.from, r.to);
+  }
+  if (!out.length) for (const m of base.matchAll(/(?:^|\D)(\d{2})(\d{2})(\d{4}|\d{2})(?!\d)/g)) out.push(day(+m[1]!, +m[2]!, +m[3]!, m[3]!.length)); // 241269, 24122569
+  return all(out);
 }
 
 const WEB_PAGE = /<(?:table|html|\?xml)\b/i;
@@ -250,6 +311,7 @@ export async function parseHosxpUsageWorkbook(buf: ArrayBuffer): Promise<HosxpPa
     res.skipped += p.skipped; res.zeroRows += p.zeroRows; res.repeatedHeaders += p.repeatedHeaders; res.totalsIgnored += p.totalsIgnored;
     res.totals.ok += p.totals.ok; res.totals.wrong ??= p.totals.wrong;
     if (p.dateRange) ranges.push(p.dateRange);
+    if (p.printedOn && p.printedOn > (res.printedOn ?? '')) res.printedOn = p.printedOn;
   }
   if (!res.sheetsRead) throw new HosxpFormatError(NO_TABLE);
   if (ranges.length) {

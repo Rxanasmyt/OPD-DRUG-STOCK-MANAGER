@@ -95,6 +95,7 @@ export default function CountScreen() {
     setLoc(target); setScope('all'); setCatTab('all'); setQ(focusMed.code);
     clearCountFocus();
     window.setTimeout(() => {
+      if (document.activeElement instanceof HTMLInputElement) return; // already typing somewhere
       const nm = focusMed.name.replace(/"/g, '\\"');
       // a box-capable med shows กล่อง / เศษ boxes instead of the single total box
       const el = document.querySelector<HTMLInputElement>('input[aria-label="จำนวนที่นับได้ ' + nm + '"]') ?? document.querySelector<HTMLInputElement>('input[aria-label="จำนวนกล่องที่นับได้ ' + nm + '"]');

@@ -108,6 +108,28 @@ export function fetchTxsByCoveredRange(from: string, to: string) {
   return getDocs(query(txsCollection(), where('coveredFrom', '==', from), where('coveredTo', '==', to)));
 }
 
+/** Every txs doc of a file that reaches `from` or later (and at most a month past `to`): all files that can share a day with from–to are in it. For the
+ * ordinary import (yesterday) that is nothing; one field, so no composite index. The caller drops the files that begin after `to`. */
+export function fetchTxsCoveringSince(from: string, to: string) {
+  const last = new Date(Date.parse(to + 'T12:00:00Z') + 31 * 86400000).toISOString().slice(0, 10);
+  return getDocs(query(txsCollection(), where('coveredTo', '>=', from), where('coveredTo', '<=', last)));
+}
+
+/** Which days the files of the last weeks cover: one read per file, walking back by first day. Of files with the same first day the widest comes first (the
+ * row ids begin with both days). `undone` = the row read is a reversal, so whether those days are still deducted is not known from it. */
+export async function fetchCoveredSpans(sinceIso: string): Promise<{ from: string; to: string; undone: boolean }[]> {
+  const out: { from: string; to: string; undone: boolean }[] = [];
+  for (let before = '9999', i = 0; i < 40; i++) {
+    const snap = await getDocs(query(txsCollection(), where('coveredFrom', '<', before), orderBy('coveredFrom', 'desc'), limit(1)));
+    const r = snap.docs[0]?.data() as { coveredFrom?: string; coveredTo?: string; reason?: string } | undefined;
+    if (!r?.coveredFrom || !r.coveredTo || !(r.coveredFrom < before)) break;
+    out.push({ from: r.coveredFrom, to: r.coveredTo, undone: (r.reason ?? '').startsWith('ย้อนการตัดยอด') });
+    if (r.coveredFrom <= sinceIso) break;
+    before = r.coveredFrom;
+  }
+  return out;
+}
+
 /** The newest txs row that carries a `coveredTo` (= a reconcile_hosxp row), ONE read, via the automatic single-field index.
  * The live txs window (300 rows) can lose the last reconcile after a busy stretch — this is the cheap way to still know it. */
 export async function fetchLatestReconcileRow(): Promise<{ coveredTo: string; ts: number; reason: string } | null> {

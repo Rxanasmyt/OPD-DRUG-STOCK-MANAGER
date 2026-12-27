@@ -1034,6 +1034,8 @@ export interface AppState {
   whLeadStats: { n: number; avg: number; p90: number; max: number } | null;
   /** newest reconcile_hosxp coveredTo read straight from Firestore when the live 300-row txs window no longer contains one (null = not fetched yet / none found) */
   lastReconcileFetched: { coveredTo: string | null; uncertain: boolean } | null;
+  /** the days covered by the HOSxP files of the last three weeks (see fetchCoveredSpans); null = not read yet */
+  hosxpSpans: { from: string; to: string }[] | null;
 
   reportTab: ReportTab;
   labelType: LabelType;
@@ -1134,7 +1136,7 @@ export interface AppState {
   reconcileProgress: { done: number; total: number } | null;
   /** What the LAST commitReconcile actually did — kept on screen (not a vanishing toast) until dismissed or a new file loads. */
   reconcileResult: ReconcileResult | null;
-  hosxpFileInfo: { name: string; rowCount: number; totalQty: number; dateRange: { from: string; to: string } | null; zeroRows?: number; sheetsRead?: number; sheetsIgnored?: number; repeatedHeaders?: number; totalsIgnored?: number; fractional?: { name: string; qty: number }[]; fingerprint: string; /** lines with a drug or an amount that could not be read, as printed */ unread?: string[]; /** the file's own "รวม" rows against what was read */ totals?: { ok: number; wrong: { stated: number; read: number } | null }; /** gaps in the file's "No." column */ missingNos?: number[] } | null;
+  hosxpFileInfo: { name: string; rowCount: number; totalQty: number; dateRange: { from: string; to: string } | null; /** the days the file's NAME states */ nameRange?: { from: string; to: string } | null; printedOn?: string | null; zeroRows?: number; sheetsRead?: number; sheetsIgnored?: number; repeatedHeaders?: number; totalsIgnored?: number; fractional?: { name: string; qty: number }[]; fingerprint: string; /** lines with a drug or an amount that could not be read, as printed */ unread?: string[]; /** the file's own "รวม" rows against what was read */ totals?: { ok: number; wrong: { stated: number; read: number } | null }; /** gaps in the file's "No." column */ missingNos?: number[] } | null;
 
   /** Attached files waiting their turn (several days or several slips picked at once). In memory only: a File cannot be stored. */
   attachQueue: { door: 'hosxp' | 'slip'; file: File }[];

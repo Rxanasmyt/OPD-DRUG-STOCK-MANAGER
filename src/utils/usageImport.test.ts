@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { parseUsageCsvText, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, splitCsvRows, decodeTextBytes, parseHosxpUsageWorkbook, detectDateRange, detectDateFromFilename, parseQty } from './usageImport';
+import { parseUsageCsvText, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, splitCsvRows, decodeTextBytes, parseHosxpUsageWorkbook, detectDateRange, detectDateFromFilename, detectDaysFromFilename, parseQty } from './usageImport';
 
 // Builds a minimal in-memory .xlsx workbook (same shape parseHosxpUsageWorkbook reads via
 // XLSX.read) from plain header/data rows, so these tests exercise the real header-detection
@@ -239,6 +239,21 @@ describe('detectDateFromFilename', () => {
   });
 });
 
+describe('detectDaysFromFilename', () => {
+  const days = (name: string, today = '2027-01-04') => { const r = detectDaysFromFilename(name, today, '2026-08-25'); return r && (r.from === r.to ? r.from : r.from + '..' + r.to); };
+  it('reads one day in every way it is written', () => {
+    for (const n of ['รายงาน_Report_24-12-69.xls', '24.12.2569.xlsx', '24-12-2026.xls', '2026-12-24.xls', 'ใช้ยา 24 ธ.ค. 69.xls', '24ธค69.xls', '24 ธันวาคม 2569.xls', '241269.xls', '24-12.xls', '24-12-69 (1).xls', '24-12-69_0830.xls', 'รายงาน ๒๔-๑๒-๖๙.xls']) expect([n, days(n)]).toEqual([n, '2026-12-24']);
+  });
+  it('reads the range written after days off', () => {
+    for (const n of ['25-27-12-69.xls', '25-27 ธ.ค. 69.xls', '25-12-69 ถึง 27-12-69.xls', '25.12.2569-27.12.2569.xls', '2026-12-25_2026-12-27.xls', '25-27-12.xls', 'ใช้ยา 25-27 ธ.ค..xls']) expect([n, days(n)]).toEqual([n, '2026-12-25..2026-12-27']);
+    for (const n of ['30-12-69 ถึง 3-1-70.xls', '30-12-69_3-1-70.xls', '30-12-3-1-70.xls', '30 ธ.ค. - 3 ม.ค. 70.xls', '30ธ.ค.69-3ม.ค.70.xls', '30.12.2569-3.1.2570.xls']) expect([n, days(n)]).toEqual([n, '2026-12-30..2027-01-03']);
+    expect(days('4-7-12.xls', '2026-12-08')).toBe('2026-12-04..2026-12-07'); // the real one: it had been read as 4 July 2012
+  });
+  it('claims nothing it cannot stand by', () => {
+    for (const n of ['report.xls', 'Report_v2.1.3.xls', 'HOSxP v4.65.12.24.xls', 'Report_31-02-69.xls', '05-01-70.xls', '10-01-69.xls', '1-9-69 ถึง 24-12-69.xls', '14-11.xls']) expect([n, days(n)]).toEqual([n, null]);
+  });
+});
+
 describe('real HOSxP export shape (no title rows, strength-first names, print footer)', () => {
   it('reads header at row 0, keeps zero rows out, ignores the print-date footer', async () => {
     const buf = workbookBuffer([
@@ -255,6 +270,7 @@ describe('real HOSxP export shape (no title rows, strength-first names, print fo
     ]);
     expect(r.zeroRows).toBe(1);
     expect(r.dateRange).toBeNull(); // the print date must never be mistaken for the covered day
+    expect(r.printedOn).toBe('2026-11-21T09:48');
   });
 });
 
