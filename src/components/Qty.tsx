@@ -199,5 +199,5 @@ export function StockInfoLine({ m, days, showPack = true }: { m: Med; days: numb
   if (rate > 0) parts.push(<span key="r" title="อัตราการใช้ยาเฉลี่ยต่อวันทำการ (ข้อมูลเดียวกับที่ใช้คำนวณ Min/Max/par)">{iconText('📊 ~', 13)}{(Math.round(rate * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} {shortUnit(m.unit)}/วันทำการ</span>);
   if (showPack && m.packSize && m.packSize > 1) parts.push(<span key="p">{iconText('📦 กล่องละ ', 13)}{nf(m.packSize)}</span>);
   if (days !== null) parts.push(<span key="d" title="หน้างาน + substock รวมกัน พอใช้อีกกี่วัน (วันปฏิทิน) ที่อัตราใช้ปัจจุบัน" style={days <= 7 ? { color: days <= 3 ? 'var(--red)' : 'var(--amber-ink)', fontWeight: 700 } : undefined}>{iconText('⏳ รวมพอใช้ ~', 13)}{nf(Math.max(0, days))} วัน</span>);
-  return parts.length ? <div className="tf-info-line" data-testid="tf-info-line">{parts.map((x, k) => <span key={k}>{k > 0 && <span aria-hidden="true" className="tf-info-dot">·</span>}{x}</span>)}</div> : null;
+  return parts.length ? <div className="tf-info-line" data-testid="tf-info-line">{parts.map((x, k) => <span key={k}>{x}{k < parts.length - 1 && <span aria-hidden="true" className="tf-info-dot">·</span>}</span>)}</div> : null;
 }
