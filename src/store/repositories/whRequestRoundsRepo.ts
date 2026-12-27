@@ -76,7 +76,7 @@ export interface WhRequestSheet extends WhRequestDates {
   /** JSON of the WhRequestRound this sheet replaced, so that calling the sheet off brings that one back */
   before?: string;
 }
-export interface WhSheetBody { rows: PickListRow[]; heading: string; sub: string; /** `sub` holds only the counts; the round and the day are put in front of it when it is printed, as they stand then */ dated?: true; banner?: string; /** who signs, as named on the day it was issued */ signers?: SheetSigner[]; held: { name: string; reason: string; since: string; expectedReturn?: string | undefined }[] }
+export interface WhSheetBody { rows: PickListRow[]; heading: string; sub: string; /** `sub` holds only the counts; the round (`series`) and the day are added when it is printed, as they stand then */ dated?: true; series?: string; banner?: string; /** who signs, as named on the day it was issued */ signers?: SheetSigner[]; held: { name: string; reason: string; since: string; expectedReturn?: string | undefined }[] }
 
 export const whRequestSheetId = (category: ReqCategory, printedAt: number): string => category + '-' + printedAt;
 export const whRequestSheetRef = (id: string): DocumentReference => doc(db, 'whRequests', id);

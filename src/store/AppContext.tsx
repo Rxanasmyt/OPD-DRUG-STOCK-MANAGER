@@ -234,9 +234,9 @@ const signersFor = (names: ReqSigners) => REQ_SIGNERS.map(({ id, role }) => ({ r
 const BULK_NOTE = 'คลังจ่ายเป็นขวดใหญ่ — นับขวดที่ยังไม่แบ่งแล้วกรอกเอง';
 /** One sheet, as the screens name it: a category's current one, or an archived one. */
 export interface ReqSheetRef { category: ReqCategory; printedAt: number; sheetId?: string | undefined }
-const datedBody = (b: WhSheetBody, period: RoundKey, at: number): WhSheetBody => (b.dated ? { ...b, sub: roundLong(period) + ' · พิมพ์วันที่ ' + thDate(at) + ' — ' + b.sub } : b);
+const datedBody = (b: WhSheetBody, period: RoundKey, at: number): WhSheetBody => (b.dated ? { ...b, series: roundLong(period), sub: 'พิมพ์วันที่ ' + thDate(at) + ' — ' + b.sub } : b);
 const roundTally = (r: WhRequestRound) => { const l = Object.values(r.lines ?? {}).filter((x) => x && x.qty > 0); return { asked: l.length, full: l.filter((x) => (x.receivedQty ?? 0) >= x.qty).length, part: l.filter((x) => (x.receivedQty ?? 0) > 0 && x.receivedQty! < x.qty).length }; };
-const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickListSheet(b.rows, b.heading, b.sub, { bin: '', qty: 'จำนวนขอเบิก' }, { printedBy: by }, ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], b.held, { approveCol: true, signers: b.signers ?? signersFor({}), ...(b.banner ? { banner: b.banner } : {}) });
+const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickListSheet(b.rows, b.heading, b.sub, { bin: '', qty: 'จำนวนขอเบิก' }, { printedBy: by }, ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], b.held, { approveCol: true, signers: b.signers ?? signersFor({}), ...(b.banner ? { banner: b.banner } : {}), ...(b.series ? { series: b.series } : {}) });
 
 /** The shelf's record of a batch that goes straight there (a drug with no substock), so that its expiry is watched like any other. Kept only when the date is known. */
 const shelfLot = (medId: string, lotNo: string | undefined, exp: number, qty: number) => ({ medId, ...(lotNo ? { lotNo } : {}), exp, qty: increment(qty) });
@@ -2813,7 +2813,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const s = await withTimeout(fetchWhRequestSheet(sheetId));
       if (!s?.sheet) { toast('ใบนี้ออกก่อนแอปเริ่มเก็บสำเนา จึงพิมพ์ซ้ำไม่ได้'); return; }
       const body = JSON.parse(s.sheet) as WhSheetBody;
-      if (!printRequisitionBody({ ...body, signers: body.signers ?? signersFor(state.reqSigners), sub: 'สำเนา ออกใบเมื่อ ' + thDate(s.printedAt) + ' ' + thTime(s.printedAt) + ' โดย ' + s.printedBy + ' · ' + (body.dated ? roundLong(periodOf(s)) + ' · ' : '') + body.sub }, userName())) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
+      if (!printRequisitionBody({ ...body, signers: body.signers ?? signersFor(state.reqSigners), ...(body.dated ? { series: roundLong(periodOf(s)) } : {}), sub: 'สำเนา ออกใบเมื่อ ' + thDate(s.printedAt) + ' ' + thTime(s.printedAt) + ' โดย ' + s.printedBy + ' · ' + body.sub }, userName())) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
     } catch (e) { toastErr(e, 'เปิดใบเดิมไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }, [toast, toastErr, userName, state.reqSigners]);
 

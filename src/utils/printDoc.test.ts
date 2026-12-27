@@ -16,6 +16,11 @@ describe('เอกสารที่พิมพ์จากแอป — ห�
     expect(h).toMatch(/@bottom-left \{[^}]*ใบทดสอบ/);
     expect(h).toMatch(/@bottom-right \{[^}]*counter\(page\)[^}]*counter\(pages\)/);
   });
+  it('one of a series says which one in bold under the title, and at the foot of every page', () => {
+    const h = docHtml({ title: 'ใบขอเบิก', series: 'ประจำเดือนมกราคม 2570 รอบที่ 1', body: '' });
+    expect(h).toContain('</h1><b class="ser">ประจำเดือนมกราคม 2570 รอบที่ 1</b>'); expect(h).toMatch(/@bottom-left \{ content: "ใบขอเบิก · ประจำเดือนมกราคม 2570 รอบที่ 1"/);
+    expect(docHtml({ title: 'ใบอื่น', body: '' })).not.toContain('class="ser"');
+  });
   it('escapes everything that came from a person', () => {
     const h = docHtml({ title: 'a<script>x', printedBy: '<b>me', facts: ['<i>f'], sub: '<u>s', banner: '<s>b', body: '', signers: [{ role: '<em>r', name: '<q>n' }] });
     for (const bad of ['a<script>x', '<b>me', '<i>f', '<u>s', '<s>b', '<em>r', '<q>n']) expect(h).not.toContain(bad);

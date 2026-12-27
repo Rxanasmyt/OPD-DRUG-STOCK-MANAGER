@@ -114,6 +114,14 @@ describe('requisition day', () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it('a copy names the round as it stands now, in case it was put right after printing', async () => {
+    seedDoc('whRequests/s1', { category: 'liquid', printedAt: now - 1000, printedBy: 'ก', period: '2026-11-2', sheet: JSON.stringify({ rows: [], heading: 'ใบขอเบิก', dated: true, sub: 'นับแล้ว', held: [] }) });
+    await open([A, B], { ...PREV, printedAt: now - 1000, sheetId: 's1' });
+    fireEvent.click(await screen.findByRole('button', { name: 'พิมพ์ซ้ำใบเดิม' }));
+    await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+    expect(sheet.mock.calls[0]![7]).toMatchObject({ series: 'ประจำเดือนพฤศจิกายน 2569 รอบที่ 2' }); expect(sheet.mock.calls[0]![2]).toMatch(/^สำเนา ออกใบเมื่อ .* โดย ก · นับแล้ว$/);
+  });
+
   it('counts where the balance is kept: one tap when it is right, a number when it is not', async () => {
     const C = med('qc', 'Cccsyrup 60 ml', { noSubstock: true, floor: 12, unit: 'ขวด', packSize: undefined });
     await open([A, C]);

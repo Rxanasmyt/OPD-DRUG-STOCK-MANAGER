@@ -47,7 +47,7 @@ describe('a requisition says which round it is for, when it was printed and when
     expect(pick).toHaveTextContent('ตรงกับรอบตามปฏิทินวันนี้'); expect(screen.getByTestId('issue-sheet')).toHaveTextContent('วันที่พิมพ์04 ม.ค. 70 09:15');
     fireEvent.click(screen.getByTestId('issue-go'));
     await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
-    expect(sheet.mock.calls[0]![2]).toMatch(/^ประจำเดือนมกราคม 2570 รอบที่ 1 · พิมพ์วันที่ 04 ม\.ค\. 70 — นับยืนยันยอดแล้ว 0\/2/);
+    expect(sheet.mock.calls[0]![2]).toMatch(/^พิมพ์วันที่ 04 ม\.ค\. 70 — นับยืนยันยอดแล้ว 0\/2/); expect(sheet.mock.calls[0]![7]).toMatchObject({ series: 'ประจำเดือนมกราคม 2570 รอบที่ 1' });
     expect(roundWrite()).toMatchObject({ period: '2027-01-1', printedAt: at('2027-01-04') }); expect(roundWrite()).not.toHaveProperty('sentOn');
     expect(on('whRequests/' + roundWrite().sheetId)).toMatchObject({ period: '2027-01-1', before: JSON.stringify(DEC2) });
     expect(on('whRequests/liquid-' + DEC2.printedAt)).toMatchObject({ period: '2026-12-2', asked: 2, full: 0, part: 1 });
@@ -60,7 +60,7 @@ describe('a requisition says which round it is for, when it was printed and when
     expect(screen.getByTestId('round-pick')).toHaveTextContent('ใบนี้บันทึกเป็นรอบที่ผ่านมา');
     fireEvent.click(screen.getByTestId('issue-go'));
     await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
-    expect(roundWrite().period).toBe('2026-12-2'); expect(sheet.mock.calls[0]![2]).toMatch(/^ประจำเดือนธันวาคม 2569 รอบที่ 2 · พิมพ์วันที่ 04/);
+    expect(roundWrite().period).toBe('2026-12-2'); expect(sheet.mock.calls[0]![2]).toMatch(/^พิมพ์วันที่ 04/); expect(sheet.mock.calls[0]![7]).toMatchObject({ series: 'ประจำเดือนธันวาคม 2569 รอบที่ 2' });
     await waitFor(() => expect(card()).toHaveTextContent('ยังไม่พิมพ์')); expect(card()).toHaveTextContent('ใบก่อนธ.ค. 69 · รอบที่ 2');
   });
 
