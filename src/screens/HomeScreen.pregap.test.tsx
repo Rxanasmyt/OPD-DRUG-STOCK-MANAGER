@@ -57,4 +57,10 @@ describe('HomeScreen — days in the middle that never got a HOSxP file', () => 
     fireCollection('txs', [row('t3', '2026-12-25', '2026-12-29'), ...rows]);
     await waitFor(() => expect(screen.queryByText(/ที่ยังขาด/)).not.toBeInTheDocument());
   });
+  it('nothing known about earlier files: asks for yesterday\'s, and claims nothing about other days', async () => {
+    await open(Date.UTC(2026, 11, 30, 2));
+    const plan = await screen.findByTestId('today-plan');
+    expect(plan).toHaveTextContent('ตัดยอด HOSxP ของเมื่อวาน');
+    expect(plan).not.toHaveTextContent('วันหลังจากนั้นตัดแล้ว');
+  });
 });
