@@ -1,6 +1,6 @@
 // Which days the HOSxP files cover, and what a new file may still take of them.
 import { describe, it, expect } from 'vitest';
-import { crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, splitCovered, summarizeCoveredRange, uncoveredStretches } from './selectors';
+import { coveredTooLong, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, splitCovered, summarizeCoveredRange, uncoveredStretches } from './selectors';
 import type { Tx } from '../types';
 
 let n = 0;
@@ -28,6 +28,11 @@ describe('reconcileCoverage', () => {
     const t = row('2026-12-25', '2026-12-29');
     expect(reconcileCoverage([undo(t), t, row('2026-12-24', '2026-12-24'), row('2027-01-04', '2027-01-04')], '2026-12-25', '2027-01-03')).toEqual({ byMed: new Map(), crossing: [] });
   });
+});
+
+it('a range of more than two months is a slip, not a file', () => {
+  expect(coveredTooLong('2026-12-25', '2027-01-03')).toBe(false);
+  expect(coveredTooLong('2026-09-01', '2026-12-26')).toBe(true);
 });
 
 describe('days in the middle without a file', () => {

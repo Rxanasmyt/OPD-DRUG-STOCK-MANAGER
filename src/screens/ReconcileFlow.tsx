@@ -69,15 +69,15 @@ export function FileSum({ rows, units, lines }: { rows: number; units: number; l
 export const LEFT_OUT_WHY: Record<HosxpLeftOut['why'], string> = { inactive: 'ปิดใช้งานในแอป', ignored: 'ตั้งไว้ว่าไม่ตามสต็อก', unregistered: 'ไม่มียานี้ในแอป', skipped: 'กดข้าม' };
 
 /** Ready or not, for which day, and whether the file adds up — one card, so nothing else on the screen has to say it again. */
-export function ReconcileStatusCard({ needDecision, ready, onGoFix, date, unusualPending = 0, dateBlocked = false, dateTitle, warnings, children }: {
-  needDecision: number; unusualPending?: number; dateBlocked?: boolean;
+export function ReconcileStatusCard({ needDecision, ready, onGoFix, date, unusualPending = 0, cutting = false, dateBlocked = false, dateTitle, warnings, children }: {
+  needDecision: number; unusualPending?: number; cutting?: boolean; dateBlocked?: boolean;
   /** what is wrong with the days, when it can be said more exactly than "confirm the date" */ dateTitle?: string | undefined;
   ready: boolean; onGoFix: () => void;
   /** the days the file is deducted for, with its own "แก้วันที่" */ date: ReactNode;
   /** what makes the file doubtful (see hosxpReadWarnings) */ warnings: string[];
   /** <FileSum> and the details */ children: ReactNode;
 }) {
-  const title = ready ? 'พร้อมตัดยอด'
+  const title = cutting ? 'กำลังตัดยอด — รอสักครู่' : ready ? 'พร้อมตัดยอด'
     : dateBlocked ? dateTitle ?? 'ยืนยันวันที่ของไฟล์ก่อน'
       : needDecision > 0 ? 'ต้องตัดสินใจอีก ' + nf(needDecision + unusualPending) + ' รายการ'
         : unusualPending > 0 ? 'ยืนยันตัวเลขที่สูงผิดปกติ ' + nf(unusualPending) + ' รายการ'
@@ -85,7 +85,7 @@ export function ReconcileStatusCard({ needDecision, ready, onGoFix, date, unusua
   return (
     <div data-testid="reconcile-status" data-ready={ready ? '1' : '0'} className="rc-status">
       <div className="rc-status-head" role="status">
-        <div className="rc-status-icon" aria-hidden="true">{ready ? '✓' : '!'}</div>
+        <div className="rc-status-icon" aria-hidden="true">{cutting ? '…' : ready ? '✓' : '!'}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="rc-status-title">{title}</div>
           <div className="rc-status-date">{date}</div>

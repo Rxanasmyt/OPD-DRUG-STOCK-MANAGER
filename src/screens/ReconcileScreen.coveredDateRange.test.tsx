@@ -95,7 +95,7 @@ describe('ReconcileScreen — covered date-range regression', () => {
     const toInput = screen.getByLabelText('ถึงวันที่');
     fireEvent.change(toInput, { target: { value: isoDay(0) } });
 
-    expect(screen.getByText('ระบุช่วงวันที่ให้ครบ (ถึงวันที่ต้องไม่ใช่วันนี้)')).toBeInTheDocument();
+    expect(screen.getByText('ระบุช่วงวันที่ให้ครบ (ถึงวันที่ต้องไม่ใช่วันนี้ และไม่ยาวเกิน 2 เดือน)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ })).toBeDisabled();
   });
 

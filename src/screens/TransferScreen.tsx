@@ -266,7 +266,7 @@ export default function TransferScreen() {
   // Drugs under Min that substock cannot fully cover — what "เติมตาม par" will leave short (see transferShortfalls)
   const shortfalls = useMemo(() => transferShortfalls(state), [state.meds, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const visibleRows = useMemo(() => routeGroups.flatMap((g) => filtered.filter((m) => effectiveRouteOf(m) === g.key)), [filtered]);
-  const [shownN, moreRows] = useGrowing(visibleRows.length, [filter, sort, catTab, q].join('|'), 14, 24, listRef);
+  const [shownN, moreRows] = useGrowing(visibleRows.length, ['transfer', filter, sort, catTab, q].join('|'), 5, 24, listRef);
   const drawn = useMemo(() => new Set(visibleRows.slice(0, shownN).map((m) => m.id)), [visibleRows, shownN]);
   // A header for every non-empty group only when there's more than one to tell apart — a
   // filtered view that happens to contain just one route (e.g. ตู้เย็น often being all ยาฉีด)

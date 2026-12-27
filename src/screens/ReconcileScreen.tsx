@@ -7,7 +7,7 @@ import { useApp } from '../store/AppContext';
 import { printCountSheet } from '../utils/print';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
-import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, reconcileCoverage, reconcileHoles, crossingText, printedTooEarly, type ReconcileCoverage, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateStatus, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
+import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, reconcileCoverage, reconcileHoles, crossingText, coveredTooLong, printedTooEarly, type ReconcileCoverage, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateStatus, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
@@ -39,7 +39,13 @@ const MISS_REASON_BADGE: Record<'not_in_file' | 'ambiguous', { label: string; co
 };
 
 export default function ReconcileScreen() {
-  const { state, userName, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, attachFiles, nextHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, startLateTransferBulk, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
+  const { state: now, userName, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, attachFiles, nextHosxpFile, ignoreHosxpName, goCountFor, startLateTransfer, startLateTransferBulk, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
+  // While a file is being deducted the shelf numbers change five times a second and this screen would work out every row again each time — on a slow phone that,
+  // and not the network, was most of the wait. It keeps what it showed when the button was pressed; only the progress moves.
+  const cutting = !!(now.busy['reconcile'] || now.busy['reconcile-undo']) && !!now.reconcileProgress;
+  const still = useRef(now);
+  if (!cutting) still.current = now;
+  const state = cutting ? { ...still.current, busy: now.busy, reconcileProgress: now.reconcileProgress } : now;
 
   // Real-world request: "เพื่อนำไปสู่การแก้ไขปัญหายาที่อาจจะยังมีปัญหาครับ"/"สามารถเชื่อมโยงปัญหานั่น
   // ไปแก้ปัญหาจริงได้" — a miss-reasons row used to just explain what's wrong with no way to act
@@ -188,7 +194,7 @@ export default function ReconcileScreen() {
   // comment, types.ts) — valid when both are set, from ≤ to, and the range doesn't reach into
   // today (today's own dispensing isn't in any file yet — see commitReconcile()'s own check).
   const todayIso = isoDate(Date.now());
-  const coveredValid = !!state.hosxpCoveredFrom && !!state.hosxpCoveredTo && state.hosxpCoveredFrom <= state.hosxpCoveredTo && state.hosxpCoveredTo < todayIso && isPlausibleCoveredDay(state.hosxpCoveredFrom);
+  const coveredValid = !!state.hosxpCoveredFrom && !!state.hosxpCoveredTo && state.hosxpCoveredFrom <= state.hosxpCoveredTo && state.hosxpCoveredTo < todayIso && isPlausibleCoveredDay(state.hosxpCoveredFrom) && !coveredTooLong(state.hosxpCoveredFrom, state.hosxpCoveredTo);
   const daysCovered = coveredValid
     ? Math.round((new Date(state.hosxpCoveredTo + 'T00:00:00+07:00').getTime() - new Date(state.hosxpCoveredFrom + 'T00:00:00+07:00').getTime()) / DAY) + 1
     : 0;
@@ -452,7 +458,7 @@ export default function ReconcileScreen() {
               </label>
             </div>
             <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--amber-ink)' }}>
-              {coveredValid ? 'รวม ' + daysCovered + ' วัน' + (daysCovered > 1 ? ' — เช่น กรณีตัดยอดเช้าวันจันทร์หลังวันหยุดสุดสัปดาห์' : '') : 'ระบุช่วงวันที่ให้ครบ (ถึงวันที่ต้องไม่ใช่วันนี้)'}
+              {coveredValid ? 'รวม ' + daysCovered + ' วัน' + (daysCovered > 1 ? ' — เช่น กรณีตัดยอดเช้าวันจันทร์หลังวันหยุดสุดสัปดาห์' : '') : 'ระบุช่วงวันที่ให้ครบ (ถึงวันที่ต้องไม่ใช่วันนี้ และไม่ยาวเกิน 2 เดือน)'}
             </div>
             {state.hosxpFileInfo && dateStatus !== 'verified' && !shared && (
               <div style={{ marginTop: 9 }}>
@@ -563,8 +569,10 @@ export default function ReconcileScreen() {
           onDrop={(e) => { e.preventDefault(); e.stopPropagation(); void attachFiles([...(e.dataTransfer?.files ?? [])]); }}>
           <Glyph e="📎" size={22} />
           <span className="clip1" style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700 }}>{state.hosxpFileInfo?.name ?? 'ข้อมูลที่วางไว้'}</span>
+          {!cutting && <>
           <button type="button" onClick={() => fileInputRef.current?.click()} style={{ flex: 'none', border: 0, background: 'transparent', fontSize: 12, fontWeight: 700, color: 'var(--green)', minHeight: 40, padding: '0 6px' }}>เปลี่ยนไฟล์</button>
           <button type="button" data-testid="hosxp-discard" onClick={() => void discardFile()} style={{ flex: 'none', border: '1px solid var(--red)', background: 'transparent', fontSize: 12, fontWeight: 700, color: 'var(--red)', borderRadius: 9, minHeight: 40, padding: '0 10px' }}>{iconText('🗑 ลบไฟล์')}</button>
+          </>}
         </div>
       )}
 
@@ -580,12 +588,12 @@ export default function ReconcileScreen() {
           { key: 'zero', label: 'จำนวน 0', rows: reconcileRows.filter((r, i) => r.qty <= 0 && !r.applied && !autoSkip.has(i)).length, units: 0, tone: 'done' },
         ];
         return (
-          !isResuming && <ReconcileStatusCard needDecision={needDecision} ready={ready} onGoFix={scrollToFix} unusualPending={unusualPending} dateBlocked={dateBlocked} dateTitle={dateTitle} warnings={fi ? hosxpReadWarnings(fi) : []}
+          !isResuming && <ReconcileStatusCard needDecision={needDecision} ready={ready} onGoFix={scrollToFix} unusualPending={unusualPending} cutting={cutting} dateBlocked={dateBlocked} dateTitle={dateTitle} warnings={fi ? hosxpReadWarnings(fi) : []}
             date={(
               <span data-testid="date-line">
                 {coveredValid ? <>ยาที่จ่าย <b>{thRangeLabelIso(state.hosxpCoveredFrom, state.hosxpCoveredTo)}</b>{state.hosxpCoveredFrom === state.hosxpCoveredTo ? ' ' + (/\(.*\)/.exec(thDateWithWeekday(state.hosxpCoveredFrom))?.[0] ?? '') : ''}{rangeSummary && rangeSummary.days > 1 ? ' (' + rangeSummary.days + ' วัน · ' + rangeSummary.workdays + ' วันทำการ)' : ''}</> : 'ยังไม่ได้เลือกวันที่'}
                 {fi && (dateStatus === 'verified' ? (fileRange ? ' · ตรงกับวันที่ในไฟล์ ✓' : ' · ตรงกับชื่อไฟล์ ✓') : fileRange ? ' · ในไฟล์เขียน ' + thRangeLabelIso(fileRange.from, fileRange.to) : fi.nameRange ? ' · ชื่อไฟล์เขียน ' + thRangeLabelIso(fi.nameRange.from, fi.nameRange.to) : ' · ไฟล์ไม่ได้ระบุวันที่')}
-                {!showRangePickers && <button type="button" onClick={() => setEditRange(true)}>แก้วันที่</button>}
+                {!showRangePickers && !cutting && <button type="button" onClick={() => setEditRange(true)}>แก้วันที่</button>}
               </span>
             )}>
             <FileSum rows={reconcileRows.length} units={reconcileRows.reduce((n, r) => n + r.qty, 0)} lines={lines} />
@@ -640,7 +648,7 @@ export default function ReconcileScreen() {
         );
       })()}
 
-      {reconcileRows.length > 0 && rangePickers}
+      {reconcileRows.length > 0 && !cutting && rangePickers}
 
       <div id="reconcile-fix-area" />
       {safePairs.length > 0 && (
@@ -660,6 +668,7 @@ export default function ReconcileScreen() {
               </span>
             </div>
           )}
+          {!cutting && (<>
           {(todoIdx.size > 0 || shortIdx.size > 0) && (
             <div role="tablist" aria-label="กรองรายการ" style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
               {([['todo', 'ต้องตัดสินใจ'], ['short', 'ชั้นมีไม่พอ'], ['all', 'ทั้งหมด']] as const).filter(([k]) => has[k] > 0).map(([k, label]) => (
@@ -800,6 +809,8 @@ export default function ReconcileScreen() {
               <span style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--amber-ink)' }}>ตรวจสอบแล้วว่า {fuzzyCount} รายการที่ทำเครื่องหมาย ⚠ ด้านบน จับคู่กับยาถูกตัว (ชื่อในไฟล์ไม่ตรงกับชื่อในระบบเป๊ะๆ ระบบเดาให้จากชื่อที่ใกล้เคียงที่สุด)</span>
             </label>
           )}
+
+          </>)}
 
           <div className="rc-commit" data-testid="commit-bar">
             {unmatchedBig.length > 0 && (

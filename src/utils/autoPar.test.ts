@@ -15,11 +15,11 @@ describe('autoParChange', () => {
   it('leaves a drug that already matches, or is within the small weekly wobble', () => {
     expect(run()).toBeNull();
     expect(run({ parSub: Math.ceil(want.sub / 1.09) })).toBeNull(); // 9 % short
-    expect(run({ parSub: Math.floor(want.sub / 0.8) })).toBeNull(); // 20 % over: comes down later, if it stays
+    expect(run({ parSub: Math.floor(want.sub / 0.7) })).toBeNull(); // 30 % over: comes down later, if it stays
   });
-  it('up from 10 %, down from 25 %', () => {
+  it('up from 10 %, down from 35 %', () => {
     expect(run({ parSub: Math.floor(want.sub / 1.12) })!.after.parSub).toBe(want.sub);
-    expect(run({ parSub: Math.ceil(want.sub / 0.7) })!.after.parSub).toBe(want.sub);
+    expect(run({ parSub: Math.ceil(want.sub / 0.6) })!.after.parSub).toBe(want.sub);
     expect(run({ parFloor: Math.floor(want.floor / 1.3), floorMin: 5 })!.after).toEqual({ floorMin: want.min, parFloor: want.floor, parSub: want.sub });
   });
   it('never more than double or half in one week', () => {

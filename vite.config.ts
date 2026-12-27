@@ -27,6 +27,8 @@ export default defineConfig({
           'vendor-react': ['react', 'react-dom'],
           'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
           'vendor-qr': ['qrcode', 'jsqr'],
+          // 75 kB of picture for the head of the printed forms: it never changes, so a new version must not bring it down again
+          'crest': ['./src/utils/crestImage.ts'],
         },
       },
     },

@@ -18,6 +18,7 @@
 //                                      shelf stockouts   shelf and substock empty   shelf stock   substock
 //   the rules before (3.423)                 39                    11                  206k         509k
 //   this model (3.425)                       15                     2                  203k         519k
+//   and a steadier correction (3.429)        13                     2                  200k         523k
 // Drugs without a substock (64): 32 → 24 stockouts, 205k → 198k. With emergency requisitions allowed: 75 → 33 of them. Same direction in six reshuffled histories (30 → 19, 32 → 16), with 1 of 5 morning refills
 // skipped and with goods arriving after 10 days instead of 6. Six simulated months ahead, half the drugs each: demand as now 23 → 25 stockouts with 8 % less
 // stock, slow growth 35 → 32 with 9 % less, slow waves 78 → 47, a sudden +50 % 51 → 51, a 4-week epidemic 63 → 56 — in those last two the substock
@@ -80,8 +81,9 @@ const K_MAX = 1.6;
 /** Never more than this many times the busiest run on record. Without it a drug used twice in three months got a Max of twice anything it ever needed
  * (30 against a busiest run of 14), and the substock cost 5 % more for the same stockouts. */
 export const CAP_SHELF = 1.5, CAP_CYCLE = 2, CAP_CYCLE_DIRECT = 2.5;
-/** Origins (business days) the shelf correction looks back over, and the least number of misses/hits it needs. */
-const K_LOOK = 10, K_MIN_N = 30;
+/** Origins (business days) the shelf correction looks back over, and the least number of misses/hits it needs. Ten made the correction of a whole kind of drug
+ * jump with one busy week and fall again two weeks later (49 drugs' Max went up on 28 December and back in January); see autoPar.ts for the replay. */
+const K_LOOK = 20, K_MIN_N = 30;
 /** Earliest day a past forecast is made from: fewer days of history say nothing. */
 const FIRST_ORIGIN = 12;
 /** Days left once a stretch without data is taken out (dropDataGaps). */

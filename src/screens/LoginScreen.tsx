@@ -3,7 +3,7 @@ import { Glyph, iconText } from '../components/Glyph';
 import AppIcon from '../components/AppIcon';
 import LoginArt from '../components/LoginArt';
 import LoginFlow from './LoginFlow';
-import UserManual from './UserManual';
+import ManualDialog from './ManualDialog';
 import LoginGuide from './LoginGuide';
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -260,7 +260,7 @@ export default function LoginScreen() {
           <div>พัฒนาแอพโดย ภก.อนัส มะยีแต</div>
         </div>
       </div>
-      {manual.open && <UserManual initialId={manual.id} onClose={() => setManual({ open: false })} />}
+      {manual.open && <ManualDialog initialId={manual.id} onClose={() => setManual({ open: false })} />}
     </div>
   );
 }
