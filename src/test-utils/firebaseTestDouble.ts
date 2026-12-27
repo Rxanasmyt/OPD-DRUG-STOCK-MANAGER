@@ -50,6 +50,7 @@ const docStore = new Map<string, Record<string, unknown> | null>();
 const collectionStore = new Map<string, { id: string; data: Record<string, unknown> }[]>();
 
 export function resetFirebaseTestDouble() {
+  keepWrites = false;
   listeners.length = 0;
   authListener = null;
   docStore.clear();
@@ -140,6 +141,16 @@ export function failNextTransactionCommitWritingPathPrefix(pathPrefix: string, t
 // data as it now stands.
 let loseAnswer = false;
 export function loseNextTransactionAnswer() { loseAnswer = true; }
+/** From here on a transaction's writes are what the next read finds, as on a server (off by default: most tests check one save against a fixed store). */
+export function keepTransactionWrites() { keepWrites = true; }
+let keepWrites = false;
+function applyWrites(writes: TrxWrite[]) {
+  for (const w of writes) {
+    const next: Record<string, unknown> = { ...(w.kind === 'update' ? docStore.get(w.path) ?? {} : {}), ...w.data };
+    for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k]; // deleteField()
+    seedDoc(w.path, next);
+  }
+}
 
 // Same idea as lastTransactionWrites, for writeBatch() — AppContext's non-transactional bulk/
 // delete paths (deleteMed, shareAllMeds, ...) use a plain writeBatch instead of runTransaction,
@@ -313,9 +324,10 @@ vi.mock('firebase/firestore', () => ({
     }
     if (loseAnswer && writes.length) {
       loseAnswer = false;
-      for (const w of writes) { const cur = await readSeededDoc(w.path); seedDoc(w.path, { ...((cur.data() as Record<string, unknown> | undefined) ?? {}), ...w.data }); }
+      applyWrites(writes);
       return run();
     }
+    if (keepWrites) applyWrites(writes);
     return result;
     };
     return run();

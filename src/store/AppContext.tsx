@@ -64,7 +64,7 @@ import { suggestRoute } from '../data/routeSuggest';
 import { categoryLabel } from '../data/categories';
 import type { RouteType } from '../data/routes';
 import { REQ_SIGNERS, type ReqSigners, type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
-import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, type WhRequestRound, type WhRequestRoundLine, type WhSheetBody } from './repositories/whRequestRoundsRepo';
+import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, periodOf, roundLeadDays, type WhRequestRound, type WhRequestRoundLine, type WhRequestSheet, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { autoParRunOf } from '../utils/autoPar';
 import { parModelInfoOf } from '../utils/parModel';
@@ -72,7 +72,7 @@ import { loadTxRows, fetchTxArchiveRefs } from './repositories/txArchiveRepo';
 import { withCurrentNames } from '../utils/txArchive';
 import { substockOutflow, OUTFLOW_LOOKBACK_DAYS, type OutflowRow } from '../utils/substockOutflow';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
-import { requisitionRoundFor } from '../utils/requisitionRounds';
+import { SENT_UNKNOWN, roundKeyOn, roundLabel, roundLong, sentLabel, type RoundKey } from '../utils/requisitionRounds';
 import { withTimeout, TimeoutError } from '../utils/timeout';
 import { readNotifyEnabled, writeNotifyEnabled, readLowStockNotifyEnabled, writeLowStockNotifyEnabled, requestPermission, currentPermission, maybeNotifyExpiring, maybeNotifyLowStock } from '../utils/notify';
 import { hapticSuccess, hapticError } from '../utils/haptic';
@@ -232,6 +232,10 @@ const signersFor = (names: ReqSigners) => REQ_SIGNERS.map(({ id, role }) => ({ r
 /** The requisition as the warehouse gets it: the old sheet's four signatures and an empty column for what is approved. */
 /** Note on a requisition line the app cannot work out: the warehouse's large container, divided here (data/warehouseBulk.ts). */
 const BULK_NOTE = 'คลังจ่ายเป็นขวดใหญ่ — นับขวดที่ยังไม่แบ่งแล้วกรอกเอง';
+/** One sheet, as the screens name it: a category's current one, or an archived one. */
+export interface ReqSheetRef { category: ReqCategory; printedAt: number; sheetId?: string | undefined }
+const datedBody = (b: WhSheetBody, period: RoundKey, at: number): WhSheetBody => (b.dated ? { ...b, sub: roundLong(period) + ' · พิมพ์วันที่ ' + thDate(at) + ' — ' + b.sub } : b);
+const roundTally = (r: WhRequestRound) => { const l = Object.values(r.lines ?? {}).filter((x) => x && x.qty > 0); return { asked: l.length, full: l.filter((x) => (x.receivedQty ?? 0) >= x.qty).length, part: l.filter((x) => (x.receivedQty ?? 0) > 0 && x.receivedQty! < x.qty).length }; };
 const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickListSheet(b.rows, b.heading, b.sub, { bin: '', qty: 'จำนวนขอเบิก' }, { printedBy: by }, ['ผู้ขอเบิก', 'ผู้จ่าย', 'ผู้อนุมัติ', 'ผู้รับของ'], b.held, { approveCol: true, signers: b.signers ?? signersFor({}), ...(b.banner ? { banner: b.banner } : {}) });
 
 /** The shelf's record of a batch that goes straight there (a drug with no substock), so that its expiry is watched like any other. Kept only when the date is known. */
@@ -287,7 +291,7 @@ const CLEARED_WORK: Partial<AppState> = {
   cart: {},
   search: '', filter: 'auto', wardFilter: 'all',
   recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
-  adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
+  adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRounds: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
   qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, attachQueue: [], attachBusy: null, attachNotes: [], hosxpKey: null, netWait: 0, reconcileProgress: null, reconcileResult: null,
   labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in', doneKind: null, doneRows: [],
@@ -424,7 +428,7 @@ function freshState(): AppState {
     recvNo: '', recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [], advances: null,
     pendingReceives: [],
 
-    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRoundPrintedByCat: {}, whRoundSheetByCat: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
+    adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRounds: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
@@ -582,7 +586,11 @@ export interface AppCtx {
   printTodayReplenishList: () => void;
   printWarehouseRequestList: () => void;
   /** Issues a category's requisition: replaces the round, archives the sheet, prints it. `seen` = the round the person was looking at; `coming` = drugs of the old round already on their way. */
-  printWarehouseRequestByCategory: (category: ReqCategory, opts?: { seen?: number | null; coming?: readonly string[] }) => Promise<boolean | undefined>;
+  printWarehouseRequestByCategory: (category: ReqCategory, opts?: { seen?: number | null; coming?: readonly string[]; period?: RoundKey }) => Promise<boolean | undefined>;
+  /** Records or corrects the round and the day a sheet was handed over; `sentOn: null` = not handed over yet. */
+  editRequisitions: (sheets: readonly ReqSheetRef[], change: { period?: RoundKey; sentOn?: string | null }) => Promise<boolean | undefined>;
+  /** Calls off the current sheet of a category; the one it had replaced comes back into force. */
+  voidRequisition: (sheet: ReqSheetRef) => Promise<boolean | undefined>;
   reprintRequisition: (sheetId: string) => void;
   /** Names under the signature lines of the requisition (admin). */
   saveReqSigners: (names: ReqSigners) => Promise<boolean>;
@@ -2570,24 +2578,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch({ whRequestedFetchedAt: Date.now() }); // set first: concurrent mounts / a failing read must not hammer the 4 docs
     try {
       const snaps = await withTimeout(Promise.all(REQ_CATEGORIES.map((c) => getDoc(whRequestRoundRef(c.id)))));
-      const out: Record<string, { printedAt: number; qty: number; received: number }> = {};
+      const out: AppState['whRequested'] = {};
       const leadSamples: number[] = [];
       let newestPrint: number | null = null;
-      const byCat: Record<string, number> = {};
-      const sheetByCat: Record<string, string> = {};
+      const rounds: AppState['whRounds'] = {};
       for (const [ci, sn] of snaps.entries()) {
         if (!sn.exists()) continue;
         const r = sn.data() as WhRequestRound;
-        if (typeof r.printedAt === 'number') { byCat[REQ_CATEGORIES[ci]!.id] = r.printedAt; if (r.sheetId) sheetByCat[REQ_CATEGORIES[ci]!.id] = r.sheetId; }
-        if (typeof r.printedAt === 'number' && (newestPrint == null || r.printedAt > newestPrint)) newestPrint = r.printedAt;
         if (Array.isArray(r.leadHistory)) leadSamples.push(...r.leadHistory);
-        if (typeof r.firstReceivedAt === 'number' && typeof r.printedAt === 'number' && r.firstReceivedAt > r.printedAt) leadSamples.push(Math.round(((r.firstReceivedAt - r.printedAt) / DAY) * 10) / 10);
+        if (r.voidedAt) continue;
+        if (typeof r.printedAt === 'number') rounds[REQ_CATEGORIES[ci]!.id] = { printedAt: r.printedAt, printedBy: r.printedBy ?? '', period: periodOf(r), sheetId: r.sheetId, sentOn: r.sentOn, sentBy: r.sentBy, editedAt: r.editedAt, editedBy: r.editedBy, ...roundTally(r) };
+        if (typeof r.printedAt === 'number' && (newestPrint == null || r.printedAt > newestPrint)) newestPrint = r.printedAt;
+        const lead = roundLeadDays(r); if (lead !== null) leadSamples.push(lead);
         for (const [medId, line] of Object.entries(r.lines || {})) {
           if (!line || !(line.qty > 0) || typeof r.printedAt !== 'number') continue;
-          if (!out[medId] || r.printedAt > out[medId].printedAt) out[medId] = { printedAt: r.printedAt, qty: line.qty, received: Math.max(0, line.receivedQty ?? 0) };
+          if (!out[medId] || r.printedAt > out[medId].printedAt) out[medId] = { printedAt: r.printedAt, sentOn: r.sentOn, qty: line.qty, received: Math.max(0, line.receivedQty ?? 0) };
         }
       }
-      patch({ whRequested: out, whRoundPrintedAt: newestPrint, whRoundPrintedByCat: byCat, whRoundSheetByCat: sheetByCat, whLeadStats: whLeadStatsOf(leadSamples) });
+      patch({ whRequested: out, whRoundPrintedAt: newestPrint, whRounds: rounds, whLeadStats: whLeadStatsOf(leadSamples) });
     } catch { /* non-critical: without it the alert just shows 🚨 for a drug that may already be on order */ }
   }, [state.whRequestedFetchedAt, patch]);
 
@@ -2736,18 +2744,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // recorded) and only the corrected one goes to the warehouse; when both prints counted as requisitions, the second showed the first one's whole request
   // as "still owed", and a reprint after the goods had begun to arrive wiped what was received. The round is replaced in one transaction together with the
   // archived sheet, before the print window opens, so there is never a paper sheet the app does not know about.
-  const printWarehouseRequestByCategory = useCallback(guardOnce('issueReq', async (category: ReqCategory, opts: { seen?: number | null; coming?: readonly string[] } = {}): Promise<boolean> => {
+  const printWarehouseRequestByCategory = useCallback(guardOnce('issueReq', async (category: ReqCategory, opts: { seen?: number | null; coming?: readonly string[]; period?: RoundKey } = {}): Promise<boolean> => {
     if (!state.meds.some((m) => m.active && reqCategoryOf(m) === category)) { toast('หมวด' + reqCategoryLabel(category).replace(/^\S+\s/, '') + ' ยังไม่มีรายการยาที่ active อยู่'); return false; }
     const now = Date.now();
     const sheetId = whRequestSheetId(category, now);
     const by = userName();
+    const period = opts.period ?? roundKeyOn(isoDate(now));
     let body: WhSheetBody, made: WhSheetBody | null = null;
     try {
       body = await sendOnce(() => runTx(async (trx) => {
         const snap = await trx.get(whRequestRoundRef(category));
-        const prev = snap.exists() ? (snap.data() as WhRequestRound) : null;
+        const last = snap.exists() ? (snap.data() as WhRequestRound) : null;
+        const prev = last?.voidedAt ? null : last; // a sheet that was called off owes nothing and is not replaced
         if (made && prev?.sheetId === sheetId) return made; // issued by an earlier try whose answer was lost
         if (opts.seen !== undefined && (prev?.printedAt ?? null) !== opts.seen) throw new Error(prev?.printedBy === by && now - prev.printedAt < 15 * 60000 ? 'round-mine' : 'round-changed');
+        if (prev && periodOf(prev) > period) throw new Error('round-older');
         const owedOf = (id: string) => { const l = prev?.lines?.[id]; return l ? Math.max(0, l.qty - (l.receivedQty ?? 0)) : 0; };
         const coming = new Map((opts.coming ?? []).map((id) => [id, owedOf(id)] as const).filter(([, q]) => q > 0));
         const { items, rows, heldRows } = buildWarehouseRequestRows(category, coming);
@@ -2768,30 +2779,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const replaces = Object.keys(prev?.lines ?? {}).some((id) => owedOf(id) > 0);
         const sheet: WhSheetBody = made = {
           rows, held: heldRows, signers: signersFor(state.reqSigners), heading: 'ใบขอเบิกจากคลังใหญ่ — ยา' + reqCategoryLabel(category).replace(/^\S+\s/, ''),
-          sub: 'รอบที่ ' + requisitionRoundFor(isoDate(now)).current.round + ' วันที่ ' + thDate(now) + ' — นับยืนยันยอดแล้ว ' + nf(counted) + '/' + nf(items.length) + ' รายการ · 0 หมายถึงยังไม่ต้องเบิกเพิ่ม',
+          dated: true, sub: 'นับยืนยันยอดแล้ว ' + nf(counted) + '/' + nf(items.length) + ' รายการ · 0 หมายถึงยังไม่ต้องเบิกเพิ่ม',
           ...(replaces ? { banner: 'ใบนี้แทนใบขอเบิกรอบก่อนทั้งหมด — ยาที่ค้างรวมอยู่ในจำนวนที่ขอแล้ว ไม่ต้องส่งแยก' + (coming.size ? ' ยกเว้นรายการที่หมายเหตุว่า “ใบก่อนกำลังส่งมา”' : '') } : {}),
         };
-        const leadHistory = Array.isArray(prev?.leadHistory) ? [...prev.leadHistory] : [];
-        if (typeof prev?.firstReceivedAt === 'number' && prev.firstReceivedAt > prev.printedAt) { const d = Math.round(((prev.firstReceivedAt - prev.printedAt) / DAY) * 10) / 10; if (d > 0 && d <= 60) leadHistory.push(d); }
+        const leadHistory = Array.isArray(last?.leadHistory) ? [...last.leadHistory] : [];
+        const lead = prev ? roundLeadDays(prev) : null; if (lead !== null && lead <= 60) leadHistory.push(lead);
         if (prev && typeof prev.printedAt === 'number') {
-          const asked = Object.values(prev.lines ?? {}).filter((l) => l.qty > 0);
-          const end = { closedAt: now, closedBy: by, asked: asked.length, full: asked.filter((l) => (l.receivedQty ?? 0) >= l.qty).length, part: asked.filter((l) => (l.receivedQty ?? 0) > 0 && l.receivedQty! < l.qty).length };
+          const end = { closedAt: now, closedBy: by, ...roundTally(prev) };
           if (prev.sheetId) trx.update(whRequestSheetRef(prev.sheetId), end);
-          else trx.set(whRequestSheetRef(whRequestSheetId(category, prev.printedAt)), { category, printedAt: prev.printedAt, printedBy: prev.printedBy ?? '', sheet: '', ...end });
+          else trx.set(whRequestSheetRef(whRequestSheetId(category, prev.printedAt)), { category, printedAt: prev.printedAt, printedBy: prev.printedBy ?? '', sheet: '', period: periodOf(prev), ...(prev.sentOn ? { sentOn: prev.sentOn, ...(prev.sentBy ? { sentBy: prev.sentBy } : {}) } : {}), ...end });
         }
-        trx.set(whRequestSheetRef(sheetId), { category, printedAt: now, printedBy: by, sheet: JSON.stringify(sheet) });
-        trx.set(whRequestRoundRef(category), { printedAt: now, printedBy: by, lines, sheetId, ...(leadHistory.length ? { leadHistory: leadHistory.slice(-12) } : {}) });
+        trx.set(whRequestSheetRef(sheetId), { category, printedAt: now, printedBy: by, period, sheet: JSON.stringify(sheet), ...(prev ? { before: JSON.stringify(prev) } : {}) });
+        trx.set(whRequestRoundRef(category), { printedAt: now, printedBy: by, period, lines, sheetId, ...(leadHistory.length ? { leadHistory: leadHistory.slice(-12) } : {}) });
         return sheet;
       }), netWaiting);
     } catch (e) {
       if ((e as Error)?.message === 'round-mine') { toast('หมวดนี้คุณออกใบไปแล้วเมื่อครู่ — กด “พิมพ์ซ้ำ” ได้เลย ไม่ต้องออกใบใหม่'); void refreshWhRequested(true); return false; }
       if ((e as Error)?.message === 'round-changed') { toast('มีคนออกใบหมวดนี้ไปก่อนแล้วเมื่อครู่ — เปิดดูใหม่ก่อนออกใบ'); void refreshWhRequested(true); return false; }
+      if ((e as Error)?.message === 'round-older') { toast('หมวดนี้ออกใบของรอบหลังจากนี้ไปแล้ว — ออกใบย้อนเป็น ' + roundLabel(period) + ' ไม่ได้'); void refreshWhRequested(true); return false; }
       toastErr(e, 'ออกใบขอเบิกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false;
     }
-    patch((st) => ({ whRoundPrintedAt: now, whRoundPrintedByCat: { ...st.whRoundPrintedByCat, [category]: now }, whRoundSheetByCat: { ...st.whRoundSheetByCat, [category]: sheetId } }));
-    void logAudit({ type: 'med_edited', note: 'ออก' + body.heading + ' · ขอ ' + nf(body.rows.filter((x) => x.qty > 0).length) + ' รายการ' });
+    const asked = body.rows.filter((x) => x.qty > 0).length;
+    patch((st) => ({ whRoundPrintedAt: now, whRounds: { ...st.whRounds, [category]: { printedAt: now, printedBy: by, period, sheetId, asked, full: 0, part: 0 } } }));
+    void logAudit({ type: 'med_edited', note: 'ออก' + body.heading + ' ' + roundLabel(period) + ' · ขอ ' + nf(asked) + ' รายการ' });
     void refreshWhRequested(true);
-    toast(printRequisitionBody(body, by) ? 'ออกใบแล้ว — เปิดหน้าต่างพิมพ์ให้' : 'ออกใบและบันทึกแล้ว แต่เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — กด “พิมพ์ซ้ำ” ของหมวดนี้');
+    toast(printRequisitionBody(datedBody(body, period, now), by) ? 'ออกใบแล้ว — เปิดหน้าต่างพิมพ์ให้' : 'ออกใบและบันทึกแล้ว แต่เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — กด “พิมพ์ซ้ำ” ของหมวดนี้');
     return true;
   }), [state, toast, toastErr, userName, runTx, patch, logAudit, guardOnce, refreshWhRequested, netWaiting]);
 
@@ -2801,9 +2813,84 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const s = await withTimeout(fetchWhRequestSheet(sheetId));
       if (!s?.sheet) { toast('ใบนี้ออกก่อนแอปเริ่มเก็บสำเนา จึงพิมพ์ซ้ำไม่ได้'); return; }
       const body = JSON.parse(s.sheet) as WhSheetBody;
-      if (!printRequisitionBody({ ...body, signers: body.signers ?? signersFor(state.reqSigners), sub: 'สำเนา ออกใบเมื่อ ' + thDate(s.printedAt) + ' ' + thTime(s.printedAt) + ' โดย ' + s.printedBy + ' · ' + body.sub }, userName())) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
+      if (!printRequisitionBody({ ...body, signers: body.signers ?? signersFor(state.reqSigners), sub: 'สำเนา ออกใบเมื่อ ' + thDate(s.printedAt) + ' ' + thTime(s.printedAt) + ' โดย ' + s.printedBy + ' · ' + (body.dated ? roundLong(periodOf(s)) + ' · ' : '') + body.sub }, userName())) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
     } catch (e) { toastErr(e, 'เปิดใบเดิมไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }, [toast, toastErr, userName, state.reqSigners]);
+
+  /** Every sheet named gets the same change, in one go: the four are usually handed over together. Correcting an older sheet only touches its archived copy. */
+  const editRequisitions = useCallback(guardOnce('editReq', async (sheets: readonly ReqSheetRef[], change: { period?: RoundKey; sentOn?: string | null }): Promise<boolean> => {
+    const by = userName(), now = Date.now();
+    let notes: string[] = [];
+    try {
+      await sendOnce(() => runTx(async (trx) => {
+        const at = await Promise.all(sheets.map(async (t) => {
+          const [cur, arc] = await Promise.all([trx.get(whRequestRoundRef(t.category)), t.sheetId ? trx.get(whRequestSheetRef(t.sheetId)) : null]);
+          const r = cur.exists() ? (cur.data() as WhRequestRound) : null;
+          const isCur = !!r && !r.voidedAt && r.printedAt === t.printedAt;
+          const was = isCur ? r : arc?.exists() ? (arc.data() as WhRequestSheet) : null;
+          if (!was || was.voidedAt) throw new Error('round-gone');
+          return { t, was, isCur, arc: !!arc?.exists() };
+        }));
+        notes = [];
+        for (const { t, was, isCur, arc } of at) {
+          const from = periodOf(was), fixed = (change.period !== undefined && change.period !== from) || (change.sentOn !== undefined && was.sentOn !== undefined && was.sentOn !== change.sentOn);
+          const upd = {
+            ...(change.period !== undefined ? { period: change.period } : {}),
+            ...(change.sentOn === undefined ? {} : change.sentOn === null ? { sentOn: deleteField(), sentBy: deleteField() } : { sentOn: change.sentOn, sentBy: by }),
+            ...(fixed ? { editedAt: now, editedBy: by } : {}),
+          };
+          if (isCur) trx.update(whRequestRoundRef(t.category), upd);
+          if (arc) trx.update(whRequestSheetRef(t.sheetId!), upd);
+          const name = reqCategoryLabel(t.category).replace(/^\S+\s/, '') + ' ' + roundLabel(from);
+          const said = [change.period !== undefined && change.period !== from ? 'รอบเป็น ' + roundLabel(change.period) : '', change.sentOn !== undefined && (change.sentOn ?? undefined) !== was.sentOn ? 'วันส่งคลัง ' + (was.sentOn !== undefined ? sentLabel(was.sentOn) + ' → ' : '') + sentLabel(change.sentOn ?? undefined) : ''].filter(Boolean);
+          if (said.length) notes.push(name + ': ' + said.join(' · '));
+        }
+      }), netWaiting);
+    } catch (e) {
+      if ((e as Error)?.message === 'round-gone') { toast('ใบนี้เปลี่ยนไปแล้วจากอีกเครื่อง — เปิดดูใหม่ก่อนแก้'); void refreshWhRequested(true); return false; }
+      toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false;
+    }
+    if (notes.length) void logAudit({ type: 'med_edited', note: 'ใบขอเบิก ' + notes.join(' / ') });
+    void refreshWhRequested(true);
+    toast(change.sentOn && change.period === undefined && change.sentOn !== SENT_UNKNOWN ? 'บันทึกวันส่งคลัง ' + sentLabel(change.sentOn) + ' แล้ว · ' + nf(sheets.length) + ' ใบ' : 'บันทึกแล้ว');
+    return true;
+  }), [guardOnce, runTx, userName, toast, toastErr, netWaiting, logAudit, refreshWhRequested]);
+
+  /** The sheet stops owing anything. What it had replaced comes back with the receipts booked since: a sheet that never left the ward cannot have replaced it. */
+  const voidRequisition = useCallback(guardOnce('voidReq', async (t: ReqSheetRef): Promise<boolean> => {
+    const by = userName(), now = Date.now(), ref = whRequestRoundRef(t.category), arcRef = t.sheetId ? whRequestSheetRef(t.sheetId) : null;
+    let back: WhRequestRound | null = null, was: WhRequestRound | null = null;
+    try {
+      await sendOnce(() => runTx(async (trx) => {
+        const [snap, arc] = await Promise.all([trx.get(ref), arcRef ? trx.get(arcRef) : null]);
+        const cur = snap.exists() ? (snap.data() as WhRequestRound) : null, kept = arc?.exists() ? (arc.data() as WhRequestSheet) : null;
+        if (was && (cur?.voidedAt === now || kept?.voidedAt === now)) return; // saved by an earlier try whose answer was lost
+        if (!cur || cur.voidedAt || cur.printedAt !== t.printedAt) throw new Error('round-gone');
+        was = cur; back = kept?.before ? (JSON.parse(kept.before) as WhRequestRound) : null;
+        if (back) {
+          const oldRef = whRequestSheetRef(back.sheetId ?? whRequestSheetId(t.category, back.printedAt)), old = await trx.get(oldRef);
+          const lines = { ...back.lines };
+          for (const [id, l] of Object.entries(cur.lines ?? {})) if ((l.receivedQty ?? 0) > 0 && lines[id]) lines[id] = { ...lines[id], receivedQty: (lines[id].receivedQty ?? 0) + l.receivedQty! };
+          const first = back.firstReceivedAt ?? cur.firstReceivedAt;
+          const kold = old.exists() ? (old.data() as WhRequestSheet) : null; // its round or day may have been corrected while it was closed
+          back = { ...back, lines, ...(first ? { firstReceivedAt: first } : {}), ...(kold?.period ? { period: kold.period } : {}), ...(kold?.sentOn ? { sentOn: kold.sentOn, ...(kold.sentBy ? { sentBy: kold.sentBy } : {}) } : {}) };
+          trx.set(ref, back);
+          if (kold) trx.update(oldRef, { closedAt: deleteField(), closedBy: deleteField(), asked: deleteField(), full: deleteField(), part: deleteField() });
+        } else {
+          trx.set(ref, { printedAt: cur.printedAt, printedBy: cur.printedBy ?? '', period: periodOf(cur), lines: {}, voidedAt: now, voidedBy: by, ...(cur.leadHistory ? { leadHistory: cur.leadHistory } : {}) });
+        }
+        if (kept) trx.update(arcRef!, { voidedAt: now, voidedBy: by });
+      }), netWaiting);
+    } catch (e) {
+      if ((e as Error)?.message === 'round-gone') { toast('ใบนี้เปลี่ยนไปแล้วจากอีกเครื่อง — เปิดดูใหม่ก่อน'); void refreshWhRequested(true); return false; }
+      toastErr(e, 'ยกเลิกใบไม่สำเร็จ ลองใหม่อีกครั้ง'); return false;
+    }
+    const b = back as WhRequestRound | null, w = was as WhRequestRound | null;
+    void logAudit({ type: 'med_edited', note: 'ยกเลิกใบขอเบิก ' + reqCategoryLabel(t.category).replace(/^\S+\s/, '') + (w ? ' ' + roundLabel(periodOf(w)) + ' ที่พิมพ์ ' + thDate(w.printedAt) : '') + (b ? ' · กลับไปใช้ใบ ' + roundLabel(periodOf(b)) : '') });
+    void refreshWhRequested(true);
+    toast(b ? 'ยกเลิกใบแล้ว — กลับไปใช้ใบ ' + roundLabel(periodOf(b)) : 'ยกเลิกใบแล้ว — ยาในใบนี้ไม่ค้างส่ง');
+    return true;
+  }), [guardOnce, runTx, userName, toast, toastErr, netWaiting, logAudit, refreshWhRequested]);
 
   const saveReqSigners = useCallback(async (names: ReqSigners): Promise<boolean> => {
     if (!canEditMeds) return false;
@@ -8744,7 +8831,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
     setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer,
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
-    printWarehouseRequestByCategory, reprintRequisition, saveReqSigners, printRequisitionCheck,
+    printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
     refreshAdvances, loadMedPrices, closeAdvance, returnAdvance, setRecvAdvance, slipReceivedBefore, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,

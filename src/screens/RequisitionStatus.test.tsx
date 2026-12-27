@@ -25,7 +25,7 @@ describe('Receive — สถานะรอบเบิก + รายการ�
   });
 
   it('counts a sheet printed this round even when every quantity on it was 0 (no med lines to remember)', async () => {
-    for (const c of ['tab', 'liquid', 'injection', 'external']) seedDoc('whRequestRounds/' + c, { printedAt: Date.now(), printedBy: 'x', lines: {} });
+    for (const c of ['tab', 'liquid', 'injection', 'external']) seedDoc('whRequestRounds/' + c, { printedAt: Date.now(), printedBy: 'x', lines: {}, sentOn: 'unknown' });
     renderWithApp(<ReceiveScreen />);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
@@ -33,7 +33,7 @@ describe('Receive — สถานะรอบเบิก + รายการ�
     fireEvent.click(await screen.findByTestId('recv-tab-order'));
     fireCollection('lots', []); fireCollection('pendingReceives', []);
     await waitFor(() => expect(screen.getByTestId('requisition-round')).toHaveAttribute('data-tone', 'green'));
-    expect(screen.getByTestId('requisition-round')).toHaveTextContent('ออกใบขอเบิกรอบที่');
+    expect(screen.getByTestId('requisition-round')).toHaveTextContent(/ออกใบขอเบิก \S+ \d\d รอบที่ [12] ครบแล้ว/);
   });
 
   it('only some category sheets printed this round → not done: says how many and which are still missing', async () => {

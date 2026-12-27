@@ -3,7 +3,7 @@
 // reverse). This pulls the copies' source straight out of the scripts and sweeps a wide range of Max / Min values against the real selector.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { floorMinOf, subMinOf, isAwaitingDelivery, whLeadStatsOf, whLeadDaysOf, halfOfMaxRounded, isOnStockHold, usesSubstock } from './store/selectors';
+import { floorMinOf, whSince, subMinOf, isAwaitingDelivery, whLeadStatsOf, whLeadDaysOf, halfOfMaxRounded, isOnStockHold, usesSubstock } from './store/selectors';
 import type { Med } from './types';
 
 function extractFn(src: string, name: string): string {
@@ -82,6 +82,13 @@ describe('scripts/recompute-usage-stats.mjs realStockoutDays: only real shortage
     expect(real(zeros(20, 28), cal, every((i) => i === 3))).toBe(0);
     expect(real(zeros(20, 22), cal, every((i) => i <= 20))).toBe(0);
     expect(real(zeros(20, 28), cal, undefined)).toBe(0);
+  });
+});
+
+describe('scripts/notify-low-stock.mjs requisitionSince copy matches whSince in selectors.ts', () => {
+  const { requisitionSince } = load('scripts/notify-low-stock.mjs', ['requisitionSince']) as { requisitionSince: (r: object) => number };
+  it('counts from the day the sheet was handed over, else from the print', () => {
+    for (const sentOn of [undefined, 'unknown', '2026-12-14', '2027-01-04']) { const r = { printedAt: 1797000000000, ...(sentOn ? { sentOn } : {}) }; expect(requisitionSince(r)).toBe(whSince(r)); }
   });
 });
 

@@ -153,7 +153,7 @@ export default function SettingsScreen() {
           const short = rec > state.parSubCoverDays;
           return (
             <div data-testid="lead-time-advice" style={{ fontSize: 11.5, lineHeight: 1.6, marginBottom: 6, background: short ? 'var(--amber-bg)' : 'var(--bg-subtle)', color: short ? 'var(--amber-ink)' : 'var(--muted)', borderRadius: 10, padding: '9px 11px' }}>
-              ⏱ <b>ของจากคลังมาส่งจริง</b> (วัดจากพิมพ์ใบขอ → รับของครั้งแรก {state.whLeadStats.n} รอบล่าสุด): เฉลี่ย {state.whLeadStats.avg} วัน · ช้าสุด {state.whLeadStats.max} วัน (p90 = {state.whLeadStats.p90}).
+              ⏱ <b>ของจากคลังมาส่งจริง</b> (วัดจากส่งใบขอเบิก → รับของครั้งแรก {state.whLeadStats.n} รอบล่าสุด): เฉลี่ย {state.whLeadStats.avg} วัน · ช้าสุด {state.whLeadStats.max} วัน (p90 = {state.whLeadStats.p90}).
               {' '}รอบเบิก {WH_ROUND_DAYS} วัน + ของมาช้า {whLeadDaysOf(state.whLeadStats)} วัน → <b>ควรตั้ง par substock สำรอง ≥ {rec} วัน</b>
               {short ? ' (ตอนนี้ตั้ง ' + state.parSubCoverDays + ' — ถ้าของมาช้าแบบนี้ ยาที่ใช้สม่ำเสมอเสี่ยงหมดก่อนของมา)' : ' (ตอนนี้ตั้ง ' + state.parSubCoverDays + ' — เพียงพอ ✓)'}
             </div>

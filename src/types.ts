@@ -947,6 +947,14 @@ export type AuditFilter = 'all' | 'users' | 'stock';
 /** 'auto' (nobody has chosen yet) shows what can be refilled now, or everything below Min when nothing can */
 export type TransferFilter = 'auto' | 'ready' | 'low' | 'all' | 'had' | 'urgent' | 'fridge' | 'pregap';
 
+/** One category's latest requisition: which round, when printed, when handed over (see WhRequestDates), and how much of it has come. */
+export interface WhRoundInfo {
+  printedAt: number; printedBy: string; period: string; sheetId?: string | undefined;
+  sentOn?: string | undefined; sentBy?: string | undefined; editedAt?: number | undefined; editedBy?: string | undefined;
+  /** drugs asked for, delivered in full, delivered in part */
+  asked: number; full: number; part: number;
+}
+
 export interface AppState {
   meds: Med[];
   lots: Lot[];
@@ -1022,15 +1030,13 @@ export interface AppState {
   lastReturnSaved: { ts: number; hn: string; items: number; value: number; names: string[] } | null;
   /** medId → the latest printed central-warehouse requisition line with qty > 0 (when, how many asked, how many received since) from the 4 `whRequestRounds` docs. Read lazily by
    * refreshWhRequested() on Home/Receive; empty until then. Used so "below Min" does not shout 🚨 for a drug already requested and awaited. */
-  whRequested: Record<string, { printedAt: number; qty: number; received: number }>;
+  whRequested: Record<string, { printedAt: number; sentOn?: string | undefined; qty: number; received: number }>;
   whRequestedFetchedAt: number | null;
   /** newest printedAt across the 4 requisition-round docs (null = never printed / not loaded) — unlike whRequested it also counts a sheet where every qty was 0 */
   whRoundPrintedAt: number | null;
-  /** printedAt of each requisition category's round doc (whRequestRounds/{category}) — RequisitionStatus shows a round as done only when every category was printed */
-  whRoundPrintedByCat: Record<string, number>;
-  /** archived sheet of each category's current round (whRequests/{id}), for printing it again */
-  whRoundSheetByCat: Record<string, string>;
-  /** Measured delivery lead time of the warehouse (print → first receipt), from the 4 round docs; null until a round has been received. */
+  /** the latest sheet of each requisition category (whRequestRounds/{category}), called-off ones left out — a round counts as done only when every category has one */
+  whRounds: Partial<Record<string, WhRoundInfo>>;
+  /** Measured delivery lead time of the warehouse (handed over → first receipt), from the 4 round docs; null until a round has been received. */
   whLeadStats: { n: number; avg: number; p90: number; max: number } | null;
   /** newest reconcile_hosxp coveredTo read straight from Firestore when the live 300-row txs window no longer contains one (null = not fetched yet / none found) */
   lastReconcileFetched: { coveredTo: string | null; uncertain: boolean } | null;

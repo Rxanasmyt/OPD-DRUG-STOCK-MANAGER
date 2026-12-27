@@ -47,6 +47,11 @@ function isAwaitingDelivery(requestedAt, now, leadDays = 7) {
   return typeof requestedAt === 'number' && now - requestedAt >= 0 && now - requestedAt < (leadDays + 2) * 86400000;
 }
 // Same as selectors.ts whLeadDaysOf(whLeadStatsOf(samples)): the measured p90 delivery lead time once there are >= 3 samples, else the told 7 days.
+/** When the warehouse's time started for a requisition: the day it was handed over, else the moment it was printed (whSince in src/store/selectors.ts). */
+function requisitionSince(r) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(r.sentOn || '')) return Date.parse(r.sentOn + 'T07:00:00+07:00');
+  return typeof r.printedAt === 'number' ? r.printedAt : null;
+}
 function whLeadDaysFromSamples(samples) {
   const xs = samples.filter((x) => Number.isFinite(x) && x > 0 && x <= 60).sort((a, b) => a - b);
   if (xs.length < 3) return 7;
@@ -276,7 +281,7 @@ export function buildReport({ meds, lots, floorLots = [], expiryWarnDays = 30, n
       const onHand = (m.floor || 0) + (usesSubstock(m) ? subQty(m.id) : 0);
       return { m, daily, onHand, cover: onHand / daily };
     })
-    // a drug already on the last requisition waits only for THAT delivery (printedAt + lead), not for the next regular round
+    // a drug already on the last requisition waits only for THAT delivery (handed over + lead), not for the next regular round
     .map((x) => ({ ...x, horizon: isAwaitingDelivery(requestedAt[x.m.id], now, leadDays) ? Math.max(1, Math.min(horizonDays, Math.ceil((requestedAt[x.m.id] + leadDays * 86400000 - now) / 86400000))) : horizonDays }))
     .filter((x) => x.cover < x.horizon * EMERGENCY_SAFETY)
     .map((x) => ({
@@ -654,8 +659,10 @@ export async function main() {
       for (const d of rs.docs) {
         const r = d.data() || {};
         if (Array.isArray(r.leadHistory)) leadSamples.push(...r.leadHistory);
-        if (typeof r.firstReceivedAt === 'number' && typeof r.printedAt === 'number' && r.firstReceivedAt > r.printedAt) leadSamples.push(Math.round(((r.firstReceivedAt - r.printedAt) / 86400000) * 10) / 10);
-        for (const [medId, line] of Object.entries(r.lines || {})) if (line && line.qty > (line.receivedQty || 0) && typeof r.printedAt === 'number') requestedAt[medId] = Math.max(requestedAt[medId] || 0, r.printedAt); // still owed (not fully received)
+        const since = requisitionSince(r);
+        if (r.voidedAt || since === null) continue; // called off: nothing is on its way because of it
+        if (typeof r.firstReceivedAt === 'number' && r.sentOn !== 'unknown' && r.firstReceivedAt > since) leadSamples.push(Math.round(((r.firstReceivedAt - since) / 86400000) * 10) / 10);
+        for (const [medId, line] of Object.entries(r.lines || {})) if (line && line.qty > (line.receivedQty || 0)) requestedAt[medId] = Math.max(requestedAt[medId] || 0, since); // still owed (not fully received)
       }
     } catch (e) { console.error('could not read whRequestRounds (🚨 shown without the awaiting-delivery check):', e.message || e); }
     const leadDaysMeasured = whLeadDaysFromSamples(leadSamples);

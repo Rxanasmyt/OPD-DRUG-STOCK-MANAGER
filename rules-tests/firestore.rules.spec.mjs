@@ -402,6 +402,32 @@ test('whRequests: an issued requisition is never edited; it is closed once, unde
   await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/tab'), { printedAt: 1, printedBy: 'Tech', lines: {}, sheetId: 'tab-1' }));
 });
 
+test('requisition dates: round and sending day may be put right later, under the own name; a called-off sheet stays called off; the one before opens again', async () => {
+  const s = { category: 'tab', printedAt: 5, printedBy: 'Tech', sheet: '{}', period: '2027-01-1', before: '{}' }, ref = () => doc(as('tech1'), 'whRequests/tab-5');
+  await assertFails(setDoc(ref(), { ...s, period: '2027-13-1' }));
+  await assertFails(setDoc(ref(), { ...s, before: 1 }));
+  await assertSucceeds(setDoc(ref(), s));
+  await assertSucceeds(updateDoc(ref(), { sentOn: '2027-01-04', sentBy: 'Tech' }));
+  await assertFails(updateDoc(ref(), { sentOn: 'yesterday' }));
+  await assertFails(updateDoc(ref(), { sentOn: '2027-01-05', sentBy: 'Someone Else' }));
+  await assertSucceeds(updateDoc(ref(), { period: '2026-12-2', sentOn: 'unknown', editedAt: 6, editedBy: 'Tech' }));
+  await assertFails(updateDoc(ref(), { period: '2026-12-1', editedAt: 7, editedBy: 'Someone Else' }));
+  await assertFails(updateDoc(ref(), { before: '{"x":1}' }));
+  await assertSucceeds(updateDoc(ref(), { sentOn: deleteField(), sentBy: deleteField() }));
+  await assertSucceeds(updateDoc(ref(), { closedAt: 8, closedBy: 'Tech', asked: 3, full: 1, part: 1 }));
+  await assertSucceeds(updateDoc(ref(), { sentOn: '2027-01-06', sentBy: 'Tech' })); // a replaced sheet can still be corrected
+  await assertFails(updateDoc(ref(), { full: 3 }));
+  await assertSucceeds(updateDoc(ref(), { closedAt: deleteField(), closedBy: deleteField(), asked: deleteField(), full: deleteField(), part: deleteField() }));
+  await assertSucceeds(updateDoc(ref(), { closedAt: 9, closedBy: 'Tech', asked: 3, full: 1, part: 1 }));
+  await assertFails(updateDoc(ref(), { voidedAt: 10, voidedBy: 'Someone Else' }));
+  await assertSucceeds(updateDoc(ref(), { voidedAt: 10, voidedBy: 'Tech' }));
+  await assertFails(updateDoc(ref(), { sentOn: '2027-01-07', sentBy: 'Tech' }));
+  const r = { printedAt: 1, printedBy: 'Tech', lines: {}, period: '2027-01-1', sentOn: 'unknown', sentBy: 'Tech' };
+  await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/liquid'), r));
+  await assertFails(setDoc(doc(as('tech1'), 'whRequestRounds/liquid'), { ...r, period: 'Jan' }));
+  await assertSucceeds(setDoc(doc(as('tech1'), 'whRequestRounds/liquid'), { printedAt: 1, printedBy: 'Tech', lines: {}, voidedAt: 2, voidedBy: 'Tech' }));
+});
+
 test('receiving a whole slip of shelf-only drugs: 100 lines in one batch, shelf lots created, then topped up; another med or expiry is refused', async () => {
   const ids = Array.from({ length: 100 }, (_, i) => 'n' + i);
   await env.withSecurityRulesDisabled(async (ctx) => { const b = writeBatch(ctx.firestore()); for (const id of ids) b.set(doc(ctx.firestore(), 'meds/' + id), { ...MED, noSubstock: true }); await b.commit(); });

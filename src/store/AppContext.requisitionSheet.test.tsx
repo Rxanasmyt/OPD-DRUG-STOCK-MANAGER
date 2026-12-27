@@ -79,7 +79,7 @@ describe('printWarehouseRequestByCategory — replaces the Google Sheet', () => 
     expect(named('ALLOPURINOL').par).toBe(600);
     expect(named('ALLOPURINOL').qty).toBe(600);
     // header carries the round + today's date, and the sheet has the empty "อนุมัติ" column
-    expect(call[2]).toMatch(/^รอบที่ [12] วันที่ /);
+    expect(call[2]).toMatch(/^ประจำเดือน\S+ 25\d\d รอบที่ [12] · พิมพ์วันที่ /);
     expect(call[7]).toMatchObject({ approveCol: true, signers: [{ role: 'ผู้ขอเบิก' }, { role: 'ผู้จ่าย' }, { role: 'ผู้อนุมัติ' }, { role: 'ผู้รับของ' }] });
   });
 

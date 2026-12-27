@@ -6,12 +6,13 @@ import { NearSpelling } from '../components/SearchNotes';
 import { MedNameBar } from '../components/MedNameBar';
 import { REQ_CATEGORIES } from '../data/reqCategories';
 import { ExpiryPicker } from '../components/ExpiryPicker';
-import { expiryMatters, isDeliveryOverdue, reqCategoryOf, requisitionCodeOf, sheetOrderOf, usesSubstock, whOutstanding } from '../store/selectors';
+import { expiryMatters, isDeliveryOverdue, reqCategoryOf, requisitionCodeOf, sheetOrderOf, usesSubstock, whOutstanding, whSince } from '../store/selectors';
 import type { WhRequestLine } from '../store/selectors';
 import type { Med } from '../types';
 import { digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
 import { drugSearch } from '../utils/drugSearch';
 import { printDeliveryChase } from '../utils/print';
+import { SENT_UNKNOWN, roundLabel, sentLabel } from '../utils/requisitionRounds';
 
 const plain = (label: string) => label.replace(/^\S+\s/, '');
 const DAY = 86400000;
@@ -43,6 +44,8 @@ export function RequisitionTracker({ leadDays }: { leadDays: number }) {
   if (!owed.length) return null;
 
   const overdue = owed.filter((r) => r.overdue);
+  const owing = REQ_CATEGORIES.filter((c) => state.whRounds[c.id] && owed.some((r) => r.cat === c.id));
+  const noDay = owing.filter((c) => state.whRounds[c.id]!.sentOn === SENT_UNKNOWN), byPrint = owing.filter((c) => state.whRounds[c.id]!.sentOn === undefined);
   const doneN = all.length - owed.length;
   const list = (only === 'overdue' ? overdue : owed).filter((r) => (cat === 'all' || r.cat === cat) && search.has(r.m));
   const inCart = new Map<string, number>();
@@ -54,7 +57,7 @@ export function RequisitionTracker({ leadDays }: { leadDays: number }) {
     if (ok) { setGot({}); setTyping(false); }
   };
   const print = () => {
-    if (!printDeliveryChase(list.map(({ m, line, owed: o }) => ({ code: requisitionCodeOf(m), name: m.name, unit: m.unit, asked: line.qty, received: line.received, owed: o, left: usesSubstock(m) ? sub(m.id) : m.floor, date: thDate(line.printedAt) })), { printedBy: userName() }))
+    if (!printDeliveryChase(list.map(({ m, line, owed: o }) => ({ code: requisitionCodeOf(m), name: m.name, unit: m.unit, asked: line.qty, received: line.received, owed: o, left: usesSubstock(m) ? sub(m.id) : m.floor, date: line.sentOn === SENT_UNKNOWN ? 'ไม่ทราบ' : thDate(whSince(line)) })), { printedBy: userName() }))
       toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');
   };
 
@@ -74,7 +77,7 @@ export function RequisitionTracker({ leadDays }: { leadDays: number }) {
               const left = rows.filter((r) => r.owed > 0).length;
               return (
                 <button key={c.id} type="button" aria-pressed={cat === c.id} onClick={() => { setCat(c.id); setMax(40); }}>
-                  <b>{c.label}</b><small>ค้าง {nf(left)}/{nf(rows.length)}{c.id !== 'all' ? ' · ' + nf(Math.floor((Date.now() - rows[0]!.line.printedAt) / DAY)) + ' วัน' : ''}</small>
+                  <b>{c.label}</b><small>ค้าง {nf(left)}/{nf(rows.length)}{c.id !== 'all' && rows[0]!.line.sentOn !== SENT_UNKNOWN ? ' · ' + nf(Math.max(0, Math.floor((Date.now() - whSince(rows[0]!.line)) / DAY))) + ' วัน' : ''}</small>{c.id !== 'all' && state.whRounds[c.id] && <small>{roundLabel(state.whRounds[c.id]!.period)}</small>}
                   <i style={{ width: Math.round(((rows.length - left) / rows.length) * 100) + '%' }} />
                 </button>
               );
@@ -86,6 +89,8 @@ export function RequisitionTracker({ leadDays }: { leadDays: number }) {
             <button type="button" className="chip" onClick={print} disabled={!list.length}><Glyph e="printer" size={16} /> พิมพ์ใบตามของ</button>
             <button type="button" className="chip" data-k="type" data-testid="rq-typing" aria-pressed={typing} onClick={() => setTyping((t) => !t)}>{typing ? 'กลับไปดูอย่างเดียว' : 'ไม่มีไฟล์ — รับตามใบกระดาษ'}</button>
           </div>
+          {noDay.length > 0 && <p className="rq-hint" data-testid="rq-noday"><b>{noDay.map((c) => plain(c.label)).join(' ')}</b>: ไม่ทราบวันส่งใบ จึงไม่นับว่าเกินกำหนด — รู้วันเมื่อไร กด “แก้” ที่ใบขอเบิกด้านบน</p>}
+          {byPrint.length > 0 && <p className="rq-hint" data-testid="rq-byprint"><b>{byPrint.map((c) => plain(c.label)).join(' ')}</b>: ยังไม่บันทึกวันส่งคลัง ตอนนี้นับกำหนดจากวันพิมพ์</p>}
           <NearSpelling show={search.fuzzy && list.length > 0} q={q} />
           {typing
             ? <p className="rq-hint">เรียงตามใบเบิกกระดาษ — ใส่จำนวนที่<b>ได้รับจริง</b>ของแต่ละตัว แล้วกด “เพิ่มลงใบรับ” ครั้งเดียว ตัวที่ยังไม่มาเว้นว่างไว้</p>
@@ -120,7 +125,7 @@ function Row({ r, left, cart, v, set, typing }: {
     <div className="rq-row" data-on={typing && n > 0 ? '1' : undefined} data-late={r.overdue ? '1' : undefined}>
       <div className="rq-main">
         <MedNameBar name={m.name} code={m.code} />
-        <div className="rq-nums">ขอ {nf(line.qty)}{line.received > 0 && <> · ได้ {nf(line.received)}</>} · <b>ค้าง {nf(owed)}</b> {m.unit} · คงเหลือ {nf(left)}{!typing && ' · ขอเมื่อ ' + thDate(line.printedAt)}</div>
+        <div className="rq-nums">ขอ {nf(line.qty)}{line.received > 0 && <> · ได้ {nf(line.received)}</>} · <b>ค้าง {nf(owed)}</b> {m.unit} · คงเหลือ {nf(left)}{!typing && ' · ' + (line.sentOn === undefined ? 'พิมพ์ใบ ' + thDate(line.printedAt) : line.sentOn === SENT_UNKNOWN ? 'ไม่ทราบวันส่งใบ' : 'ส่งใบ ' + sentLabel(line.sentOn))}</div>
         {cart > 0 && <div className="rq-cart"><Glyph e="ok" size={14} /> อยู่ในใบรับแล้ว {nf(cart)}</div>}
         {typing && n > 0 && n !== owed && <div className="rq-diff">{n < owed ? 'ได้ไม่ครบ ขาดอีก ' + nf(owed - n) : 'มากกว่าที่ค้าง ' + nf(n - owed)} {m.unit}</div>}
         {typing && n > 0 && (v?.more ? (
