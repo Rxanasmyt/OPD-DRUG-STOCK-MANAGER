@@ -4,11 +4,12 @@
 // only resetAllStockLedgers()'s own one-time "start the system over" admin action does) — by far
 // the most-referenced collection in AppContext.tsx.
 import {
-  collection, doc, onSnapshot, orderBy, query, where, limit,
+  collection, doc, documentId, onSnapshot, orderBy, query, where, limit,
   type DocumentReference, type FirestoreError, type Query, type QuerySnapshot, type Unsubscribe,
 } from 'firebase/firestore';
 import { getDocs } from './serverRead';
 import { db } from '../../firebase';
+import type { Tx } from '../../types';
 
 function txsCollection() {
   return collection(db, 'txs');
@@ -83,6 +84,17 @@ export function fetchTxsByName(name: string, prevNames?: readonly string[]) {
  * full every time anyone just glances at its card. */
 export function fetchTxsByNameSince(name: string, sinceMs: number, prevNames?: readonly string[]) {
   return getDocs(query(txsCollection(), byNames(name, prevNames), where('ts', '>=', sinceMs)));
+}
+
+const rowsOf = (docs: readonly { id: string; data: () => unknown }[]): Tx[] => docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }));
+/** Rows whose note begins with `prefix`: everything received under one slip number, however long ago and on whatever device. Reads those rows only. */
+export async function fetchTxsByNotePrefix(prefix: string): Promise<Tx[]> {
+  return rowsOf((await getDocs(query(txsCollection(), where('note', '>=', prefix), where('note', '<', prefix + '\uf8ff')))).docs);
+}
+/** The rows that exist among these ids. */
+export async function fetchTxsByIds(ids: readonly string[]): Promise<Tx[]> {
+  const parts = Array.from({ length: Math.ceil(ids.length / 30) }, (_, k) => ids.slice(k * 30, k * 30 + 30));
+  return (await Promise.all(parts.map((p) => getDocs(query(txsCollection(), where(documentId(), 'in', p)))))).flatMap((s) => rowsOf(s.docs));
 }
 
 /** Every txs doc logged strictly after `dateMs` — fetchStockAsOf()'s own point-in-time

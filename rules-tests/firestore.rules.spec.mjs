@@ -129,6 +129,17 @@ test('auditLog is append-only and attributed to the writer', async () => {
   await assertFails(addDoc(collection(as('tech1'), 'auditLog'), { type: 't', by: 'Admin', ts: 1, note: 'n' }));
 });
 
+test('meta/whPairs: anybody who receives may keep a pair, and only pairs', async () => {
+  const ref = (u) => doc(as(u), 'meta/whPairs');
+  await assertSucceeds(setDoc(ref('tech1'), { pairs: { 9100001: 'm1' } }, { merge: true }));
+  await assertSucceeds(setDoc(ref('pharm1'), { pairs: { 9100002: 'm2' } }, { merge: true }));
+  await assertSucceeds(setDoc(ref('tech1'), { pairs: { 9100001: deleteField() } }, { merge: true }));
+  await assertFails(setDoc(ref('tech1'), { pairs: {}, usageStatsRecomputedAt: 1 }));
+  await assertFails(setDoc(ref('tech1'), { pairs: 'x' }));
+  await assertFails(deleteDoc(ref('tech1')));
+  await assertFails(setDoc(doc(as('tech1'), 'meta/other'), { pairs: {} }));
+});
+
 test('meta: admin writes; pharm may only stamp usageStatsRecomputedAt; tech nothing', async () => {
   await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'meta/stats'), { usageStatsRecomputedAt: 1, other: 1 }));
   await assertSucceeds(updateDoc(doc(as('admin1'), 'meta/stats'), { other: 2 }));

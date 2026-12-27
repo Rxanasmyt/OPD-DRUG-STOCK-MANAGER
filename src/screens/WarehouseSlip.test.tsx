@@ -1,12 +1,14 @@
 // Attaching the warehouse's slip on รับเข้า: read, decide on the doubtful lines, into the receipt, saved as lots.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
 import ConfirmDialog from '../components/ConfirmDialog';
 import PromptDialog from '../components/PromptDialog';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites } from '../test-utils/firebaseTestDouble';
+import { setDoc } from 'firebase/firestore';
+import { REVERSAL_PREFIX } from '../utils/returnReasons';
+import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
 
 const med = (id: string, name: string, whCode: string, o = {}) => ({ id, code: 'MED-' + id, name, whCode, unit: 'เม็ด', dosageForm: 'เม็ด', price: 3, had: false, active: true, parSub: 9000, parFloor: 100, floor: 40, bin: 'A' + id, used30: 0, usedPrev30: 0, volatility: 0, ...o });
 const MEDS = [med('1', 'Testazole 400 mg', '9100001'), med('2', 'Demopril 10 mg', '9100099'), med('3', 'Demopril 25 mg', '9100002'), med('4', 'Oldazine 5 mg', '9100004', { active: false })];
@@ -40,15 +42,14 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     fireEvent.click(screen.getByTestId('slip-add'));
     expect(screen.queryByTestId('recv-cart')).toBeNull();
     fireEvent.click(within(todo).getByRole('button', { name: 'Demopril 10 mg' }));
-    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 3 รายการ'));
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 3 รายการ'));
     fireEvent.click(screen.getByTestId('slip-ready'));
     fireEvent.change(screen.getByLabelText('จำนวนรับ Testazole 400 mg lot T2'), { target: { value: '60' } });
-    fireEvent.click(screen.getByTestId('slip-add'));
-    const cart = await screen.findByTestId('recv-cart');
-    expect(cart).toHaveTextContent('lot T1 · exp 25 พ.ค. 71 · 350 เม็ด');
-    expect(screen.queryByTestId('wh-slip')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'รับเข้า substock' }));
+    fireEvent.click(screen.getByTestId('slip-add')); // one press: no second list to confirm
     await waitFor(() => expect(getAllTransactionLogs().flatMap((l) => l.writes).filter((w) => w.data.type === 'receive_from_central')).toHaveLength(3));
+    expect(getAllTransactionLogs().filter((l) => l.writes.length)).toHaveLength(1); // the whole slip in one commit
+    await waitFor(() => expect(screen.queryByTestId('wh-slip')).toBeNull());
+    expect(screen.queryByTestId('recv-cart')).toBeNull();
     const w = getAllTransactionLogs().flatMap((l) => l.writes);
     const lots = w.filter((x) => 'lotNo' in x.data).map((x) => [x.data.medId, x.data.lotNo, x.data.qty, x.data.exp]).sort();
     expect(lots).toEqual([['1', 'T1', 350, Date.UTC(2028, 4, 25)], ['1', 'T2', 60, Date.UTC(2028, 7, 1)], ['2', 'D1', 1000, Date.UTC(2029, 4, 29)]]);
@@ -57,10 +58,8 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
 
   it('keeps what the warehouse charged, the maker, lot and expiry of every line, apart from the selling price', async () => {
     await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));
-    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 2 รายการ'));
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ'));
     fireEvent.click(screen.getByTestId('slip-add'));
-    await screen.findByTestId('recv-cart');
-    fireEvent.click(screen.getByRole('button', { name: 'รับเข้า substock' }));
     const saved = () => getLastBatchWrites().filter((w) => w.path === 'medPrices/1');
     await waitFor(() => expect(saved()).toHaveLength(1));
     expect(saved()[0]!.data!.points).toEqual([expect.objectContaining({ no: '7099001', p: 140, k: 70, q: 350, c: 'ADV', lot: 'T1', e: '2028-05-25' }), expect.objectContaining({ p: 140, k: 70, q: 70, lot: 'T2' })]);
@@ -92,29 +91,103 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     expect(await screen.findByTestId('slip-todo')).toHaveTextContent('คลังจ่ายเป็นขวด (450 ml) แบ่งเป็นขวดได้กี่ขวด');
     fireEvent.change(screen.getByLabelText('จำนวนที่แบ่งได้ OLIVE OIL 30 ml. ขวด'), { target: { value: '14' } });
     fireEvent.click(screen.getByRole('button', { name: 'รับตามจำนวนนี้' }));
-    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 1 รายการ'));
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 1 รายการ'));
     fireEvent.click(screen.getByTestId('slip-add'));
-    expect(await screen.findByTestId('recv-cart')).toHaveTextContent('14 ขวด');
+    await waitFor(() => expect(writes().find((w) => w.data.type === 'receive_from_central')?.data).toMatchObject({ qty: 14, unit: 'ขวด', to: 'floor' }));
   });
 
+  const had = (id: string, medId: string, qty: number, lot: string, o = {}) => ({ id, type: 'receive_from_central', name: 'x', medId, qty, unit: 'เม็ด', by: 'ภก. ก', ts: Date.now() - 3 * 86400000, note: 'ใบเบิก 7099001 · lot ' + lot, ...o });
+  const T1 = had('r1', '1', 350, 'T1 exp 25 พ.ค. 71'), T2 = had('r2', '1', 70, 'T2 exp 1 ส.ค. 71');
   it('stops a slip that was already received until somebody says it is meant', async () => {
-    seedCollection('txs', [{ id: 'r1', type: 'receive_from_central', name: 'Testazole 400 mg', medId: '1', qty: 350, unit: 'เม็ด', by: 'x', ts: Date.now() - 3 * 86400000, note: 'ใบเบิก 7099001 · lot T1 exp 25 พ.ค. 71' }]);
+    seedCollection('txs', [T1, T2]);
     await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));
     expect(await screen.findByText('เคยรับเข้าแล้ว')).toBeInTheDocument();
+    expect(screen.getByTestId('wh-slip')).toHaveTextContent('โดย ภก. ก');
     expect(screen.getByTestId('slip-add')).toBeDisabled();
     fireEvent.click(screen.getByTestId('slip-sure'));
     expect(screen.getByTestId('slip-add')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('slip-add')); // answered: not asked once more at saving
+    await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central')).toHaveLength(2));
+  });
+  it('half a slip received: says how much, and receives only the rest', async () => {
+    seedCollection('txs', [T1]);
+    await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));
+    expect(await screen.findByTestId('slip-part')).toHaveTextContent('ใบนี้รับไปแล้ว 1 จาก 2 รายการ');
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 1 รายการ');
+    fireEvent.click(screen.getByTestId('slip-add'));
+    await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => w.data.qty)).toEqual([70]));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+  it('a line received short can be topped up with what was missing, and a cancelled receipt does not count', async () => {
+    seedCollection('txs', [{ ...T1, qty: 300 }, T2, { id: 'r2x', type: 'count', name: 'x', medId: '1', qty: -70, unit: 'เม็ด', by: 'x', ts: Date.now(), reason: REVERSAL_PREFIX + 'รับเข้า', note: '#r2 · ยกเลิกรับเข้า' }]);
+    await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));
+    const done = await screen.findByTestId('slip-in');
+    expect(done).toHaveTextContent('รับแล้ว 300 จาก 350');
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 1 รายการ');
+    fireEvent.click(within(done).getByRole('button', { name: 'รับเพิ่ม 50' }));
+    fireEvent.click(screen.getByTestId('slip-add'));
+    await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => w.data.qty).sort()).toEqual([50, 70]));
+  });
+  it('another device was first while the card stood open: asks, and answered with no the card itself says so', async () => {
+    await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ')); await waitFor(() => expect(screen.getByTestId('slip-add')).toBeEnabled());
+    seedCollection('txs', [T1, T2]);
+    fireEvent.click(screen.getByTestId('slip-add'));
+    expect((await screen.findByRole('alertdialog')).textContent).toContain('ถูกรับเข้าไปแล้ว ระหว่างที่เปิดหน้านี้ค้างไว้');
+    fireEvent.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('ใบนี้เคยรับแล้ว'));
+    expect(screen.getByTestId('slip-add')).toBeDisabled(); expect(writes()).toEqual([]);
+  });
+  it('clearing the box to type another number keeps the line where it is, and never leaves it out without a word', async () => {
+    await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));
+    fireEvent.click(await screen.findByTestId('slip-ready'));
+    const box = () => screen.getByLabelText('จำนวนรับ Testazole 400 mg lot T1') as HTMLInputElement;
+    fireEvent.focus(box()); fireEvent.change(box(), { target: { value: '' } });
+    expect(box().value).toBe(''); expect(screen.getAllByTestId('slip-row')).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('slip-add')); // a phone that keeps the box in focus while the button is pressed
+    expect(writes()).toEqual([]);
+    fireEvent.change(box(), { target: { value: '340' } }); expect(box().value).toBe('340');
+    fireEvent.change(box(), { target: { value: '' } }); fireEvent.blur(box()); expect(box().value).toBe('350'); // left empty: the slip's own number again
+    fireEvent.focus(box()); fireEvent.change(box(), { target: { value: '0' } }); fireEvent.blur(box()); // none came
+    expect(screen.queryByLabelText('จำนวนรับ Testazole 400 mg lot T1')).toBeNull();
+    expect(screen.getByText('ไม่รับ 1 รายการ')).toBeInTheDocument();
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 1 รายการ');
+  });
+  it('asks about a drug once, however many lots of it are on the slip, and tells every device what was answered', async () => {
+    await open(); attach(`ใบเบิก,เลขที่ใบเบิก,7099077\n9100055,Demopril 10mg tab 10mg,2 X 500,100.00,200.00,29/5/2572,ANB001,D1,3\n,,1 X 500,100.00,100.00,30/6/2572,ANB001,D2,0`);
+    const todo = await screen.findByTestId('slip-todo');
+    expect(todo).toHaveTextContent('2 lot · 2 × 500 + 1 × 500'); expect(screen.getByTestId('slip-add')).toHaveTextContent('ตัดสินใจอีก 1 รายการก่อน');
+    fireEvent.click(within(todo).getByRole('button', { name: 'Demopril 10 mg' }));
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ');
+    expect(vi.mocked(setDoc)).toHaveBeenCalledWith(expect.objectContaining({ path: 'meta/whPairs' }), { pairs: { 9100055: '2' } }, { merge: true });
+  });
+  it('knows a pair that was confirmed on another device', async () => {
+    seedDoc('meta/whPairs', { pairs: { 9100055: '2' } });
+    await open(); attach(`ใบเบิก,เลขที่ใบเบิก,7099077\n9100055,Demopril 10mg tab 10mg,2 X 500,100.00,200.00,29/5/2572,ANB001,D1,3`);
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 1 รายการ'));
+    expect(screen.queryByTestId('slip-todo')).toBeNull();
+  });
+  it('several drugs the app is nearly sure of are looked over in one list', async () => {
+    await open(); attach(`ใบเบิก,เลขที่ใบเบิก,7099078\n9100055,Demopril 10mg tab 10mg,2 X 500,100.00,200.00,29/5/2572,ANB001,D1,3\n9100056,Testazole 400mg tab 400mg,1 X 70,140.00,140.00,29/5/2572,ADV,D2,3`);
+    const box = await screen.findByTestId('slip-pairs');
+    expect(box).toHaveTextContent('จับคู่ยา 2 ตัว'); expect(screen.queryByTestId('slip-todo')).toBeNull();
+    fireEvent.click(within(box).getByRole('button', { name: /เปลี่ยนยาที่จับคู่กับ Demopril/ }));
+    expect(await screen.findAllByTestId('slip-todo')).toHaveLength(2); // one of them wrong: both by themselves again, the wrong one with its search box
+    expect(screen.getByLabelText(/ค้นหายาสำหรับ Demopril/)).toBeInTheDocument();
   });
 
   it('keeps each slip number on its own lines when two slips share a receipt, and leaves the typed number field alone', async () => {
-    await open(); attach(REAL); fireEvent.click(await screen.findByTestId('slip-add')); await screen.findByTestId('recv-cart');
+    await open(); attach(REAL); await screen.findByTestId('slip-add');
+    failNextTransactionCommitWritingPathPrefix('lots/', 2); // the first slip could not be saved: its lines wait in the receipt
+    fireEvent.click(screen.getByTestId('slip-add')); await screen.findByTestId('recv-cart');
     attach(REAL); expect(await screen.findByText('อยู่ในใบรับด้านล่างแล้ว')).toBeInTheDocument(); expect(screen.getByTestId('slip-add')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'เอาไฟล์ออก' }));
     attach(CSV.split('\n').slice(0, 3).join('\n').replace('T1', 'T8')); fireEvent.click(await screen.findByTestId('slip-add'));
-    await waitFor(() => expect(screen.getByTestId('recv-cart').children).toHaveLength(3));
-    save();
-    await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central')).toHaveLength(3));
-    expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => String(w.data.note).split(' · ').slice(0, 2).join(' ').split(' exp')[0]).sort()).toEqual(['ใบเบิก 7099001 lot T2', 'ใบเบิก 7099001 lot T8', 'ใบเบิก 7099002 lot T1']);
+    await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central' && String(w.data.note).startsWith('ใบเบิก 7099001'))).toHaveLength(2));
+    expect(screen.getByTestId('recv-cart').children).toHaveLength(1); // still waiting, untouched by the other slip
+    clear(); save();
+    await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central')).toHaveLength(1));
+    expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => String(w.data.note).split(' · ').slice(0, 2).join(' ').split(' exp')[0])).toEqual(['ใบเบิก 7099002 lot T1']);
   });
 
   const round = (received: number, o = {}) => seedDoc('whRequestRounds/tab', { printedAt: Date.now() - 5 * 86400000, printedBy: 'x', lines: { 1: { qty: 420, curBalanceAtPrint: 0, ...(received ? { receivedQty: received } : {}) }, 3: { qty: 500, curBalanceAtPrint: 0 }, ...o } });
@@ -128,8 +201,6 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     fireEvent.click(within(q).getByRole('button', { name: 'ใช่ — รับเพิ่มอีก 20' }));
     expect(screen.getByTestId('slip-already')).toHaveTextContent('ไม่รับซ้ำ 1 รายการ');
     fireEvent.click(screen.getByTestId('slip-add'));
-    const cart = await screen.findByTestId('recv-cart'); expect(cart.children).toHaveLength(1); expect(cart).toHaveTextContent('20 เม็ด');
-    save();
     await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => w.data.qty)).toEqual([20]));
     expect(writes().find((w) => w.data.type === 'receive_from_central')!.data.note).toContain('หักที่รับแล้ว 50');
   });
@@ -140,7 +211,7 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     expect(screen.getByText(/รับเข้าไปครบแล้ว/)).toBeInTheDocument(); expect(screen.getByTestId('slip-add')).toBeDisabled();
     fireEvent.click(within(screen.getByTestId('slip-already')).getAllByRole('button', { name: 'เปลี่ยนคำตอบ' })[0]!);
     fireEvent.click(within(await screen.findByTestId('slip-twice')).getByRole('button', { name: 'ไม่ใช่ ของใหม่ — รับเต็ม 420' }));
-    expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 2 รายการ');
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ');
     expect(screen.getByTestId('slip-compare')).toHaveTextContent('ไม่ได้ขอ 0'); // it was asked for: too much, not unasked
     expect(screen.getByTestId('slip-compare')).toHaveTextContent('มาเกินที่ขอ 1 ตัว');
   });
@@ -148,17 +219,17 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
   it('does not ask when the rest of a part delivery arrives, nor once per drug for a slip received before', async () => {
     round(0, { 1: { qty: 840, curBalanceAtPrint: 0, receivedQty: 420 } }); await open(); attach(TWO);
     await waitFor(() => expect(screen.getByTestId('slip-compare')).toHaveTextContent('ครบ 1'));
-    expect(screen.queryByTestId('slip-twice')).toBeNull(); expect(screen.getByTestId('slip-add')).toHaveTextContent('เพิ่มลงใบรับ 2 รายการ');
+    expect(screen.queryByTestId('slip-twice')).toBeNull(); expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ');
   });
 
   it('asks once about the slip itself when that slip was received before', async () => {
-    round(420); seedCollection('txs', [{ id: 'r1', type: 'receive_from_central', name: 'Testazole 400 mg', medId: '1', qty: 350, unit: 'เม็ด', by: 'x', ts: Date.now() - 3 * 86400000, note: 'ใบเบิก 7099001 · lot T1 exp 25 พ.ค. 71' }]);
+    round(420); seedCollection('txs', [T1, T2]);
     await open(); attach(TWO); await screen.findByText('เคยรับเข้าแล้ว');
     expect(screen.queryByTestId('slip-twice')).toBeNull(); expect(screen.getByTestId('slip-add')).toBeDisabled();
   });
 
   it('still warns about a slip received before when somebody leaves the screen and comes back', async () => {
-    seedCollection('txs', [{ id: 'r1', type: 'receive_from_central', name: 'Testazole 400 mg', medId: '1', qty: 350, unit: 'เม็ด', by: 'x', ts: Date.now() - 86400000, note: 'ใบเบิก 7099001 · lot T1 exp 25 พ.ค. 71' }]);
+    seedCollection('txs', [T1, T2]);
     await open(); attach(CSV.split('\n').slice(0, 3).join('\n')); await screen.findByText('เคยรับเข้าแล้ว');
     fireEvent.click(screen.getByRole('button', { name: 'ไปกลับ' })); expect(screen.queryByTestId('wh-slip')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'ไปกลับ' }));
@@ -183,7 +254,7 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     fireEvent.click(screen.getByTestId('slip-add'));
     expect(await screen.findByText('ใบเบิก 7099013')).toBeInTheDocument();
     expect(screen.queryByTestId('attach-queue')).toBeNull();
-    expect(screen.getByTestId('recv-cart')).toHaveTextContent('lot A1');
+    expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => String(w.data.note).slice(0, 14))).toEqual(['ใบเบิก 7099011']); // saved; no summary in between
   });
 });
 
@@ -196,6 +267,7 @@ const REAL = `ใบเบิกเวชภัณฑ์/พัสดุ จา�
 const record = (o = {}) => ({ medId: '1', name: 'Testazole 400 mg', unit: 'เม็ด', qty: 140, settled: 0, open: true, slip: 'OOC-20990101-001', lotNo: 'รอใบ OOC-20990101-001', txId: 't0', ts: Date.now() - 86400000, by: 'x', ...o });
 const waiting = (o = {}) => { const r = record(o); seedDoc('advances/a1', r); seedCollection('advances', [{ id: 'a1', ...r }]); seedCollection('lots', [{ id: 'L0', medId: '1', lotNo: 'รอใบ OOC-20990101-001', qty: 90, loc: 'ชั้น bulk', code: 'c' }]); seedDoc('lots/L0', { medId: '1', lotNo: 'รอใบ OOC-20990101-001', qty: 90 }); };
 const writes = () => getAllTransactionLogs().flatMap((l) => l.writes);
+const clear = () => { for (const l of getAllTransactionLogs()) l.writes.length = 0; };
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'รับเข้า substock' }));
 
 describe('รับล่วงหน้า รอใบจริง', () => {
@@ -204,8 +276,6 @@ describe('รับล่วงหน้า รอใบจริง', () => {
     await open(); attach(ADV);
     expect(await screen.findByTestId('slip-advance')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('slip-add'));
-    expect(await screen.findByTestId('recv-cart')).toHaveTextContent('รอใบจริง');
-    save();
     await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central')).toHaveLength(1));
     const rec = writes().find((w) => w.path.startsWith('advances/'))!, tx = writes().find((w) => w.data.type === 'receive_from_central')!;
     expect(rec.data).toMatchObject({ medId: '1', qty: 140, settled: 0, open: true, slip: 'OOC-20990101-001', lotNo: 'รอใบ OOC-20990101-001', txId: tx.path.split('/')[1] });
@@ -218,9 +288,9 @@ describe('รับล่วงหน้า รอใบจริง', () => {
     expect(q).toHaveTextContent('รับล่วงหน้าไว้ 140 เม็ด · OOC-20990101-001 · ใบนี้ 350 เม็ด');
     fireEvent.click(screen.getByTestId('slip-add')); expect(screen.queryByTestId('recv-cart')).toBeNull();
     fireEvent.click(within(q).getByRole('button', { name: 'ใช่ — รับเพิ่มอีก 210' }));
+    fireEvent.click(screen.getByTestId('slip-ready'));
+    expect(screen.getByTestId('slip-row')).toHaveTextContent('รับล่วงหน้าแล้ว 140 · เข้าเพิ่ม 210');
     fireEvent.click(screen.getByTestId('slip-add'));
-    expect(await screen.findByTestId('recv-cart')).toHaveTextContent('หักรับล่วงหน้า 140 · เข้าเพิ่ม 210');
-    save();
     await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central')).toHaveLength(1));
     expect(writes().find((w) => w.data.type === 'receive_from_central')!.data.qty).toBe(210);
     expect(writes().find((w) => w.path === 'advances/a1')!.data).toMatchObject({ settled: 140, open: false, real: ['7099002'], closedNote: 'ใบเบิก 7099002' });
@@ -231,7 +301,7 @@ describe('รับล่วงหน้า รอใบจริง', () => {
   it('a slip fully covered by the earlier goods adds nothing to stock', async () => {
     waiting({ qty: 500 }); await open(); attach(REAL);
     fireEvent.click(within(await screen.findByTestId('slip-overlap')).getByRole('button', { name: 'ใช่ — ไม่ต้องรับเพิ่ม' }));
-    fireEvent.click(screen.getByTestId('slip-add')); await screen.findByTestId('recv-cart'); save();
+    fireEvent.click(screen.getByTestId('slip-add'));
     await waitFor(() => expect(writes().find((w) => w.path === 'advances/a1')?.data).toMatchObject({ settled: 350, open: true, real: ['7099002'] }));
     await waitFor(() => expect(screen.queryByTestId('recv-cart')).toBeNull());
     expect(writes().some((w) => w.data.type === 'receive_from_central')).toBe(false);
@@ -240,7 +310,7 @@ describe('รับล่วงหน้า รอใบจริง', () => {
   it('a different delivery of the same drug is received in full and leaves the earlier one waiting', async () => {
     waiting(); await open(); attach(REAL);
     fireEvent.click(within(await screen.findByTestId('slip-overlap')).getByRole('button', { name: /ของใหม่ — รับเต็ม 350/ }));
-    fireEvent.click(screen.getByTestId('slip-add')); await screen.findByTestId('recv-cart'); save();
+    fireEvent.click(screen.getByTestId('slip-add'));
     await waitFor(() => expect(writes().find((w) => w.data.type === 'receive_from_central')?.data.qty).toBe(350));
     expect(writes().some((w) => w.path === 'advances/a1')).toBe(false);
   });

@@ -57,8 +57,9 @@ export const onSnapshot = (target: Ref, cb: (s: unknown) => void) => {
   return () => { const i = listeners.indexOf(entry); if (i >= 0) listeners.splice(i, 1); };
 };
 export const getDoc = async (t: Ref) => docSnap(t.path);
+export const documentId = () => '__name__';
 export const getDocs = async (t: Ref) => {
-  let rows = collStore.get(t.path) ?? [];
+  let rows = (collStore.get(t.path) ?? []).map((r) => ({ ...r, data: { ...r.data, __name__: r.id } as Record<string, unknown> }));
   for (const f of t.filters ?? []) {
     if (f.op === 'array-contains') rows = rows.filter((r) => Array.isArray(r.data[f.f]) && (r.data[f.f] as unknown[]).includes(f.v));
     if (f.op === '==') rows = rows.filter((r) => r.data[f.f] === f.v);
@@ -68,7 +69,7 @@ export const getDocs = async (t: Ref) => {
   const by = t.sort?.by;
   if (by) { const k = (r: (typeof rows)[number]) => r.data[by] as number, sign = t.sort?.dir === 'desc' ? -1 : 1; rows = rows.filter((r) => r.data[by] !== undefined).sort((a, b) => sign * (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : a.id < b.id ? -1 : 1)); }
   if (t.max) rows = rows.slice(0, t.max);
-  const docs = rows.map((r) => ({ id: r.id, data: () => r.data, ref: ref(t.path + '/' + r.id) }));
+  const docs = rows.map((r) => ({ id: r.id, data: () => { const { __name__: _n, ...x } = r.data; void _n; return x; }, ref: ref(t.path + '/' + r.id) }));
   return { docs, size: docs.length, empty: docs.length === 0, forEach: (fn: (x: unknown) => void) => docs.forEach(fn) };
 };
 export const getCountFromServer = async (t: Ref) => ({ data: () => ({ count: (collStore.get(t.path) ?? []).length }) });

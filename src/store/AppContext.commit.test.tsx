@@ -76,7 +76,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import { TimeoutError } from '../utils/timeout';
 import * as printModule from '../utils/print';
 import {
-  signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites, getAllTransactionLogs, fireAuth, fireDoc,
+  signInAs, failNextTransactionCommitWritingPathPrefix, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites, getAllTransactionLogs, fireAuth, fireDoc,
   getLastTransactionReads, getLastBatchWrites,
 } from '../test-utils/firebaseTestDouble';
 
@@ -762,7 +762,7 @@ describe('commitReceive — phantom-stock regression', () => {
     seedDoc('meds/m1', null);
 
     await user.click(screen.getByRole('button', { name: 'commit-receive' }));
-    await screen.findByText('มีรายการที่ถูกลบออกจากระบบไปแล้ว — กลับไปลบรายการนั้นออกจากรายการรับเข้าก่อน');
+    await screen.findByText(/^มีรายการที่ถูกลบออกจากระบบไปแล้ว — กลับไปลบรายการนั้นออกจากรายการรับเข้าก่อน/);
     expect(getLastBatchWrites().length).toBe(0);
   });
 });
@@ -1145,7 +1145,7 @@ describe('commitReceive — lot duplication regression', () => {
     // (lotNo 'LOT1', exp '2027-01-01', qty 10) — e.g. an earlier delivery of this exact batch
     // still sitting on the shelf.
     const existingExp = new Date('2027-01-01').getTime();
-    seedCollection('lots', [{ id: 'existing-lot-1', medId: 'm1', lotNo: 'LOT1', exp: existingExp, qty: 20 }]);
+    fireCollection('lots', [{ id: 'existing-lot-1', medId: 'm1', lotNo: 'LOT1', exp: existingExp, qty: 20 }]);
     seedDoc('lots/existing-lot-1', { medId: 'm1', lotNo: 'LOT1', exp: existingExp, qty: 20 });
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
 
@@ -1245,8 +1245,10 @@ function ReceiveManyHarness({ medIds }: { medIds: string[] }) {
 // see commitReconcile's FEFO_LOT_CAP comment for the mechanism), throwing permission-denied on
 // a completely ordinary receive — exactly what this hospital hit on a real ใบรับ ("บันทึกใบรับ
 // ไม่สำเร็จ ... (permission-denied)" receiving a normal multi-drug delivery).
+// 27 Dec 2026: one commit per drug made a 70-line slip take half a minute (commits go out one after another). Measured on the real rules, the same document
+// looked up for every write counts once, so about twenty lines travel together; a group the database refuses is still sent again drug by drug.
 describe('commitReceive — per-group transaction budget regression', () => {
-  it('commits a 9-distinct-med delivery as 9 separate small transactions instead of one shared one', async () => {
+  it('commits a 9-drug delivery in one transaction, and drug by drug when that one is refused', async () => {
     const user = userEvent.setup();
     const medIds = Array.from({ length: 9 }, (_, i) => 'm' + (i + 1));
     const meds = medIds.map((id, i) => ({ ...MED, id: asMedId(id), code: 'MED-000' + (i + 1), name: 'ยาทดสอบ ' + (i + 1) }));
@@ -1261,7 +1263,7 @@ describe('commitReceive — per-group transaction budget regression', () => {
       seedDoc('meds/' + id, {});
       seedDoc('lots/lot-' + id, { medId: id, qty: 5 });
     }
-    seedCollection('lots', medIds.map((id) => ({ id: 'lot-' + id, medId: id, qty: 5 })));
+    fireCollection('lots', medIds.map((id) => ({ id: 'lot-' + id, medId: id, qty: 5 })));
 
     for (const id of medIds) {
       await user.click(screen.getByRole('button', { name: 'pick-' + id }));
@@ -1269,18 +1271,11 @@ describe('commitReceive — per-group transaction budget regression', () => {
       await user.click(screen.getByRole('button', { name: 'add-item' }));
     }
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
-    // mock.calls accumulates across every test in this file (nothing clears it between tests),
-    // so the count this commit itself adds is what matters, not the raw total.
-    const callsBefore = vi.mocked(runTransaction).mock.calls.length;
-
+    failNextTransactionCommitWritingPathPrefix('lots/lot-m9', 2); // the group, and its one repeat
+    const before = getAllTransactionLogs().length;
     await user.click(screen.getByRole('button', { name: 'commit-receive' }));
-
-    // Without the fix, this would add exactly 1 (one shared transaction for the whole cart).
-    await waitFor(() => expect(vi.mocked(runTransaction).mock.calls.length - callsBefore).toBe(9));
-    // Each of those 9 transactions only ever reads/writes its OWN med's lot — never the other
-    // 8 — so even the one directly observable here (the module-level "most recent transaction"
-    // recorder) still shows exactly that bounded shape, not anything scaled by cart size.
-    expect(getLastTransactionReads().length).toBe(2); // its lot, and its own ledger row: was this line booked by an earlier try?
+    await waitFor(() => expect(getAllTransactionLogs().slice(before).filter((l) => l.writes.length === 2)).toHaveLength(9)); // then its lot and its row, nine times
+    expect(getAllTransactionLogs().slice(before)[0]!.writes).toHaveLength(18);
     const writes = getLastTransactionWrites();
     expect(writes.filter((w) => w.kind === 'update' && w.path.startsWith('lots/')).length).toBe(1);
     expect(writes.filter((w) => w.kind === 'set' && w.path.startsWith('txs/')).length).toBe(1);

@@ -36,6 +36,15 @@ export default function DoneScreen() {
   // wall of ledger tails instead of helping.
   const isSingleItem = state.doneRows.length === 1;
 
+  const long = state.doneRows.length > 8;
+  // A long receipt: the way on stands above the list, not under seventy lines of it.
+  const buttons = (
+    <div style={{ display: 'flex', gap: 9, margin: long ? '16px 0 0' : 0 }}>
+      <button onClick={() => go('home')} style={{ flex: 1, border: '1px solid var(--border)', background: 'var(--bg-card)', padding: 14, borderRadius: 12, fontSize: 14.5, fontWeight: 600, minHeight: 50 }}>กลับหน้าหลัก</button>
+      <button onClick={doneAgain} className="btn-primary" style={{ flex: 1, padding: 14, borderRadius: 12, fontSize: 14.5, minHeight: 50 }}>ทำรายการต่อ</button>
+    </div>
+  );
+
   return (
     <div style={{ animation: 'fade .24s var(--ease-out)' }}>
       <StepIndicator steps={isTransferDone ? TRANSFER_STEPS : RECEIVE_STEPS} current={isTransferDone ? 2 : 1} />
@@ -51,7 +60,9 @@ export default function DoneScreen() {
         </svg>
       </div>
       <div className="done-title">{title}</div>
-      <div className="muted" style={{ fontSize: 13.5, marginTop: 6, lineHeight: 1.6 }}>{subLine}</div>
+      {state.doneKind === 'receive' && state.doneNote && <div className="done-note" data-testid="done-note">{state.doneNote}</div>}
+      <div className="muted" style={{ fontSize: 13.5, marginTop: 6, lineHeight: 1.6 }}>{subLine}{state.doneKind === 'receive' && state.recvItems.length > 0 ? ' · ในใบรับยังมีอีก ' + nf(state.recvItems.length) + ' รายการที่ยังไม่ได้บันทึก' : ''}</div>
+      {long && buttons}
 
       {showSubstock && (
         <div style={{ fontSize: 11, color: 'var(--amber-ink)', background: 'var(--amber-bg)', border: '1px solid var(--amber-border)', borderRadius: 20, padding: '4px 11px', display: 'inline-block', margin: '10px 0 0', fontWeight: 700 }}>
@@ -110,10 +121,7 @@ export default function DoneScreen() {
         })}
       </div>
 
-      <div style={{ display: 'flex', gap: 9 }}>
-        <button onClick={() => go('home')} style={{ flex: 1, border: '1px solid var(--border)', background: 'var(--bg-card)', padding: 14, borderRadius: 12, fontSize: 14.5, fontWeight: 600, minHeight: 50 }}>กลับหน้าหลัก</button>
-        <button onClick={doneAgain} className="btn-primary" style={{ flex: 1, padding: 14, borderRadius: 12, fontSize: 14.5, minHeight: 50 }}>ทำรายการต่อ</button>
-      </div>
+      {!long && buttons}
       </div>
     </div>
   );

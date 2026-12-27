@@ -245,6 +245,13 @@ await page.waitForTimeout(900); await page.locator('button:has-text("รับ�
 await page.locator('button:has-text("รับเข้า substock")').last().click();
 await page.waitForTimeout(1200); await shot('08f-receive-done');
 await probe('receive-done');
+// --- รับเข้าล่าสุดของฉัน: a slip received by mistake, taken back as a whole
+await page.evaluate(() => { const D = window.__demo, had = D.dump('txs'), by = had.find((t) => t.type === 'receive_from_central' && Date.now() - t.ts < 36e5)?.by; window.__hadTxs = had;
+  const rows = ['m1', 'm2', 'm4', 'm5', 'm6'].map((id, i) => { const m = D.dump('meds').find((x) => x.id === id); return { id: 'slip' + i, type: 'receive_from_central', name: m.name, medId: m.id, qty: [500, 300, 200, 60, 100][i], unit: m.unit, from: 'คลังยาใหญ่', to: 'substock', by, ts: Date.now() - 6e5, note: 'ใบเบิก 7099001 · lot A' + i + ' exp 31 ธ.ค. 72' }; });
+  D.fireCollection('txs', [...rows, ...had]); });
+await page.locator('button:has-text("ทำรายการต่อ")').click(); await page.waitForTimeout(700); await page.click('[data-testid=recent-moves-receive] .rt-today-head'); await page.waitForTimeout(400); await page.click('.rt-slip-main'); await page.waitForTimeout(400);
+await page.evaluate(() => document.querySelector('[data-testid=recent-moves-receive]').scrollIntoView({ block: 'center' })); await shot('08t-receive-undo');
+await page.evaluate(() => window.__demo.fireCollection('txs', window.__hadTxs));
 // --- ปรับยอด/คืนยา
 await nav('เพิ่มเติม'); await page.click('[data-testid="more-returns"]'); await page.waitForTimeout(800);
 await page.fill('input[placeholder="เช่น 1234567"]', '6611111');

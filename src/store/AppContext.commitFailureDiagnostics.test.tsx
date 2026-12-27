@@ -88,14 +88,9 @@ describe('commitReceive — unexpected-failure toast names the failing med', () 
     await waitFor(() => expect(screen.getByTestId('medsCount').textContent).toBe('2'));
     seedDoc('meds/m1', {});
     seedDoc('meds/m2', {});
-    // Distinct lotNo per med — this test double's query()/where() are no-ops (getDocs returns
-    // every row in the collection unfiltered; see its own comment), so the existing-lot lookup
-    // inside commitReceive (which matches on lotNo+exp, trusting Firestore's real server-side
-    // medId filter) needs a real discriminator here or it'd pick whichever lot sorts first
-    // regardless of medId, same risk as any other test seeding more than one med's lots at once.
     seedDoc('lots/lot-m1', { medId: 'm1', qty: 5, lotNo: 'LOT-A' });
     seedDoc('lots/lot-m2', { medId: 'm2', qty: 5, lotNo: 'LOT-B' });
-    seedCollection('lots', [
+    fireCollection('lots', [
       { id: 'lot-m1', medId: 'm1', qty: 5, lotNo: 'LOT-A' },
       { id: 'lot-m2', medId: 'm2', qty: 5, lotNo: 'LOT-B' },
     ]);
@@ -112,10 +107,8 @@ describe('commitReceive — unexpected-failure toast names the failing med', () 
     await waitFor(() => expect(screen.getByTestId('recvItemCount').textContent).toBe('2'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
 
-    // Each med now commits as its own separate transaction (see the per-group transaction
-    // budget regression above) — reject only the one writing lot-m2, so the toast must name
-    // medB specifically, not medA (which committed fine) or nothing at all.
-    failNextTransactionCommitWritingPathPrefix('lots/lot-m2', 2);
+    // Both travel together; refused twice, each goes by itself — and only medB's own is refused again, so the toast must name medB, not medA or nothing.
+    failNextTransactionCommitWritingPathPrefix('lots/lot-m2', 4);
 
     await user.click(screen.getByRole('button', { name: 'commit-receive' }));
 
