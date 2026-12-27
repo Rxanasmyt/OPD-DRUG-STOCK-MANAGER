@@ -8,7 +8,7 @@ import PromptDialog from '../components/PromptDialog';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { setDoc } from 'firebase/firestore';
 import { REVERSAL_PREFIX } from '../utils/returnReasons';
-import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, fireDoc, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
 
 const med = (id: string, name: string, whCode: string, o = {}) => ({ id, code: 'MED-' + id, name, whCode, unit: 'เม็ด', dosageForm: 'เม็ด', price: 3, had: false, active: true, parSub: 9000, parFloor: 100, floor: 40, bin: 'A' + id, used30: 0, usedPrev30: 0, volatility: 0, ...o });
 const MEDS = [med('1', 'Testazole 400 mg', '9100001'), med('2', 'Demopril 10 mg', '9100099'), med('3', 'Demopril 25 mg', '9100002'), med('4', 'Oldazine 5 mg', '9100004', { active: false })];
@@ -269,6 +269,19 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ไปกลับ' }));
     await waitFor(() => expect(screen.queryByTestId('slip-twice')).toBeNull());
     expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ');
+  });
+  it('follows what another device does with the same slip while it stays on screen', async () => {
+    const NO = '7099001', TAB = 'whRequestRounds/tab';
+    const doc = (received: number) => ({ printedAt: Date.now() - 5 * 86400000, printedBy: 'x', lines: { 1: { qty: 420, curBalanceAtPrint: 0, receivedQty: received } } });
+    round(400); await open(); attach(TWO);
+    expect(await screen.findByTestId('slip-twice')).toBeInTheDocument();
+    act(() => fireDoc(TAB, doc(400))); seedDoc(TAB, doc(0)); act(() => fireDoc(TAB, doc(0))); // cancelled over there
+    await waitFor(() => expect(screen.queryByTestId('slip-twice')).toBeNull());
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ');
+    const row = (id: string, medId: string, qty: number) => ({ id, type: 'receive_from_central', name: 'x', medId, qty, unit: 'เม็ด', by: 'ภก. ข', ts: Date.now(), to: 'substock', note: 'ใบเบิก ' + NO + ' · lot A exp 31 พ.ค. 71 · ใบคลัง' });
+    expect(screen.queryByText(/เคยรับเข้าแล้ว/)).toBeNull();
+    const theirs = [row('Z1', '1', 420)]; seedCollection('txs', theirs); act(() => fireCollection('txs', theirs)); // and received there again
+    await waitFor(() => expect(screen.getByText(/เคยรับเข้าแล้ว/)).toBeInTheDocument(), { timeout: 4000 });
   });
   it('does not ask when the rest of a part delivery arrives, nor once per drug for a slip received before', async () => {
     round(0, { 1: { qty: 840, curBalanceAtPrint: 0, receivedQty: 420 } }); await open(); attach(TWO);

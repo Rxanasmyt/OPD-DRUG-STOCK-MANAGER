@@ -6,11 +6,11 @@
 // carryover calculation this backs. Doc id = the category itself, so there's always exactly one
 // "last round" per category to compare against — no growing history, no query/index needed to
 // find the most recent one.
-import { collection, doc, getDoc, limit, orderBy, query, type DocumentReference } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, type DocumentReference } from 'firebase/firestore';
 import { getDocs } from './serverRead';
 import type { PickListRow, SheetSigner } from '../../utils/print';
 import { db } from '../../firebase';
-import type { ReqCategory } from '../../data/reqCategories';
+import { REQ_CATEGORIES, type ReqCategory } from '../../data/reqCategories';
 import { isoDate } from '../../utils/format';
 import { SENT_UNKNOWN, isRoundKey, roundKeyOn, type RoundKey } from '../../utils/requisitionRounds';
 import { whSince } from '../selectors';
@@ -87,4 +87,11 @@ export async function fetchWhRequestSheet(id: string): Promise<WhRequestSheet | 
 export async function fetchWhRequestSheets(n = 24): Promise<WhRequestSheet[]> {
   const s = await getDocs(query(collection(db, 'whRequests'), orderBy('printedAt', 'desc'), limit(n)));
   return s.docs.map((d) => ({ ...(d.data() as Omit<WhRequestSheet, 'id'>), id: d.id })).sort((a, b) => b.printedAt - a.printedAt).slice(0, n);
+}
+
+/** Says when any of the four requisitions changed on the server — not what they say, and nothing for how they stand now. Several changes at once are one call. */
+export function watchWhRounds(onChange: () => void): () => void {
+  let t = 0;
+  const off = REQ_CATEGORIES.map((c) => { let first = true; return onSnapshot(whRequestRoundRef(c.id), () => { if (first) { first = false; return; } window.clearTimeout(t); t = window.setTimeout(onChange, 400); }, () => { /* no signal: what was read when the slip was attached still stands */ }); });
+  return () => { window.clearTimeout(t); off.forEach((f) => f()); };
 }

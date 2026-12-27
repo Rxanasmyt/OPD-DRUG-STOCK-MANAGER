@@ -8,6 +8,8 @@ import { AttachQueue } from '../components/AttachQueue';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate, thTime } from '../utils/format';
 import { bulkOf, reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
 import { fetchWhPairs, saveWhPairs } from '../store/repositories/metaRepo';
+import { watchWhRounds } from '../store/repositories/whRequestRoundsRepo';
+import { slipNoOf } from '../utils/moveUndo';
 import { advanceLot, likelyMed, matchSlipRow, packMeaning, readSlipFile, receivedPerLine, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import { countedBefore, countedFrom, undoneIn, type CountRow } from '../utils/countedGoods';
 import { baht, deliveriesOf, priceMove, unitPriceOf } from '../utils/medPrices';
@@ -66,9 +68,30 @@ export function WarehouseSlip() {
     const t = window.setTimeout(() => void lookUp().then((n) => { if (live) setPast(n); }), slipDoc.recvNo ? 0 : 500); // a number being typed is looked up once it stands still
     return () => { live = false; window.clearTimeout(t); };
   }, [slipDoc, lookUp]);
-  // Coming back to a slip that was left open: another device may have received or cancelled it since, and what the requisition says came is ten minutes old at worst.
-  const leftOpen = useRef(!!slipDoc);
-  useEffect(() => { if (leftOpen.current) { leftOpen.current = false; void refreshWhRequested(true); } }, [refreshWhRequested]);
+  // Another device may receive or cancel meanwhile. What the requisition says came is followed for as long as a slip is on screen, and read again on coming back to one.
+  const reread = useRef(refreshWhRequested), leftOpen = useRef(!!slipDoc);
+  useEffect(() => { reread.current = refreshWhRequested; }, [refreshWhRequested]);
+  useEffect(() => {
+    if (!slipDoc) return;
+    if (leftOpen.current) void reread.current(true);
+    leftOpen.current = false;
+    return watchWhRounds(() => void reread.current(true));
+  }, [slipDoc]);
+  // The same for what stands under this slip's number: looked up again once its rows have stopped coming in.
+  const saving = !!state.busy['receive'];
+  const stir = useMemo(() => {
+    if (!slipNo) return '';
+    const all = new Set(state.txs.map((t) => t.id as string)), its = state.txs.filter((t) => t.type === 'receive_from_central' && slipNoOf(t.note) === slipNo);
+    return its.length + '/' + its.filter((t) => all.has(t.id + 'x')).length;
+  }, [state.txs, slipNo]);
+  const stirred = useRef({ lookUp, stir });
+  useEffect(() => {
+    if (stirred.current.lookUp !== lookUp) { stirred.current = { lookUp, stir }; return; } // another number: the effect above looks it up
+    if (!slipDoc || saving || stirred.current.stir === stir) return;
+    let live = true;
+    const t = window.setTimeout(() => { stirred.current = { lookUp, stir }; void lookUp().then((n) => { if (live && n !== 'unknown') setPast(n); }); }, 1500);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [slipDoc, stir, saving, lookUp]);
   // Pairs confirmed on any device are known on every one; those made here before that was so are handed over the first time.
   useEffect(() => {
     if (!slipDoc) return;
@@ -213,7 +236,6 @@ export function WarehouseSlip() {
   const asked = Object.keys(state.whRequested).length > 0 && perMed.size > 0;
   const seenN = ready.filter((r) => r.c.seen).length;
   const blocked = allIn || (inCart && !sure);
-  const saving = !!state.busy['receive'];
   const partial = whole === false && !checked;
   const packOf = (r: (typeof rows)[number]) => (r.c.as === 'packs' ? 1 : r.bulk && r.row.packs > 0 ? Math.max(1, r.qty / r.row.packs) : r.row.pack);
   const moveOf = (r: (typeof rows)[number]) => (r.med && r.row.price ? priceMove(unitPriceOf({ p: r.row.price, k: packOf(r) }), lastPrice.get(r.med.id)) : null);

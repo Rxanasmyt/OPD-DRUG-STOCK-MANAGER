@@ -3546,10 +3546,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         mm.set(it.medId, (mm.get(it.medId) ?? 0) + it.qty);
         byCat.set(cat, mm);
       }
-      for (const [cat, qtys] of byCat) {
+      await Promise.all([...byCat].map(async ([cat, qtys]) => {
        try { // one category that fails must not leave the others showing goods as still owed
         const snap = await sendOnce(() => withTimeout(getDoc(whRequestRoundRef(cat))));
-        if (!snap.exists()) continue;
+        if (!snap.exists()) return;
         const r = snap.data() as WhRequestRound;
         const upd: Record<string, unknown> = {};
         for (const [medId, q] of qtys) {
@@ -3562,7 +3562,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await withTimeout(updateDoc(whRequestRoundRef(cat), upd));
         }
        } catch { /* the stock is booked; only "ค้างส่ง" stays too high until the next requisition */ }
-      }
+      }));
       patch({ whRequestedFetchedAt: null }); // next Home/Receive visit re-reads the rounds
     } catch { /* non-critical */ }
   }), [state.meds, patch, inTurn]);
@@ -4122,21 +4122,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const m = state.meds.find((x) => x.id === r.medId), cat = m ? reqCategoryOf(m) : undefined;
       if (cat && r.qty > 0 && /^[A-Za-z0-9]+$/.test(r.medId)) byCat.set(cat, [...(byCat.get(cat) ?? []), r]);
     }
-    for (const [cat, list] of byCat) {
+    await Promise.all([...byCat].map(async ([cat, list]) => {
       try {
         const snap = await withTimeout(getDoc(whRequestRoundRef(cat)));
-        if (!snap.exists()) continue;
+        if (!snap.exists()) return;
         const r = snap.data() as WhRequestRound;
         const back = new Map<string, number>();
         for (const x of list) if (typeof r.printedAt === 'number' && x.ts >= r.printedAt && (r.lines?.[x.medId]?.qty ?? 0) > 0) back.set(x.medId, Math.min((back.get(x.medId) ?? 0) + x.qty, Math.max(0, r.lines[x.medId]!.receivedQty ?? 0)));
         const cut = [...back].filter(([, q]) => q > 0);
-        if (!cut.length) continue;
+        if (!cut.length) return;
         const remaining = Object.values(r.lines).reduce((a, l) => a + Math.max(0, l?.receivedQty ?? 0), 0) - cut.reduce((a, [, q]) => a + q, 0);
         const upd: Record<string, unknown> = Object.fromEntries(cut.map(([id, q]) => ['lines.' + id + '.receivedQty', increment(-q)]));
         if (remaining <= 0 && typeof r.firstReceivedAt === 'number') upd['firstReceivedAt'] = deleteField();
         await withTimeout(updateDoc(whRequestRoundRef(cat), upd));
       } catch { /* non-critical */ }
-    }
+    }));
     if (byCat.size) patch({ whRequestedFetchedAt: null });
   }), [state.meds, patch, inTurn]);
 
