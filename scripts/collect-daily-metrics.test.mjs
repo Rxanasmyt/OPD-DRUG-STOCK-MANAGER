@@ -7,7 +7,7 @@ const DAY_START = Date.parse(DATE + 'T00:00:00+07:00');
 
 function mockFirebase({ txs, meds = [] }) {
   const calls = { metrics: null };
-  const snap = (rows) => ({ size: rows.length, empty: rows.length === 0, docs: rows.map((r, i) => ({ id: 'd' + i, data: () => r })) });
+  const snap = (rows) => ({ size: rows.length, empty: rows.length === 0, docs: rows.map((r, i) => ({ id: r.id ?? 'd' + i, data: () => r })) });
   vi.doMock('./auto-par.mjs', () => ({ loadAppModule: () => import('../src/store/selectors') })); // esbuild does not run under jsdom; src/autoParScript.test.ts bundles for real
   vi.doMock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn((x) => x) }));
   vi.doMock('firebase-admin/firestore', () => ({
@@ -151,5 +151,34 @@ describe('collect-daily-metrics.mjs — days left unfinished', () => {
     expect(days['2026-12-03']).toMatchObject({ date: '2026-12-03', dispensedQty: 9, reconciledToday: true });
     expect(days['2026-12-05']).toBe(running);
     expect(Object.keys(days).sort()).toEqual(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']); // nothing before the first day on record
+  });
+});
+
+describe('collect-daily-metrics.mjs — cancelled entries', () => {
+  beforeEach(() => {
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY = JSON.stringify({ project_id: 'p' });
+    process.argv = ['node', 'x', '--date=' + DATE];
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation((c) => { throw new Error('process.exit(' + c + ')'); });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+  const T = DAY_START + 3600000, C = '↩ ยกเลิกรายการคืน · ';
+  const row = (id, type, qty, more = {}) => ({ id, type, name: 'A', medId: 'a', qty, unit: 'เม็ด', by: 'x', ts: T, ...more });
+  const back = (of, kind, loc, qty) => row(of + 'x' + loc[0], 'count', qty, { reason: C + kind, note: '#' + of + ' · ยกเลิก' + kind, loc, ts: T + 1000 });
+
+  it('a refill, a receipt or a count cancelled the same day leaves nothing behind', async () => {
+    const keep = [row('t1', 'transfer_to_floor', 30), row('r1', 'receive_from_central', 200), row('c1', 'count', -4, { reason: 'นับสต็อก' })];
+    const m0 = await run(keep);
+    const m1 = await run([...keep,
+      row('t2', 'transfer_to_floor', 50), back('t2', 'เติมหน้างาน', 'floor', -50), back('t2', 'เติมหน้างาน', 'substock', 50),
+      row('r2', 'receive_from_central', 999), back('r2', 'รับเข้า', 'substock', -999),
+      row('c2', 'count', 12, { reason: 'นับสต็อก' }), back('c2', 'นับสต็อก', 'floor', -12)]);
+    for (const k of ['transferredQty', 'receivedQty', 'receivedCount', 'countDiscrepancyCount', 'floorRefillCounts']) expect([k, m1[k]]).toEqual([k, m0[k]]);
+    expect([m0.transferredQty, m0.receivedQty, m0.receivedCount, m0.countDiscrepancyCount]).toEqual([30, 200, 1, 1]);
+  });
+
+  it('cancelled the day after, it comes off that day, so the days add up', async () => {
+    const m = await run([row('r3', 'receive_from_central', 500), back('r0', 'รับเข้า', 'floor', -120), back('t0', 'เติมหน้างาน', 'floor', -50), back('t0', 'เติมหน้างาน', 'substock', 50)]);
+    expect([m.receivedQty, m.receivedCount, m.transferredQty, m.floorRefillCounts]).toEqual([380, 0, -50, { a: -1 }]);
   });
 });

@@ -61,7 +61,7 @@ export function InsightsTab({
             </div>
           </button>
         ))}
-        {anomalies.length > 20 && <div className="muted" style={{ padding: '10px 13px', fontSize: 12 }}>แสดง 20 ตัวที่เปลี่ยนมากที่สุด จาก {nf(anomalies.length)} ตัว — ครบทุกตัวใน CSV</div>}
+        {anomalies.length > 20 && <div className="muted" style={{ padding: '10px 13px', fontSize: 12 }}>แสดง 20 ตัวที่มีผลต่อชั้นวางมากที่สุด (จำนวนที่เปลี่ยนเทียบกับ Max) จาก {nf(anomalies.length)} ตัว — ครบทุกตัวใน CSV</div>}
         {anomalies.length === 0 && (
           <EmptyState icon="📊" title="ไม่พบการใช้ยาที่ผิดปกติ" sub="อัตราการใช้ 30 วันล่าสุดของทุกรายการยังใกล้เคียงกับช่วงก่อนหน้า" />
         )}
@@ -217,7 +217,7 @@ export function InsightsTab({
             {discByCategory.slice(0, 5).map((c) => {
               const typeLabel = Object.entries(c.byType)
                 .sort((a, b) => b[1] - a[1])
-                .map(([t, n]) => DISC_TYPE_LABEL[t] + ' ' + n)
+                .map(([t, n]) => (t === 'reconcile_hosxp' ? 'ชั้นไม่พอตอนตัดยอด' : t === 'count' ? 'นับไม่ตรง' : DISC_TYPE_LABEL[t]) + ' ' + n)
                 .join(', ');
               const share = Math.round((c.count / discByCategoryTotal) * 100);
               return (
@@ -235,7 +235,7 @@ export function InsightsTab({
             })}
           </div>
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, padding: '6px 2px 0' }}>
-            นับจากรายการคืนยา/ยาเสีย/หมดอายุ/นับสต็อก/นำเข้า HOSxP ล่าสุดในระบบ {nf(discByCategoryTotal)} รายการ
+            จากรายการล่าสุดในระบบ {nf(discByCategoryTotal)} รายการ: คืนยา ยาเสีย หมดอายุ ปรับยอด นับแล้วไม่ตรง และชั้นมีไม่พอตอนตัดยอด HOSxP
           </div>
         </>
       )}

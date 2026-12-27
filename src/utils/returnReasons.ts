@@ -59,3 +59,18 @@ export function liveReturnRecords(records: DrugReturnRecord[]): DrugReturnRecord
   const cancelled = reversedIds(records);
   return records.filter((r) => !isReversalReason(r.reason) && !(r.id && cancelled.has(r.id)));
 }
+
+/** The return rows of the stock ledger that were cancelled. Since 3.422.0 a return and its line in the returns log share one id, which the cancelling row names; in
+ * older rows it names the log's id, which no ledger row has — those belong to the newest return before them of the same drug, reason and amount. */
+export function cancelledReturnRows<T extends { id: string; type: string; medId?: string | null | undefined; qty: number; ts: number; reason?: string | undefined; note?: string | undefined }>(rows: readonly T[]): Set<string> {
+  const out = new Set<string>(), returns = rows.filter((r) => r.type === 'return'), back = returns.filter((r) => isReversalReason(r.reason));
+  if (!back.length) return out;
+  const given = returns.filter((r) => !isReversalReason(r.reason)), ids = new Set(given.map((r) => r.id)), loose: T[] = [];
+  for (const u of back) { const id = reversalTargetId(u.note); if (id && ids.has(id)) out.add(id); else loose.push(u); }
+  for (const u of loose) {
+    const why = u.reason!.slice(REVERSAL_PREFIX.length), exact = (r: T) => (r.qty === -u.qty ? 1 : 0); // less came off the shelf than was returned when it had been used since
+    const own = given.filter((r) => !out.has(r.id) && r.medId === u.medId && r.reason === why && r.ts <= u.ts && r.qty >= -u.qty).sort((a, b) => exact(b) - exact(a) || b.ts - a.ts)[0];
+    if (own) out.add(own.id);
+  }
+  return out;
+}

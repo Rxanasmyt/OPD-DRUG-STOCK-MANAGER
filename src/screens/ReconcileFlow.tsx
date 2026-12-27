@@ -148,8 +148,9 @@ export function ShortfallList({ result, countedAt, onCount, onPrint, onWalk, pai
   );
 }
 
-export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress, shortfall, next }: {
-
+export function ReconcileResultCard({ result, raced, onUndo, onDismiss, busy, progress, shortfall, next }: {
+  /** another device's file of overlapping days is still deducted as well (result.raced) */
+  raced?: boolean;
   result: ReconcileResult; onUndo: () => void; onDismiss: () => void; busy: boolean;
   /** undo in progress (one transaction per drug — 150 rows take about a minute) */
   progress?: { done: number; total: number } | null | undefined;
@@ -171,6 +172,12 @@ export function ReconcileResultCard({ result, onUndo, onDismiss, busy, progress,
         {!stopped && <button type="button" onClick={onDismiss} aria-label="ปิดสรุปผล" style={{ border: 0, background: 'rgba(255,255,255,.2)', color: '#fff', fontSize: 18, borderRadius: 999, minWidth: 38, minHeight: 38 }}>×</button>}
       </div>
       <div className="rc-result-body">
+        {raced && result.raced && !result.undone && (
+          <div className="rc-warn" data-tone="danger" role="alert" data-testid="raced" style={{ marginBottom: 10 }}>
+            <b>หักซ้ำ {nf(result.raced.drugs)} ตัว — อีกเครื่องตัดไฟล์ของ {result.raced.files.map((f) => thRangeLabelIso(f.from, f.to)).join(' และ ')} พร้อมกัน</b>
+            <div>กด “ย้อนการตัดยอดครั้งนี้” ด้านล่าง (ย้อนเครื่องเดียวพอ) แล้วแนบไฟล์นี้ใหม่ แอปจะบอกว่าเหลือส่วนไหนที่ยังไม่ได้ตัด</div>
+          </div>
+        )}
         {result.units && !result.undone ? (
           <FileSum rows={result.units.rows} units={result.units.file} lines={[
             { key: 'cut', label: '✓ ตัดยอดแล้ว', rows: result.applied, units: result.units.cut, tone: 'cut', items: result.entries.map((e) => ({ name: e.name, qty: e.reported, why: e.counted ? 'นับไว้แล้ว ไม่ตัดซ้ำ' : e.deducted < e.reported ? 'ชั้นมีแค่ ' + nf(e.deducted) + ' ' + e.unit : '' })) },
