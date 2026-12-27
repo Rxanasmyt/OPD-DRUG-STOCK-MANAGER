@@ -5,7 +5,7 @@ import { binCompare } from './binRange';
 import { escapeHtml, num, printDoc, shelf } from './printDoc';
 import { printFontCss } from './printFont';
 import { reqNameParts, reqUnit } from './reqColumns';
-import { boxBreakdownLabel } from '../store/selectors';
+import { boxBreakdownLabel, emptyShelves } from '../store/selectors';
 import { ROUTES, routeGroupLabel, type RouteType } from '../data/routes';
 import type { DailyMetrics } from '../types';
 
@@ -837,7 +837,7 @@ function trendChartSvg(rows: { label: string; value: number }[], color: string, 
 export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: string; toDate: string; printedBy?: string } = { fromDate: '', toDate: '' }): boolean {
   const day = (iso: string) => thDate(Date.parse(iso + 'T12:00:00+07:00'));
   const sum = (f: (r: DailyMetrics) => number) => rows.reduce((s, r) => s + f(r), 0);
-  const last = rows[rows.length - 1];
+  const last = rows[rows.length - 1], empty = last ? emptyShelves(last) : null;
   const short = (d: string) => Number(d.slice(8)) + '/' + Number(d.slice(5, 7)); // "2026-09-22" -> "22/9", plenty for a chart axis
   const stats: { label: string; value: string; note?: string | undefined; tone?: string | undefined }[] = [
     { label: 'มูลค่าคงคลังล่าสุด', value: last ? Math.round(last.totalStockValue).toLocaleString('en-US') + ' บาท' : '—', note: last ? 'ณ ' + day(last.date) : undefined },
@@ -849,9 +849,10 @@ export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: stri
     { label: 'จ่ายจริงรวม (HOSxP, คละหน่วย)', value: sum((r) => r.dispensedQty).toLocaleString('en-US') },
     { label: 'par ผิดพลาดล่าสุด', value: last ? last.parErrorCount.toLocaleString('en-US') + ' รายการ' : '—', tone: last && last.parErrorCount > 0 ? '#b3261e' : '#175554' },
     {
-      label: 'อัตราขาดสต็อกจริงล่าสุด',
-      value: last && last.usedMedCount > 0 ? ((last.stockoutCount / last.usedMedCount) * 100).toFixed(1) + '%' : '—',
-      tone: last && last.stockoutCount > 0 ? '#b3261e' : '#175554',
+      label: 'ยาที่ชั้นหมดจริงล่าสุด',
+      value: empty != null && last!.usedMedCount > 0 ? ((empty / last!.usedMedCount) * 100).toFixed(1) + '%' : '—',
+      note: !last ? undefined : empty == null ? 'ยอดในแอปเป็น 0 ' + last.stockoutCount + ' รายการ (ยังไม่แยกยอดที่ไม่ตรง)' : empty + '/' + last.usedMedCount + ' รายการ' + (last.stockoutUnsure ? ' · ยอดในแอปเป็น 0 แต่ยังจ่ายได้ ' + last.stockoutUnsure : ''),
+      tone: empty ? '#b3261e' : '#175554',
     },
     ...(last && last.shelfWrongCount != null && last.usedMedCount > 0 ? [{ label: 'ยอดบนชั้นตรงกับการจ่ายล่าสุด', value: Math.round((1 - last.shelfWrongCount / last.usedMedCount) * 100) + '%', note: 'ไม่ตรง ' + last.shelfWrongCount + ' จาก ' + last.usedMedCount + ' ตัวที่ใช้' }] : []),
     {
@@ -883,7 +884,7 @@ export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: stri
   const fmt = (n: number) => n.toLocaleString('en-US');
   const chart = (title: string, f: (r: DailyMetrics) => number) => `<div class="box"><b>${title}</b>${trendChartSvg(rows.map((r) => ({ label: short(r.date), value: f(r) })), '#111', fmt)}</div>`;
   const dayTable = (rs: DailyMetrics[]) => `<table class="daily">
-      <thead><tr><th>วันที่</th><th>มูลค่า (บาท)</th><th>รับเข้า</th><th>จ่ายจริง</th><th>par ผิด</th><th>ขาดสต็อก</th><th>ผู้ใช้</th></tr></thead>
+      <thead><tr><th>วันที่</th><th>มูลค่า (บาท)</th><th>รับเข้า</th><th>จ่ายจริง</th><th>par ผิด</th><th>ชั้นเป็น 0</th><th>ผู้ใช้</th></tr></thead>
       <tbody>${rs.map((r) => `<tr><td class="nw">${escapeHtml(day(r.date))}</td><td>${num(Math.round(r.totalStockValue))}</td><td>${num(r.receivedQty)}</td><td>${num(r.dispensedQty)}</td><td${r.parErrorCount > 0 ? ' class="red"' : ''}>${num(r.parErrorCount)}</td><td>${num(r.stockoutCount)}</td><td>${num(r.activeUserCount)}</td></tr>`).join('')}</tbody>
     </table>`;
   // Up to a month stands in two halves side by side, so the usual report is one page instead of a second one with three lines on it.
@@ -896,7 +897,7 @@ export function printKpiReportSheet(rows: DailyMetrics[], meta: { fromDate: stri
   .daily td { text-align: right; padding: 0.55mm 1.6mm; } .daily td:first-child { text-align: center; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; align-items: start; margin-top: 1mm; } .two table { margin: 0; font-size: 9pt; } .two th { font-size: 8pt; padding: 0.8mm 0.5mm; white-space: nowrap; } .two td { padding: 0.4mm 1mm; }`,
     body: `<table class="stats">${lines.join('')}</table>
-    <div class="charts">${chart('มูลค่าคงคลัง (บาท)', (r) => r.totalStockValue)}${chart('ยอดจ่ายรายวันตาม HOSxP (คละหน่วย)', (r) => r.dispensedQty)}${chart('par ผิดพลาด (รายการ)', (r) => r.parErrorCount)}${chart('ยาที่ขาดสต็อก (รายการ)', (r) => r.stockoutCount)}</div>
+    <div class="charts">${chart('มูลค่าคงคลัง (บาท)', (r) => r.totalStockValue)}${chart('ยอดจ่ายรายวันตาม HOSxP (คละหน่วย)', (r) => r.dispensedQty)}${chart('par ผิดพลาด (รายการ)', (r) => r.parErrorCount)}${chart('ยอดหน้างานในแอปเป็น 0 (รายการ)', (r) => r.stockoutCount)}</div>
     <h2>ข้อมูลรายวัน</h2>
     ${daily}`,
     signers: [{ role: 'ผู้จัดทำรายงาน' }, { role: 'หัวหน้ากลุ่มงาน / ผู้รับรอง' }],

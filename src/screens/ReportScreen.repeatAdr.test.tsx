@@ -62,7 +62,7 @@ describe('ReportScreen — repeat ADR-return insight regression', () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '🧠 วิเคราะห์อัตโนมัติ' }));
-    await screen.findByText(/คำนวณจากสถิติการใช้ยา/);
+    await screen.findByText(/คำนวณจากยอดจ่ายจริงในระบบ/);
     expect(screen.queryByText('🩺 ยาที่มีรายงานแพ้ยา/ผลข้างเคียงซ้ำ')).toBeNull();
   });
 });

@@ -815,14 +815,17 @@ export interface DailyMetrics {
   activeUserCount: number;
   txByUser: Record<string, number>;
   // Real-world request: "อัตราขาดสต็อกจริง" — distinct from lowStockCount/urgentLowCount above
-  // (which flag "below its own reorder point", a warning) — this counts a med that is
-  // GENUINELY OUT (floor === 0) while it's actually in real use (used30 > 0), the case that
-  // means a patient could show up needing it and find none. `usedMedCount` is the denominator
+  // (which flag "below its own reorder point", a warning) — this counts a med whose shelf reads 0
+  // while it's actually in real use (used30 > 0): the case that
+  // means a patient could show up needing it and find none — when the number is right, see stockoutUnsure. `usedMedCount` is the denominator
   // (active meds with any real usage) so any date-range aggregation can recompute the true rate
   // (stockoutCount / usedMedCount) instead of averaging a stored percentage, which would be
   // wrong the moment the denominator itself changes day to day.
   stockoutCount: number;
   usedMedCount: number;
+  /** Of stockoutCount: HOSxP has dispensed more than the shelf number had since the last count, so the 0 is a wrong record (a refill nobody entered) and not an empty
+   * shelf. On 26 Dec 2026 that was 63 of 66, and the reports called all of them "out of stock". Forward-only, from 3.427. */
+  stockoutUnsure?: number;
   /** Of usedMedCount: shelf number proved too low by HOSxP since the last count (shelfAccuracy). Forward-only, from 3.399. */
   shelfWrongCount?: number;
   // Real-world request: "เตือนเมื่อขาดสต็อกจริงซ้ำๆ" — stockoutCount above is just a same-day

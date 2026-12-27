@@ -67,7 +67,7 @@ describe('ReportScreen — discrepancy-by-category pattern insight regression', 
     await user.click(screen.getByRole('button', { name: '🧠 วิเคราะห์อัตโนมัติ' }));
     // Confirms the insights tab's own content actually mounted (not just that the tab button
     // exists, which would be true regardless of which tab is active).
-    await screen.findByText(/คำนวณจากสถิติการใช้ยา/);
+    await screen.findByText(/คำนวณจากยอดจ่ายจริงในระบบ/);
     expect(screen.queryByText('หมวดยาที่มีรายการผิดปกติบ่อย')).toBeNull();
   });
 });

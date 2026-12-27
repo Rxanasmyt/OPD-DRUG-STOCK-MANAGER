@@ -72,111 +72,9 @@ function bangkokDayStartMs(isoDate) {
   return Date.parse(isoDate + 'T00:00:00.000Z') - BANGKOK_OFFSET_MS;
 }
 
-async function main() {
-  const keyJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-  if (!keyJson) {
-    console.error('FIREBASE_SERVICE_ACCOUNT_KEY env var is not set. See this file\'s header comment for how to run it.');
-    process.exit(1);
-  }
-  const dateArg = process.argv.find((a) => a.startsWith('--date='));
-  const targetDate = dateArg ? dateArg.slice('--date='.length) : bangkokIsoDate(Date.now() - DAY);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
-    console.error('--date must be YYYY-MM-DD, got:', targetDate);
-    process.exit(1);
-  }
-  const dayStart = bangkokDayStartMs(targetDate);
-  const dayEnd = dayStart + DAY;
-
-  const serviceAccount = JSON.parse(keyJson);
-  initializeApp({ credential: cert(serviceAccount) });
-  const db = getFirestore();
-
-  console.log(`Collecting KPI snapshot for ${targetDate} (project "${serviceAccount.project_id}")...`);
-
-  // Bug fix (Firestore quota incident, same class as the client app's lots/floorLots fix — see
-  // src/store/repositories/lotsRepo.ts's own doc comment): this used to read EVERY `lots` doc
-  // unfiltered, including every lot long since dispensed/scrapped down to qty 0, which `lots`
-  // never deletes. The only use below (subByMed) already discards qty<=0 rows implicitly (adding
-  // 0 changes nothing), so this costs nothing functionally — but this script runs via
-  // intraday-metrics.yml (originally hourly, 24x/day) PLUS daily-metrics.yml, so reading the full
-  // dead-lot backlog here, every single run, every day, was likely the single largest contributor
-  // to the project exceeding its free Firestore quota — bigger than anything a live client
-  // session does. `meds`/`lots` here are still read in FULL every run even after that fix and
-  // intraday-metrics.yml's later cadence cuts (24→16→3 runs/day — see that workflow's own doc
-  // comment for the most recent round, a direct real-world report of hitting quota again) —
-  // genuinely needed for this script's own job (a fresh total-stock-value/par-anomaly snapshot
-  // needs every active med/lot's CURRENT state, not a partial one), so cutting the run FREQUENCY
-  // was the lever actually pulled, not the per-run read shape of these two queries.
-  const [medsSnap, lotsSnap, settingsSnap] = await Promise.all([
-    db.collection('meds').get(),
-    db.collection('lots').where('qty', '>', 0).get(),
-    db.collection('meta').doc('settings').get(),
-  ]);
-  const meds = medsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const lots = lotsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const settings = settingsSnap.exists ? settingsSnap.data() : {};
-  const expiryWarnDays = typeof settings.expiryWarnDays === 'number' ? settings.expiryWarnDays : 30;
-  const floorCoverDays = typeof settings.parFloorCoverDays === 'number' ? settings.parFloorCoverDays : 4;
-  const subCoverDays = typeof settings.parSubCoverDays === 'number' ? settings.parSubCoverDays : 28;
-
-  // ---- คงคลัง (see this file's header comment on the "as of script run time" limitation) ----
-  const activeMeds = meds.filter((m) => m.active);
-  const activeIds = new Set(activeMeds.map((m) => m.id));
-  const subByMed = new Map();
-  for (const l of lots) subByMed.set(l.medId, (subByMed.get(l.medId) || 0) + (l.qty || 0));
-
-  let totalFloorQty = 0, totalSubQty = 0, totalStockValue = 0, lowStockCount = 0, urgentLowCount = 0;
-  let stockoutCount = 0, usedMedCount = 0, shelfWrongCount = 0;
-  const stockoutMedIds = [];
-  for (const m of activeMeds) {
-    const floor = m.floor || 0;
-    const sub = subByMed.get(m.id) || 0;
-    totalFloorQty += floor;
-    totalSubQty += sub;
-    totalStockValue += (floor + sub) * (m.price || 0);
-    const min = floorMinOf(m);
-    if (!isOnStockHold(m)) {
-      if (floor < min) lowStockCount++;
-      // <= matches selectors.ts's isUrgentLow() exactly (a med at exactly half its Min is urgent).
-      if (floor < min && floor <= min * 0.5) urgentLowCount++;
-    }
-    // "อัตราขาดสต็อกจริง" — genuinely out (not just below its reorder point) while actually in
-    // real use, see DailyMetrics.stockoutCount's own doc comment for why this is distinct from
-    // lowStockCount/urgentLowCount above.
-    if (m.used30 > 0) {
-      usedMedCount++;
-      // Same as selectors.ts shelfAccuracy(): HOSxP dispensed more than the shelf number had, and nobody has counted since.
-      if ((m.shortDays14 || 0) > 0 && (m.shortLastTs || 0) > (m.lastCountTs || 0)) shelfWrongCount++;
-      if (floor === 0) { stockoutCount++; stockoutMedIds.push(m.id); }
-    }
-  }
-  const now = Date.now();
-  // Calendar-day difference in Asia/Bangkok time, not a raw 24h-window count — mirrors
-  // src/utils/format.ts's daysUntil(), which was fixed for exactly this reason (a raw
-  // floor((exp-now)/DAY) ticks over 24h after the exact instant this runs, not at local
-  // midnight, so this cron — scheduled ~00:05 Bangkok — could flag/miss a lot expiring "today"
-  // depending on the runner's UTC clock rather than the hospital's own calendar day).
-  const todayStartMs = bangkokDayStartMs(bangkokIsoDate(now));
-  let nearExpiryValue = 0, expiredValue = 0;
-  for (const l of lots) {
-    if (!activeIds.has(l.medId) || !(l.qty > 0)) continue;
-    const m = meds.find((x) => x.id === l.medId);
-    if (!m) continue;
-    // A lot received without an expiry (Lot.exp is optional by design) can't be aged — skipping it
-    // matches the app's own aging report; `l.exp || 0` used to turn it into 1970 = "expired".
-    if (l.exp == null) continue;
-    const expStartMs = bangkokDayStartMs(bangkokIsoDate(l.exp));
-    const daysLeft = Math.round((expStartMs - todayStartMs) / DAY);
-    const value = l.qty * (m.price || 0);
-    // Bug fix (consistency): a lot expiring TODAY (daysLeft===0) is already unsafe to dispense —
-    // the app's own aging report and HomeScreen tile both already treat day 0 as expired (see
-    // that fix's own "Bug fix (consistency)" comments in AppContext.tsx/HomeScreen.tsx), but
-    // this script still used the pre-fix `< 0` boundary, so the daily KPI history this writes
-    // would silently disagree with what the app itself shows for the exact same day.
-    if (daysLeft <= 0) expiredValue += value;
-    else if (daysLeft < expiryWarnDays) nearExpiryValue += value;
-  }
-
+/** Everything that comes from dated records (transactions, audit log, approvals): right for any day, whenever it is worked out. */
+async function eventsOfDay(db, date, meds) {
+  const dayStart = bangkokDayStartMs(date), dayEnd = dayStart + DAY;
   // ---- อัตราการจ่าย/เบิก + กิจกรรมผู้ใช้งาน (real historical records — accurate for any date) ----
   const txSnap = await db.collection('txs')
     .where('ts', '>=', dayStart).where('ts', '<', dayEnd)
@@ -226,11 +124,6 @@ async function main() {
   }
   // A day whose only HOSxP import was undone (net dispensed ≤ 0) is not "reconciled".
   if (reconcileNet <= 0) reconciledToday = false;
-
-  // ---- ความแม่นยำข้อมูล ----
-  const { parAnomalies } = await loadAppModule('src/store/selectors.ts');
-  const anomalies = parAnomalies(meds, floorCoverDays, subCoverDays);
-  const parErrorCount = anomalies.filter((a) => a.severity === 'error').length, parReviewCount = anomalies.filter((a) => a.severity === 'review').length;
   // Filters `type` client-side rather than adding it as a second `.where()` — combining an
   // equality clause with the `ts` range clause above would need a composite index created by
   // hand in the Firebase console first; reading one day's worth of audit rows and filtering in
@@ -271,15 +164,8 @@ async function main() {
   // exists, this specific query fails and the whole run errors out (same loud "the scheduled
   // workflow failed, GitHub emails the repo owner" behavior stock-drift-check.yml already relies
   // on) — intentional, so a missing index is never silently guessed around.
-  const [pendingSnap, approvedSnap] = await Promise.all([
-    db.collection('pendingReceives').where('status', '==', 'pending').get(),
-    db.collection('pendingReceives').where('status', '==', 'approved')
-      .where('resolvedTs', '>=', dayStart).where('resolvedTs', '<', dayEnd).get(),
-  ]);
-  // receivePendingBacklog: current backlog count, not date-scoped — see the file header's
-  // "Bug fix (doc accuracy)" note. A pending request has no resolved-date to filter on, so this
-  // can only ever reflect "right now", same caveat as the คงคลัง stock-snapshot section.
-  const receivePendingBacklog = pendingSnap.size;
+  const approvedSnap = await db.collection('pendingReceives').where('status', '==', 'approved')
+    .where('resolvedTs', '>=', dayStart).where('resolvedTs', '<', dayEnd).get();
   let leadTimeSumHours = 0, receiveApprovedCount = 0;
   // The day-range filter is now in the query itself (see its own comment above) — only a
   // malformed doc (no real resolvedTs) needs skipping here.
@@ -290,6 +176,137 @@ async function main() {
     receiveApprovedCount++;
   }
   const receiveLeadTimeAvgHours = receiveApprovedCount > 0 ? leadTimeSumHours / receiveApprovedCount : null;
+  return {
+    receivedQty, receivedCount, transferredQty, dispensedQty, adjustQty, damagedLossValue, expiredLossValue, txCount: txs.length,
+    receiveLeadTimeAvgHours, receiveApprovedCount, countDiscrepancyCount, hosxpUnmatchedCount, reconciledToday,
+    activeUserCount: Object.keys(txByUser).length, txByUser, floorRefillCounts,
+  };
+}
+
+const HEAL_DAYS = 35;
+/** Days whose last figures were taken before the day was over. The nightly run works out "yesterday" at the moment it starts, and GitHub sometimes starts it more
+ * than a day late: 2 Dec 2026 was never finished and stood in the reports as a day with no dispensing, no refills and no HOSxP file. The stock figures of such a
+ * day stay as they were taken during it; a day of the last three without any figures gets this run's (`latest`). */
+async function finishOpenDays(db, meds, today, latest) {
+  const from = bangkokIsoDate(bangkokDayStartMs(today) - HEAL_DAYS * DAY);
+  const docs = (await db.collection('dailyMetrics').where('date', '>=', from).get()).docs.map((d) => d.data());
+  const open = docs.filter((d) => d.date < today && (d.generatedAt || 0) < bangkokDayStartMs(d.date) + DAY);
+  const have = new Set(docs.map((d) => d.date)), first = [...have].sort()[0];
+  for (let i = 2; i <= 4; i++) { const date = bangkokIsoDate(bangkokDayStartMs(today) - i * DAY); if (date > first && !have.has(date)) open.push({ ...latest, date }); }
+  for (const d of open) await db.collection('dailyMetrics').doc(d.date).set({ ...d, ...await eventsOfDay(db, d.date, meds), generatedAt: Date.now() });
+  if (open.length) console.log(`Finished ${open.length} earlier day(s) left incomplete: ${open.map((d) => d.date).join(', ')}`);
+}
+
+async function main() {
+  const keyJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+  if (!keyJson) {
+    console.error('FIREBASE_SERVICE_ACCOUNT_KEY env var is not set. See this file\'s header comment for how to run it.');
+    process.exit(1);
+  }
+  const dateArg = process.argv.find((a) => a.startsWith('--date='));
+  const targetDate = dateArg ? dateArg.slice('--date='.length) : bangkokIsoDate(Date.now() - DAY);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+    console.error('--date must be YYYY-MM-DD, got:', targetDate);
+    process.exit(1);
+  }
+  const serviceAccount = JSON.parse(keyJson);
+  initializeApp({ credential: cert(serviceAccount) });
+  const db = getFirestore();
+
+  console.log(`Collecting KPI snapshot for ${targetDate} (project "${serviceAccount.project_id}")...`);
+
+  // Bug fix (Firestore quota incident, same class as the client app's lots/floorLots fix — see
+  // src/store/repositories/lotsRepo.ts's own doc comment): this used to read EVERY `lots` doc
+  // unfiltered, including every lot long since dispensed/scrapped down to qty 0, which `lots`
+  // never deletes. The only use below (subByMed) already discards qty<=0 rows implicitly (adding
+  // 0 changes nothing), so this costs nothing functionally — but this script runs via
+  // intraday-metrics.yml (originally hourly, 24x/day) PLUS daily-metrics.yml, so reading the full
+  // dead-lot backlog here, every single run, every day, was likely the single largest contributor
+  // to the project exceeding its free Firestore quota — bigger than anything a live client
+  // session does. `meds`/`lots` here are still read in FULL every run even after that fix and
+  // intraday-metrics.yml's later cadence cuts (24→16→3 runs/day — see that workflow's own doc
+  // comment for the most recent round, a direct real-world report of hitting quota again) —
+  // genuinely needed for this script's own job (a fresh total-stock-value/par-anomaly snapshot
+  // needs every active med/lot's CURRENT state, not a partial one), so cutting the run FREQUENCY
+  // was the lever actually pulled, not the per-run read shape of these two queries.
+  const [medsSnap, lotsSnap, settingsSnap] = await Promise.all([
+    db.collection('meds').get(),
+    db.collection('lots').where('qty', '>', 0).get(),
+    db.collection('meta').doc('settings').get(),
+  ]);
+  const meds = medsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const lots = lotsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const settings = settingsSnap.exists ? settingsSnap.data() : {};
+  const expiryWarnDays = typeof settings.expiryWarnDays === 'number' ? settings.expiryWarnDays : 30;
+  const floorCoverDays = typeof settings.parFloorCoverDays === 'number' ? settings.parFloorCoverDays : 4;
+  const subCoverDays = typeof settings.parSubCoverDays === 'number' ? settings.parSubCoverDays : 28;
+
+  // ---- คงคลัง (see this file's header comment on the "as of script run time" limitation) ----
+  const activeMeds = meds.filter((m) => m.active);
+  const activeIds = new Set(activeMeds.map((m) => m.id));
+  const subByMed = new Map();
+  for (const l of lots) subByMed.set(l.medId, (subByMed.get(l.medId) || 0) + (l.qty || 0));
+
+  let totalFloorQty = 0, totalSubQty = 0, totalStockValue = 0, lowStockCount = 0, urgentLowCount = 0;
+  let stockoutCount = 0, stockoutUnsure = 0, usedMedCount = 0, shelfWrongCount = 0;
+  const stockoutMedIds = [];
+  for (const m of activeMeds) {
+    const floor = m.floor || 0;
+    const sub = subByMed.get(m.id) || 0;
+    totalFloorQty += floor;
+    totalSubQty += sub;
+    totalStockValue += (floor + sub) * (m.price || 0);
+    const min = floorMinOf(m);
+    if (!isOnStockHold(m)) {
+      if (floor < min) lowStockCount++;
+      // <= matches selectors.ts's isUrgentLow() exactly (a med at exactly half its Min is urgent).
+      if (floor < min && floor <= min * 0.5) urgentLowCount++;
+    }
+    // Shelf at 0 while in real use, see DailyMetrics.stockoutCount's own doc comment for why this is distinct from
+    // lowStockCount/urgentLowCount above — and stockoutUnsure for the ones that are a wrong record, not an empty shelf.
+    if (m.used30 > 0) {
+      usedMedCount++;
+      // Same as selectors.ts shelfAccuracy(): HOSxP dispensed more than the shelf number had, and nobody has counted since.
+      const wrong = (m.shortDays14 || 0) > 0 && (m.shortLastTs || 0) > (m.lastCountTs || 0);
+      if (wrong) shelfWrongCount++;
+      if (floor === 0) { stockoutCount++; stockoutMedIds.push(m.id); if (wrong) stockoutUnsure++; }
+    }
+  }
+  const now = Date.now();
+  // Calendar-day difference in Asia/Bangkok time, not a raw 24h-window count — mirrors
+  // src/utils/format.ts's daysUntil(), which was fixed for exactly this reason (a raw
+  // floor((exp-now)/DAY) ticks over 24h after the exact instant this runs, not at local
+  // midnight, so this cron — scheduled ~00:05 Bangkok — could flag/miss a lot expiring "today"
+  // depending on the runner's UTC clock rather than the hospital's own calendar day).
+  const todayStartMs = bangkokDayStartMs(bangkokIsoDate(now));
+  let nearExpiryValue = 0, expiredValue = 0;
+  for (const l of lots) {
+    if (!activeIds.has(l.medId) || !(l.qty > 0)) continue;
+    const m = meds.find((x) => x.id === l.medId);
+    if (!m) continue;
+    // A lot received without an expiry (Lot.exp is optional by design) can't be aged — skipping it
+    // matches the app's own aging report; `l.exp || 0` used to turn it into 1970 = "expired".
+    if (l.exp == null) continue;
+    const expStartMs = bangkokDayStartMs(bangkokIsoDate(l.exp));
+    const daysLeft = Math.round((expStartMs - todayStartMs) / DAY);
+    const value = l.qty * (m.price || 0);
+    // Bug fix (consistency): a lot expiring TODAY (daysLeft===0) is already unsafe to dispense —
+    // the app's own aging report and HomeScreen tile both already treat day 0 as expired (see
+    // that fix's own "Bug fix (consistency)" comments in AppContext.tsx/HomeScreen.tsx), but
+    // this script still used the pre-fix `< 0` boundary, so the daily KPI history this writes
+    // would silently disagree with what the app itself shows for the exact same day.
+    if (daysLeft <= 0) expiredValue += value;
+    else if (daysLeft < expiryWarnDays) nearExpiryValue += value;
+  }
+
+  // ---- ความแม่นยำข้อมูล ----
+  const { parAnomalies } = await loadAppModule('src/store/selectors.ts');
+  const anomalies = parAnomalies(meds, floorCoverDays, subCoverDays);
+  const parErrorCount = anomalies.filter((a) => a.severity === 'error').length, parReviewCount = anomalies.filter((a) => a.severity === 'review').length;
+  // receivePendingBacklog: current backlog count, not date-scoped — see the file header's
+  // "Bug fix (doc accuracy)" note. A pending request has no resolved-date to filter on, so this
+  // can only ever reflect "right now", same caveat as the คงคลัง stock-snapshot section.
+  const receivePendingBacklog = (await db.collection('pendingReceives').where('status', '==', 'pending').get()).size;
 
   const metrics = {
     date: targetDate,
@@ -297,17 +314,13 @@ async function main() {
     activeMedCount: activeMeds.length,
     totalFloorQty, totalSubQty, totalStockValue, lowStockCount, urgentLowCount,
     nearExpiryValue, expiredValue,
-    receivedQty, receivedCount, transferredQty, dispensedQty, adjustQty,
-    damagedLossValue, expiredLossValue, txCount: txs.length,
-    receiveLeadTimeAvgHours, receiveApprovedCount, receivePendingBacklog,
-    parErrorCount, parReviewCount, countDiscrepancyCount, hosxpUnmatchedCount, reconciledToday,
-    activeUserCount: Object.keys(txByUser).length,
-    txByUser,
-    stockoutCount, usedMedCount, stockoutMedIds, shelfWrongCount,
-    floorRefillCounts,
+    ...await eventsOfDay(db, targetDate, meds),
+    receivePendingBacklog, parErrorCount, parReviewCount,
+    stockoutCount, stockoutUnsure, usedMedCount, stockoutMedIds, shelfWrongCount,
   };
 
   await db.collection('dailyMetrics').doc(targetDate).set(metrics);
+  if (!dateArg) await finishOpenDays(db, meds, bangkokIsoDate(now), metrics);
   logPrivate(`Wrote dailyMetrics/${targetDate}: ` + JSON.stringify(metrics, null, 2), `Wrote dailyMetrics/${targetDate}: ${metrics.txCount} transactions, ${metrics.activeUserCount} users, ${metrics.activeMedCount} drugs.`);
 }
 

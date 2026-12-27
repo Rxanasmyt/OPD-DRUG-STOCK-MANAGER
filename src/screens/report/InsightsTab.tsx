@@ -1,4 +1,4 @@
-import { iconText } from '../../components/Glyph';
+import { Glyph, iconText } from '../../components/Glyph';
 import { nf } from '../../utils/format';
 import type { Med, MedId } from '../../types';
 import { asMedId } from '../../types';
@@ -10,11 +10,14 @@ import type {
 import { DISC_TYPE_LABEL } from './shared';
 
 export function InsightsTab({
-  anomalies, stockoutRows, leadTime, stockoutStreaks, frequentRefills, parOutcomes, parOutcomesVolatile, parOutcomesStable,
-  discByCategoryTotal, discByCategory, repeatAdr, goSubstockCardFor,
+  anomalies, stockoutRows, stockoutDoubt, leadTime, stockoutStreaks, frequentRefills, parOutcomes, parOutcomesVolatile, parOutcomesStable,
+  discByCategoryTotal, discByCategory, repeatAdr, autoPar, goCount, goSubstockCardFor,
 }: {
+  /** the weekly automatic Min/Max update is on: nothing here has to be adjusted by hand */ autoPar: boolean;
+  goCount: () => void;
   anomalies: UsageAnomaly[];
   stockoutRows: { m: Med; days: number }[];
+  /** drugs left out of stockoutRows because their shelf number is known to be wrong */ stockoutDoubt: number;
   leadTime: LeadTimeTrend | null;
   stockoutStreaks: RecurringStockout[];
   frequentRefills: FrequentFloorRefill[];
@@ -26,10 +29,11 @@ export function InsightsTab({
   repeatAdr: AdrReturnAgg[];
   goSubstockCardFor: (id: MedId) => void;
 }) {
+  const real = stockoutStreaks.filter((x) => x.real), unsure = stockoutStreaks.length - real.length;
   return (
     <>
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, padding: '0 2px', marginBottom: 13 }}>
-        คำนวณจากสถิติการใช้ยาในระบบโดยตรง (ไม่ได้ส่งข้อมูลออกไปให้ AI ภายนอก) — อัปเดตอัตราการใช้ให้ล่าสุดก่อนที่หน้า "ตั้งค่า" เพื่อให้ผลตรงกับความจริงที่สุด
+        คำนวณจากยอดจ่ายจริงในระบบ (ไม่ได้ส่งข้อมูลออกไปให้ AI ภายนอก) — ตัวเลขอัปเดตเองทุกคืน{autoPar ? ' และระบบปรับ Min/Max ให้เองทุกสัปดาห์' : ''}
       </div>
 
       <div style={{ fontSize: 13, margin: '0 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -53,10 +57,11 @@ export function InsightsTab({
             </div>
             <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
               30 วันล่าสุด {nf(a.med.used30)} {a.med.unit} · ก่อนหน้า {nf(a.med.usedPrev30)} {a.med.unit}
-              {a.direction === 'up' ? ' — ลองพิจารณาปรับ par ขึ้นก่อนของจะไม่พอ' : ' — par ปัจจุบันอาจสูงเกินความจำเป็นแล้ว'}
+              {autoPar && !a.med.parLocked ? '' : a.direction === 'up' ? ' — ลองพิจารณาปรับ par ขึ้นก่อนของจะไม่พอ' : ' — par ปัจจุบันอาจสูงเกินความจำเป็นแล้ว'}
             </div>
           </button>
         ))}
+        {anomalies.length > 20 && <div className="muted" style={{ padding: '10px 13px', fontSize: 12 }}>แสดง 20 ตัวที่เปลี่ยนมากที่สุด จาก {nf(anomalies.length)} ตัว — ครบทุกตัวใน CSV</div>}
         {anomalies.length === 0 && (
           <EmptyState icon="📊" title="ไม่พบการใช้ยาที่ผิดปกติ" sub="อัตราการใช้ 30 วันล่าสุดของทุกรายการยังใกล้เคียงกับช่วงก่อนหน้า" />
         )}
@@ -67,7 +72,7 @@ export function InsightsTab({
         {stockoutRows.length > 0 && <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>({stockoutRows.length} รายการ)</span>}
       </div>
       <div className="card stagger" style={{ overflow: 'hidden' }}>
-        {stockoutRows.map(({ m, days }, i) => (
+        {stockoutRows.slice(0, 20).map(({ m, days }, i) => (
           <button
             key={i}
             onClick={() => goSubstockCardFor(m.id)}
@@ -79,6 +84,8 @@ export function InsightsTab({
             <span style={{ fontSize: 13, fontWeight: 700, color: days <= 7 ? 'var(--red)' : 'var(--amber-ink)', flex: 'none' }}>~{days} วัน</span>
           </button>
         ))}
+        {stockoutRows.length > 20 && <div className="muted" style={{ padding: '10px 13px', fontSize: 12 }}>แสดง 20 ตัวที่จะหมดก่อน จาก {nf(stockoutRows.length)} ตัว</div>}
+        {stockoutDoubt > 0 && <div className="muted" data-testid="stockout-doubt" style={{ padding: '10px 13px', fontSize: 12, lineHeight: 1.6 }}>ไม่รวมอีก {nf(stockoutDoubt)} ตัวที่ยอดบนชั้นไม่ตรงกับการจ่าย ต้องนับก่อนจึงจะคำนวณวันที่หมดได้</div>}
         {stockoutRows.length === 0 && (
           <EmptyState icon="✅" title="ไม่มีรายการที่จะหมดใน 21 วันข้างหน้า" sub="คำนวณจากอัตราการใช้ปัจจุบันกับยอดคงเหลือรวม (หน้างาน + substock)" />
         )}
@@ -97,14 +104,14 @@ export function InsightsTab({
         </>
       )}
 
-      {stockoutStreaks.length > 0 && (
+      {real.length > 0 && (
         <>
           <div style={{ fontSize: 13, margin: '16px 2px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('🔁 ขาดสต็อกจริงซ้ำๆ')}</span>
-            <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>({stockoutStreaks.length} รายการ)</span>
+            <span className="ai-text" style={{ fontWeight: 800 }}>{iconText('🔁 ชั้นหมดจริงซ้ำ ๆ')}</span>
+            <span className="muted" style={{ fontWeight: 500, fontSize: 12 }}>({real.length} รายการ)</span>
           </div>
           <div className="card stagger" style={{ overflow: 'hidden' }}>
-            {stockoutStreaks.slice(0, 20).map((s) => (
+            {real.slice(0, 20).map((s) => (
               <button
                 key={s.med.id}
                 onClick={() => goSubstockCardFor(s.med.id)}
@@ -118,9 +125,17 @@ export function InsightsTab({
             ))}
           </div>
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, padding: '6px 2px 0' }}>
-            ขาดจริง (floor = 0 ขณะมีการใช้จริง) ตั้งแต่ 3+ วันขึ้นไปในช่วง 30 วันที่ผ่านมา — par หรือรอบเติมของตัวนี้อาจตามไม่ทันการใช้จริง ไม่ใช่เรื่องบังเอิญครั้งเดียว
+            ยอดบนชั้นเป็น 0 และจ่ายได้น้อยลงในวันถัดมา ตั้งแต่ 3 วันขึ้นไปใน 30 วันที่ผ่านมา — รอบเติมหรือ Max หน้างานของตัวนี้อาจไม่พอ
           </div>
         </>
+      )}
+
+      {unsure > 0 && (
+        <div className="pairb" data-testid="stockout-unsure" style={{ marginTop: 16 }}>
+          <Glyph e="🔢" size={22} />
+          <div><b>{nf(unsure)} ตัว ยอดในแอปเป็น 0 มาหลายวัน แต่ยังจ่ายได้ตามปกติ</b><small>ไม่ใช่ยาขาด ส่วนใหญ่ลืมบันทึกการเติม — นับชั้นแล้วยอดจะตรง</small></div>
+          <button type="button" onClick={goCount}>ไปนับชั้น</button>
+        </div>
       )}
 
       {/* Real-world request: "ความถี่การเติมหน้างานต่อยา" — transferredQty on the kpi tab
@@ -149,7 +164,7 @@ export function InsightsTab({
             ))}
           </div>
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, padding: '6px 2px 0' }}>
-            เฉลี่ยเติมหน้างานมากกว่า 1 ครั้งทุกๆ 2 วันในช่วง 30 วันที่ผ่านมา — ลองพิจารณาปรับ par หน้างานของยาเหล่านี้ให้สูงขึ้น เพื่อลดรอบการเติมที่บ่อยเกินจำเป็น
+            เฉลี่ยเติมหน้างานมากกว่า 1 ครั้งทุก ๆ 2 วันในช่วง 30 วันที่ผ่านมา{autoPar ? ' — รอบปรับ Min/Max อัตโนมัติจะเพิ่ม Max ให้ถ้ายอดจ่ายสูงขึ้นจริง' : ' — ลองพิจารณาปรับ par หน้างานของยาเหล่านี้ให้สูงขึ้น เพื่อลดรอบการเติมที่บ่อยเกินจำเป็น'}
           </div>
         </>
       )}

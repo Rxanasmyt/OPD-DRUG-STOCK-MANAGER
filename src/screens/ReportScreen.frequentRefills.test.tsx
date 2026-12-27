@@ -75,7 +75,7 @@ describe('ReportScreen — frequent-floor-refill insight regression', () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '🧠 วิเคราะห์อัตโนมัติ' }));
-    await screen.findByText(/คำนวณจากสถิติการใช้ยา/);
+    await screen.findByText(/คำนวณจากยอดจ่ายจริงในระบบ/);
     expect(screen.queryByText('เติมหน้างานบ่อยผิดปกติ')).toBeNull();
   });
 });
