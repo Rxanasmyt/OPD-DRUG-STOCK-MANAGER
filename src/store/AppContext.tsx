@@ -242,8 +242,8 @@ const printRequisitionBody = (b: WhSheetBody, by: string): boolean => printPickL
 /** The shelf's record of a batch that goes straight there (a drug with no substock), so that its expiry is watched like any other. Kept only when the date is known. */
 const shelfLot = (medId: string, lotNo: string | undefined, exp: number, qty: number) => ({ medId, ...(lotNo ? { lotNo } : {}), exp, qty: increment(qty) });
 
-/** Lines of a receipt (and of its cancellation) that travel in one commit. */
-const RECEIVE_LINES = 20;
+/** Lines of a receipt, of its cancellation, or of a HOSxP file that travel in one commit. */
+const LINES_PER_COMMIT = 20;
 /** What rows running side by side left at their own index, in the order of the file. */
 const inOrder = <T,>(at: T[]): T[] => at.filter(() => true);
 /** Marks the transaction of goods received before their real slip; reverseMove looks for it. */
@@ -1090,16 +1090,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     keepBooking(slot, null, absolute);
     return out;
   }, [runTx, netWaiting, bookings, keepBooking]);
-  /** The lines of the attached file (`key`) that are on their way and not answered yet, eight at most. Also on the device, for whoever reloads a page that hangs.
+  /** The lines of the attached file (`key`) that are on their way and not answered yet. Also on the device, for whoever reloads a page that hangs.
    * A row found under the same id with the same time is this device's own. */
   type Entry = import('../types').ReconcileResult['entries'][number];
   /** `done`: what this file has taken so far, one entry per line — the list "ย้อนการตัดยอด" gives back, whole even when the app was closed halfway. */
   type Sent = { key: string | null; rows: Record<number, { id: string; ts: number }>; done: Entry[] };
   const hosxpSentRef = useRef<Sent | null>(null);
   const hosxpSent = useCallback((): Sent => (hosxpSentRef.current ??= readDraft<Sent>('hosxp-sent', auth.currentUser?.uid) ?? { key: null, rows: {}, done: [] }), []);
-  const noteSent = useCallback((i: number, x: { id: string; ts: number } | null, took?: Entry) => {
-    const s = hosxpSent(); if (x) s.rows[i] = x; else if (!took) delete s.rows[i];
-    if (took) s.done.push(took);
+  /** Notes lines of the file as under way (`x`), as answered (`took`), or as finished with (neither), in one write to the device. */
+  const noteSent = useCallback((list: readonly { i: number; x?: { id: string; ts: number }; took?: Entry }[]) => {
+    const s = hosxpSent();
+    for (const { i, x, took } of list) { if (x) s.rows[i] = x; else if (!took) delete s.rows[i]; if (took) s.done.push(took); }
     writeDraft('hosxp-sent', auth.currentUser?.uid, s);
   }, [hosxpSent]);
   /** Cancels one movement. The cancelling row's id follows from the movement's own, so it can only ever be cancelled once — not by two devices at the same
@@ -3655,7 +3656,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const landed = (part: readonly RecvItem[]) => { booked.push(...part); part.forEach((it) => ownReceiptsRef.current.add(it.rid!)); patch({ recvProgress: { done: booked.length, total: items.length } }); };
     patch({ recvProgress: { done: 0, total: items.length } });
     const failed: { name: string; e: unknown }[] = [];
-    await Promise.allSettled(inParts(items, (it) => it.medId, RECEIVE_LINES).map(async (part) => {
+    await Promise.allSettled(inParts(items, (it) => it.medId, LINES_PER_COMMIT).map(async (part) => {
       try { await book(part); landed(part); return; }
       catch (e) { part.forEach((it) => fresh.delete(it.rid!)); if (isLost(e) || new Set(part.map((it) => it.medId)).size === 1) { failed.push({ name: part[0]!.name, e }); return; } }
       // Refused as a whole: one bad line must not keep the others out, so each drug goes by itself.
@@ -4145,7 +4146,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const adv = new Map((await Promise.all(rows.filter((t) => t.note?.includes(ADVANCE_NOTE)).map(async (t) => [t.id, (await fetchAdvancesByTx(t.id))[0]] as const))).flatMap(([id, a]) => (a ? [[id, a.id] as const] : [])));
       patch({ recvProgress: { done: 0, total: rows.length, undo: true } });
-      await Promise.allSettled(inParts(rows, (t) => t.medId!, RECEIVE_LINES).map(async (part) => {
+      await Promise.allSettled(inParts(rows, (t) => t.medId!, LINES_PER_COMMIT).map(async (part) => {
         let runs = 0;
         try {
           const out = await sendOnce(() => runTx(async (trx) => {
@@ -7641,6 +7642,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return got;
   }, [state.txs]);
 
+  /** The lots on the shelf after a deduction, earliest expiry first. HOSxP says nothing about batches, so this is a best guess and never blocks: it has its own
+   * commit after the real one (twice a refused lot had taken the deduction down with it, 13 and 30 Oct 2026). What was dispensed is taken, and whatever else
+   * stands above the shelf's own balance — a run this step missed would otherwise leave the lots too high for good, and the expiry warnings with them. A shelf
+   * counted after the file's days had its lots trimmed by that count: only the excess. */
+  const trimShelfLots = useCallback(async function trim(list: readonly { id: string; took: number; after: number }[]): Promise<void> {
+    const LOTS = 7;
+    const lots = new Map(list.map((x) => [x.id, stateForUpdateRef.current.floorLots.filter((l) => l.medId === x.id && l.qty > 0).sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity)).slice(0, LOTS)] as const));
+    const some = list.filter((x) => lots.get(x.id)!.length);
+    if (!some.length) return;
+    let left: { id: FloorLotId; qty: number }[] = [];
+    const qtyOf = async (trx: Transaction, id: FloorLotId) => ((await trx.get(floorLotRef(id))).data() as { qty?: number } | undefined)?.qty ?? 0;
+    try {
+      await runTx(async (trx) => {
+        const cur = await Promise.all(some.map(async (x) => ({ x, l: await Promise.all(lots.get(x.id)!.map(async (l) => ({ id: l.id, qty: await qtyOf(trx, l.id) }))) })));
+        left = [];
+        for (const { x, l } of cur) {
+          let need = Math.max(x.took, l.reduce((n, y) => n + Math.max(0, y.qty), 0) - x.after);
+          for (const y of l) { if (need <= 0) break; if (y.qty <= 0) continue; const take = Math.min(need, y.qty); left.push({ id: y.id, qty: y.qty - take }); need -= take; }
+        }
+        for (const y of left) trx.update(floorLotRef(y.id), { qty: y.qty });
+      }, async (trx) => left.length > 0 && (await Promise.all(left.map(async (y) => (await qtyOf(trx, y.id)) === y.qty))).every(Boolean));
+    } catch (e) { if (some.length > 1 && !isLost(e)) for (const x of some) await trim([x]); /* best-effort — the real deduction is saved already */ }
+  }, [runTx]);
+
   const commitReconcile = useCallback(guardOnce('reconcile', async () => {
     const rows = state.hosxpRows || [];
     const meds = state.meds;
@@ -7684,7 +7709,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Lines whose answer never came at the end of the last press: the server knows. They belong to this file's own result, or "ย้อนการตัดยอด" would leave them out.
     const own = state.hosxpKey && hosxpSent().key === state.hosxpKey ? hosxpSent() : null;
     if (own) {
-      const open = Object.entries(own.rows).map(([i, x]) => [Number(i), x] as const);
+      const open = Object.entries(own.rows).map(([i, x]) => [Number(i), x] as const), loose = new Map<string, number>();
       try {
         const answers = await Promise.all(open.map(([i, x]) => (appliedIdx.has(i) ? null : withTimeout(getDoc(txRef(x.id))))));
         open.forEach(([i, x], k) => {
@@ -7692,11 +7717,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!appliedIdx.has(i)) {
             if (!t || t.ts !== x.ts || t.by !== userName()) return;
             appliedIdx.add(i); isResuming = true;
-            noteSent(i, null, { medId: asMedId(t.medId!), name: t.name, txId: x.id, ts: x.ts, deducted: Math.abs(t.qty), reported: t.reportedQty ?? Math.abs(t.qty), unit: t.unit, ...(t.reason === COUNTED_AFTER_REASON ? { counted: true as const } : {}) });
+            noteSent([{ i, took: { medId: asMedId(t.medId!), name: t.name, txId: x.id, ts: x.ts, deducted: Math.abs(t.qty), reported: t.reportedQty ?? Math.abs(t.qty), unit: t.unit, ...(t.reason === COUNTED_AFTER_REASON ? { counted: true as const } : {}) } }]);
           }
           const r = rows[i]?.match, m = r?.kind === 'exact' || r?.kind === 'fuzzy' ? meds.find((y) => y.id === r.medId) : undefined;
-          if (m) void trimFloorLotsTo(m.id, m.floor); // cut off before the lots on the shelf were brought in line
+          if (m) loose.set(m.id, m.floor); // cut off before the lots on the shelf were brought in line
         });
+        void (async () => { for (const part of inParts([...loose], ([id]) => id, LINES_PER_COMMIT)) await trimShelfLots(part.map(([id, after]) => ({ id, took: 0, after }))); })();
       } catch (e) { toastErr(e, 'ตรวจสิ่งที่ตัดไปแล้วไม่สำเร็จ — ยังไม่ตัดยอดต่อ ลองใหม่อีกครั้ง'); return; }
       patch({ hosxpAppliedRowIndexes: Array.from(appliedIdx) });
     }
@@ -7806,193 +7832,113 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let failedDebug: string | null = null;
     const skippedAt: string[] = [];
     try {
-      // Rows of DIFFERENT drugs run side by side, rows of the same drug one after the other (each reads what the one before it left). One at a time took 30–76
-      // seconds for an ordinary file (24 real files, Nov–Dec 2026). They were made to run one at a time on 30 Oct while "permission-denied" was being hunted; it
-      // came back with one row at a time, so that was not the cause — the shelf-lot step inside the same transaction was, and it has been on its own ever since.
-      const LANES = 8;
-      const byDrug = new Map<string, number[]>();
-      rows.forEach((r, i) => { const k = r.match.kind === 'exact' || r.match.kind === 'fuzzy' ? r.match.medId as string : 'row ' + i; byDrug.set(k, [...(byDrug.get(k) ?? []), i]); });
-      const jobs = [...byDrug.values()];
-      let nextJob = 0, doneRows = 0, firstError: unknown = null;
-      const pace = latestOnly(REDRAW_MS), showApplied = () => pace.run('applied', () => patch({ hosxpAppliedRowIndexes: Array.from(appliedIdx) })); // what each row did is kept at once by noteSent; this is for the screen
-      const cutRow = async (r0: (typeof rows)[number], rowIdx: number): Promise<void> => {
-          let r = r0;
-          // Real-world request: "ยาที่ถูกตัดไปแล้ว จะถูกตัดซ้ำมั้ย" — this exact row index already
-          // landed for real in an earlier (failed-partway) attempt on this SAME loaded batch
-          // (see appliedIdx's own doc comment above) — counted toward `applied` for an accurate
-          // final summary, but never re-run through runTx, which would double-deduct it.
-          if (appliedIdx.has(rowIdx)) { applied++; cutUnits += r.qty; return; }
-          if (r.qty <= 0) { zeroQty++; return; }
-          // Delta mode: subtract what this med's same-range reconcile already took (shared across the med's rows).
-          if (deltaMode && (r.match.kind === 'exact' || r.match.kind === 'fuzzy')) {
-            const have = priorByMed.get(r.match.medId) || 0;
-            const consume = Math.min(have, r.qty);
-            if (consume > 0) { priorByMed.set(r.match.medId, have - consume); alreadyUnits += consume; }
-            if (consume >= r.qty) { alreadyDone++; appliedIdx.add(rowIdx); showApplied(); return; }
-            r = { ...r, qty: r.qty - consume };
-          }
-          // Only 'exact' and 'fuzzy' (human-confirmed above) resolve to a single med —
-          // 'ambiguous' and 'none' never touch stock, so a bad name in the source file can't
-          // silently deduct from the wrong drug or get dropped without anyone noticing.
-          const medId = r.match.kind === 'exact' || r.match.kind === 'fuzzy' ? r.match.medId : null;
-          const m = medId ? meds.find((x) => x.id === medId) : null;
-          if (!m) {
-            // Switched-off / not-in-app drugs are skipped by design (ReconcileScreen shows them as "ข้ามอัตโนมัติ") — they must not
-            // be logged as "จับคู่ไม่ได้", or the unmatched audit + "ยาที่หลุดบ่อย" panel would list the same IV fluids every day.
-            const why = r.match.kind === 'none' ? autoSkipReason(meds, state.hosxpIgnoredNames, r.name) : null;
-            leftOut[rowIdx] = { name: r.name, qty: r.qty, why: why ?? 'skipped' };
-            if (why) return;
-            skipped++; skippedAt[rowIdx] = r.name; return;
-          }
-          // Bug fix (data integrity): tx-log write folded into the same transaction as the floor
-          // deduction — was a separate logTx() call after runTx() resolved, the exact "stock
-          // changed but no matching history row if the second call drops" gap commitTransfer's
-          // own fix comment describes. This is the daily real-dispense deduction path — the one
-          // number this whole app exists to keep trustworthy — so it gets the same atomic
-          // treatment every other stock-mutating flow already has.
-          let before = 0, after = 0, counted = false, sentBefore = false;
-          const nth = rowsSoFar.get(m.id) ?? 0; rowsSoFar.set(m.id, nth + 1);
-          const row = txRef('h' + span + m.id.replace(/[^A-Za-z0-9]/g, '') + 'n' + nth), txId = row.id, sentTs = Date.now();
-          noteSent(rowIdx, { id: txId, ts: sentTs });
-          let theirs = 0;
-          try {
-            await sendOnce(() => runTx(async (trx) => {
-              const ref = medRef(m.id);
-              const [snap, booked] = await Promise.all([trx.get(ref), trx.get(row)]);
-              theirs = 0;
-              if (booked.exists()) {
-                const t = booked.data() as { qty?: number; reason?: string; ts?: number; by?: string; reportedQty?: number };
-                if (t.ts !== sentTs || t.by !== userName()) { theirs = t.reportedQty ?? Math.abs(t.qty ?? 0); return; } // another device is deducting the same days
-                // the answer to an earlier try was lost, the deduction was not
-                sentBefore = true; counted = t.reason === COUNTED_AFTER_REASON; after = (snap.data() as { floor?: number } | undefined)?.floor ?? 0; before = after + Math.abs(t.qty ?? 0); return;
+      // About twenty lines share one commit. The web SDK sends commits one after another whatever is started side by side, so one commit per drug (and one more for
+      // its lots) made an ordinary file take 25–77 seconds. A group the database refuses is sent again drug by drug, so one bad drug holds back only itself.
+      const jobs: { i: number; r: (typeof rows)[number]; asked: number; m: Med; row: DocumentReference }[] = [];
+      rows.forEach((r0, i) => {
+        if (appliedIdx.has(i)) { applied++; cutUnits += r0.qty; return; } // landed in an earlier try of this same file: never sent again
+        if (r0.qty <= 0) { zeroQty++; return; }
+        let r = r0;
+        // Delta mode: subtract what this med's same-range reconcile already took (shared across the med's rows).
+        if (deltaMode && (r.match.kind === 'exact' || r.match.kind === 'fuzzy')) {
+          const have = priorByMed.get(r.match.medId) || 0, consume = Math.min(have, r.qty);
+          if (consume > 0) { priorByMed.set(r.match.medId, have - consume); alreadyUnits += consume; }
+          if (consume >= r.qty) { alreadyDone++; appliedIdx.add(i); return; }
+          r = { ...r, qty: r.qty - consume };
+        }
+        // Only 'exact' and 'fuzzy' (human-confirmed above) resolve to a single med — 'ambiguous' and 'none' never touch stock, so a bad name in the source file
+        // can't silently deduct from the wrong drug or get dropped without anyone noticing.
+        const medId = r.match.kind === 'exact' || r.match.kind === 'fuzzy' ? r.match.medId : null, m = medId ? meds.find((x) => x.id === medId) : null;
+        if (!m) {
+          // Switched-off / not-in-app drugs are skipped by design (ReconcileScreen shows them as "ข้ามอัตโนมัติ") — they must not
+          // be logged as "จับคู่ไม่ได้", or the unmatched audit + "ยาที่หลุดบ่อย" panel would list the same IV fluids every day.
+          const why = r.match.kind === 'none' ? autoSkipReason(meds, state.hosxpIgnoredNames, r.name) : null;
+          leftOut[i] = { name: r.name, qty: r.qty, why: why ?? 'skipped' };
+          if (!why) { skipped++; skippedAt[i] = r.name; }
+          return;
+        }
+        const nth = rowsSoFar.get(m.id) ?? 0; rowsSoFar.set(m.id, nth + 1);
+        jobs.push({ i, r, asked: r0.qty, m, row: txRef('h' + span + m.id.replace(/[^A-Za-z0-9]/g, '') + 'n' + nth) });
+      });
+      type Job = (typeof jobs)[number];
+      type Took = { theirs: number; sentBefore: boolean; counted: boolean; deducted: number };
+      let doneRows = rows.length - jobs.length, firstError: unknown = null, refusals = 0, offline = false;
+      const pace = latestOnly(REDRAW_MS);
+      const showDone = () => { pace.run('applied', () => patch({ hosxpAppliedRowIndexes: Array.from(appliedIdx) })); pace.run('progress', () => patch({ reconcileProgress: { done: doneRows, total: rows.length } })); }; // what each row did is kept at once by noteSent; this is for the screen
+      showDone();
+      /** Deducts these lines in one commit: shelf balance and ledger row together, always. */
+      const cut = async (part: readonly Job[]): Promise<void> => {
+        const ts = Date.now(), ids = [...new Set(part.map((j) => j.m.id))];
+        noteSent(part.map((j) => ({ i: j.i, x: { id: j.row.id, ts } })));
+        let took: Took[] = [], after = new Map<string, number>(), before = new Map<string, number>();
+        try {
+          await sendOnce(() => runTx(async (trx) => {
+            const [medSnaps, rowSnaps] = await Promise.all([Promise.all(ids.map((id) => trx.get(medRef(id)))), Promise.all(part.map((j) => trx.get(j.row)))]);
+            const live = new Map(ids.map((id, k) => [id as string, medSnaps[k]!.data() as { floor?: number; lastCountTs?: number } | undefined])), moved = new Set<MedId>();
+            before = new Map(ids.map((id) => [id, live.get(id)?.floor ?? part.find((j) => j.m.id === id)!.m.floor])); after = new Map(before);
+            took = part.map((j, k): Took => {
+              const { m, r } = j, seen = rowSnaps[k]!;
+              if (seen.exists()) {
+                const t = seen.data() as { qty?: number; reason?: string; ts?: number; by?: string; reportedQty?: number };
+                if (t.ts !== ts || t.by !== userName()) return { theirs: t.reportedQty ?? Math.abs(t.qty ?? 0), sentBefore: false, counted: false, deducted: 0 }; // another device is deducting the same days
+                return { theirs: 0, sentBefore: true, counted: t.reason === COUNTED_AFTER_REASON, deducted: Math.abs(t.qty ?? 0) }; // the answer to an earlier try was lost, the deduction was not
               }
-              const live = snap.data() as { floor?: number; lastCountTs?: number } | undefined;
-              before = live?.floor ?? m.floor;
               // Counted on a later day than the file covers (typically the "นับ" button on this very screen, or a morning count before attaching yesterday's
               // file): what was dispensed had already left the shelf when it was counted — deducting again would wipe out the correct number.
-              counted = countedAfterRange(live?.lastCountTs ?? m.lastCountTs, state.hosxpCoveredTo);
-              after = counted ? before : Math.max(0, before - r.qty);
-              if (!counted) trx.update(ref, { floor: after });
-              // Bug fix (data integrity): `qty` below is deliberately the REAL floor delta
-              // (before-after), never r.qty directly — scripts/check-stock-drift.mjs replays
-              // every tx's own `qty` to verify it against the live floor, so `qty` has to keep
-              // meaning "what actually happened to floor." When the floor clamp above caught a
-              // short balance (HOSxP reports dispensing more than this med's current floor
-              // holds — a stale count, or a big multi-day catch-up file against a fast-moving
-              // drug), that delta is SMALLER than what HOSxP actually reported — reportedQty
-              // carries the true number for recomputeUsageStats()/collect-daily-metrics.mjs to
-              // prefer instead, so usage stats (and the par suggestion they feed) never quietly
-              // understate exactly the meds running low enough to hit this clamp. See
-              // Tx.reportedQty's own doc comment (types.ts).
-              const deducted = before - after;
-              trx.set(row, {
+              const have = after.get(m.id)!, counted = countedAfterRange(live.get(m.id)?.lastCountTs ?? m.lastCountTs, state.hosxpCoveredTo), deducted = counted ? 0 : Math.min(Math.max(0, have), r.qty);
+              if (!counted) { after.set(m.id, Math.max(0, have - r.qty)); moved.add(m.id); }
+              // `qty` is the REAL change of the shelf, never the file's number: scripts/check-stock-drift.mjs replays every row against the live balance. When the
+              // shelf held less than was dispensed (or was counted since), `reportedQty` carries what HOSxP said, and the usage statistics read that one.
+              trx.set(j.row, {
                 type: 'reconcile_hosxp', name: m.name, medId: m.id, qty: deducted ? -deducted : 0, unit: m.unit,
                 reason: counted ? COUNTED_AFTER_REASON : 'นำเข้าจากไฟล์ HOSxP',
-                note: 'จ่ายจริง ' + nf(r.qty) + ' ' + m.unit + ' ตามไฟล์ HOSxP' + (deltaMode && r !== r0 ? ' (ส่วนต่างจากที่เคยตัดไว้ ' + nf(r0.qty - r.qty) + ')' : '') + (r.match.kind === 'fuzzy' ? ' (จับคู่ชื่อแบบไม่ตรงเป๊ะ — ยืนยันโดยผู้ใช้แล้ว)' : ''),
-                loc: 'floor', by: userName(), ts: sentTs,
-                // The real dispensing period this qty represents (e.g. Fri-Sun on a Monday
-                // catch-up), separate from `ts` above (when the admin actually clicked commit —
-                // always "today"). See Tx.coveredFrom/coveredTo's own doc comment (types.ts).
+                note: 'จ่ายจริง ' + nf(r.qty) + ' ' + m.unit + ' ตามไฟล์ HOSxP' + (j.asked !== r.qty ? ' (ส่วนต่างจากที่เคยตัดไว้ ' + nf(j.asked - r.qty) + ')' : '') + (r.match.kind === 'fuzzy' ? ' (จับคู่ชื่อแบบไม่ตรงเป๊ะ — ยืนยันโดยผู้ใช้แล้ว)' : ''),
+                loc: 'floor', by: userName(), ts,
+                // the days the medicine was dispensed on (Fri–Sun on a Monday), apart from `ts`, the moment it was deducted
                 coveredFrom: state.hosxpCoveredFrom, coveredTo: state.hosxpCoveredTo,
                 ...(deducted !== r.qty ? { reportedQty: r.qty } : {}),
               } satisfies Omit<import('../types').Tx, 'id'>);
-            }), netWaiting);
-          } catch (e) {
-            failedMedName ??= m.name;
-            failedDebug ??= 'medId=' + m.id + ' reportedQty=' + r.qty + ' floorBefore=' + before + ' floorAfter=' + after;
-            throw e;
-          }
-          if (theirs > 0) {
-            noteSent(rowIdx, null);
-            if (theirs < r.qty) throw new Error('other-device');
-            alreadyDone++; alreadyUnits += r.qty; appliedIdx.add(rowIdx); showApplied(); return;
-          }
-          applied++; cutUnits += r.qty;
-          noteSent(rowIdx, null, resultEntries[rowIdx] = { medId: m.id, name: m.name, txId, ts: sentTs, deducted: before - after, reported: r.qty, unit: m.unit, ...(counted ? { counted: true as const } : {}) });
-          if (!counted && before - after < r.qty) resultClamped[rowIdx] = ({ name: m.name, reported: r.qty, deducted: before - after, unit: m.unit });
-          // Recorded (and persisted — see hosxpAppliedRowIndexes' own doc comment) immediately,
-          // right after the real deduction above actually committed — if a LATER row in this
-          // same run throws, this row's own success must already be safe from a double-deduction
-          // on retry, not just "safe once the whole loop finishes."
-          appliedIdx.add(rowIdx);
-          showApplied();
-          // Floor-lot tracking (see FloorLot in types.ts): HOSxP's dispensed number carries no
-          // batch detail at all, so this is a best-effort FEFO guess across whatever floor lots
-          // exist for this med — never blocks or throws, since the real floor deduction above
-          // (already committed by this point) is the number that actually matters every day.
-          // Bug fix (real incident, recurring — 2026-10-13 first, 2026-10-30 again): this used to
-          // run inside the SAME transaction as the real deduction above, with only its READS
-          // wrapped in try/catch. That caught the FIRST incident's trigger (the 20 get()/exists()
-          // -per-transaction budget — see FEFO_LOT_CAP below), but a Firestore transaction's
-          // security rules are evaluated for every queued read AND write together, all at COMMIT
-          // time — not per individual trx.get()/trx.update() call — so ANY other reason a queued
-          // floor-lot WRITE gets rejected (a malformed historical floor-lot doc, or anything else
-          // this project's rules reject) still failed the WHOLE transaction, including the real
-          // deduction that had already been queued right alongside it, no matter how the reads
-          // were guarded. That's exactly the second incident: same "ตัดยอดไปแล้ว N รายการก่อนเกิด
-          // ปัญหา (permission-denied)" symptom, different trigger, because the underlying
-          // coupling was never actually removed — only one specific cause of it was. The real fix
-          // is structural: running this as its OWN, separate transaction, AFTER the real
-          // deduction has already committed, and wrapping the WHOLE thing (not just its reads) in
-          // try/catch means NO failure here — for any reason, known or not — can ever again reach
-          // back and block the real deduction, which by this point has already landed regardless.
-          try {
-            // Live query runs outside the transaction first (the client SDK can't query inside
-            // one, same reason commitTransfer's live lot query does) — fetchActiveFloorLotsByMedId
-            // (qty > 0 only) already skips every long-since-emptied floor-lot doc for this med, so
-            // reading every historical one on every single reconcile row was pure waste (see its
-            // own doc comment, floorLotsRepo.ts) — real report: "เติมหน้างานตอนเช้า...ใช้ได้
-            // แป๊ปเดียวก็ถึง limit". A med with no floor-lot data at all (never transferred to the
-            // floor, or long fully consumed) skips opening a transaction entirely — nothing for it
-            // to do, and no sense paying for an empty one.
-            const liveFloorLotDocs = await fetchActiveFloorLotsByMedId(m.id);
-            const ordered = liveFloorLotDocs
-              .map((d) => ({ id: d.id, exp: (d.data() as { exp?: number }).exp ?? Infinity }))
-              .sort((a, b) => a.exp - b.exp);
-            if (ordered.length) {
-              let left: { id: string; qty: number }[] = [];
-              await runTx(async (trx) => {
-                // Each candidate doc is re-read fresh via trx.get before any writes — all reads
-                // before any writes, same ordering commitTransfer uses. Still capped (now purely
-                // to keep THIS transaction's own budget comfortably under 20, not to protect the
-                // real deduction above — that no longer shares a budget with this transaction at
-                // all): 1 med-doc read isn't needed here anymore, so up to 7 reads + up to 7
-                // writes leaves plenty of margin on its own.
-                const FEFO_LOT_CAP = 7;
-                const cur: { id: string; qty: number }[] = [];
-                for (const fl of ordered.slice(0, FEFO_LOT_CAP)) cur.push({ id: fl.id, qty: ((await trx.get(floorLotRef(fl.id))).data() as { qty?: number } | undefined)?.qty ?? 0 });
-                // Bug fix (live data, 26 Dec 2026: 5 drugs whose shelf lots added up to more than the shelf itself, one of them 11 on an empty shelf): this step is
-                // best-effort, so a run it missed left the lots too high for good, and with them the expiry warnings. Take what was dispensed, and whatever
-                // else stands above the shelf's own balance. A shelf counted after the file's days already had its lots trimmed by that count: only the excess.
-                const excess = cur.reduce((s, l) => s + Math.max(0, l.qty), 0) - after;
-                let need = counted || sentBefore ? excess : Math.max(r.qty, excess);
-                const flTakes: { id: string; qty: number; take: number }[] = [];
-                for (const l of cur) {
-                  if (need <= 0) break;
-                  if (l.qty <= 0) continue;
-                  const take = Math.min(need, l.qty);
-                  flTakes.push({ id: l.id, qty: l.qty, take });
-                  need -= take;
-                }
-                for (const t of flTakes) trx.update(floorLotRef(t.id), { qty: t.qty - t.take });
-                left = flTakes.map((t) => ({ id: t.id, qty: t.qty - t.take }));
-              }, async (trx) => left.length > 0 && (await Promise.all(left.map(async (t) => ((await trx.get(floorLotRef(t.id))).data() as { qty?: number } | undefined)?.qty === t.qty))).every(Boolean));
-            }
-          } catch { /* best-effort — never blocks the real deduction, which already committed above */ }
-          noteSent(rowIdx, null);
-      };
-      await Promise.all(Array.from({ length: Math.min(LANES, jobs.length) }, async () => {
-        while (firstError === null && nextJob < jobs.length) {
-          for (const i of jobs[nextJob++]!) {
-            if (firstError !== null) return; // one failed: the rows already on their way finish and are remembered, no new one starts
-            try { await cutRow(rows[i]!, i); } catch (e) { firstError ??= e; return; }
-            doneRows++; pace.run('progress', () => patch({ reconcileProgress: { done: doneRows, total: rows.length } }));
-          }
+              return { theirs: 0, sentBefore: false, counted, deducted };
+            });
+            for (const id of moved) trx.update(medRef(id), { floor: after.get(id)! });
+          }), netWaiting);
+        } catch (e) {
+          // On a ward tablet the message on the screen is all anybody has: which drug, and the figures that were being written.
+          if (ids.length === 1 || isLost(e)) { const j = part[0]!; failedMedName ??= j.m.name; failedDebug ??= 'medId=' + j.m.id + ' reportedQty=' + j.r.qty + ' floorBefore=' + (before.get(j.m.id) ?? 0) + ' floorAfter=' + (after.get(j.m.id) ?? 0); }
+          throw e;
         }
-      }));
+        // Remembered (on the device as well) before anything else happens: whatever stops this run later, these lines are never deducted again.
+        const notes: Parameters<typeof noteSent>[0][number][] = [];
+        part.forEach((j, k) => {
+          const t = took[k]!, { r, m } = j;
+          if (t.theirs > 0) { notes.push({ i: j.i }); if (t.theirs < r.qty) { firstError ??= new Error('other-device'); return; } alreadyDone++; alreadyUnits += r.qty; appliedIdx.add(j.i); return; }
+          applied++; cutUnits += r.qty; appliedIdx.add(j.i);
+          notes.push({ i: j.i, took: resultEntries[j.i] = { medId: m.id, name: m.name, txId: j.row.id, ts, deducted: t.deducted, reported: r.qty, unit: m.unit, ...(t.counted ? { counted: true as const } : {}) } });
+          if (!t.counted && t.deducted < r.qty) resultClamped[j.i] = { name: m.name, reported: r.qty, deducted: t.deducted, unit: m.unit };
+        });
+        noteSent(notes);
+        const mine = part.filter((_, k) => !took[k]!.theirs);
+        await trimShelfLots([...new Set(mine.map((j) => j.m.id))].map((id) => ({ id, after: after.get(id)!, took: part.reduce((n, j, k) => n + (j.m.id === id && !took[k]!.theirs && !took[k]!.counted && !took[k]!.sentBefore ? j.r.qty : 0), 0) })));
+        noteSent(mine.map((j) => ({ i: j.i })));
+      };
+      // A lost connection, or three drugs refused, is not about one drug: no new group starts. The groups on their way finish and are remembered.
+      const stop = () => offline || refusals >= 3 || (firstError !== null && refusals === 0);
+      const send = async (part: readonly Job[]): Promise<void> => {
+        try { await cut(part); }
+        catch (e) {
+          const alone = inParts(part, (j) => j.m.id, 1);
+          if (isLost(e) || alone.length === 1) { firstError ??= e; if (isLost(e)) offline = true; else refusals++; return; }
+          for (const one of alone) { if (stop()) return; await send(one); }
+          return;
+        }
+        doneRows += part.length; showDone();
+      };
+      const parts = inParts(jobs, (j) => j.m.id, LINES_PER_COMMIT);
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(4, parts.length) }, async () => { while (!stop() && next < parts.length) await send(parts[next++]!); }));
       pace.flush();
       if (firstError !== null) throw firstError;
-      const skippedNames = inOrder(skippedAt);
+      const skippedNames = inOrder(skippedAt), notes: Promise<unknown>[] = [];
       // Bug fix (efficiency): a name that fails to match keeps failing every single day until
       // someone notices and fixes it — but the only trace before this was a one-line toast that
       // vanished in a few seconds, with no record to come back to later. One audit entry per
@@ -8003,7 +7949,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // can itself contain a comma — see labelName.ts's own notes on this exact formulary) so
       // the aggregator can split it back out reliably.
       if (skippedNames.length) {
-        await logAudit({ type: 'hosxp_unmatched', note: 'จับคู่ไม่ได้ ' + skippedNames.length + ' รายการจากไฟล์ HOSxP\n' + skippedNames.join(' | ') });
+        notes.push(logAudit({ type: 'hosxp_unmatched', note: 'จับคู่ไม่ได้ ' + skippedNames.length + ' รายการจากไฟล์ HOSxP\n' + skippedNames.join(' | ') }));
       }
       // Real-world request: "มีอะไรที่ต้องพัฒนาอีกครับเพื่อแอพแม่นยำเรื่องชื่อยา เพื่อไม่ให้หลุดยาใน
       // รพ.ที่มีในแอพ" — hosxpMissReasons() (selectors.ts) only ever runs live, pre-commit, against
@@ -8020,11 +7966,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // convention as hosxp_unmatched — a real drug name can contain a comma, never a ']').
       const missEntries = hosxpMissReasons(meds, rows).filter((e) => e.reason.kind !== 'zero_qty');
       if (missEntries.length) {
-        await logAudit({
+        notes.push(logAudit({
           type: 'hosxp_miss_reasons',
           note: 'ยาที่ปกติจ่ายแต่ไม่ถูกตัดยอดจากไฟล์นี้ ' + missEntries.length + ' รายการ\n'
             + missEntries.map((e) => '[' + e.reason.kind + '] ' + e.med.name).join(' | '),
-        });
+        }));
       }
       // Per-day reasons for ReconcileScreen's month calendar — unlike hosxp_miss_reasons above this
       // keeps zero_qty (the file said 0: nothing dispensed that day, a legitimate explanation) and
@@ -8032,7 +7978,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const allMissEntries = hosxpMissReasons(meds, rows);
       const leftRows = inOrder(leftOut);
       if (allMissEntries.length || leftRows.length || state.hosxpFileInfo) {
-        await logAudit({
+        notes.push(logAudit({
           type: 'hosxp_day_report',
           note: 'ตัดยอด HOSxP ' + state.hosxpCoveredFrom + '..' + state.hosxpCoveredTo + ' · ยาปกติจ่ายแต่ไม่ถูกตัด ' + allMissEntries.length + ' รายการ · ชื่อในไฟล์จับคู่ไม่ได้ ' + skippedNames.length + ' รายการ\n'
             + state.hosxpCoveredFrom + '..' + state.hosxpCoveredTo + '\n'
@@ -8040,8 +7986,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             + skippedNames.join(' | ') + '\n'
             + (state.hosxpFileInfo?.fingerprint ?? '') + '\n'
             + leftOutNote(leftRows),
-        });
+        }));
       }
+      await Promise.all(notes); // together: each was a round trip of its own
       patch({ hosxpRows: null, hosxpText: '', hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, reconcileProgress: null, reconcileResult: buildResult() });
       hosxpSentRef.current = null; writeDraft('hosxp-sent', auth.currentUser?.uid, null);
       // Rows with qty <= 0 were previously silently dropped from this summary entirely —
@@ -8619,43 +8566,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastErr(err, 'ตรวจสถานะการตัดยอดไม่สำเร็จ — ยังไม่ได้ย้อน ลองใหม่อีกครั้ง');
       return;
     }
-    let n = 0;
-    patch({ reconcileProgress: { done: 0, total: res.entries.length } });
-    const undoOne = async (e: (typeof res.entries)[number]): Promise<void> => {
-      n++;
-      if (n % 5 === 0) patch({ reconcileProgress: { done: n, total: res.entries.length } });
-      // Not enough still-applied qty left for this drug+range → it has already been reversed (net ≤ 0 is dropped by priorReconcileByMed).
-      if ((netByMed.get(e.medId) ?? 0) < e.reported) { alreadyReversed++; return; }
-      netByMed.set(e.medId, (netByMed.get(e.medId) ?? 0) - e.reported);
-      let keptThis = false;
+    // Not enough still-applied qty left for this drug+range → it has already been reversed (net ≤ 0 is dropped by priorReconcileByMed).
+    const todo = res.entries.filter((e) => {
+      const net = netByMed.get(e.medId) ?? 0;
+      if (net < e.reported) { alreadyReversed++; return false; }
+      netByMed.set(e.medId, net - e.reported); return true;
+    });
+    let n = res.entries.length - todo.length;
+    const show = () => patch({ reconcileProgress: { done: n, total: res.entries.length } });
+    show();
+    const giveBack = async (part: readonly (typeof todo)[number][]): Promise<void> => {
+      const ids = [...new Set(part.map((e) => e.medId))], rowRefs = part.map((e) => (e.txId ? txRef(e.txId + 'u') : newTxRef())), at = Date.now();
+      let kept = 0;
       try {
-        const row = e.txId ? txRef(e.txId + 'u') : newTxRef();
         await sendOnce(() => runTx(async (trx) => {
-          if (e.txId && (await trx.get(row)).exists()) return; // given back by an earlier try whose answer was lost
-          const ref = medRef(e.medId);
-          const snap = await trx.get(ref);
-          if (!snap.exists()) throw new Error('not-found');
-          const live = snap.data() as { floor?: number; lastCountTs?: number };
-          // Counted since the deduction → the shelf number is a real count, not "before minus deducted": giving the units back on top would overstate it.
-          const recounted = (live.lastCountTs ?? 0) > (e.ts ?? res.at); // counted after THIS line was taken, not after the whole file was finished
-          const back = recounted ? 0 : e.deducted;
-          if (back > 0) trx.update(ref, { floor: (live.floor ?? 0) + back });
-          keptThis = recounted && e.deducted > 0;
-          // Reversal convention: positive qty (stock comes back) + NEGATIVE reportedQty — every usage
-          // consumer nets the original dispense against this, so demand statistics stay correct.
-          trx.set(row, {
-            type: 'reconcile_hosxp', name: e.name, medId: e.medId, qty: back, unit: e.unit,
-            reason: 'ย้อนการตัดยอด HOSxP', note: 'ย้อนรายการที่ตัดไว้ ' + nf(e.reported) + ' ' + e.unit + ' (ช่วง ' + res.from + (res.to !== res.from ? ' ถึง ' + res.to : '') + ')' + (recounted ? ' · นับใหม่หลังตัดแล้ว จึงคงยอดที่นับไว้' : ''),
-            loc: 'floor', by: userName(), ts: Date.now(), coveredFrom: res.from, coveredTo: res.to, reportedQty: -e.reported,
-          } satisfies Omit<import('../types').Tx, 'id'>);
+          const [medSnaps, rowSnaps] = await Promise.all([Promise.all(ids.map((id) => trx.get(medRef(id)))), Promise.all(part.map((e, k) => (e.txId ? trx.get(rowRefs[k]!) : null)))]);
+          const live = new Map(ids.map((id, k) => [id, medSnaps[k]!.exists() ? (medSnaps[k]!.data() as { floor?: number; lastCountTs?: number }) : null])), floor = new Map<string, number>();
+          kept = 0;
+          part.forEach((e, k) => {
+            if (rowSnaps[k]?.exists()) return; // given back by an earlier try whose answer was lost
+            const m = live.get(e.medId); if (!m) throw new Error('not-found');
+            // Counted since the deduction → the shelf number is a real count, not "before minus deducted": giving the units back on top would overstate it.
+            const recounted = (m.lastCountTs ?? 0) > (e.ts ?? res.at); // counted after THIS line was taken, not after the whole file was finished
+            const back = recounted ? 0 : e.deducted;
+            if (back > 0) floor.set(e.medId, (floor.get(e.medId) ?? m.floor ?? 0) + back);
+            if (recounted && e.deducted > 0) kept++;
+            // Reversal convention: positive qty (stock comes back) + NEGATIVE reportedQty — every usage
+            // consumer nets the original dispense against this, so demand statistics stay correct.
+            trx.set(rowRefs[k]!, {
+              type: 'reconcile_hosxp', name: e.name, medId: e.medId, qty: back, unit: e.unit,
+              reason: 'ย้อนการตัดยอด HOSxP', note: 'ย้อนรายการที่ตัดไว้ ' + nf(e.reported) + ' ' + e.unit + ' (ช่วง ' + res.from + (res.to !== res.from ? ' ถึง ' + res.to : '') + ')' + (recounted ? ' · นับใหม่หลังตัดแล้ว จึงคงยอดที่นับไว้' : ''),
+              loc: 'floor', by: userName(), ts: at, coveredFrom: res.from, coveredTo: res.to, reportedQty: -e.reported,
+            } satisfies Omit<import('../types').Tx, 'id'>);
+          });
+          for (const [id, q] of floor) trx.update(medRef(id), { floor: q });
         }), netWaiting);
-        ok++; if (keptThis) keptCounts++;
-      } catch (err) { console.error('undo reconcile row failed', err); left.push(e); }
+        ok += part.length; keptCounts += kept; n += part.length; show();
+      } catch (err) {
+        console.error('undo reconcile failed', err);
+        const alone = inParts(part, (e) => e.medId, 1);
+        if (isLost(err) || alone.length === 1) { left.push(...part); return; }
+        for (const one of alone) await giveBack(one); // refused together: one bad drug holds back only itself
+      }
     };
-    // like the deduction itself: eight drugs side by side, the lines of one drug one after the other
-    const undoJobs = [...res.entries.reduce((g, e) => g.set(e.medId, [...(g.get(e.medId) ?? []), e]), new Map<string, typeof res.entries>()).values()];
-    let undoNext = 0;
-    await Promise.all(Array.from({ length: Math.min(8, undoJobs.length) }, async () => { while (undoNext < undoJobs.length) for (const e of undoJobs[undoNext++]!) await undoOne(e); }));
+    await Promise.all(inParts(todo, (e) => e.medId, LINES_PER_COMMIT).map(giveBack));
     patch({ reconcileProgress: null, reconcileResult: { ...res, entries: left, undone: left.length === 0 } });
     if (ok > 0) hapticSuccess();
     const skippedNote = (alreadyReversed > 0 ? ' · ข้าม ' + alreadyReversed + ' รายการที่ถูกย้อนไปแล้ว (ไม่บวกยอดคืนซ้ำ)' : '') + (keptCounts > 0 ? ' · ' + keptCounts + ' ตัวนับใหม่หลังตัดแล้ว คงยอดที่นับไว้' : '');
@@ -8665,7 +8619,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .then(() => analyzeWeekdayUsage({ silent: true }))
         .catch((e) => console.error('Auto recompute after reconcile undo failed:', e));
     }
-  }), [state.reconcileResult, confirmAsync, runTx, userName, patch, toast, toastErr, guardOnce, recomputeUsageStats, analyzeWeekdayUsage]);
+  }), [state.reconcileResult, confirmAsync, runTx, userName, patch, toast, toastErr, guardOnce, recomputeUsageStats, analyzeWeekdayUsage, netWaiting]);
 
   const fetchDemandSeries = useCallback(async (days: number) => {
     const now = Date.now();

@@ -68,12 +68,13 @@ describe('commitReconcile — partial-failure retry regression (no double-deduct
 
     // MED_A (row 0) will succeed; MED_B (row 1) is made to fail, simulating the real incident
     // where a failure partway through a file leaves the earlier rows already committed.
-    failNextTransactionCommitWritingPathPrefix('meds/m2', 2);
+    failNextTransactionCommitWritingPathPrefix('meds/m2', 4); // both together twice, then this one alone twice
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
     await screen.findByText(/ตัดยอดไปแล้ว 1 รายการก่อนเกิดปัญหา/);
 
-    // Exactly one transaction touched meds/m1 so far — the one that succeeded.
-    expect(getAllTransactionLogs().filter((l) => l.writes.some((w) => w.path === 'meds/m1')).length).toBe(1);
+    // Tried twice together with the refused drug, then booked by itself.
+    const tries = getAllTransactionLogs().filter((l) => l.writes.some((w) => w.path === 'meds/m1')).length;
+    expect(tries).toBe(3);
     expect(screen.getByTestId('applied').textContent).toBe('[0]');
 
     // Retry — no failure injected this time. Without the fix, this would re-run row 0 (MED_A)
@@ -81,8 +82,8 @@ describe('commitReconcile — partial-failure retry regression (no double-deduct
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
     await screen.findByText('ตัดยอดแล้ว 2 รายการ');
 
-    // Still exactly ONE transaction ever touched meds/m1 — the retry did not reprocess it.
-    expect(getAllTransactionLogs().filter((l) => l.writes.some((w) => w.path === 'meds/m1')).length).toBe(1);
+    // No further transaction touched meds/m1 — the retry did not reprocess it.
+    expect(getAllTransactionLogs().filter((l) => l.writes.some((w) => w.path === 'meds/m1')).length).toBe(tries);
 
     // No confirm dialog needed on the resume — it's unambiguously a continuation, not a second
     // reconcile asking "are you sure you want to double-deduct today's work again?".
@@ -92,7 +93,7 @@ describe('commitReconcile — partial-failure retry regression (no double-deduct
   it('does not ask the double-run/continuity confirm again when resuming an interrupted batch', async () => {
     const user = userEvent.setup();
     await setup(user);
-    failNextTransactionCommitWritingPathPrefix('meds/m2', 2);
+    failNextTransactionCommitWritingPathPrefix('meds/m2', 4); // both together twice, then this one alone twice
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
     await screen.findByText(/ตัดยอดไปแล้ว 1 รายการก่อนเกิดปัญหา/);
 
@@ -137,7 +138,7 @@ describe('ReconcileScreen — already-applied row indicator regression', () => {
     seedDoc('meds/m1', { floor: MED_A.floor });
     seedDoc('meds/m2', { floor: MED_B.floor });
 
-    failNextTransactionCommitWritingPathPrefix('meds/m2', 2);
+    failNextTransactionCommitWritingPathPrefix('meds/m2', 4); // both together twice, then this one alone twice
     await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
     await screen.findByText(/ตัดยอดไปแล้ว 1 รายการก่อนเกิดปัญหา/);
 
