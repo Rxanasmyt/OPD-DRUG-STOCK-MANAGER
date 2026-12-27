@@ -1,6 +1,7 @@
 // Repository module for the `returns` Firestore collection — see auditLogRepo.ts/
 // usernamesRepo.ts for the first two rounds of this same collection-at-a-time pattern.
-import { collection, doc, getDocs, orderBy, query, where, type DocumentReference } from 'firebase/firestore';
+import { collection, doc, orderBy, query, where, type DocumentReference } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 import type { DrugReturnRecord } from '../../types';
 

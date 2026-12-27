@@ -2,6 +2,8 @@ import { Glyph } from './Glyph';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { nf, thDate } from '../utils/format';
+import { latestMoveTs, reanchor } from '../utils/ledger';
+import { subQty } from '../store/selectors';
 import type { MedId } from '../types';
 
 function MiniCardSkeleton() {
@@ -51,10 +53,10 @@ const TYPE_META: Record<string, { icon: string; label: string }> = {
  * of the surrounding workflow.
  */
 export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true, showLabels = false }: { medId: MedId; unit: string; tailCount?: number; hasSub?: boolean; /** print each movement's type in words (the confirm screen's stock-card peek) */ showLabels?: boolean }) {
-  const { fetchSubstockLedger, fetchFloorLedger, goSubstockCardFor } = useApp();
+  const { state, fetchSubstockLedger, fetchFloorLedger, goSubstockCardFor } = useApp();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [tail, setTail] = useState<{ ts: number; type: string; qty: number; balance: number }[]>([]);
+  const [rows, setRows] = useState<{ ts: number; type: string; qty: number; balance: number }[]>([]); // oldest first
 
   // fetchSubstockLedger/fetchFloorLedger are recreated on every realtime meds snapshot (their
   // useCallback depends on state.meds, which gets a brand-new array identity on every sync
@@ -71,9 +73,9 @@ export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true, showLab
     let alive = true;
     setLoading(true);
     setFailed(false);
-    setTail([]);
+    setRows([]);
     fetchRef.current(medId)
-      .then((rows) => { if (alive) setTail(rows.slice(-tailCount).reverse()); })
+      .then((all) => { if (alive) setRows(all.slice(-tailCount)); })
       .catch(() => { if (alive) setFailed(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -87,6 +89,8 @@ export function MedMiniCard({ medId, unit, tailCount = 4, hasSub = true, showLab
   // form with an error the person didn't ask about; the full บัตรสต็อก screen already surfaces
   // a proper retry-able error message for when someone actually goes looking for history.
   if (failed) return null;
+  const live = hasSub ? subQty(state, medId) : state.meds.find((m) => m.id === medId)?.floor;
+  const tail = (live === undefined ? rows : reanchor(rows, live, latestMoveTs(state.txs, medId, hasSub ? 'sub' : 'floor'))).slice().reverse();
   if (tail.length === 0) {
     return <div className="muted" style={{ fontSize: 11.5, padding: '7px 2px' }}>ยานี้ยังไม่มีประวัติ{hasSub ? ' substock' : 'หน้างาน'}</div>;
   }

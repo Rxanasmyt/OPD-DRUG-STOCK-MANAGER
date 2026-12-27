@@ -3,9 +3,10 @@
 // every screen reads from and nearly every admin/commit action writes a field on — the
 // largest/most-referenced collection in AppContext.tsx.
 import {
-  collection, doc, getDocs, onSnapshot,
+  collection, doc, onSnapshot,
   type DocumentReference, type FirestoreError, type QuerySnapshot, type Unsubscribe,
 } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 
 function medsCollection() {

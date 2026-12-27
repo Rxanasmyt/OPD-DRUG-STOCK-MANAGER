@@ -3,7 +3,8 @@
 // auditLogRepo.ts/usernamesRepo.ts for the first two rounds). This collection is written only
 // by scripts/collect-daily-metrics.mjs (an external GitHub Actions job), never by the app
 // itself — AppContext.tsx only ever reads it, via the one call site this wraps.
-import { collection, getDocs, orderBy, query, where } from 'firebase/firestore';
+import { collection, orderBy, query, where } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 import type { DailyMetrics } from '../../types';
 

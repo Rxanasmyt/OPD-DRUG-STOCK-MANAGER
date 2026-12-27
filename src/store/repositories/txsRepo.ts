@@ -4,9 +4,10 @@
 // only resetAllStockLedgers()'s own one-time "start the system over" admin action does) — by far
 // the most-referenced collection in AppContext.tsx.
 import {
-  collection, doc, getDocs, onSnapshot, orderBy, query, where, limit,
+  collection, doc, onSnapshot, orderBy, query, where, limit,
   type DocumentReference, type FirestoreError, type Query, type QuerySnapshot, type Unsubscribe,
 } from 'firebase/firestore';
+import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 
 function txsCollection() {

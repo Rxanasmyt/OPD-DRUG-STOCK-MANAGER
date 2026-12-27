@@ -57,7 +57,7 @@ export function resetFirebaseTestDouble() {
   lastTransactionWrites = [];
   lastTransactionReads = [];
   allTransactionLogs = [];
-  failTransactionCommitForPathPrefix = null;
+  failTransactionCommitForPathPrefix = null; loseAnswer = false;
   batchWrites = [];
   autoIdCounter = 0;
 }
@@ -135,6 +135,11 @@ let failTransactionCommitForPathPrefix: string | null = null, failTimes = 1;
 export function failNextTransactionCommitWritingPathPrefix(pathPrefix: string, times = 1) {
   failTransactionCommitForPathPrefix = pathPrefix; failTimes = times;
 }
+
+// The next runTransaction() that writes is saved, but its answer is lost: like the real SDK, the double then runs the function once more by itself, against the
+// data as it now stands.
+let loseAnswer = false;
+export function loseNextTransactionAnswer() { loseAnswer = true; }
 
 // Same idea as lastTransactionWrites, for writeBatch() — AppContext's non-transactional bulk/
 // delete paths (deleteMed, shareAllMeds, ...) use a plain writeBatch instead of runTransaction,
@@ -285,6 +290,7 @@ vi.mock('firebase/firestore', () => ({
   // (see commitReconcile's own "Bug fix (real incident, recurring...)" comment, AppContext.tsx,
   // for why that distinction matters to what this mock needs to simulate correctly).
   runTransaction: vi.fn(async (_db: unknown, fn: (trx: unknown) => unknown) => {
+    const run = async (): Promise<unknown> => {
     const writes: TrxWrite[] = [];
     const reads: string[] = [];
     lastTransactionWrites = writes;
@@ -305,11 +311,20 @@ vi.mock('firebase/firestore', () => ({
       if (--failTimes <= 0) failTransactionCommitForPathPrefix = null;
       throw Object.assign(new Error('simulated rules rejection (test double)'), { code: 'permission-denied' });
     }
+    if (loseAnswer && writes.length) {
+      loseAnswer = false;
+      for (const w of writes) { const cur = await readSeededDoc(w.path); seedDoc(w.path, { ...((cur.data() as Record<string, unknown> | undefined) ?? {}), ...w.data }); }
+      return run();
+    }
     return result;
+    };
+    return run();
   }),
   increment: (n: number) => n,
   arrayUnion: (...v: unknown[]) => v,
   deleteField: () => undefined,
   serverTimestamp: () => new Date(),
   waitForPendingWrites: vi.fn(async () => undefined),
+  disableNetwork: vi.fn(async () => undefined),
+  enableNetwork: vi.fn(async () => undefined),
 }));

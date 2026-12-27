@@ -1,0 +1,27 @@
+// Which movements belong on which side's stock card, and what "เหลือ" is anchored to. One definition for the ledger reads, the full card and the small card.
+type Move = { type: string; loc?: string | undefined; to?: string | undefined };
+export type LedgerSide = 'sub' | 'floor';
+
+const SUB = new Set(['receive_from_central', 'transfer_to_floor', 'expired', 'count']);
+const FLOOR = new Set(['receive_from_central', 'transfer_to_floor', 'reconcile_hosxp', 'adjust', 'return', 'damaged', 'ward_move_in', 'ward_move_out', 'count']);
+
+/** Did this movement change the balance of that side? */
+export function onSide(t: Move, side: LedgerSide): boolean {
+  if (side === 'sub') return SUB.has(t.type) && ((t.type !== 'expired' && t.type !== 'count') || t.loc === 'substock');
+  return FLOOR.has(t.type) && (t.type !== 'receive_from_central' || t.to === 'floor') && (t.type !== 'count' || t.loc === 'floor');
+}
+
+/** When that side of the drug last moved, going by the live list of movements; 0 = not in it. */
+export function latestMoveTs(txs: readonly (Move & { ts: number; medId?: string | undefined })[], medId: string, side: LedgerSide): number {
+  let ts = 0;
+  for (const t of txs) if (t.medId === medId && t.ts > ts && onSide(t, side)) ts = t.ts;
+  return ts;
+}
+
+/** The balances of a recent ledger are counted back from the balance of that moment. Right after a save the history can be there before the new balance is, and the
+ * last line then said "เหลือ 1,300" beside a card that said 1,000. With nothing newer than its last line, that line's balance IS the live one. */
+export function reanchor<T extends { ts: number; balance: number }>(rows: T[], live: number, latest: number): T[] {
+  const last = rows[rows.length - 1];
+  const off = last && latest <= last.ts ? live - last.balance : 0;
+  return off ? rows.map((r) => ({ ...r, balance: r.balance + off })) : rows;
+}
