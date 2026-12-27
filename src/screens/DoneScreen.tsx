@@ -1,5 +1,7 @@
+import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { usesSubstock } from '../store/selectors';
+import { countBatch, shelfShortages, stillBelowMin, usesSubstock } from '../store/selectors';
+import { CountWalk } from '../components/CountWalk';
 import { nf, fiscalYear } from '../utils/format';
 import { StepIndicator, TRANSFER_STEPS, RECEIVE_STEPS } from '../components/StepIndicator';
 import { StockSnapshot } from '../components/StockSnapshot';
@@ -36,6 +38,11 @@ export default function DoneScreen() {
   // wall of ledger tails instead of helping.
   const isSingleItem = state.doneRows.length === 1;
 
+  // Whoever has just filled these shelves still stands at them: the ones the app takes for nearly empty can be put right now.
+  const [walk, setWalk] = useState<string[] | null>(null);
+  const shortages = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
+  const below = isTransferDone ? state.doneRows.flatMap((d) => { const m = medById(d.medId); return m && stillBelowMin(m, sub(m.id), Date.now()) ? [m.id as string] : []; }) : [];
+
   const long = state.doneRows.length > 8;
   // A long receipt: the way on stands above the list, not under seventy lines of it.
   const buttons = (
@@ -62,6 +69,13 @@ export default function DoneScreen() {
       <div className="done-title">{title}</div>
       {state.doneKind === 'receive' && state.doneNote && <div className="done-note" data-testid="done-note">{state.doneNote}</div>}
       <div className="muted" style={{ fontSize: 13.5, marginTop: 6, lineHeight: 1.6 }}>{subLine}{state.doneKind === 'receive' && state.recvItems.length > 0 ? ' · ในใบรับยังมีอีก ' + nf(state.recvItems.length) + ' รายการที่ยังไม่ได้บันทึก' : ''}</div>
+      {below.length > 0 && (
+        <div className="done-below" data-testid="done-below">
+          <span>ยอดในแอปยังต่ำกว่า Min <b>{nf(below.length)} ตัว</b> ทั้งที่ substock ยังมีของ — ชั้นไหนเต็มแล้ว นับให้ตรงตอนนี้เลย จะได้ไม่ขาดตอนตัดยอด</span>
+          <button type="button" className="btn-primary" onClick={() => setWalk(countBatch(state.meds, below, below.length))}>{below.length === 1 ? 'นับชั้นนี้' : 'นับ ' + nf(below.length) + ' ตัวนี้ ตามลำดับชั้น'}</button>
+        </div>
+      )}
+      <CountWalk ids={walk} shortages={shortages} onClose={() => setWalk(null)} onMore={null} />
       {long && buttons}
 
       {showSubstock && (

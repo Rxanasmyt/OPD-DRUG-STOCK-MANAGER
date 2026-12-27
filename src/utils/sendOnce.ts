@@ -3,6 +3,12 @@ import { TimeoutError } from './timeout';
 /** A key for one thing that must be booked once. Letters and digits only: transaction ids are quoted as "#<id>" in the notes of a cancellation. */
 export const newKey = (): string => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', b = new Uint8Array(16); crypto.getRandomValues(b); return Array.from(b, (x) => a[x % a.length]!).join(''); };
 
+/** Letters and digits only, and no two texts alike: anything else, and the two letters used as signs here, is written as its number. */
+const plain = (s: string): string => Array.from(s, (c) => (/[A-Za-pr-y0-9]/.test(c) && c !== 'Z' ? c : 'q' + c.codePointAt(0)!.toString(16).padStart(5, '0'))).join('');
+/** The row of one line of a warehouse slip, the same on every device. `nth`: how many rows this drug has had under the slip before (received in parts, cancelled and
+ * received again). */
+export const slipRowId = (no: string, medId: string, lotNo: string | undefined, exp: number | undefined, nth: number): string => 'w' + [no.trim(), medId, lotNo ?? '', String(exp ?? '')].map(plain).join('Z') + 'Z' + nth;
+
 /** The connection failed, not the request: nobody can say from here whether it was booked. */
 export const isLost = (e: unknown): boolean => {
   const code = String((e as { code?: string } | null)?.code ?? '');

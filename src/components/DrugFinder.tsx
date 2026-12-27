@@ -3,7 +3,7 @@ import { findDrugs } from '../utils/drugSearch';
 import { Glyph } from './Glyph';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { floorMinOf, usesSubstock } from '../store/selectors';
+import { floorMinOf, hasSubToMove } from '../store/selectors';
 import { nf } from '../utils/format';
 import { SearchInput } from './SearchInput';
 import { MedDot } from './MedDot';
@@ -27,7 +27,7 @@ export function DrugFinder() {
           {hits.length > 0 && <NearSpelling show={isNearOnly(state.meds, q)} q={q} />}
           {hits.length === 0 && <div className="muted" style={{ fontSize: 12.5, padding: '12px 14px' }}>{hiddenDrugReason(state.meds, q) || 'ไม่พบยาที่ตรงกับ “' + q.trim() + '”'}</div>}
           {hits.map((m, i) => {
-            const subNow = usesSubstock(m) ? sub(m.id) : null;
+            const subNow = hasSubToMove(m, sub(m.id)) ? sub(m.id) : null;
             const low = m.parFloor > 0 && m.floor < floorMinOf(m);
             return (
               <button

@@ -21,6 +21,7 @@ import TConfirmScreen from './screens/TConfirmScreen';
 import DoneScreen from './screens/DoneScreen';
 import ReceiveScreen from './screens/ReceiveScreen';
 import MoreScreen from './screens/MoreScreen';
+import SyncPaused from './components/SyncPaused';
 import Toast from './components/Toast';
 import ConfirmDialog from './components/ConfirmDialog';
 import PromptDialog from './components/PromptDialog';
@@ -318,6 +319,7 @@ export default function App() {
           </div>
         </div>
       </header>
+      <SyncPaused paused={state.dataSyncPaused && state.online} />
 
       {state.screen !== 'home' && <ReconcileReminder />}
       <ContextBar screen={state.screen} adjType={state.adjType} doneKind={state.doneKind} />

@@ -12,7 +12,7 @@ import { isReversalReason } from '../utils/returnReasons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { Med, MedId } from '../types';
-import { usesSubstock, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck } from '../store/selectors';
+import { usesSubstock, hasSubToMove, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck, stillBelowMin } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday, thDateWithWeekday } from '../utils/format';
 import { binCompare } from '../utils/binRange';
 import { isWorkingDay, nextWorkingIso } from '../utils/thaiHolidays';
@@ -189,7 +189,7 @@ export default function TransferScreen() {
   // useMemo + the now correctly-narrowed sub()/fefo()/fefoFloor() dependencies (see their own
   // "Bug fix" comments in AppContext.tsx) means this now only recomputes when the inputs that
   // actually matter change.
-  const meds = useMemo(() => state.meds.filter((m) => m.active && usesSubstock(m) && !isOnStockHold(m)), [state.meds]);
+  const meds = useMemo(() => state.meds.filter((m) => m.active && hasSubToMove(m, sub(m.id)) && !isOnStockHold(m)), [state.meds, sub]);
   // What the list SHOWS: also the meds with no substock stage (they are restocked by "รับเข้า" straight onto the floor,
   // not by a transfer) — the same usage / Min-Max / days-left information, just a รับเข้า button instead of a cart stepper.
   // `meds` above stays the cart-able set (fill-all / fill-urgent / the pick list never include them).
@@ -282,22 +282,21 @@ export default function TransferScreen() {
   const cartIds = Object.keys(state.cart);
   // One drug, one card: put in the boxes, save, next. The basket and its two pages stay for whoever carries many at once.
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
-  const [filled, setFilled] = useState<{ id: MedId; qty: number; at: number } | null>(null);
+  const openedAt = useRef(Date.now()), filled = state.lastRefill && state.lastRefill.at > openedAt.current - 60000 ? state.lastRefill : null; // from a card here, or after a scan just before
   const here = useRef(true), basket = useRef(0); basket.current = cartIds.length;
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   const amountOf = (m: Med, qty: number) => { const b = boxBreakdown(qty, m.packSize, shortUnit(m.unit)); return b && !b.startsWith('ไม่ครบ') ? b : nf(qty) + ' ' + shortUnit(m.unit); };
   const saveOne = (m: Med) => {
-    const qty = state.cart[m.id] ?? 0, at = Date.now();
+    const qty = state.cart[m.id] ?? 0;
     void refillOne(m.id, () => setSending((x) => new Set(x).add(m.id))).then((ok) => {
       setSending((x) => { const n = new Set(x); n.delete(m.id); return n; });
-      if (!ok) return;
-      if (here.current) setFilled({ id: m.id, qty, at });
-      if (!here.current || basket.current > 1) toast('เติม ' + m.name + ' ' + amountOf(m, qty) + ' แล้ว'); // others are waiting in the basket: its bar has the place where the answer would stand
+      if (ok && (!here.current || basket.current > 1)) toast('เติม ' + m.name + ' ' + amountOf(m, qty) + ' แล้ว'); // others are waiting in the basket: its bar has the place where the answer would stand
     });
   };
   const filledMed = filled ? state.meds.find((m) => m.id === filled.id) : undefined;
   const filledTx = filled ? state.txs.find((t) => t.type === 'transfer_to_floor' && t.medId === filled.id && t.qty === filled.qty && t.ts >= filled.at - 60000) : undefined;
   const undone = !!filledTx && cancelledMoveIds(state.txs, isReversalReason).has(filledTx.id);
+  const low1 = !!filledTx && !undone && !!filledMed && stillBelowMin(filledMed, sub(filledMed.id), Date.now());
   const [counting, setCounting] = useState<{ ids: string[]; at: 'floor' | 'sub' } | null>(null); // the count sheet, over this list: leaving for another page lost the place
   const shortages = useMemo(() => shelfShortages(state.meds, state.txs), [state.meds, state.txs]);
   const countHere = (id: MedId, at: 'floor' | 'sub' = 'floor') => setCounting({ ids: [id], at });
@@ -464,7 +463,7 @@ export default function TransferScreen() {
                             target — tapped repeatedly per line item while building a transfer, unlike
                             every other actionable button on this screen (scan/clear/print/submit),
                             which already used 44px+. */}
-                        {!usesSubstock(m) ? (
+                        {!hasSubToMove(m, sub(m.id)) && !inCart ? (
                           <button onClick={() => goReceiveFor(m.id)} className="btn-outline press-spring" title="ยานี้ไม่มี substock — รับเข้าแล้วขึ้นหน้างานทันที" aria-label={'รับเข้า ' + m.name} style={{ padding: '9px 13px', borderRadius: 10, fontSize: 13, fontWeight: 700, minHeight: 44, border: '1px solid var(--amber)', color: 'var(--amber-ink)' }}>รับเข้า</button>
                         ) : sub(m.id) <= 0 && !inCart ? (
                           <span className="tf-none" data-testid="no-substock" title="ในแอปไม่มีของใน substock ให้หยิบ — ถ้าของจริงมี กด “นับ substock”">substock หมด</span>
@@ -476,13 +475,13 @@ export default function TransferScreen() {
                       </div>
                     </div>
                     {/* Right under − / +, not at the foot of the card: there it stood behind the bar at the bottom whenever the card was the last one on the screen, and + must not move while it is being pressed. */}
-                    {inCart && usesSubstock(m) && (m.had && state.requireHadScan && !state.hadOk[m.id]
+                    {inCart && (m.had && state.requireHadScan && !state.hadOk[m.id]
                       ? <button type="button" className="btn-outline tf-save" onClick={stopRowNav(() => go('tconfirm'))}><Glyph e="scan" size={18} /> ยา high alert — สแกน QR ก่อนบันทึก</button>
                       : <button type="button" className="btn-primary tf-save" data-testid="card-save" disabled={sending.has(m.id)} onClick={stopRowNav(() => saveOne(m))}><Glyph e="ok" size={18} /> {sending.has(m.id) ? 'กำลังบันทึก…' : 'บันทึกเติม ' + amountOf(m, state.cart[m.id] ?? 0)}</button>)}
                     {calm ? (
                       <div data-testid="calm-row" style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: 'var(--muted)' }}>
                         <span>หน้างาน <b style={{ color: 'var(--ink)' }}>{nf(m.floor)}</b> / Max {nf(m.parFloor)} {m.unit}</span>
-                        <span>· {usesSubstock(m) ? <>substock <b style={{ color: 'var(--ink)' }}>{nf(sub(m.id))}</b></> : 'ไม่มี substock'}</span>
+                        <span>· {hasSubToMove(m, sub(m.id)) ? <>substock <b style={{ color: 'var(--ink)' }}>{nf(sub(m.id))}</b></> : 'ไม่มี substock'}</span>
                         <span style={{ color: 'var(--green)', fontWeight: 700 }}>✓ พอแล้ว</span>
                         <PackSizeBadge packSize={m.packSize} unit={m.unit} />
                         <button type="button" className="tf-quiet tf-quiet--muted" onClick={stopRowNav(() => setOpenCalm((p) => { const n = new Set(p); n.add(m.id); return n; }))}>รายละเอียด ▾</button>
@@ -504,7 +503,7 @@ export default function TransferScreen() {
                             moment before that write actually happens to flag it. expTone() already
                             existed in selectors.ts for exactly this color scale but had no call site
                             anywhere in the app until now. */}
-                        {usesSubstock(m) && f && (() => {
+                        {f && (() => {
                           // Bug fix (type-safety audit): a lot doc missing `exp` (a real past
                           // bug per this codebase's own comments elsewhere) used to make
                           // daysUntil()/thDate() render "Invalid Date"/NaN-driven styling here —
@@ -559,7 +558,7 @@ export default function TransferScreen() {
                         {(() => {
                           const need = Math.max(0, m.parFloor - m.floor);
                           const badge = <DeficitBadge amount={need} unit={shortUnit(m.unit)} urgent={isUrgentLow(m)} packSize={m.packSize} />;
-                          const guide = usesSubstock(m) && need > 0 && sub(m.id) > 0 ? pressGuide(m, state.cart[m.id] || 0, need, sub(m.id)) : null;
+                          const guide = need > 0 && sub(m.id) > 0 ? pressGuide(m, state.cart[m.id] || 0, need, sub(m.id)) : null;
                           return (need > 0 || needsZeroFloorCheck(m) || m.weekdayPeakDay === todayWeekday) ? (
                             <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               {need > 0 && badge}
@@ -588,7 +587,7 @@ export default function TransferScreen() {
                           >
                             {iconText('🔢 นับหน้างาน')}
                           </button>
-                          <button
+                          {hasSubToMove(m, sub(m.id)) && <button
                             data-testid="count-sub-shortcut"
                             onClick={stopRowNav(() => countHere(m.id, 'sub'))}
                             title="ไปนับยอด substock ของยานี้ — ทวนสอบตอนไปหยิบยา"
@@ -596,7 +595,7 @@ export default function TransferScreen() {
                             className="tf-quiet"
                           >
                             {iconText('📦 นับ substock')}
-                          </button>
+                          </button>}
                           <button
                             onClick={stopRowNav(() => setExpandedId(expandedId === m.id ? null : m.id))}
                             className="tf-quiet tf-quiet--muted tf-quiet--end" aria-expanded={expandedId === m.id}
@@ -626,6 +625,7 @@ export default function TransferScreen() {
           <Glyph e={undone ? '↩️' : 'ok'} size={24} />
           <span><b>{filledMed.name}</b><small>{undone ? 'ยกเลิกการเติมแล้ว' : 'เติม ' + amountOf(filledMed, filled.qty) + ' แล้ว'} {filledTx ? ' · บนชั้น ' + nf(filledMed.floor) + ' · substock ' + nf(sub(filledMed.id)) : ''}</small></span>
           {filledTx && !undone && <button type="button" className="btn-outline" disabled={!!state.busy['moveReverse']} onClick={() => void reverseMove(filledTx)}>ยกเลิก</button>}
+          {low1 && <div className="tf-below" data-testid="still-below"><span>ยอดในแอปยังต่ำกว่า Min ({nf(floorMinOf(filledMed))}) — ชั้นยังไม่เต็ม เติมเพิ่มได้ · ชั้นเต็มแล้ว นับให้ตรงตอนนี้เลย</span><button type="button" className="btn-outline" onClick={() => countHere(filledMed.id)}>นับชั้นนี้</button></div>}
         </div>
       )}
       {cartIds.length > 0 && (

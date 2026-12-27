@@ -1092,6 +1092,8 @@ export interface AppState {
   doneRows: { name: string; sub: string; qty: string; medId?: MedId }[];
   /** which receipt was saved and how many lines it had */
   doneNote: string;
+  /** The last drug refilled on its own (from its card or after a scan): the refill page says what became of it. */
+  lastRefill: { id: MedId; qty: number; at: number } | null;
   /** a receipt (or its cancellation) being saved: how many lines have landed */
   recvProgress: { done: number; total: number; undo?: boolean } | null;
   toast: string | null;

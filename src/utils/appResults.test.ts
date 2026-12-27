@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cabinetFigures, ledgerOf, maxFit, nextSteps, nightFigures, partsOf, sheetFigures, stepFigures } from './appResults';
+import { cabinetFigures, cabinetsFrom, ledgerOf, maxFit, nextSteps, nightFigures, partsOf, sheetFigures, stepFigures } from './appResults';
 import type { ArchiveRow } from './txArchive';
 import type { DailyMetrics, Med } from '../types';
 import { REVERSAL_PREFIX } from './returnReasons';
@@ -69,9 +69,10 @@ describe('cabinetFigures', () => {
       { zone: '', drugs: 1, entered: 0, lines: 1, short: 0 },
     ]);
   });
-  it('over a longer period only its last 30 days: the first count of every drug, when the app was started, is not looking after a cabinet', () => {
+  it('over a longer period only its last month: the first count of every drug, when the app was started, is not looking after a cabinet', () => {
     const rows = [row('count', '2026-10-01', 50), cut('a', '2026-10-02', 10), cut('a', '2026-12-10', 10, 0), cut('b', '2026-12-10', 10, 2)];
     expect(cabinetFigures(ledgerOf(rows, meds), meds, '2026-10-01', '2026-12-13')).toEqual([{ zone: 'FR', drugs: 2, entered: 0, lines: 2, short: 2 }]);
+    expect([cabinetsFrom('2026-10-01', '2026-12-31'), cabinetsFrom('2026-12-20', '2026-12-31')]).toEqual(['2026-12-01', '2026-12-20']); // December is shown whole
   });
   it('the cabinets nobody enters are named in what to do next, once they matter', () => {
     const f = stepFigures(ledgerOf([file('2026-12-02', '2026-12-03', 10)], MEDS), '2026-12-02', '2026-12-02', T), c = (zone: string, entered: number, short: number) => ({ zone, drugs: 10, entered, lines: 50, short });

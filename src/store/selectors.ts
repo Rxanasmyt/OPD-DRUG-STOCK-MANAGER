@@ -40,6 +40,9 @@ export function wardLabel(w: Ward): string {
 export function usesSubstock(m: Med): boolean {
   return !m.noSubstock;
 }
+/** There is something to take up to the shelf, or could be: the drug has a substock, or was set to have none while some still lay there. That rest used to be
+ * out of reach (live: 9 drugs, 7 of them with an empty shelf): shown with "ย้ายขึ้นชั้นด้วย เติมหน้างาน", yet the refill and the count both left the drug out. */
+export const hasSubToMove = (m: Med, curSub: number): boolean => usesSubstock(m) || curSub > 0;
 
 /** True while a med's supply chain is flagged as temporarily broken (manufacturer delay,
  * discontinuation pending a replacement, central warehouse closed for fiscal year-end) — see
@@ -352,7 +355,7 @@ export function subSupplyOf(m: Med, curSub: number): number {
 
 export function needsWarehouseRequest(m: Med, curSub: number): boolean {
   if (isOnStockHold(m)) return false;
-  return usesSubstock(m) ? subSupplyOf(m, curSub) < m.parSub : m.floor < m.parFloor;
+  return usesSubstock(m) ? subSupplyOf(m, curSub) < m.parSub : m.floor + curSub < m.parFloor;
 }
 
 /** ISO date (YYYY-MM-DD) of the most recent 'reconcile_hosxp' transaction, or null if there
@@ -514,11 +517,14 @@ export function countBatch(meds: readonly Med[], worstFirst: readonly string[], 
   const byId = new Map(meds.map((m) => [m.id as string, m]));
   return worstFirst.slice(0, n).flatMap((id) => byId.get(id) ?? []).sort((a, b) => binCompare(binDisplayAll(a), binDisplayAll(b)) || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string);
 }
+/** Refilled, yet by the app still under Min although the substock has more: either the shelf holds more than the app knows, or more should go up, and whoever stands
+ * there now can tell. Live, 35 days: 232 of 559 refills ended so; 37 % of those could not cover what was dispensed within 5 days, against 1 % of the others. */
+export const stillBelowMin = (m: Med, curSub: number, now: number): boolean => m.floor < floorMinOf(m) && curSub > 0 && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 12 * 3600000);
 /** Below Min split by what can be done about it right now. */
 export function refillSplit(meds: readonly Med[], doubtful: ReadonlySet<string>, subOf: (id: MedId) => number): { ready: Med[]; countFirst: Med[]; noStock: Med[] } {
   const out = { ready: [] as Med[], countFirst: [] as Med[], noStock: [] as Med[] };
   for (const m of meds) {
-    if (!m.active || !usesSubstock(m) || isOnStockHold(m) || !(m.floor < floorMinOf(m))) continue;
+    if (!m.active || !hasSubToMove(m, subOf(m.id)) || isOnStockHold(m) || !(m.floor < floorMinOf(m))) continue;
     (subOf(m.id) <= 0 ? out.noStock : doubtful.has(m.id) ? out.countFirst : out.ready).push(m);
   }
   return out;
@@ -2737,7 +2743,7 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
   // Full-chain replay on the real history for these 52 drugs: days without stock for patients 23–27 → 0 with this rule.
   const noSub = !usesSubstock(m);
   const dailyCalendar = calendarDailyRate(m);
-  const onHand = (noSub ? 0 : curSub) + m.floor;
+  const onHand = curSub + m.floor;
   const daysLeft = Math.floor(onHand / dailyCalendar);
   const emergency = onHand < dailyCalendar * horizonDays * EMERGENCY_SAFETY;
   // Real-world request: "ลดการเบิกฉุกเฉิน" — asking only for "up to par" repeated the emergency for a drug whose use had jumped (par still sized on
@@ -2751,7 +2757,7 @@ export function assessEmergency(m: Med, curSub: number, opts: { now: number; req
     const followArrival = dayStart(followIso) + lead * DAY;
     const outstanding = ordered && opts.request ? Math.max(0, opts.request.qty - opts.request.received) : 0;
     const cover = Math.ceil(dailyCalendar * Math.ceil((followArrival - opts.now) / DAY)) - onHand - outstanding;
-    const raw = Math.max(0, cover, noSub ? m.parFloor - m.floor : m.parSub - subSupplyOf(m, curSub));
+    const raw = Math.max(0, cover, noSub ? m.parFloor - onHand : m.parSub - subSupplyOf(m, curSub));
     emergencyQty = m.packSize && m.packSize > 1 && raw > 0 ? Math.ceil(raw / m.packSize) * m.packSize : Math.ceil(raw);
   }
   return { emergency, daysLeft, horizonDays, arrivalIso, basis, emergencyQty };

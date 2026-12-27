@@ -88,7 +88,7 @@ export function stepFigures(l: Ledger, from: string, to: string, today: string, 
 export interface CabinetFigures { zone: string; /** drugs dispensed from it */ drugs: number; /** of those, how many had anything entered on the shelf: a refill, a count, goods in */ entered: number; lines: number; short: number }
 /** Cabinet by cabinet: is what happens at that shelf entered in the app? Live data, December 2026: 55 drugs with no
  * entry in three weeks — injections, the fridge, the TB rack, syrups — made 58% of all the shortages. Most shortages first.
- * Only the last 30 days of a longer period: every drug was counted once when the app was started, and over a year that one count would make each cabinet look looked after. */
+ * Only the last month of a longer period (31 days, so that a calendar month is shown whole): every drug was counted once when the app was started, and over a year that one count would make each cabinet look looked after. */
 export function cabinetFigures(l: Ledger, meds: readonly Med[], since: string, to: string): CabinetFigures[] {
   const from = cabinetsFrom(since, to);
   const use = new Map<string, { lines: number; short: number }>(), touched = new Set<string>(), out = new Map<string, CabinetFigures>();

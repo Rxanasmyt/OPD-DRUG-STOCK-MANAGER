@@ -13,6 +13,7 @@ import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllT
 import type { Tx } from '../types';
 import { expLabel } from '../utils/format';
 import { inParts } from '../utils/inParts';
+import { slipRowId } from '../utils/sendOnce';
 
 let app: ReturnType<typeof useApp>;
 const Probe = () => { app = useApp(); return null; };
@@ -171,5 +172,38 @@ describe('รับเข้าล่าสุดของฉัน', () => {
     expect(screen.getByText('ยา m44')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'ยกเลิกทั้งใบ ใบเบิก 7099001' })); await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
     await waitFor(() => expect(rows()).toHaveLength(45));
+  });
+});
+
+// Found with two devices on the emulator: the second one pressed while the first was still sending, its look-up found nothing yet, and all 30 drugs came in twice.
+describe('the same slip received on two devices at once', () => {
+  beforeEach(() => localStorage.clear());
+  const name = (id: string, nth = 0) => slipRowId('7099001', id, 'L1', EXP, nth);
+  const other = (id: string, nth = 0) => ({ type: 'receive_from_central', name: 'ยา ' + id, medId: id, qty: 10, unit: 'เม็ด', to: 'substock', note: 'ใบเบิก 7099001 · lot L1', by: 'คนอื่น', ts: Date.now() - 900, nth });
+  it('what the other one has booked meanwhile is left alone and said; the rest goes in', async () => {
+    await boot(['a', 'b', 'c'].map((id) => med(id)));
+    seedDoc('txs/' + name('a'), other('a')); // landed after this device had looked
+    await act(async () => { expect(await app.receiveSlip([line('a'), line('b'), line('c')])).toBe(true); });
+    expect(rows().map((w) => w.path)).toEqual(['txs/' + name('b'), 'txs/' + name('c')]);
+    expect(logs().flatMap((l) => l.writes).filter((w) => w.path.startsWith('lots/')).map((w) => w.data.medId)).toEqual(['b', 'c']);
+    expect(app.state.doneRows.map((d) => d.medId)).toEqual(['b', 'c']); expect(app.state.doneNote).toBe('ใบเบิก 7099001 · 2 รายการ'); expect(app.state.recvItems).toEqual([]);
+    expect(await screen.findByText(/อีกเครื่องรับเข้าใบเบิก 7099001 อยู่พร้อมกัน — 1 รายการเข้าไปแล้ว/)).toBeInTheDocument();
+  });
+  it('all of it was: nothing is written, the receipt is empty and there is no page saying it was received here', async () => {
+    await boot([med('a')]); seedDoc('txs/' + name('a'), other('a'));
+    await act(async () => { expect(await app.receiveSlip([line('a')])).toBe(true); });
+    expect(logs()).toEqual([]); expect(app.state.recvItems).toEqual([]); expect(app.state.screen).not.toBe('done');
+    expect(await screen.findByText(/เข้าไปแล้วทั้ง 1 รายการ เครื่องนี้ไม่ลงซ้ำ/)).toBeInTheDocument();
+  });
+  it('cancelled and received again: the next name, not the cancelled one', async () => {
+    await boot([med('a')]); seedDoc('txs/' + name('a'), other('a'));
+    seedCollection('txs', [{ id: name('a'), ...other('a') }, { id: name('a') + 'x', type: 'count', reason: '↩ ยกเลิกรายการคืน · รับเข้า', note: '#' + name('a') + ' · ยกเลิก', medId: 'a', qty: -10, by: 'คนอื่น', ts: Date.now() - 100 }]);
+    await act(async () => { await app.receiveSlip([line('a')]); });
+    expect(rows().map((w) => w.path)).toEqual(['txs/' + name('a', 1)]);
+  });
+  it('two lines of one batch on the slip keep a name each', async () => {
+    await boot([med('a')]);
+    await act(async () => { await app.receiveSlip([line('a', 10), line('a', 3), line('a', 5, { lotNo: 'L2' })]); });
+    expect(rows().map((w) => w.path)).toEqual(['txs/' + name('a'), 'txs/' + name('a', 1), 'txs/' + slipRowId('7099001', 'a', 'L2', EXP, 0)]);
   });
 });

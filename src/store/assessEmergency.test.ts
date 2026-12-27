@@ -53,7 +53,10 @@ describe('assessEmergency — drugs with no substock (received straight onto the
     expect(a.emergencyQty).toBe(Math.max(330 - 60, 400 - 60));
     expect(assessEmergency(m({ noSubstock: true, floor: 200, parFloor: 400, parSub: 0 }), 0, { now: WED_9_DEC }).emergency).toBe(false);
   });
-  it('lots wrongly left in a substock do not count for a no-substock drug', () => {
-    expect(assessEmergency(m({ noSubstock: true, floor: 60, parFloor: 400, parSub: 0 }), 500, { now: WED_9_DEC }).emergency).toBe(true);
+  it('what is still left in the substock counts, now that the refill card can take it up: nothing is asked for that lies in the next room; counted as 0, it is an emergency again', () => {
+    const d = m({ noSubstock: true, floor: 60, parFloor: 400, parSub: 0 });
+    expect(assessEmergency(d, 500, { now: WED_9_DEC })).toMatchObject({ emergency: false });
+    expect(assessEmergency(d, 30, { now: WED_9_DEC })).toMatchObject({ emergency: true, emergencyQty: 400 - 90 });
+    expect(assessEmergency(d, 0, { now: WED_9_DEC }).emergency).toBe(true);
   });
 });

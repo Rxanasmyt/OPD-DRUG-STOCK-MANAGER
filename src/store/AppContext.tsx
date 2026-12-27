@@ -42,15 +42,15 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
-import { nf, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
+import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
 import { addPricePoints, fetchMedPrices, voidPricePoint, voidPricePoints, type PriceLine } from './repositories/medPricesRepo';
 import { encodeQr, parseQr } from '../utils/qr';
 import { shortLabelName } from '../utils/labelName';
 import { printLabelSheet, printPickListSheet, printReplenishSheet, printRequisitionCheckSheet, printExecutiveSummarySheet, type PickListRow, type ReplenishRow, type PrintLabel, type ExecSummaryStat, type ExecSummaryRow } from '../utils/print';
-import { isLost, newKey, sendOnce } from '../utils/sendOnce';
+import { isLost, newKey, sendOnce, slipRowId } from '../utils/sendOnce';
 import { inLanes } from '../utils/lanes';
 import { inParts } from '../utils/inParts';
 import { readDraft, writeDraft } from '../utils/draft';
@@ -297,7 +297,7 @@ const CLEARED_WORK: Partial<AppState> = {
   adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRounds: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
   qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, attachQueue: [], attachBusy: null, attachNotes: [], hosxpKey: null, netWait: 0, reconcileProgress: null, reconcileResult: null,
-  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in', doneKind: null, doneRows: [], doneNote: '', recvProgress: null,
+  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in', doneKind: null, doneRows: [], doneNote: '', lastRefill: null, recvProgress: null,
 };
 async function confirmLargeExport(
   confirmAsync: (message: string) => Promise<boolean>,
@@ -437,7 +437,7 @@ function freshState(): AppState {
 
     qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
 
-    doneKind: null, doneRows: [], doneNote: '', recvProgress: null, toast: null,
+    doneKind: null, doneRows: [], doneNote: '', lastRefill: null, recvProgress: null, toast: null,
 
     countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, attachQueue: [], attachBusy: null, attachNotes: [], hosxpKey: null, netWait: 0, reconcileProgress: null, reconcileResult: null,
 
@@ -643,7 +643,7 @@ export interface AppCtx {
   setRecvTab: (tab: AppState['recvTab']) => void;
   addRecvMany: (lines: readonly RecvLine[], title?: string) => Promise<boolean>;
   /** `mine`: rows of the receipt on this screen, which do not count as "before" */
-  slipReceipts: (recvNo: string, mine?: ReadonlySet<string>) => Promise<{ rows: Tx[]; settled: Advance[] }>;
+  slipReceipts: (recvNo: string, mine?: ReadonlySet<string>) => Promise<{ rows: Tx[]; settled: Advance[]; ever: Tx[] }>;
   receiveSlip: (lines: readonly RecvLine[], opts?: { stay?: boolean; sent?: () => void }) => Promise<boolean>;
   refreshAdvances: () => Promise<void>;
   loadMedPrices: () => Promise<MedPrices[]>;
@@ -1000,7 +1000,6 @@ export const toastMs = (t: string): number => Math.min(9000, Math.max(2600, 700 
 /** Bookings that find themselves again (bookOnce, cancelOnce, sendOnce): pressing the button once more after a lost answer is safe, so nobody is asked to judge. */
 const SENT_ONCE = new Set(['transfer', 'refill', 'receive', 'reconcile', 'reconcile-undo', 'returnSingle', 'returnCart', 'returnReverse', 'adjust', 'count', 'countAll', 'subCount', 'subCountAll', 'countReverse', 'countMove', 'moveReverse', 'scrapLot', 'closeAdvance', 'approveReceive', 'issueReq']);
 const OFFLINE_OWN_MESSAGE = new Set(['signIn', 'signUp', 'exportAll']);
-const hhmmBkk = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(freshState);
@@ -2485,7 +2484,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // queue up OPD items too, or vice versa. Respects whatever ward tab is currently open;
       // 'all' (no ward filter applied) fills everything, matching the old behavior.
       st.meds.forEach((m) => {
-        if (!m.active || !usesSubstock(m) || !matchesWard(m, st.wardFilter)) return; // same drugs as the list on screen: a switched-off or no-substock drug with a leftover lot must not slip into the cart
+        if (!m.active || !hasSubToMove(m, subQty(st, m.id)) || !matchesWard(m, st.wardFilter)) return; // same drugs as the list on screen: a switched-off or no-substock drug with a leftover lot must not slip into the cart
         // Bug fix (user-reported): a med flagged isOnStockHold() ("ยาขาดชั่วคราว") would still
         // get silently queued into the cart here if it happened to have any leftover substock
         // — same gap TransferScreen's own list had (see its `meds` filter's own comment).
@@ -2521,7 +2520,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState((st) => {
       const cart = { ...st.cart };
       st.meds.forEach((m) => {
-        if (!m.active || !usesSubstock(m) || !matchesWard(m, st.wardFilter)) return;
+        if (!m.active || !hasSubToMove(m, subQty(st, m.id)) || !matchesWard(m, st.wardFilter)) return;
         if (isOnStockHold(m)) return;
         if (isUrgentLow(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
       });
@@ -2579,9 +2578,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // TransferScreen's own list had. It belongs in the separate "ยาขาดชั่วคราว" section only
     // (see heldMeds below), never mixed into today's actionable checklist.
     const low = state.meds.filter((m) => m.active && m.floor < floorMinOf(m));
-    const items = low.filter((m) => usesSubstock(m) && !isOnStockHold(m));
+    const items = low.filter((m) => hasSubToMove(m, subQty(state, m.id)) && !isOnStockHold(m));
     // Received straight onto the shelf: nothing to pick, but a low shelf all the same. They were left off, so the sheet looked complete when it was not.
-    const direct = low.filter((m) => !usesSubstock(m) && !isOnStockHold(m));
+    const direct = low.filter((m) => !hasSubToMove(m, subQty(state, m.id)) && !isOnStockHold(m));
     const heldMeds = low.filter((m) => isOnStockHold(m));
     if (!low.length) { toast('วันนี้ไม่มีรายการที่ต่ำกว่าจุดต้องเติม (Min) — ยังไม่ต้องเติมหน้างาน'); return; }
     // A drug whose substock is empty stays on the sheet with quantity 0 (real request: "ก็ให้ขึ้นในใบเติมหน้างาน … เพื่อที่จะแก้ไขปัญหาที่ยาขาด");
@@ -2672,7 +2671,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const rows: PickListRow[] = items.map((m) => {
       const short = usesSubstock(m);
       // The shelf surplus (floor above its Max) counts as substock supply — see shelfSurplus() in selectors.ts.
-      const surplus = short ? shelfSurplus(m) : 0;
+      const surplus = short ? shelfSurplus(m) : subQty(state, m.id); // no substock, yet some left there: that goes up first
       // Printed as it lies in the room, so it can be checked by counting; the surplus and what is on its way only lower the quantity, and the note says so.
       const curBalance = short ? subQty(state, m.id) : m.floor;
       const par = short ? m.parSub : m.parFloor;
@@ -2719,7 +2718,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // printPickListSheet only shows the column at all once at least one row sets it.
       const bulk = bulkOf(m);
       if (bulk) return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty: 0, unit: bulk.unit, par: SHEET_MAX[m.id]?.max, hand: true, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m), note: BULK_NOTE };
-      return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty, unit: m.unit, par, curBalance, boxes, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m), ...(surplus > 0 || onWay > 0 ? { note: 'หัก' + [surplus > 0 ? 'บนชั้น ' + nf(surplus) : '', onWay > 0 ? 'ใบก่อนกำลังส่งมา ' + nf(onWay) : ''].filter(Boolean).join(' · ') } : {}) };
+      return { bin: short ? (m.binSub || '—') : binDisplayAll(m), name: m.name + (short ? '' : ' (ไม่มี substock)'), qty, unit: m.unit, par, curBalance, boxes, route: effectiveRouteOf(m), whCode: requisitionCodeOf(m), ...(surplus > 0 || onWay > 0 ? { note: 'หัก' + [surplus > 0 ? (short ? 'บนชั้น ' : 'ที่ค้างใน substock ') + nf(surplus) : '', onWay > 0 ? 'ใบก่อนกำลังส่งมา ' + nf(onWay) : ''].filter(Boolean).join(' · ') } : {}) };
     });
     const heldRows = heldMeds.map((m) => ({
       name: m.name,
@@ -2942,6 +2941,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const ids = Object.keys(cart) as MedId[];
     if (!ids.length || (one && !(cart[one]! > 0))) return false;
     // Entry guard: a refill that would push a shelf past its Max is usually a typed-quantity slip (or the wrong drug's row).
+    const startedAt = Date.now();
     const overMax = late ? [] : ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: m.parFloor }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
       .filter((x): x is { name: string; f: Finding[] } => !!x && x.f.length > 0);
     if (overMax.length && !(await confirmAsync(summarizeFlagged('เติมหน้างาน', ids.length, overMax)))) return false;
@@ -3182,7 +3182,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       settle(ids);
       hapticSuccess();
       if (one) {
-        setState((st) => { const { [one]: _in, ...left } = st.cart, { [one]: _ok, ...had } = st.hadOk; void _in; void _ok; return { ...st, cart: left, hadOk: had }; });
+        setState((st) => { const { [one]: _in, ...left } = st.cart, { [one]: _ok, ...had } = st.hadOk; void _in; void _ok; return { ...st, cart: left, hadOk: had, lastRefill: { id: one, qty: cart[one] ?? 0, at: startedAt } }; });
         return true;
       }
       const moved = screenNow.current !== from;
@@ -3458,15 +3458,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [state.advances, state.meds, sub, confirmAsync, bookOnce, userName, refreshAdvances, toast, toastErr, guardOnce]);
 
   /** Everything received under this slip number on any device and not cancelled since, and the earlier goods it was set against. Found by the number itself, so half a
-   * slip shows as half a slip. `mine`: rows of the receipt on this screen, which do not count. */
-  const slipReceipts = useCallback(async (recvNo: string, mine?: ReadonlySet<string>): Promise<{ rows: Tx[]; settled: Advance[] }> => {
-    const no = recvNo.trim(); if (!no) return { rows: [], settled: [] };
+   * slip shows as half a slip. `mine`: rows of the receipt on this screen, which do not count. `ever`: every row the slip has had, cancelled and one's own as well. */
+  const slipReceipts = useCallback(async (recvNo: string, mine?: ReadonlySet<string>): Promise<{ rows: Tx[]; settled: Advance[]; ever: Tx[] }> => {
+    const no = recvNo.trim(); if (!no) return { rows: [], settled: [], ever: [] };
     const label = recvNoLabel(no) + ' ·';
     const [found, settled] = await Promise.all([withTimeout(fetchTxsByNotePrefix(label)), mine ? [] : withTimeout(fetchSettledBySlip(no))]);
-    const all = found.filter((t) => t.type === 'receive_from_central' && !!t.note?.startsWith(label) && !mine?.has(t.id));
-    if (!all.length) return { rows: [], settled };
+    const ever = found.filter((t) => t.type === 'receive_from_central' && !!t.note?.startsWith(label)), all = ever.filter((t) => !mine?.has(t.id));
+    if (!all.length) return { rows: [], settled, ever };
     const gone = cancelledMoveIds([...found, ...stateForUpdateRef.current.txs, ...(await withTimeout(fetchTxsByIds(all.map((t) => t.id + 'x'))))], isReversalReason);
-    return { rows: all.filter((t) => !gone.has(t.id)).sort((a, b) => b.ts - a.ts), settled };
+    return { rows: all.filter((t) => !gone.has(t.id)).sort((a, b) => b.ts - a.ts), settled, ever };
   }, []);
 
   const cancelReceivePick = useCallback(() => {
@@ -3580,11 +3580,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const cancelledMoves = cancelledMoveIds(state.txs, isReversalReason);
     const todayIso = isoDate(Date.now());
     const matched = new Set(items.filter((it) => it.settle).map((it) => it.medId)); // already asked and answered against the earlier goods
-    const own = new Set([...ownReceiptsRef.current, ...items.flatMap((it) => (it.rid ? [it.rid] : []))]); // sent before, answer lost: not "somebody else's"
+    // Lines sent before whose answer was lost, and what got through of that same receipt: not "received already". A receipt that was finished is — also when it was this
+    // very device a minute ago, which is how one drug came in as 20 and then as 200.
+    const sentBefore = items.flatMap((it) => (it.rid ? [it.rid] : [])), own = new Set([...sentBefore, ...(sentBefore.length ? ownReceiptsRef.current : [])]);
     // The slip was checked when it was attached; counting the boxes takes half an hour, and a colleague may have booked the same slip meanwhile.
-    for (const no of new Set(incoming.flatMap((it) => (it.no && it.again !== true && it.advance === undefined ? [it.no] : [])))) {
-      const lines = incoming.filter((it) => it.no === no), known = Math.max(0, ...lines.map((it) => (typeof it.again === 'number' ? it.again : 0)));
-      const rows = await slipReceipts(no, own).then((x) => x.rows, () => []);
+    const everOf = new Map<string, Tx[]>(); // what each slip has had booked so far; a slip that could not be looked up is not in here
+    for (const no of new Set(incoming.flatMap((it) => (it.no ? [it.no] : [])))) {
+      const found = await slipReceipts(no, own).catch(() => null);
+      if (found) everOf.set(no, found.ever);
+      const lines = incoming.filter((it) => it.no === no && it.again !== true && it.advance === undefined), known = Math.max(0, ...lines.map((it) => (typeof it.again === 'number' ? it.again : 0)));
+      const rows = (lines.length && found?.rows) || [];
       if (rows.length > known && !(await confirmAsync('⚠ ใบเบิก ' + no + ' ถูกรับเข้าไปแล้ว ระหว่างที่เปิดหน้านี้ค้างไว้ (โดย ' + rows[0]!.by + ')\nถ้ารับอีก ยอดอาจซ้ำ (' + nf(lines.length) + ' รายการ)\nกด “ยกเลิก” แล้ว' + (direct ? 'ดูที่การ์ดใบเบิกว่าเหลือรายการไหน' : 'ลบรายการออกจากใบรับ') + ' · กด “ยืนยัน” เฉพาะเมื่อคลังส่งของตามใบนี้มาอีกรอบจริง'))) return false;
       if (rows.length) for (const it of lines) matched.add(it.medId); // asked about already, here or on the slip's card
     }
@@ -3608,10 +3613,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Typed by hand from a paper slip while an advance of the same drug is still open: the one way left to book it twice.
     const waiting = [...new Set(incoming.filter((it) => !it.settle && it.advance === undefined && !it.src).map((it) => it.medId))].flatMap((id) => { const n = (state.advances ?? []).filter((a) => a.medId === id).reduce((x, a) => x + a.qty - a.settled, 0); return n > 0 ? ['• ' + incoming.find((x) => x.medId === id)!.name + ': รับล่วงหน้าไว้แล้ว ' + nf(n)] : []; });
     if (waiting.length && !(await confirmAsync('⚠ ยานี้รับล่วงหน้าไว้แล้ว ยังรอใบจริง\n' + waiting.join('\n') + '\nถ้าใบนี้คือของชุดเดิม ให้ยกเลิก แล้วแนบไฟล์ใบเบิกให้แอปหัก หรือปิดรายการในการ์ด “รอใบจริง”\nของที่กำลังรับเป็นของใหม่จริงใช่ไหม?'))) return false;
-    const before = new Set(items), fresh = new Set<string>();
-    items = items.map((it) => { if (it.rid) return it; const rid = newKey(); fresh.add(rid); return { ...it, rid }; });
+    const before = new Set(items), fresh = new Set<string>(), used = new Set(items.flatMap((it) => (it.rid ? [it.rid] : [])));
+    // Two devices with the same slip: while the first is still sending (seconds, on slow wifi) the look-up above finds nothing yet, and both used to book the whole
+    // slip. A line of a slip has one name on every device — slip, drug, batch, and which time round — so whoever comes second finds it there.
+    const named = new Set<string>(), taken = new Set<string>();
+    const nameOf = (it: RecvItem): string | null => {
+      const had = it.no ? everOf.get(it.no) : undefined; if (!had) return null;
+      for (let n = had.filter((t) => t.medId === it.medId).length; ; n++) { const id = slipRowId(it.no!, it.medId, it.lotNo, it.exp, n); if (!used.has(id)) return id; }
+    };
+    items = items.map((it) => { if (it.rid) return it; const name = nameOf(it), rid = name ?? newKey(); used.add(rid); (name ? named : fresh).add(rid); return { ...it, rid }; });
     const total = items.length, mine = new Set(items.map((it) => it.rid!)), nos = [...new Set(items.flatMap((it) => (it.no ? [it.no] : [])))];
-    const receiptNote = () => (nos.length === 1 ? 'ใบเบิก ' + nos[0]! + ' · ' : '') + nf(total) + ' รายการ';
+    const receiptNote = () => (nos.length === 1 ? 'ใบเบิก ' + nos[0]! + ' · ' : '') + nf(total - taken.size) + ' รายการ';
     /** The lines of this saving in the receipt, whatever else has been added to it meanwhile. */
     const keep = (now: RecvItem[]) => patch((st) => ({ recvItems: [...st.recvItems.filter((it) => !before.has(it) && !(it.rid && mine.has(it.rid))), ...now] }));
     keep(items); sent?.();
@@ -3670,15 +3682,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let untouched = part.every((it) => fresh.has(it.rid!)); // never sent before: nothing to look for the first time round
       return sendOnce(() => runTx(async (trx) => {
         const first = untouched; untouched = false;
-        const seen = first ? [] : await Promise.all(part.map((it) => trx.get(txRef(it.rid!))));
-        const add = part.filter((_, k) => !seen[k]?.exists());
-        if (!add.length) return;
-        const ids = [...new Set(add.map((it) => it.medId))];
+        const ids = [...new Set(part.map((it) => it.medId))];
         // The same batch still standing in substock gets the goods added; the live list says which, the transaction reads it again. A lot that ran out is never revived.
         const lotOf = new Map<string, string>();
-        for (const it of add) { const l = stateForUpdateRef.current.lots.find((x) => x.medId === it.medId && (x.lotNo ?? '') === (it.lotNo ?? '') && (x.exp ?? null) === (it.exp ?? null) && x.qty > 0); if (l) lotOf.set(lotKey(it), l.id); }
+        for (const it of part) { const l = stateForUpdateRef.current.lots.find((x) => x.medId === it.medId && (x.lotNo ?? '') === (it.lotNo ?? '') && (x.exp ?? null) === (it.exp ?? null) && x.qty > 0); if (l) lotOf.set(lotKey(it), l.id); }
         const lotIds = [...new Set(lotOf.values())];
-        const [medSnaps, lotSnaps] = await Promise.all([Promise.all(ids.map((id) => trx.get(medRef(id)))), Promise.all(lotIds.map((id) => trx.get(lotRef(id))))]);
+        const [seen, medSnaps, lotSnaps] = await Promise.all([Promise.all(first ? [] : part.map((it) => trx.get(txRef(it.rid!)))), Promise.all(ids.map((id) => trx.get(medRef(id)))), Promise.all(lotIds.map((id) => trx.get(lotRef(id))))]);
+        const add = part.filter((it, k) => { const row = seen[k]; if (!row?.exists()) return true; if (named.has(it.rid!) && (row.data() as { ts?: number }).ts !== at) taken.add(it.rid!); return false; });
+        if (!add.length) return;
         const liveMeds = new Map(ids.map((id, k) => [id, medSnaps[k]!.exists() ? (medSnaps[k]!.data() as { code?: string; noSubstock?: boolean; packSize?: number }) : null]));
         const gone = add.find((it) => !liveMeds.get(it.medId)); if (gone) throw new Error('med-gone'); // deleted by another device a moment ago: no stock for a drug that is not there
         const standing = new Set(lotIds.filter((_, k) => ((lotSnaps[k]!.data() as { qty?: number } | undefined)?.qty ?? 0) > 0));
@@ -3705,7 +3716,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }), netWaiting);
     };
-    const landed = (part: readonly RecvItem[]) => { booked.push(...part); part.forEach((it) => ownReceiptsRef.current.add(it.rid!)); patch({ recvProgress: { done: booked.length, total: items.length } }); };
+    const landed = (part: readonly RecvItem[]) => { booked.push(...part); part.forEach((it) => { if (!taken.has(it.rid!)) ownReceiptsRef.current.add(it.rid!); }); patch({ recvProgress: { done: booked.length, total: items.length } }); };
     patch({ recvProgress: { done: 0, total: items.length } });
     const failed: { name: string; e: unknown }[] = [];
     await Promise.allSettled(inParts(items, (it) => it.medId, LINES_PER_COMMIT).map(async (part) => {
@@ -3715,8 +3726,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       for (const alone of inParts(part, (it) => it.medId, 1)) { try { await book(alone); landed(alone); } catch (e) { failed.push({ name: alone[0]!.name, e }); if (isLost(e)) return; } }
     }));
     patch({ recvProgress: null });
-    void savePrices(booked.map((it) => [it, it.rid!, it.qty] as const));
-    void noteReceiptsAgainstRounds(booked.map((it) => ({ medId: it.medId, qty: it.qty })));
+    if (!failed.length) ownReceiptsRef.current.clear();
+    const own1 = booked.filter((it) => !taken.has(it.rid!)); // the other device has noted its own
+    void savePrices(own1.map((it) => [it, it.rid!, it.qty] as const));
+    void noteReceiptsAgainstRounds(own1.map((it) => ({ medId: it.medId, qty: it.qty })));
     if (settledRows.length || items.some((it) => it.advance !== undefined)) void refreshAdvances();
     const done = new Set(booked.map((it) => it.rid!));
     if (failed.length) {
@@ -3727,8 +3740,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else toastErr(e, 'บันทึกใบรับไม่สำเร็จ (ยา: ' + name + ')' + (saved || ' ลองใหม่อีกครั้ง'));
       return false;
     }
+    if (taken.size) toast('อีกเครื่องรับเข้าใบเบิก ' + nos.join(', ') + ' อยู่พร้อมกัน — ' + (own1.length ? nf(taken.size) + ' รายการเข้าไปแล้วจากเครื่องนั้น' : 'เข้าไปแล้วทั้ง ' + nf(taken.size) + ' รายการ') + ' เครื่องนี้ไม่ลงซ้ำ');
+    if (taken.size && !own1.length && !settledRows.length) { patch((st) => { const left = st.recvItems.filter((it) => !it.rid || !done.has(it.rid)); return { recvItems: left, recvNo: left.length ? st.recvNo : '' }; }); return true; }
     hapticSuccess();
-    receiveDone(from, done, [...settledRows, ...items.map((it) => ({ name: it.name, sub: 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) }))], receiptNote(), !!stay);
+    receiveDone(from, done, [...settledRows, ...items.filter((it) => !taken.has(it.rid!)).map((it) => ({ name: it.name, sub: 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) }))], receiptNote(), !!stay);
     return true;
   }), [state.recvItems, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
 
