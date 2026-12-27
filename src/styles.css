@@ -2374,6 +2374,13 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .cw-next { margin: 0; text-align: center; font-size: 12.5px; color: var(--muted); }
 .cw-end { display: grid; justify-items: center; gap: 8px; padding: 14px 0 4px; text-align: center; } .cw-end > b { font-size: 21px; font-weight: 800; } .cw-end p { margin: 0 0 6px; color: var(--muted); font-size: 13.5px; } .cw-end button { width: 100%; min-height: 50px; border-radius: 15px; font-size: 15px; font-weight: 700; } .cw-ok { color: var(--green); animation: tabPop .5s var(--ease-spring); }
 @media (prefers-reduced-motion: reduce) { .cw-card, .cw-ok { animation: none; } }
+/* counting the substock wears the substock colour, as on the count screen: the walk can go from the shelves to the store room in one press */
+[data-loc='sub'] .cw-place { background: #fdf3e2; color: #8a4f06; } [data-loc='sub'] .cw-bin { background: linear-gradient(120deg, #a65d08, #6f3e04); }
+[data-loc='sub'] .cw-in input:focus { border-color: #bf700c !important; box-shadow: 0 0 0 4px rgba(191, 112, 12, .18); } [data-loc='sub'] .cw-go > .btn-primary:not(:disabled) { background: linear-gradient(135deg, #b5690c, #8a4f06); }
+[data-loc='sub'] .cw-dots i[data-s='done'], [data-loc='sub'] .cw-bar i { background: #bf700c; } [data-loc='sub'] .cw-dots i[data-s='now'] { background: rgba(191, 112, 12, .4); }
+[data-loc='sub'] .cw-dots i[data-s='skip'] { background: var(--border-strong); } [data-loc='sub'] .cw-same { background: #fdf3e2; color: #8a4f06; }
+:root[data-theme='dark'] [data-loc='sub'] :is(.cw-same, .cw-place) { background: rgba(224, 169, 74, .14); color: #f0c581; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) [data-loc='sub'] :is(.cw-same, .cw-place) { background: rgba(224, 169, 74, .14); color: #f0c581; } }
 @media (max-width: 340px) { .loc-switch__text small { white-space: normal; } }
 
 .ready-acts { display: flex; gap: 8px; margin: 8px 0 2px; } .ready-print { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 13px; border-radius: 14px; background: var(--bg-card); font-size: 13px; font-weight: 700; white-space: nowrap; } .ready-print:only-child { flex: 1; }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { subToPairCount } from './selectors';
+import { countBatch, subToPairCount } from './selectors';
 import type { Med, MedId, Tx } from '../types';
 
 const NOW = Date.parse('2026-12-24T10:00:00+07:00'), H = 3600000;
@@ -24,7 +24,25 @@ describe('subToPairCount — the shelf had more than the app, so the substock pr
     expect(q(med('a', { lastSubCountTs: NOW - 5 * H }), cnt('a', 300))).toBe(1);
     expect(q(med('a'), cnt('a', 300), 900, new Set(['ca']))).toBe(0); // cancelled
   });
+  it('a count made right after the deduction already knows how much the shelf was short that day', () => {
+    const cut = (o: Partial<Tx> = {}) => ({ id: 'h1', type: 'reconcile_hosxp', name: 'a', medId: 'a', qty: -10, reportedQty: 45, unit: 'เม็ด', by: 'x', ts: NOW - H, coveredFrom: '2026-12-23', coveredTo: '2026-12-23', ...o } as unknown as Tx);
+    const taken = (m: Med, ...t: Tx[]) => subToPairCount([m], [cnt('a', 300), ...t], none, sub(900))[0]!.taken;
+    expect(taken(med('a'), cut())).toBe(335);
+    expect(taken(med('a', { shortQty14: 168, shortLastTs: NOW - 24 * H }), cut())).toBe(503); // the night's figure and this morning's file
+    expect(taken(med('a', { shortQty14: 168, shortLastTs: NOW - H }), cut())).toBe(468); // the night's figure already holds it
+    expect(taken(med('a'), cut(), cnt('a', 0, { id: 'c0', ts: NOW - H / 2 }))).toBe(300); // the shelf was counted in between: the shortage is settled
+    expect(taken(med('a'), cut({ ts: NOW + H }))).toBe(300); // deducted after the count
+    expect(taken(med('a'), cut(), cut({ id: 'h1x', qty: 10, reportedQty: -45 } as Partial<Tx>))).toBe(300); // undone
+  });
   it('only the latest shelf count decides', () => {
     expect(subToPairCount([med('a')], [cnt('a', 300), cnt('a', 0, { id: 'c2', ts: NOW + H })], none, sub(900))).toHaveLength(0);
+  });
+});
+
+describe('countBatch — one walk along the shelves', () => {
+  it('takes the worst ones, puts them in walking order and drops ids the app no longer has', () => {
+    const meds = [med('a', { bin: 'C2' }), med('b', { bin: 'A10' }), med('c', { bin: 'A2' }), med('d', { bin: 'A1' })];
+    expect(countBatch(meds, ['a', 'gone', 'b', 'c', 'd'], 4)).toEqual(['c', 'b', 'a']);
+    expect(countBatch(meds, [])).toEqual([]);
   });
 });

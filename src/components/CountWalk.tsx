@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { binDisplayAll, reqCountPlace, subQty, type ShelfShortage } from '../store/selectors';
+import { binDisplayAll, reqCountPlace, subQty, subToPairCount, type PairCount, type ShelfShortage } from '../store/selectors';
+import { cancelledMoveIds } from '../utils/moveUndo';
+import { isReversalReason } from '../utils/returnReasons';
 import type { Med } from '../types';
 import { digitsOnly, nf, parseIntSafe } from '../utils/format';
+import { binCompare } from '../utils/binRange';
 import { assessCount } from '../utils/entryGuard';
 import type { MedId } from '../types';
 import { BottomSheet } from './BottomSheet';
@@ -13,10 +16,16 @@ import { MedNameBar } from './MedNameBar';
  * switches and explanations, and the ten drugs of the day sit on ten different shelves. Saving goes through the same commitCount as the list, so every
  * check (wrong place, an extra digit, a zero for stock that exists) still asks. What is typed stays in the list too if the walk is closed half way.
  * With `forReq` it checks a requisition instead: each drug where its balance is kept (substock, or the shelf when it has none), with the app's number shown and
- * one tap to say it is right. */
-export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: readonly string[] | null; shortages: Map<string, ShelfShortage>; forReq?: string | undefined; onClose: () => void; onMore: (() => void) | null }) {
+ * one tap to say it is right.
+ * A shelf counted higher than the app had was filled from the substock without a word, so the app's substock is too high by as much: at the end the walk goes on
+ * there, for those drugs only. */
+export function CountWalk({ ids: given, shortages, forReq, onClose, onMore }: { ids: readonly string[] | null; shortages: Map<string, ShelfShortage>; forReq?: string | undefined; onClose: () => void; onMore: (() => void) | null }) {
   const { state, setCountInput, commitCount, setSubCountInput, commitSubCount } = useApp();
-  const placeOf = (m: Med) => (forReq ? reqCountPlace(m) : 'floor');
+  const [back, setBack] = useState<PairCount[] | null>(null); // the second half: the substock of what the shelves had too much of
+  const wentBack = useRef(false); // the walk itself sent the person from one place to the other: "did you switch tabs?" is not asked
+  useEffect(() => { setBack(null); if (!given) wentBack.current = false; }, [given]);
+  const ids = useMemo(() => (back && given ? back.map((p) => p.med.id as string) : given), [back, given]);
+  const placeOf = (m: Med) => (forReq ? reqCountPlace(m) : back ? 'sub' : 'floor');
   const tsOf = (id: string) => { const m = byId.get(id); return (m ? (placeOf(m) === 'sub' ? m.lastSubCountTs : m.lastCountTs) : 0) ?? 0; };
   const binOf = (m: Med) => (placeOf(m) === 'sub' ? m.binSub : binDisplayAll(m));
   const base = useRef(new Map<string, number>());
@@ -68,7 +77,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
   const list = ids ?? [];
   const m = at ? byId.get(at) : undefined;
   const pack = m?.packSize && m.packSize > 1 ? m.packSize : 0;
-  const loc = m ? placeOf(m) : 'floor';
+  const loc = m ? placeOf(m) : back || forReq ? 'sub' : 'floor';
   const sys = m ? (loc === 'sub' ? subQty(state, m.id) : m.floor) : 0;
   const typed = m ? (loc === 'sub' ? state.subCountInputs : state.countInputs)[m.id] ?? '' : '';
   const type = (v: string) => { if (m) (loc === 'sub' ? setSubCountInput : setCountInput)(m.id, v); };
@@ -89,7 +98,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
     if (!m || busy) return;
     const id = m.id as string, d = v === undefined ? diff : v - sys, no = walkId.current;
     const send = () => { setSent((x) => new Set(x).add(id)); setDiffs((x) => ({ ...x, [id]: d })); setLast({ id, diff: d, name: m.name, unit: m.unit }); };
-    void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, true, v, !!forReq, send).then((ok) => {
+    void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, true, v, !!forReq || wentBack.current, send).then((ok) => {
       if (ok || no !== walkId.current) return;
       setSent((x) => { const n = new Set(x); n.delete(id); return n; }); setDiffs(({ [id]: _gone, ...x }) => { void _gone; return x; }); setLast((x) => (x?.id === id ? null : x));
     });
@@ -99,24 +108,30 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
   const doneN = list.filter(isDone).length, open = list.filter((id) => sent.has(id) && !isSaved(id)).length;
   const changed = Object.values(diffs).filter((d) => d !== 0).length;
   const next = at ? after(at, skipped) : null;
+  const pair = back && m ? back.find((p) => p.med.id === m.id) : undefined;
+  const toBack = useMemo(() => {
+    if (at || !given || forReq || back) return [];
+    const mine = new Set(given);
+    return subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => subQty(state, id)).filter((p) => mine.has(p.med.id)).sort((a, b) => binCompare(a.med.binSub ?? '', b.med.binSub ?? '') || a.med.name.localeCompare(b.med.name, 'th'));
+  }, [at, given, forReq, back, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const keepKeyboard = (e: React.PointerEvent) => e.preventDefault(); // the phone keyboard stays up from one drug to the next
   const enter = (go: () => void) => (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
 
   return (
-    <BottomSheet open={!!ids} onClose={onClose} title={forReq ? 'ตรวจนับก่อนเบิก — ' + forReq : 'นับชั้นทีละตัว'} header={(
+    <BottomSheet open={!!ids} onClose={onClose} title={forReq ? 'ตรวจนับก่อนเบิก — ' + forReq : back ? 'นับ substock ทีละตัว' : 'นับชั้นทีละตัว'} header={(
       <div className="cw-head" data-loc={loc}>
         <span className="cw-place"><Glyph e={loc === 'sub' ? '📦' : '🏥'} size={16} /> {loc === 'sub' ? 'นับ substock' : forReq ? 'ไม่มี substock — นับบนชั้น' : 'นับหน้างาน (ชั้นจ่ายยา)'}</span>
         <b data-testid="walk-progress">{nf(doneN)} / {nf(list.length)}</b>
       </div>
     )}>
-      <div className="cw" data-testid="count-walk">
+      <div className="cw" data-testid="count-walk" data-loc={loc}>
         {list.length > 24 ? <div className="cw-bar" aria-hidden="true"><i style={{ width: (doneN / list.length) * 100 + '%' }} /></div> : <div className="cw-dots" aria-hidden="true">{list.map((id) => <i key={id} data-s={isDone(id) ? 'done' : id === at ? 'now' : skipped.includes(id) ? 'skip' : ''} />)}</div>}
         {m ? (
           <>
             <div key={m.id} className="cw-card">
               <div className="cw-bin"><small>ไปที่ชั้น</small><b>{binOf(m) || 'ไม่ได้ระบุชั้น'}</b></div>
               <MedNameBar variant="sheet" name={m.name} code={m.code} />
-              <p className="cw-why">{forReq ? <>ในแอป <b className="cw-sys">{nf(sys)} {m.unit}</b>{pack > 0 && sys >= pack ? ' (' + nf(Math.floor(sys / pack)) + ' กล่อง' + (sys % pack ? ' + ' + nf(sys % pack) : '') + ')' : ''}</> : sh ? <>HOSxP จ่ายเกินยอดในแอป <b>{nf(sh.days)} วัน</b> รวม {nf(sh.qty)} {m.unit}</> : m.floor === 0 ? 'ในแอปเป็น 0 ยังไม่มีใครนับยืนยัน' : 'นับยืนยันยอดบนชั้น'}</p>
+              <p className="cw-why">{forReq ? <>ในแอป <b className="cw-sys">{nf(sys)} {m.unit}</b>{pack > 0 && sys >= pack ? ' (' + nf(Math.floor(sys / pack)) + ' กล่อง' + (sys % pack ? ' + ' + nf(sys % pack) : '') + ')' : ''}</> : pair ? <>น่าจะหยิบไปขึ้นชั้นราว <b>{nf(pair.taken)}</b> โดยไม่ได้ลง — substock น่าจะเหลือราว {nf(Math.max(0, sys - pair.taken))} {m.unit}</> : sh ? <>HOSxP จ่ายเกินยอดในแอป <b>{nf(sh.days)} วัน</b> รวม {nf(sh.qty)} {m.unit}</> : m.floor === 0 ? 'ในแอปเป็น 0 ยังไม่มีใครนับยืนยัน' : 'นับยืนยันยอดบนชั้น'}</p>
             </div>
             <div className="cw-in" onPointerDownCapture={mine} onKeyDownCapture={mine} onInputCapture={mine}>
               {pack ? (
@@ -130,7 +145,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
             </div>
             <div className="cw-res" aria-live="polite" data-tone={!has ? '' : diff === 0 ? 'ok' : 'diff'}>
               {!has
-                ? <>{forReq && <button type="button" className="cw-same" data-testid="walk-same" disabled={busy} onPointerDown={keepKeyboard} onClick={() => commit(sys)}><Glyph e="ok" size={18} /> ตรง {nf(sys)} {m.unit}</button>}{(!forReq || sys > 0) && <button type="button" className="cw-zero" onPointerDown={keepKeyboard} onClick={() => { setBox(null); type('0'); }}>ไม่มีของบนชั้น (0)</button>}</>
+                ? <>{forReq && <button type="button" className="cw-same" data-testid="walk-same" disabled={busy} onPointerDown={keepKeyboard} onClick={() => commit(sys)}><Glyph e="ok" size={18} /> ตรง {nf(sys)} {m.unit}</button>}{(!forReq || sys > 0) && <button type="button" className="cw-zero" onPointerDown={keepKeyboard} onClick={() => { setBox(null); type('0'); }}>{loc === 'sub' ? 'ไม่มีของใน substock (0)' : 'ไม่มีของบนชั้น (0)'}</button>}</>
                 : <><b>{nf(qty)} {m.unit}</b><span>{diff === 0 ? 'ตรงกับในแอป' : 'ในแอป ' + nf(sys) + ' · ' + (diff > 0 ? 'เกิน ' : 'ขาด ') + nf(Math.abs(diff))}</span></>}
             </div>
             {warn && <div className="eg-warn" data-severity={warn.severity} role="alert"><Glyph e="⚠️" size={20} /><span>{warn.message}</span></div>}
@@ -138,7 +153,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
               <button type="button" className="btn-outline" onPointerDown={keepKeyboard} onClick={() => { const s = [...skipped, m.id as string]; setSkipped(s); setAt(after(m.id, s)); }}>ข้าม</button>
               <button type="button" className="btn-primary" data-testid="walk-save" disabled={!has || busy} onPointerDown={keepKeyboard} onClick={save}>{busy ? 'กำลังบันทึก…' : next ? 'บันทึก แล้วไปตัวถัดไป' : 'บันทึกตัวสุดท้าย'}</button>
             </div>
-            {last && <p className="cw-last" role="status" key={last.id}><Glyph e="ok" size={16} /> {open > 0 ? 'กำลังบันทึก ' + nf(open) + ' ตัว · ล่าสุด' : 'บันทึกแล้ว'}: {last.name} {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
+            {last && <p className="cw-last" role="status" key={'last-' + last.id}><Glyph e="ok" size={16} /> {open > 0 ? 'กำลังบันทึก ' + nf(open) + ' ตัว · ล่าสุด' : 'บันทึกแล้ว'}: {last.name} {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
             {next && <p className="cw-next">ถัดไป: ชั้น <b>{binOf(byId.get(next)!) || '–'}</b> · {byId.get(next)!.name}</p>}
           </>
         ) : ids && (
@@ -148,8 +163,12 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
             <p>{doneN ? (changed ? 'แก้ยอดให้ตรงของจริง ' + nf(changed) + ' ตัว' : 'ยอดในแอปตรงกับของจริงทุกตัว') : ''}{skipped.length > 0 && <>{doneN ? ' · ' : ''}ข้ามไว้ {nf(skipped.length)} ตัว</>}</p>
             {open > 0 && <p role="status" data-testid="walk-open">กำลังบันทึกอีก {nf(open)} ตัว — อย่าเพิ่งปิดแอป</p>}
             {skipped.some((id) => !isDone(id)) && <button type="button" className="btn-outline" onClick={() => { const s = skipped.filter((id) => !isDone(id)); setSkipped([]); setAt(s[0] ?? null); }}>กลับไปนับตัวที่ข้าม</button>}
+            {toBack.length > 0 && <>
+              <p className="cw-back">ชั้นมีเกินแอป {nf(toBack.length)} ตัว น่าจะหยิบจาก substock มาแล้วไม่ได้ลง — นับ substock ของตัวเหล่านี้ต่อ ยอดจะถูกทั้งสองที่</p>
+              <button type="button" className="btn-primary" data-testid="walk-back" onClick={() => { wentBack.current = true; setBack(toBack); }}><Glyph e="📦" size={18} /> นับ substock ต่อ {nf(toBack.length)} ตัว</button>
+            </>}
             {onMore && <button type="button" className="btn-outline" onClick={onMore}>นับชุดถัดไป</button>}
-            <button type="button" className="btn-primary" onClick={onClose}>เสร็จแล้ว</button>
+            <button type="button" className={toBack.length > 0 ? 'btn-outline' : 'btn-primary'} onClick={onClose}>เสร็จแล้ว</button>
           </div>
         )}
       </div>

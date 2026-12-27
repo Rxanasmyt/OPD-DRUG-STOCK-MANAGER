@@ -13,7 +13,7 @@ describe('drugs that ran short after a HOSxP deduction', () => {
     const names = within(screen.getByTestId('shortfall-list')).getAllByRole('button').map((b) => b.getAttribute('aria-label')).filter(Boolean);
     expect(names).toEqual(['นับ ยา b', 'นับ ยา c', 'นับ ยา a']);
     fireEvent.click(screen.getByRole('button', { name: 'นับ ยา c' }));
-    expect(count).toHaveBeenCalledWith('c');
+    expect(count).toHaveBeenCalledWith('c', ['b', 'c', 'a']);
     fireEvent.click(screen.getByRole('button', { name: /พิมพ์ใบเดินนับ 3 ตัว/ }));
     expect(print).toHaveBeenCalledWith(['b', 'c', 'a']);
   });
@@ -24,5 +24,17 @@ describe('drugs that ran short after a HOSxP deduction', () => {
     expect(screen.getByText('นับแล้ว')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /พิมพ์ใบเดินนับ 2 ตัว/ }));
     expect(print).toHaveBeenCalledWith(['c', 'a']);
+  });
+  it('offers one walk over what is left, worst first, each drug once', () => {
+    const walk = vi.fn();
+    const twice = { ...result, entries: [...result.entries, e('b', 8, 0)] } as ReconcileResult;
+    const { rerender } = render(<ShortfallList result={twice} countedAt={(id) => (id === 'c' ? 2000 : 0)} onCount={() => {}} onPrint={() => {}} onWalk={walk} />);
+    expect(screen.getByTestId('short-walk')).toHaveTextContent('เดินนับทีละชั้น 2 ตัว');
+    fireEvent.click(screen.getByTestId('short-walk'));
+    expect(walk).toHaveBeenCalledWith(['b', 'a']);
+    rerender(<ShortfallList result={{ ...result, entries: Array.from({ length: 14 }, (_, i) => e('m' + i, 50, 0)) } as ReconcileResult} countedAt={() => 0} onCount={() => {}} onPrint={() => {}} onWalk={walk} />);
+    expect(screen.getByTestId('short-walk')).toHaveTextContent('10 ตัวแรก');
+    rerender(<ShortfallList result={result} countedAt={() => 2000} onCount={() => {}} onPrint={() => {}} onWalk={walk} />);
+    expect(screen.queryByTestId('short-walk')).toBeNull();
   });
 });

@@ -406,8 +406,9 @@ export default function TransferScreen() {
                     className={'card row-interactive tf-head-wrap' + (inCart ? ' tf-in-cart' : '')}
                     {...rowToCard(m.id)}
                     style={{
-                      padding: '11px 12px 11px 14px', marginBottom: 8, borderColor: inCart ? 'var(--green)' : 'var(--border)',
-                      borderLeft: '4px solid ' + medColor(m.code), animation: 'pop .22s var(--ease-out) both', animationDelay: Math.min(i, 10) * 18 + 'ms', cursor: 'pointer',
+                      padding: '11px 12px 11px 14px', marginBottom: 8,
+                      // one border colour per side: with a separate `borderLeft`, ticking the drug repainted all four sides and the drug's own colour strip was lost
+                      borderColor: `${inCart ? 'var(--green) var(--green) var(--green)' : 'var(--border) var(--border) var(--border)'} ${medColor(m.code)}`, borderLeftWidth: 4, animation: 'pop .22s var(--ease-out) both', animationDelay: Math.min(i, 10) * 18 + 'ms', cursor: 'pointer',
                     }}
                   >
                     {/* tf-head: on a narrow card (≤ 320 px; ≤ 350 px when the name has a word of 11+ letters, which is where 390 px phones broke) the qty stepper drops under the name instead of squeezing a drug

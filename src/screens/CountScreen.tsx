@@ -4,7 +4,7 @@ import { LotExpiryRow } from '../components/ExpiryFill';
 import { expiryMatters } from '../store/selectors';
 import { binCompare } from '../utils/binRange';
 import { hasRealExp } from '../utils/format';
-import { COUNT_GOAL, countTodoIds, shelfAccuracy, subToPairCount } from '../store/selectors';
+import { COUNT_GOAL, countBatch, countTodoIds, shelfAccuracy, subToPairCount } from '../store/selectors';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
 import { drugSearch } from '../utils/drugSearch';
@@ -220,9 +220,7 @@ export default function CountScreen() {
   // One batch for นับทีละตัว: the worst ones still to do today (a full batch once the goal is met), put in the order the shelves are walked.
   const [walk, setWalk] = useState<string[] | null>(null);
   const nextBatch = () => {
-    const n = countedToday < COUNT_GOAL ? COUNT_GOAL - countedToday : COUNT_GOAL;
-    const byId = new Map(state.meds.map((m) => [m.id as string, m]));
-    return [...firstRank.keys()].slice(0, n).map((id) => byId.get(id)!).sort((a, b) => binCompare(binDisplayAll(a), binDisplayAll(b)) || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string);
+    return countBatch(state.meds, [...firstRank.keys()], countedToday < COUNT_GOAL ? COUNT_GOAL - countedToday : COUNT_GOAL);
   };
   const printList = (n: number) => {
     const rows = meds.slice(0, n).map((m) => { const sh = shortages.get(m.id); return { bin: binOf(m), name: m.name, unit: m.unit, packSize: m.packSize, note: sh ? 'จ่ายเกินยอดบนชั้น ' + sh.days + ' วัน' : undefined }; });

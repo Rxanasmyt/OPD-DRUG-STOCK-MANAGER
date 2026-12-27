@@ -3,7 +3,9 @@ import { useGrowing } from '../utils/useGrowing';
 import { StockSnapshot } from '../components/StockSnapshot';
 import { useApp } from '../store/AppContext';
 import { nf, thTime, lotLabel, expLabel, hasRealExp, fiscalYear } from '../utils/format';
-import { wardOf, isSharedMed, usesSubstock } from '../store/selectors';
+import { binDisplayAll, effectiveRouteOf, wardOf, isSharedMed, usesSubstock } from '../store/selectors';
+import { ROUTES } from '../data/routes';
+import { binCompare } from '../utils/binRange';
 import { useEffect, useRef, useState } from 'react';
 import { PaperLedger, type LedgerRow } from '../components/PaperLedger';
 import { MedDot } from '../components/MedDot';
@@ -69,6 +71,7 @@ function StockCardPeek({ med, hasSub, defaultOpen, onRemove }: { med: Med; hasSu
   );
 }
 
+const routeRank = (m: Med) => ROUTES.findIndex((r) => r.id === effectiveRouteOf(m));
 export default function TConfirmScreen() {
   const { state, removeFromCart, startHadScan, commitTransfer, userName, roleLabel, go } = useApp();
   const cartIds = Object.keys(state.cart) as MedId[];
@@ -120,7 +123,9 @@ export default function TConfirmScreen() {
       const short = need > 0;
       return { id, m, used, qty: state.cart[id], short };
     })
-    .filter((r): r is NonNullable<typeof r> => !!r);
+    .filter((r): r is NonNullable<typeof r> => !!r)
+    // the same order as the printed fill sheet: route group, then the substock shelves in walking order (it was the order the drugs were tapped in)
+    .sort((a, b) => routeRank(a.m) - routeRank(b.m) || binCompare(a.m.binSub ?? '', b.m.binSub ?? '') || binCompare(binDisplayAll(a.m), binDisplayAll(b.m)) || a.m.name.localeCompare(b.m.name, 'th'));
 
   // Bug fix: this used to say "ชั้นจ่ายยา OPD" unconditionally — wrong (and actively
   // misleading, on a confirm screen) any time the cart holds IPD items, which is entirely
@@ -154,7 +159,7 @@ export default function TConfirmScreen() {
         </>
       ) : (
       <>
-      <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>หยิบ lot ที่หมดอายุก่อนให้อัตโนมัติ · ตัวเลขใหญ่ = ยอดหลังเติม</div>
+      <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>เรียงตามชั้น substock · หยิบ lot หมดอายุก่อนให้อัตโนมัติ</div>
 
       <div className="card" style={{ overflow: 'hidden', marginBottom: 14 }}>
         {rows.slice(0, shownN).map(({ id, m, used, qty, short }, i) => (

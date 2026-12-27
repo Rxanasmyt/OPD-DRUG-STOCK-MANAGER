@@ -3,6 +3,7 @@
 // a persistent result card with an undo button. No data logic lives here. Styles: `.rc-*` in styles.css.
 import { useState, type ReactNode } from 'react';
 import type { HosxpLeftOut, ReconcileResult } from '../types';
+import { COUNT_GOAL } from '../store/selectors';
 import { Glyph, iconText } from '../components/Glyph';
 import { nf, thRangeLabelIso } from '../utils/format';
 import { useStalled } from '../utils/useStalled';
@@ -113,17 +114,22 @@ export function ReconcileProgress({ done, total, undo = false }: { done: number;
 
 /** The drugs this file dispensed beyond what the app had on the shelf — the moment their shelf number is proved wrong is the moment to count them, so each
  *  row leads straight to its count box, and the whole lot prints as one walking sheet. It used to be a paragraph of text with nothing to press. */
-export function ShortfallList({ result, countedAt, onCount, onPrint, pairs, onCountSub }: {
-  result: ReconcileResult; countedAt: (medId: string) => number; onCount: (medId: string) => void; onPrint: (medIds: string[]) => void;
+export function ShortfallList({ result, countedAt, onCount, onPrint, onWalk, pairs, onCountSub }: {
+  result: ReconcileResult; countedAt: (medId: string) => number; /** one drug; `todo` = everything still to count, so the walk can go on from it */ onCount: (medId: string, todo: string[]) => void;
+  onPrint: (medIds: string[]) => void;
+  /** the ones still to count, worst first: "นับทีละตัว" right here (one "นับ" at a time meant leaving this screen and coming back for each of them) */ onWalk?: (medIds: string[]) => void;
   /** counted drugs whose substock should be counted next (see subToPairCount) */
   pairs?: ReadonlySet<string>; onCountSub?: (medId: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const rows = result.entries.filter((e) => !e.counted && e.deducted < e.reported).map((e) => ({ ...e, done: countedAt(e.medId) > result.at })).sort((a, b) => Number(a.done) - Number(b.done) || (b.reported - b.deducted) / b.reported - (a.reported - a.deducted) / a.reported);
-  const left = rows.filter((r) => !r.done);
+  const one = new Map<string, ReconcileResult['entries'][number]>(); // a drug the file names twice is one shelf to count
+  for (const e of result.entries) if (!e.counted) { const x = one.get(e.medId); one.set(e.medId, x ? { ...x, reported: x.reported + e.reported, deducted: x.deducted + e.deducted } : e); }
+  const rows = [...one.values()].filter((e) => e.deducted < e.reported).map((e) => ({ ...e, done: countedAt(e.medId) > result.at })).sort((a, b) => Number(a.done) - Number(b.done) || (b.reported - b.deducted) / b.reported - (a.reported - a.deducted) / a.reported);
+  const left = rows.filter((r) => !r.done), todo = left.map((r) => r.medId as string);
   return (
     <div className="sf" data-testid="shortfall-list">
       <div className="sf-h"><b>{left.length ? 'ยอดบนชั้นไม่พอ ' + nf(left.length) + ' ตัว — ควรนับ' : 'นับครบทุกตัวที่ยอดไม่พอแล้ว'}</b><small>ตัดได้เท่าที่แอปมี ยอดบนชั้นจริงจึงน่าจะมากกว่านี้ (เติมหรือรับแล้วไม่ได้บันทึก)</small></div>
+      {onWalk && todo.length > 1 && <button type="button" className="btn-primary cw-start" data-testid="short-walk" onClick={() => onWalk(todo)}><Glyph e="🔢" size={18} /> เดินนับทีละชั้น {todo.length > COUNT_GOAL ? COUNT_GOAL + ' ตัวแรก' : nf(todo.length) + ' ตัว'}</button>}
       {(all ? rows : rows.slice(0, 5)).map((r) => (
         <div key={r.medId} className="sf-row" data-done={r.done ? '1' : '0'}>
           <div>
@@ -131,7 +137,7 @@ export function ShortfallList({ result, countedAt, onCount, onPrint, pairs, onCo
             <span className="sf-bar" aria-hidden="true"><i style={{ width: Math.round((r.deducted / r.reported) * 100) + '%' }} /></span>
             <small>จ่าย {nf(r.reported)} · ตัดได้ {nf(r.deducted)} · ขาด <b>{nf(r.reported - r.deducted)}</b> {r.unit}</small>
           </div>
-          {r.done && pairs?.has(r.medId) && onCountSub ? <button type="button" className="sf-sub" onClick={() => onCountSub(r.medId)} aria-label={'นับ substock ' + r.name}>นับ substock</button> : r.done ? <span className="sf-ok"><Glyph e="ok" size={18} /> นับแล้ว</span> : <button type="button" onClick={() => onCount(r.medId)} aria-label={'นับ ' + r.name}>นับ</button>}
+          {r.done && pairs?.has(r.medId) && onCountSub ? <button type="button" className="sf-sub" onClick={() => onCountSub(r.medId)} aria-label={'นับ substock ' + r.name}>นับ substock</button> : r.done ? <span className="sf-ok"><Glyph e="ok" size={18} /> นับแล้ว</span> : <button type="button" onClick={() => onCount(r.medId, todo)} aria-label={'นับ ' + r.name}>นับ</button>}
         </div>
       ))}
       <div className="sf-foot">

@@ -1,13 +1,14 @@
 import { Glyph, iconText } from '../components/Glyph';
 import { ATTACH_ACCEPT, warmReaders } from '../utils/attach';
 import { AttachQueue } from '../components/AttachQueue';
+import { CountWalk } from '../components/CountWalk';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import { printCountSheet } from '../utils/print';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
-import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, reconcileCoverage, reconcileHoles, crossingText, coveredTooLong, printedTooEarly, type ReconcileCoverage, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateStatus, autoSkipReason, usesSubstock, isPlausibleCoveredDay } from '../store/selectors';
+import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, countBatch, shelfShortages, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, reconcileCoverage, reconcileHoles, crossingText, coveredTooLong, printedTooEarly, type ReconcileCoverage, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateStatus, autoSkipReason, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
@@ -38,6 +39,7 @@ const MISS_REASON_BADGE: Record<'not_in_file' | 'ambiguous', { label: string; co
   ambiguous: { label: 'ต้องตรวจสอบ', color: 'var(--red)', bg: 'var(--red-bg)' },
 };
 
+const NO_SHORT: ReturnType<typeof shelfShortages> = new Map();
 export default function ReconcileScreen() {
   const { state: now, userName, setHosxpDateConfirmed, discardHosxpFile, unresolveHosxpRow, fetchPriorReconcile, resolveHosxpRowsBulk, undoLastReconcile, dismissReconcileResult, attachFiles, nextHosxpFile, ignoreHosxpName, goCountFor, sub, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth, toast, go, setMedsFocusId } = useApp();
   // While a file is being deducted the shelf numbers change five times a second and this screen would work out every row again each time — on a slow phone that,
@@ -150,7 +152,8 @@ export default function ReconcileScreen() {
     }
     const all = [...byMed.values()];
     const coverable = all.flatMap(({ med, missing }) => {
-      const inSub = usesSubstock(med) ? sub(med.id) : 0;
+      // what is left in the back of a drug that is kept on the shelf only counts too; a lot past its expiry is never carried to the shelf
+      const inSub = state.lots.reduce((n, l) => n + (l.medId === med.id && l.qty > 0 && !(l.exp && l.exp <= Date.now()) ? l.qty : 0), 0);
       // substock counted after those days: that count already left out what had been carried away, booking it now would take it off twice
       if (inSub <= 0 || countedAfterRange(med.lastSubCountTs, state.hosxpCoveredTo)) return [];
       const pack = med.packSize && med.packSize > 1 ? med.packSize : 1;
@@ -163,6 +166,8 @@ export default function ReconcileScreen() {
   const [notLate, setNotLate] = useState<ReadonlySet<string>>(new Set());
   const late = shortfalls.coverable.filter((x) => !notLate.has(x.medId)).map((x) => ({ medId: x.medId, qty: x.wanted }));
   const pairIds = useMemo(() => new Set<string>(state.reconcileResult ? subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => sub(id)).map((x) => x.med.id) : []), [state.reconcileResult, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [walk, setWalk] = useState<string[] | null>(null), [walkLeft, setWalkLeft] = useState<string[]>([]); // counting what the file proved wrong, without leaving this screen
+  const nextWalk = walkLeft.filter((id) => !walk?.includes(id) && (state.meds.find((m) => m.id === id)?.lastCountTs ?? 0) <= (state.reconcileResult?.at ?? 0));
   const [showAllMiss, setShowAllMiss] = useState(false);
   const appliedCount = reconcileRows.filter((r) => r.applied).length;
   const waiting = state.attachQueue.filter((q) => q.door === 'hosxp'), readingFile = state.attachBusy === 'hosxp';
@@ -533,7 +538,7 @@ export default function ReconcileScreen() {
             )}
             shortfall={(
               <ShortfallList
-                result={res} countedAt={(id) => state.meds.find((m) => m.id === id)?.lastCountTs ?? 0} onCount={(id) => goCountFor(asMedId(id))} pairs={pairIds} onCountSub={(id) => goCountFor(asMedId(id), 'sub')}
+                result={res} countedAt={(id) => state.meds.find((m) => m.id === id)?.lastCountTs ?? 0} onCount={(id, todo) => { setWalkLeft(todo); setWalk([id]); }} pairs={pairIds} onCountSub={(id) => goCountFor(asMedId(id), 'sub')} onWalk={(ids) => { setWalkLeft(ids); setWalk(countBatch(state.meds, ids)); }}
                 onPrint={(ids) => {
                   const rows = ids.flatMap((id) => { const m = state.meds.find((x) => x.id === id); return m ? [{ bin: binDisplayAll(m), name: m.name, unit: m.unit, packSize: m.packSize, note: 'ตัดยอดแล้วชั้นไม่พอ' }] : []; });
                   if (!printCountSheet(rows, { place: 'หน้างาน (ชั้นจ่ายยา)', printedBy: userName() })) toast('เปิดหน้าพิมพ์ไม่ได้ — อนุญาตป๊อปอัปของเว็บนี้ในเบราว์เซอร์แล้วลองใหม่');
@@ -546,6 +551,7 @@ export default function ReconcileScreen() {
         return reconcileRows.length > 0 && !res.todo ? <details className="rc-old" data-testid="earlier-result"><summary>ไฟล์ก่อนหน้า {thRangeLabelIso(res.from, res.to)} · ตัดแล้ว {nf(res.entries.length)} รายการ</summary>{card}</details> : card;
       })()}
 
+      <CountWalk ids={walk} shortages={walk ? shelfShortages(state.meds, state.txs) : NO_SHORT} onClose={() => setWalk(null)} onMore={nextWalk.length > 0 ? () => { setWalkLeft(nextWalk); setWalk(countBatch(state.meds, nextWalk)); } : null} />
       <AttachQueue door="hosxp" />
       <input
         ref={fileInputRef}
