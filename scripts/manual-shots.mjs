@@ -364,6 +364,24 @@ await page.evaluate(() => {
   window.__demo.seedCollection('txs', rows);
 });
 await page.getByRole('button', { name: '📈 สถิติการใช้ยา' }).click(); await page.waitForSelector('[data-testid=usage-row]'); await page.waitForTimeout(1200); await shot('15j-usage');
+// --- 🏆 ผลการใช้แอป (invented figures: the files above plus a refill, a count, goods in and a return every few days; the older a file, the more lines the shelf could not cover)
+await more('รายงานและ Export');
+if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
+await page.evaluate(() => {
+  const D = 86400000, rows = [], per = { m1: 100, m2: 300, m3: 173, m4: 87, m5: 113, m6: 93 }, ids = Object.keys(per), today = Math.floor((Date.now() + 7 * 3600000) / D);
+  const add = (n, type, medId, qty, more = {}) => rows.push({ id: 'ar' + rows.length, type, medId, name: medId, qty, unit: 'เม็ด', by: 'x', ts: Date.now() - n * D, ...more });
+  for (let n = 1; n <= 85; n++) {
+    const iso = new Date((today - n) * D).toISOString().slice(0, 10), wd = new Date((today - n) * D).getUTCDay();
+    ids.forEach((id, i) => { const q = Math.round(per[id] * (wd === 0 || wd === 6 ? 0.2 : 0.75)); add(n - 1, 'reconcile_hosxp', id, (n * 5 + i * 7) % 60 < n / 5 ? -Math.round(q / 2) : -q, { reportedQty: q, coveredFrom: iso, coveredTo: iso }); });
+    if (wd % 6) { add(n, 'transfer_to_floor', ids[n % 6], 300); add(n, 'transfer_to_floor', ids[(n + 2) % 6], 200); add(n, 'count', ids[(n + 1) % 6], n % 3 ? 0 : 12); }
+    if (n % 14 === 5) ids.forEach((id) => add(n, 'receive_from_central', id, 2500));
+    if (n % 4 === 1) add(n, 'return', ids[n % 6], 20 + n % 9);
+  }
+  window.__demo.seedCollection('txs', rows);
+});
+await page.getByRole('button', { name: '🏆 ผลการใช้แอป' }).click(); await page.waitForSelector('[data-testid=results-steps]'); await page.waitForTimeout(1200);
+await shot('15k-results');
+await page.evaluate(() => { const c = document.querySelector('[data-testid=results-steps]').nextElementSibling; c.style.scrollMarginTop = '96px'; c.scrollIntoView({ block: 'start' }); }); await page.waitForTimeout(400); await shot('15l-results-trend');
 // --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
 await more('รายงานและ Export');
 if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');

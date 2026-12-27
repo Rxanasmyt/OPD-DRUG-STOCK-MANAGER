@@ -821,6 +821,8 @@ export interface AppCtx {
   exportDailyMetricsCsv: (rows: DailyMetrics[]) => Promise<void>;
   /** Every HOSxP deduction that can cover these days (inclusive ISO bounds), cancelled ones with their cancellation. See utils/dispensedReport.ts. */
   fetchDispensing: (fromDate: string, toDate: string) => Promise<import('../utils/dispensedReport').DispenseRow[]>;
+  /** Every movement entered between the two days, and up to 36 days later: a HOSxP file is attached after the days it covers, a cancellation after what it cancels. No staff names. */
+  fetchHistory: (fromDate: string, toDate: string) => Promise<import('../utils/txArchive').ArchiveRow[]>;
   /** sinceMs: only records adjusted at/after this ms epoch — see ParAdjustmentRecord in
    * types.ts and applyOnePar/applyAllSuggested for what populates this collection and how. */
   fetchParAdjustments: (sinceMs: number) => Promise<ParAdjustmentRecord[]>;
@@ -6954,10 +6956,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ---------- what was dispensed ("สถิติการใช้ยา") ----------
   // From the packed history: a whole fiscal year is about 25 documents plus the rows written since last night, not 40,000 rows. A file is deducted after the
   // days it covers, sometimes weeks after when it had been forgotten, hence the month added at the end.
-  const fetchDispensing = useCallback(async (fromDate: string, toDate: string) => {
+  const fetchHistory = useCallback((fromDate: string, toDate: string) => {
     const until = new Date(toDate + 'T00:00:00+07:00').getTime() + 36 * DAY;
-    return (await withTimeout(loadTxRows(new Date(fromDate + 'T00:00:00+07:00').getTime(), until > Date.now() ? Infinity : until), 45000)).filter((r) => r.type === 'reconcile_hosxp');
+    return withTimeout(loadTxRows(new Date(fromDate + 'T00:00:00+07:00').getTime(), until > Date.now() ? Infinity : until), 45000);
   }, []);
+  const fetchDispensing = useCallback(async (fromDate: string, toDate: string) => (await fetchHistory(fromDate, toDate)).filter((r) => r.type === 'reconcile_hosxp'), [fetchHistory]);
 
   // ---------- par-adjustment outcomes ("ติดตามผลหลังปรับ par ว่านิ่งจริงไหม" — see
   // ParAdjustmentRecord's own doc comment in types.ts) ----------
@@ -8516,7 +8519,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory, recomputeUsageStats, analyzeWeekdayUsage, updateGlobalSettings,
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
     goSubstockCardFor, openLookup, closeLookup, goMedsFor, goCountFor, goCountList, clearCountFocus, setSubstockFocusId,
-    fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchDispensing, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
+    fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchDispensing, fetchHistory, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
     setHosxpText, processHosxp, processHosxpFile, attachFiles, nextHosxpFile, takeSlipFile, dropQueued, clearAttachNotes, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
     openScanSearch, closeQr, qrDecoded, qrManual, setQrCode, setQrManualReason, startHadScan,
     confirmScanAndNext, confirmScanAndStop, cancelScanConfirm,
