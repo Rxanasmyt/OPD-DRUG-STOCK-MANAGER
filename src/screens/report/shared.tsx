@@ -7,7 +7,7 @@ import type { ReportTab } from '../../types';
 // everything else — it's a distinct kind of report (historical trend over a chosen range, not
 // "right now"), so it gets its own visual treatment (see isKpi below) the same way "insights"
 // already does for "computed, not just filtered".
-export const TABS: [ReportTab, string][] = [['exec', '📊 ภาพรวมผู้บริหาร'], ['results', '🏆 ผลการใช้แอป'], ['aging', 'Stock aging'], ['category', 'แยกตามหมวดยา'], ['turn', 'Turnover'], ['insights', '🧠 วิเคราะห์อัตโนมัติ'], ['disc', 'Discrepancy log'], ['kpi', '📅 ตัวชี้วัดย้อนหลัง'], ['usage', '📈 สถิติการใช้ยา'], ['stockasof', '📜 ยอดคงคลังย้อนหลัง'], ['returns', '↩️ รายงานคืนยา'], ['rdash', '📊 แดชบอร์ดคืนยา (ผู้บริหาร)'], ['replenish', '🔄 เติมหน้างาน'], ['refcheck', '⚖️ เบิกเข้าชั้น เทียบ จ่ายจริง'], ['parsim', '🧪 ทดสอบ Min/Max ย้อนหลัง'], ['prices', '💰 ราคายาและบริษัท']];
+export const TABS: [ReportTab, string][] = [['exec', '📊 ภาพรวมผู้บริหาร'], ['results', '🏆 ผลการใช้แอป'], ['aging', 'Stock aging'], ['category', 'แยกตามหมวดยา'], ['turn', 'Turnover'], ['insights', '🧠 วิเคราะห์อัตโนมัติ'], ['disc', 'Discrepancy log'], ['kpi', '📅 ตัวชี้วัดย้อนหลัง'], ['usage', '📈 สถิติการใช้ยา'], ['stockasof', '📜 ยอดคงคลังย้อนหลัง'], ['returns', '↩️ รายงานคืนยา'], ['rdash', '📊 แดชบอร์ดคืนยา (ผู้บริหาร)'], ['replenish', '🔄 เติมหน้างาน'], ['refcheck', '⚖️ เบิกเข้าชั้น เทียบ จ่ายจริง'], ['parsim', '🧪 ทดสอบ Min/Max ย้อนหลัง'], ['prices', '💰 ราคายาและบริษัท'], ['goodsin', '📥 สมุดรับยาจากคลัง']];
 export const AGING_BUCKETS: [string, number, number, string][] = [
   ['หมดอายุแล้ว', -99999, 0, 'var(--red)'],
   ['เหลือ ≤ 30 วัน', 0, 30, 'var(--red)'],

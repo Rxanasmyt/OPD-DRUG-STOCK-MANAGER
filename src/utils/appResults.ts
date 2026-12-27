@@ -5,6 +5,7 @@ import type { ArchiveRow } from './txArchive';
 import type { DailyMetrics, Med } from '../types';
 import { COUNTED_AFTER_REASON, LATE_REFILL_REASON, emptyShelves, liveReconcileRows, usesSubstock } from '../store/selectors';
 import { cancelledMoveIds } from './moveUndo';
+import { isCountedIn, receivedOf } from './countedGoods';
 import { cancelledReturnRows, isReversalReason } from './returnReasons';
 import { businessDaysIn } from './parModel';
 import { refillIntervalShares } from './refillIntervals';
@@ -80,8 +81,8 @@ export function stepFigures(l: Ledger, from: string, to: string, today: string, 
     lines: mine.length, short: short.length, shortDirect: short.filter((c) => l.direct.has(c.r.medId ?? '')).length, dispensedValue: sum(mine, (c) => baht(c.r, c.out)), shortValue: sum(short, (c) => baht(c.r, c.out + c.r.qty)),
     refills: refill.length, refillDrugs: drugs(refill), refillDays: new Set(rest.filter((x) => x.r.type === 'transfer_to_floor').map((x) => x.day)).size, lateRefills: refill.filter((r) => r.reason === LATE_REFILL_REASON).length,
     countsShelf: count.length - sub.length, countsSub: sub.length, countDrugs: drugs(count), matched: count.filter((r) => r.qty === 0).length,
-    subFoundValue: Math.max(0, sum(sub, (r) => (l.firstSub.has(r) ? 0 : baht(r, r.qty)))), // setting a drug's substock up for the first time is not a find
-    receipts: got.length, receiptDrugs: drugs(got), receivedValue: sum(got, (r) => baht(r, r.qty)),
+    subFoundValue: Math.max(0, sum(sub, (r) => (l.firstSub.has(r) ? 0 : baht(r, r.qty))) - sum(got.filter((r) => isCountedIn(r) && r.to !== 'floor'), (r) => baht(r, receivedOf(r)))), // setting a drug's substock up for the first time is not a find, nor is what a slip accounts for afterwards
+    receipts: got.length, receiptDrugs: drugs(got), receivedValue: sum(got, (r) => baht(r, receivedOf(r))),
     returns: back.length, returnedValue: sum(back, (r) => baht(r, r.qty)), losses: lost.length, lostValue: Math.abs(sum(lost, (r) => baht(r, r.qty))),
     entries: rest.length + mine.length,
   };

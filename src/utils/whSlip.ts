@@ -3,6 +3,7 @@ import { hosxpNameKey, requisitionCodeOf } from '../store/selectors';
 import { otherForm } from './drugForm';
 import { expLabel, lotLabel } from './format';
 import { parseReceiveNote } from './moveUndo';
+import { receivedOf } from './countedGoods';
 
 /** One dispensed lot on the warehouse's "ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง". The slip counts in packs ("5 X 70" = 5 packs of 70) and prices one pack. */
 export interface SlipRow {
@@ -44,7 +45,11 @@ const plainThai = (s: string) => s.replace(/[\uf700-\uf71a]/g, (c) => { const n 
 const bare = (s: string) => s.normalize('NFC').replace(/\u0e33/g, '\u0e32').replace(/[\u0000\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, '');
 
 const PACK = /(\d[\d,]*)\s*[xX×*]\s*(\d[\d,]*)(?![\d.]*[A-Za-z])/g;
-const MONTHS_BARE = THAI_MONTHS.map(bare);
+const MONTHS_BARE = THAI_MONTHS.map(bare), MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+/** "วันที่ 28/12/2569", "วันที่ใบเบิก: 2026-12-28", "วันที่ 28 ธ.ค. 69": the slip's own date, only right after the word itself — every other date on a slip is an
+ * expiry. The short months are read with their vowels: without them มี.ค. is ม.ค. */
+const DATED = new RegExp('(?:^|[^ก-๙])' + bare('วันที่') + '(?:' + bare('จ่าย|ใบเบิก|เบิก|พิมพ์|เอกสาร') + ')?[\\s:.]{0,4}(\\d{1,4}[/.-]\\d{1,2}[/.-]\\d{1,4})(?!\\d)');
+const DATED_SHORT = new RegExp('วันที่[ก-๙]{0,8}[\\s:.]{0,4}(\\d{1,2})\\s*(' + MONTHS_SHORT.map((m) => m.replace(/\./g, '\\.')).join('|') + ')\\s*(\\d{4}|\\d{2})(?!\\d)');
 const FOOT = /หมายเหตุ|page\s*\d|รายการรวม|รายการที่มี|มูลค่ารวม|ลงชื่อ|ตำแหน่ง|เวชภัณฑ์|LotNo/i;
 const FOOT_BARE = new RegExp(bare(FOOT.source), 'i');
 const SLIP_NO = new RegExp(bare('เลขที่ใบเบิก') + '\\W{0,12}([A-Za-z]{0,6}-?\\d[\\dA-Za-z-]{3,})');
@@ -143,6 +148,7 @@ export function parseSlipLines(lines: readonly (readonly unknown[])[]): SlipDoc 
     }
     if (!doc.recvNo) { const r = SLIP_NO.exec(plain) ?? (!doc.rows.length ? /(?:^|\D)(\d{7})(?:\D|$)/.exec(flat) : null); if (r) doc.recvNo = r[1]!; }
     if (!doc.date) { const d = new RegExp('(\\d{1,2})\\s*(' + MONTHS_BARE.join('|') + ')\\s*(\\d{4})').exec(plain); if (d) doc.date = slipDate(d[1] + '/' + (MONTHS_BARE.indexOf(d[2]!) + 1) + '/' + d[3]); }
+    if (!doc.date && !doc.rows.length) { const d = DATED.exec(plain), e = d ? null : DATED_SHORT.exec(flat); if (d) doc.date = slipDate(d[1]!); else if (e) doc.date = slipDate(e[1] + '/' + (MONTHS_SHORT.indexOf(e[2]!) + 1) + '/' + e[3]); }
     if (doc.rows.length) {
       const c = /รายการ\s*รวม\D*(\d+)/.exec(plain), t = TOTAL.exec(plain), both = /(?:^|[^\d,.])(\d{1,3})(?![\d,.])\D+(\d[\d,]*\.\d{2})(?:\D|$)/.exec(flat);
       if (c) doc.count = num(c[1]); if (t) doc.total = num(t[1]);
@@ -258,15 +264,15 @@ export function likelyMed(row: Pick<SlipRow, 'code' | 'name'>, m: SlipMatch): Me
 
 /** How much of every line has been received under this slip's number already: first by drug, lot and expiry; what is then left for a drug (typed by hand without its lot, or
  * set against goods that had come earlier) fills its lines in order. `stray`: receipts under this number that belong to no line of the file. */
-export function receivedPerLine(lines: readonly ({ medId: string; lot: string; exp: string; qty: number } | null)[], rows: readonly { medId?: string | undefined; qty: number; note?: string | undefined }[], settled: readonly { medId: string; settled: number }[]): { got: number[]; stray: number } {
+export function receivedPerLine(lines: readonly ({ medId: string; lot: string; exp: string; qty: number } | null)[], rows: readonly { medId?: string | undefined; qty: number; reportedQty?: number | undefined; note?: string | undefined }[], settled: readonly { medId: string; settled: number }[]): { got: number[]; stray: number } {
   const got = lines.map(() => 0), pool = new Map<string, number>();
   let stray = 0;
   for (const r of rows) {
     const n = parseReceiveNote(r.note);
     const same = lines.flatMap((l, i) => (l && n && l.medId === r.medId && lotLabel(l.lot || undefined) === n.lotLabel && expLabel(l.exp ? new Date(l.exp).getTime() : undefined) === n.expText ? [i] : []));
     const i = same.find((k) => got[k] === 0) ?? same[0];
-    if (i !== undefined) got[i] += r.qty;
-    else if (r.medId && lines.some((l) => l?.medId === r.medId)) pool.set(r.medId, (pool.get(r.medId) ?? 0) + r.qty);
+    if (i !== undefined) got[i] += receivedOf(r);
+    else if (r.medId && lines.some((l) => l?.medId === r.medId)) pool.set(r.medId, (pool.get(r.medId) ?? 0) + receivedOf(r));
     else stray++;
   }
   for (const a of settled) if (a.settled > 0) pool.set(a.medId, (pool.get(a.medId) ?? 0) + a.settled);

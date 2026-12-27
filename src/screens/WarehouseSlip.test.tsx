@@ -1,5 +1,5 @@
 // Attaching the warehouse's slip on รับเข้า: read, decide on the doubtful lines, into the receipt, saved as lots.
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReceiveScreen from './ReceiveScreen';
@@ -8,7 +8,7 @@ import PromptDialog from '../components/PromptDialog';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { setDoc } from 'firebase/firestore';
 import { REVERSAL_PREFIX } from '../utils/returnReasons';
-import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, fireDoc, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
 
 const med = (id: string, name: string, whCode: string, o = {}) => ({ id, code: 'MED-' + id, name, whCode, unit: 'เม็ด', dosageForm: 'เม็ด', price: 3, had: false, active: true, parSub: 9000, parFloor: 100, floor: 40, bin: 'A' + id, used30: 0, usedPrev30: 0, volatility: 0, ...o });
 const MEDS = [med('1', 'Testazole 400 mg', '9100001'), med('2', 'Demopril 10 mg', '9100099'), med('3', 'Demopril 25 mg', '9100002'), med('4', 'Oldazine 5 mg', '9100004', { active: false })];
@@ -216,6 +216,73 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     expect(screen.getByTestId('slip-compare')).toHaveTextContent('มาเกินที่ขอ 1 ตัว');
   });
 
+  describe('attached after the place had been counted', () => {
+    const DATED = 'ใบเบิก,เลขที่ใบเบิก,7099077,วันที่,28/12/2569\n9100001,Testazole 400mg tab 400mg,5 X 70,140.00,700.00,25/5/2571,ADV,T1,6\n9100002,Demopril 25mg tab 25mg,2 X 500,100.00,200.00,29/5/2572,ANB001,D1,3';
+    const cnt = (id: string, medId: string, qty: number, ts: number) => ({ id, type: 'count', name: 'x', medId, qty, unit: 'เม็ด', by: 'ภก. ก', ts, loc: 'substock', reason: 'นับสต็อก substock ประจำรอบ' });
+    const at = (iso: string) => Date.parse(iso + ':00+07:00');
+    async function counted(...rows: ReturnType<typeof cnt>[]) { await open(); act(() => { fireCollection('meds', MEDS.map((m) => ({ ...m, lastSubCountTs: Math.max(0, ...rows.filter((r) => r.medId === m.id).map((r) => r.ts)) }))); fireCollection('txs', rows); }); attach(DATED); }
+    const received = () => writes().filter((w) => w.data.type === 'receive_from_central').map((w) => [w.data.medId, w.data.qty, w.data.reportedQty ?? null]).sort();
+    beforeEach(() => { vi.useFakeTimers({ now: at('2027-01-05T14:00'), toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('one question for the whole slip; “already there” keeps the receipt and leaves the balance', async () => {
+      await counted(cnt('c1', '1', 350, at('2027-01-03T10:00')), cnt('c2', '3', 0, at('2027-01-03T10:05')));
+      const q = await screen.findByTestId('slip-counted');
+      expect(q).toHaveTextContent('ยา 2 ตัวในใบนี้ถูกนับไปแล้ว'); expect(q).toHaveTextContent('1 ตัวนับได้เพิ่มใกล้เคียงจำนวนในใบ'); expect(q).toHaveTextContent('ได้เพิ่ม 350 · ใบนี้ 350 เม็ด'); expect(q).toHaveTextContent('ไม่พบของเกิน · ใบนี้ 1,000 เม็ด');
+      expect(screen.getByTestId('slip-add')).toHaveTextContent('ตัดสินใจอีก 1 รายการก่อน');
+      fireEvent.click(screen.getByTestId('slip-counted-yes'));
+      expect(screen.getByTestId('slip-add')).toHaveTextContent('ลงรับ 2 รายการ (ยอดไม่เพิ่ม)');
+      fireEvent.click(screen.getByTestId('slip-add'));
+      await waitFor(() => expect(received()).toEqual([['1', 0, 350], ['3', 0, 1000]]));
+      await waitFor(() => expect(getLastBatchWrites().some((w) => w.path === 'medPrices/1')).toBe(true)); // price and lot are kept all the same
+    });
+    it('answered drug by drug, and an answer can be changed', async () => {
+      await counted(cnt('c1', '1', 350, at('2027-01-03T10:00')), cnt('c2', '3', 0, at('2027-01-03T10:05')));
+      fireEvent.click(await screen.findByRole('button', { name: 'Testazole 400 mg นับรวมไว้แล้ว' }));
+      fireEvent.click(screen.getByTestId('slip-counted-no'));
+      expect(screen.getByTestId('slip-counted-n')).toHaveTextContent('1 รายการนับรวมไว้แล้ว');
+      fireEvent.click(screen.getByTestId('slip-ready')); fireEvent.click(screen.getAllByRole('button', { name: 'เปลี่ยนคำตอบเรื่องการนับ' })[0]!);
+      expect(screen.getByTestId('slip-counted')).toHaveTextContent('Testazole 400 mg'); fireEvent.click(screen.getByTestId('slip-counted-yes'));
+      fireEvent.click(screen.getByTestId('slip-add'));
+      await waitFor(() => expect(received()).toEqual([['1', 0, 350], ['3', 1000, null]]));
+    });
+    it('is asked last: a line still looking for its drug may bring one more that was counted', async () => {
+      await counted(cnt('c1', '1', 350, at('2027-01-03T10:00'))); fireEvent.click(await screen.findByRole('button', { name: /เอาไฟล์ออก/ }));
+      attach(DATED + '\n9100777,Unknownide 7mg tab 7mg,1 X 10,10.00,10.00,29/5/2572,ANB001,U1,3');
+      const todo = await screen.findByTestId('slip-todo');
+      expect(screen.queryByTestId('slip-counted')).toBeNull(); expect(screen.getByTestId('slip-add')).toHaveTextContent('ตัดสินใจอีก 2 รายการก่อน');
+      fireEvent.click(within(todo).getByRole('button', { name: 'ไม่รับรายการนี้' }));
+      expect(await screen.findByTestId('slip-counted')).toHaveTextContent('Testazole 400 mg');
+    });
+    it('counted before the slip was issued, or on its day without finding anything: received as always, without a question', async () => {
+      await counted(cnt('c1', '1', 350, at('2026-12-27T10:00')), cnt('c2', '3', 0, at('2026-12-28T08:00')));
+      await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ')); expect(screen.queryByTestId('slip-counted')).toBeNull();
+      fireEvent.click(screen.getByTestId('slip-add'));
+      await waitFor(() => expect(received()).toEqual([['1', 350, null], ['3', 1000, null]]));
+    });
+  });
+
+  it('coming back to a slip left open asks the requisition again: another device may have cancelled what had come', async () => {
+    round(400); await open(); attach(TWO);
+    expect(await screen.findByTestId('slip-twice')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ไปกลับ' })); round(0);
+    fireEvent.click(screen.getByRole('button', { name: 'ไปกลับ' }));
+    await waitFor(() => expect(screen.queryByTestId('slip-twice')).toBeNull());
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ');
+  });
+  it('follows what another device does with the same slip while it stays on screen', async () => {
+    const NO = '7099001', TAB = 'whRequestRounds/tab';
+    const doc = (received: number) => ({ printedAt: Date.now() - 5 * 86400000, printedBy: 'x', lines: { 1: { qty: 420, curBalanceAtPrint: 0, receivedQty: received } } });
+    round(400); await open(); attach(TWO);
+    expect(await screen.findByTestId('slip-twice')).toBeInTheDocument();
+    act(() => fireDoc(TAB, doc(400))); seedDoc(TAB, doc(0)); act(() => fireDoc(TAB, doc(0))); // cancelled over there
+    await waitFor(() => expect(screen.queryByTestId('slip-twice')).toBeNull());
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ');
+    const row = (id: string, medId: string, qty: number) => ({ id, type: 'receive_from_central', name: 'x', medId, qty, unit: 'เม็ด', by: 'ภก. ข', ts: Date.now(), to: 'substock', note: 'ใบเบิก ' + NO + ' · lot A exp 31 พ.ค. 71 · ใบคลัง' });
+    expect(screen.queryByText(/เคยรับเข้าแล้ว/)).toBeNull();
+    const theirs = [row('Z1', '1', 420)]; seedCollection('txs', theirs); act(() => fireCollection('txs', theirs)); // and received there again
+    await waitFor(() => expect(screen.getByText(/เคยรับเข้าแล้ว/)).toBeInTheDocument(), { timeout: 4000 });
+  });
   it('does not ask when the rest of a part delivery arrives, nor once per drug for a slip received before', async () => {
     round(0, { 1: { qty: 840, curBalanceAtPrint: 0, receivedQty: 420 } }); await open(); attach(TWO);
     await waitFor(() => expect(screen.getByTestId('slip-compare')).toHaveTextContent('ครบ 1'));

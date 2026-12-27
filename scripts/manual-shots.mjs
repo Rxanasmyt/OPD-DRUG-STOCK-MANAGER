@@ -218,6 +218,16 @@ await page.setInputFiles('[data-testid=slip-file]', { name: 'slip.csv', mimeType
 // two of its drugs were already received in this round: the question first, then the slip with that answered
 await page.waitForSelector('[data-testid=slip-twice]'); await page.waitForTimeout(1200); await shot('08q-receive-twice');
 await page.click('[data-testid=slip-twice-all]'); await page.waitForTimeout(700); await shot('08h-receive-slip');
+// --- แนบใบหลังจากนับไปแล้ว: a slip of four days ago, two of its drugs counted since then
+await page.locator('[data-testid=wh-slip] button:has-text("เอาไฟล์ออก")').click();
+const slipDay = await page.evaluate(() => { const D = window.__demo, had = D.dump('txs'), d = new Date(Date.now() - 4 * 864e5 + 7 * 36e5); window.__hadTxs = had;
+  D.fireCollection('txs', [...[['m5', 990], ['m6', 1040]].map(([id, qty], i) => { const m = D.dump('meds').find((x) => x.id === id); return { id: 'cnt' + i, type: 'count', loc: 'substock', reason: 'นับสต็อก', name: m.name, medId: id, qty, unit: m.unit, by: 'ภก.ตัวอย่าง', ts: Date.now() - 2 * 864e5 }; }), ...had]);
+  return d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + '/' + (d.getUTCFullYear() + 543); });
+await page.setInputFiles('[data-testid=slip-file]', { name: 'slip.csv', mimeType: 'text/csv', buffer: Buffer.from(['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง,,เลขที่ใบเบิก,7099003', 'วันที่ใบเบิก,' + slipDay, '9100005,Omeprazole 20mg tab 20mg,10 X 100,50.00,500.00,1/6/2571,ABC001,O71061,0', '9100006,Amoxycillin 500mg tab 500mg,2 X 500,535.00,"1,070.00",29/5/2572,ABC004,X72051,3', 'รายการรวม,2,รายการ,มูลค่ารวม,"1,570.00"'].join('\n')) });
+await page.waitForSelector('[data-testid=wh-slip]'); await page.waitForTimeout(1200);
+for (let i = 0; i < 3 && await page.locator('[data-testid=slip-twice]').count(); i++) { await page.locator('[data-testid=slip-twice] button[data-k=alt]').first().click(); await page.waitForTimeout(400); } // the question about counting comes last
+await page.waitForSelector('[data-testid=slip-counted]'); await page.waitForTimeout(700); await shot('08u-receive-counted');
+await page.evaluate(() => window.__demo.fireCollection('txs', window.__hadTxs));
 // --- ใบจริงของยาที่รับล่วงหน้าไว้: the same slip again, with one drug already received ahead of it
 await page.locator('[data-testid=wh-slip] button:has-text("เอาไฟล์ออก")').click();
 await page.evaluate(() => { const D = window.__demo, m = D.dump('meds').find((x) => /amlodipine/i.test(x.name) && /10/.test(x.name)); D.seedCollection('advances', [{ id: 'adv1', medId: m.id, name: m.name, unit: m.unit, qty: 500, settled: 0, open: true, slip: 'OOC-20990101-001', lotNo: 'รอใบ OOC-20990101-001', txId: 't', ts: Date.now() - 3 * 864e5, by: 'ภก.ตัวอย่าง' }]); });
@@ -390,6 +400,15 @@ await page.evaluate(() => {
 await page.getByRole('button', { name: '🏆 ผลการใช้แอป' }).click(); await page.waitForSelector('[data-testid=results-steps]'); await page.waitForTimeout(1200);
 await shot('15k-results');
 await page.evaluate(() => { const c = document.querySelector('[data-testid=results-steps]').nextElementSibling; c.style.scrollMarginTop = '96px'; c.scrollIntoView({ block: 'start' }); }); await page.waitForTimeout(400); await shot('15l-results-trend');
+// --- 📥 สมุดรับยาจากคลัง (the same invented figures, each delivery under an invented slip number; one drug nobody ever received)
+await more('รายงานและ Export');
+if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');
+await page.evaluate(() => { const D = window.__demo, days = [];
+  D.seedCollection('txs', D.dump('txs').filter((t) => !(t.type === 'receive_from_central' && t.medId === 'm5')).map((t) => { if (t.type !== 'receive_from_central') return t;
+    const day = Math.floor(t.ts / 864e5); if (!days.includes(day)) days.push(day); const i = days.indexOf(day), k = Number(t.medId.slice(1));
+    return { ...t, qty: 900 + k * 150, ts: t.ts - (t.ts % 864e5) + 3.2 * 36e5, to: 'substock', by: i % 2 ? 'จพ.ตัวอย่าง' : 'ภก.ตัวอย่าง', note: 'ใบเบิก ' + (7099050 - i * 13) + ' · lot T' + (70000 + i * 31 + k) + ' exp 31 ' + (k % 2 ? 'ส.ค.' : 'ธ.ค.') + ' 72 · ' + (2 + k) + ' กล่อง' }; })); });
+await page.getByRole('button', { name: '📥 สมุดรับยาจากคลัง' }).click(); await page.waitForSelector('[data-testid=dash-kind-quarter]'); await page.click('[data-testid=dash-kind-quarter]'); await page.waitForSelector('[data-testid=goods-receipt]'); await page.waitForTimeout(1500);
+await page.locator('[data-testid=goods-receipt]').first().click(); await page.waitForTimeout(500); await scrollMain(0); await shot('15m-goods-in');
 // --- 📊 แดชบอร์ดคืนยา (ผู้บริหาร): ปีงบประมาณ + ไตรมาส
 await more('รายงานและ Export');
 if (await page.locator('.rpt-bar[aria-expanded=false]').isVisible()) await page.click('.rpt-bar');

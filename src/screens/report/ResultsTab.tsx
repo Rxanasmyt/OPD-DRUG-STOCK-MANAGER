@@ -83,7 +83,7 @@ export function ResultsTab() {
   const partial = range.to >= today, day = (iso: string) => thDate(Date.parse(iso + 'T00:00:00+07:00'));
   const cov = (x: StepFigures) => pct(x.covered, x.workdays), full = (x: StepFigures) => pct(x.lines - x.short, x.lines);
   /** where each step's single entries are kept */
-  const detail = [() => go('reconcile'), () => setReportTab('replenish'), () => setReportTab('disc'), () => { setRecvTab('order'); go('receive'); }, () => setReportTab('prices'), () => setReportTab('rdash'), () => setReportTab('parsim')];
+  const detail = [() => go('reconcile'), () => setReportTab('replenish'), () => setReportTab('disc'), () => { setRecvTab('order'); go('receive'); }, () => setReportTab('goodsin'), () => setReportTab('rdash'), () => setReportTab('parsim')];
   const csv = async () => {
     if (!r) return;
     const out = await downloadCsv([

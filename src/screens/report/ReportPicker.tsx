@@ -13,7 +13,7 @@ export const REPORT_CATEGORIES: Cat[] = [
   { id: 'overview', title: 'ภาพรวม', hint: 'สรุปสำหรับผู้บริหาร / PTC', c1: '#2563eb', c2: '#1d4ed8', tabs: ['exec', 'results', 'rdash'] },
   { id: 'stock', title: 'สต็อก & วันหมดอายุ', hint: 'ยอดคงคลัง มูลค่า ความเสี่ยงหมดอายุ', c1: '#0b9490', c2: '#0a7f7b', tabs: ['aging', 'prices', 'category', 'turn', 'stockasof'] },
   { id: 'usage', title: 'การใช้ยา & การเติม', hint: 'อัตราใช้ แนวโน้ม การเติมหน้างาน', c1: '#7c3aed', c2: '#5b3fd6', tabs: ['usage', 'replenish', 'refcheck', 'insights', 'parsim'] },
-  { id: 'audit', title: 'ตรวจสอบ & ย้อนหลัง', hint: 'ความคลาดเคลื่อน การคืนยา ตัวชี้วัดรายวัน', c1: '#d1850f', c2: '#b45309', tabs: ['disc', 'returns', 'kpi'] },
+  { id: 'audit', title: 'ตรวจสอบ & ย้อนหลัง', hint: 'รับเข้า ความคลาดเคลื่อน การคืนยา ตัวชี้วัดรายวัน', c1: '#d1850f', c2: '#b45309', tabs: ['goodsin', 'disc', 'returns', 'kpi'] },
 ];
 
 /** A report's name without the emoji its label starts with (the icon is drawn beside it). */
@@ -34,6 +34,7 @@ const TAB_INFO: Record<ReportTab, { icon: string; desc: string }> = {
   disc: { icon: '⚠️', desc: 'ปรับยอด ยาเสีย หมดอายุ นับไม่ตรง' },
   returns: { icon: '↩️', desc: 'ยาที่ผู้ป่วยคืน / ADR' },
   rdash: { icon: '📈', desc: 'คืนยารายเดือน/ไตรมาส/ปีงบประมาณ สำหรับนำเสนอ' },
+  goodsin: { icon: '📥', desc: 'ทุกใบที่รับเข้า ใครรับ เมื่อไร เทียบกับที่จ่าย' },
   kpi: { icon: '📅', desc: 'ตัวชี้วัดรายวันตามช่วงวันที่' },
   parsim: { icon: '🧪', desc: 'จำลองการขาด/ค้างชั้นของ Min/Max ด้วยประวัติจริง' },
 };

@@ -181,4 +181,14 @@ describe('collect-daily-metrics.mjs — cancelled entries', () => {
     const m = await run([row('r3', 'receive_from_central', 500), back('r0', 'รับเข้า', 'floor', -120), back('t0', 'เติมหน้างาน', 'floor', -50), back('t0', 'เติมหน้างาน', 'substock', 50)]);
     expect([m.receivedQty, m.receivedCount, m.transferredQty, m.floorRefillCounts]).toEqual([380, 0, -50, { a: -1 }]);
   });
+
+  it('goods a count had taken in already are received goods all the same, and come off again when that receipt is cancelled', async () => {
+    const counted = row('r4', 'receive_from_central', 0, { reportedQty: 300, reason: 'นับรวมไว้แล้ว — ไม่บวกซ้ำ' });
+    const m = await run([row('r3', 'receive_from_central', 500), counted]);
+    expect([m.receivedQty, m.receivedCount]).toEqual([800, 2]);
+    const undone = await run([row('r3', 'receive_from_central', 500), counted, { ...back('r4', 'รับเข้า', 'substock', 0), reportedQty: -300 }]);
+    expect([undone.receivedQty, undone.receivedCount]).toEqual([500, 1]);
+    const nextDay = await run([row('r3', 'receive_from_central', 500), { ...back('r9', 'รับเข้า', 'substock', 0), reportedQty: -300 }]);
+    expect([nextDay.receivedQty, nextDay.receivedCount]).toEqual([200, 0]);
+  });
 });
