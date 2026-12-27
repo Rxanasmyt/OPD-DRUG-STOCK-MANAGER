@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import type { HosxpLeftOut, ReconcileResult } from '../types';
 import { Glyph, iconText } from '../components/Glyph';
 import { nf, thRangeLabelIso } from '../utils/format';
+import { useStalled } from '../utils/useStalled';
 
 export const STEPS = ['แนบไฟล์', 'แก้รายการ', 'ตรวจสรุป', 'ตัดยอด'] as const;
 
@@ -101,11 +102,11 @@ export function ReconcileStatusCard({ needDecision, ready, onGoFix, date, unusua
 }
 
 export function ReconcileProgress({ done, total, undo = false }: { done: number; total: number; undo?: boolean }) {
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0, slow = useStalled(done < total, done);
   return (
     <div data-testid="reconcile-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} style={{ marginBottom: 10 }}>
       <div className="rc-progress-track"><div className="rc-progress-fill" style={{ width: pct + '%' }} /></div>
-      <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 5, textAlign: 'center' }}>{undo ? 'กำลังย้อนการตัดยอด — ย้อนแล้ว ' : 'กำลังตัดยอด — ตัดแล้ว '}{nf(done)}/{nf(total)} รายการ · อย่าปิดหน้านี้</div>
+      <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 5, textAlign: 'center' }}>{undo ? 'กำลังย้อนการตัดยอด — ย้อนแล้ว ' : 'กำลังตัดยอด — ตัดแล้ว '}{nf(done)}/{nf(total)} รายการ · {slow ? 'รอสัญญาณเน็ต แอปทำต่อให้เอง' : 'อย่าปิดหน้านี้'}</div>
     </div>
   );
 }

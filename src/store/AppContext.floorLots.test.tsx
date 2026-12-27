@@ -256,7 +256,7 @@ describe('commitReconcile — floor-lot FEFO deduction regression', () => {
     seedDoc('meds/m1', { floor: MED.floor });
     // Two floor-lot batches: 5 units expiring soon, 5 units expiring later. A 7-unit dispense
     // must drain the soon-expiring one completely (5) then take the remaining 2 from the other.
-    seedCollection('floorLots', [
+    fireCollection('floorLots', [
       { id: 'flSoon', medId: MED.id, qty: 5, exp: soon },
       { id: 'flLater', medId: MED.id, qty: 5, exp: later },
     ]);
@@ -309,7 +309,7 @@ describe('commitReconcile — floor-lot FEFO deduction regression', () => {
     // row's transaction only ever reads/draws from the first 7 (14 units), 5 units short of the
     // real dispense — exactly the point: the cap can leave `need` unsatisfied, on purpose, in
     // exchange for never risking the transaction's real writes.
-    seedCollection('floorLots', lots);
+    fireCollection('floorLots', lots as never);
     lots.forEach((l) => seedDoc('floorLots/' + l.id, { medId: l.medId, qty: l.qty, exp: l.exp }));
 
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
@@ -344,7 +344,7 @@ describe('commitReconcile — floor-lot FEFO deduction regression', () => {
     await user.click(screen.getByRole('button', { name: 'process' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-reconcile' })).not.toBeDisabled());
     seedDoc('meds/m1', { floor: MED.floor });
-    seedCollection('floorLots', []);
+    fireCollection('floorLots', []);
 
     await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
     await waitFor(() => expect(getLastTransactionWrites().length).toBeGreaterThan(0));
@@ -378,7 +378,7 @@ describe('commitReconcile — floor-lot FEFO deduction regression', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-reconcile' })).not.toBeDisabled());
     seedDoc('meds/m1', { floor: MED.floor });
     const exp = Date.now() + 86400000;
-    seedCollection('floorLots', [{ id: 'flOnly', medId: MED.id, qty: 10, exp }]);
+    fireCollection('floorLots', [{ id: 'flOnly', medId: MED.id, qty: 10, exp }]);
     seedDoc('floorLots/flOnly', { medId: MED.id, qty: 10, exp });
 
     // Whichever transaction ends up actually queuing a write to a floorLots/ doc rejects as a
@@ -413,7 +413,7 @@ describe('commitReconcile — floor-lot FEFO deduction regression', () => {
     await user.click(screen.getByRole('button', { name: 'process' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-reconcile' })).not.toBeDisabled());
     seedDoc('meds/m1', { floor: MED.floor });
-    seedCollection('floorLots', []);
+    fireCollection('floorLots', []);
 
     // This time the real deduction's OWN transaction (the one writing to meds/) is the one
     // rejected — a different failure point than the other two regressions in this block.

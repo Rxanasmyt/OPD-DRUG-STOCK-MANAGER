@@ -46,7 +46,7 @@ describe('a HOSxP run that stopped half-way and is continued', () => {
     act(() => { app.setHosxpText('Amoxicillin 500mg,10\nParacetamol 500mg,8'); });
     await act(async () => { await app.processHosxp(); });
     act(() => { app.setHosxpCoveredFrom(day); app.setHosxpCoveredTo(day); });
-    failNextTransactionCommitWritingPathPrefix('meds/b', 2);
+    failNextTransactionCommitWritingPathPrefix('meds/b', 4); // both drugs together twice, then b by itself twice
     act(() => { void app.commitReconcile(); });
     if (before.length) await user.click(await screen.findByRole('button', { name: /ยืนยัน|ตกลง/ }));
     await waitFor(() => expect(app.state.hosxpAppliedRowIndexes).toEqual([0]));
@@ -57,14 +57,14 @@ describe('a HOSxP run that stopped half-way and is continued', () => {
     return getAllTransactionLogs().flatMap((t) => t.writes).filter((w) => w.path === 'meds/b' && 'floor' in w.data).map((w) => w.data.floor);
   }
   it('still deducts only the part above what an earlier file of that day took', async () => {
-    // the earlier file took 5 of b; this one says 8 → 3 more (refused twice, then the one that worked)
-    expect(await run([COVER('b', 5, day)], [COVER('b', 5, day), COVER('a', 10, day)])).toEqual([97, 97, 97]);
+    // the earlier file took 5 of b; this one says 8 → 3 more (refused four times, then the one that worked)
+    expect(await run([COVER('b', 5, day)], [COVER('b', 5, day), COVER('a', 10, day)])).toEqual([97, 97, 97, 97, 97]);
   });
   it('does not deduct a drug again when the save that looked failed had in fact been saved', async () => {
-    expect(await run([], [COVER('a', 10, day), COVER('b', 8, day)])).toEqual([92, 92]); // only the first run's two tries
+    expect(await run([], [COVER('a', 10, day), COVER('b', 8, day)])).toEqual([92, 92, 92, 92]); // only the first run's tries
   });
   it('deducts the rest in full when nothing was taken before', async () => {
-    expect(await run([], [COVER('a', 10, day)])).toEqual([92, 92, 92]);
+    expect(await run([], [COVER('a', 10, day)])).toEqual([92, 92, 92, 92, 92]);
   });
 });
 
@@ -82,7 +82,7 @@ describe('saved, but the answer never came back', () => {
   };
   it('HOSxP: a line saved without an answer is not deducted again, and is still in the list that undo gives back', async () => {
     await twoDrugs();
-    failNextTransactionCommitWritingPathPrefix('meds/b', 2);
+    failNextTransactionCommitWritingPathPrefix('meds/b', 4); // both drugs together twice, then b by itself twice
     act(() => { void app.commitReconcile(); });
     await waitFor(() => expect(app.state.reconcileResult?.todo).toEqual({ rows: 1, units: 8 }));
     await quiet('reconcile');
@@ -94,7 +94,7 @@ describe('saved, but the answer never came back', () => {
   });
   it('HOSxP: the app closed halfway and opened again: undo gives back the whole file, not only what came after', async () => {
     const id = await twoDrugs();
-    failNextTransactionCommitWritingPathPrefix('meds/b', 2);
+    failNextTransactionCommitWritingPathPrefix('meds/b', 4); // both drugs together twice, then b by itself twice
     act(() => { void app.commitReconcile(); });
     await waitFor(() => expect(app.state.reconcileResult?.todo).toEqual({ rows: 1, units: 8 }));
     await quiet('reconcile');
@@ -129,7 +129,7 @@ describe('saved, but the answer never came back', () => {
     await boot([med('a', { floor: 100, name: 'Amoxicillin 500mg' }), med('b', { floor: 100, name: 'Paracetamol 500mg' })], [], [], 'pharm');
     act(() => { app.setHosxpText('Amoxicillin 500mg,10\nParacetamol 500mg,8'); });
     await act(async () => { await app.processHosxp(); });
-    failNextTransactionCommitWritingPathPrefix('meds/b', 2);
+    failNextTransactionCommitWritingPathPrefix('meds/b', 4); // both drugs together twice, then b by itself twice
     act(() => { void app.commitReconcile(); });
     await waitFor(() => expect(app.state.reconcileResult?.todo).toEqual({ rows: 1, units: 8 }));
     await quiet('reconcile');

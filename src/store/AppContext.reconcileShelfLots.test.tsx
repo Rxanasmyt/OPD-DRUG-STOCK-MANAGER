@@ -6,7 +6,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedCollection, seedDoc, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 
 const MED = { id: 'm1', code: 'MED-0001', name: 'Paracetamol 500mg', unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 500, parFloor: 100, floor: 40, bin: 'A1', used30: 0, usedPrev30: 0, volatility: 0 };
 function Harness() {
@@ -24,7 +24,7 @@ async function run(lots: { id: string; qty: number; exp: number }[], live: objec
   await user.click(screen.getByText('process'));
   await waitFor(() => expect(screen.getByText('commit')).not.toBeDisabled());
   seedDoc('meds/m1', { floor: MED.floor, ...live });
-  seedCollection('floorLots', lots.map((l) => ({ ...l, medId: 'm1' })));
+  fireCollection('floorLots', lots.map((l) => ({ ...l, medId: 'm1' })));
   lots.forEach((l) => seedDoc('floorLots/' + l.id, { medId: 'm1', qty: l.qty, exp: l.exp }));
   await user.click(screen.getByText('commit'));
   await waitFor(() => expect(getAllTransactionLogs().some((t) => t.reads.some((r) => r.startsWith('floorLots/')))).toBe(true));
