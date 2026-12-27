@@ -7,7 +7,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 import { asMedId } from '../types';
 
 const MED = {
@@ -30,7 +30,7 @@ async function run(value: string, floor = 40) {
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', [{ ...MED, floor }]);
   seedDoc('meds/m1', { floor });
-  seedCollection('floorLots', [
+  fireCollection('floorLots', [
     { id: 'm1__LB__' + e2, medId: 'm1', qty: 20, lotNo: 'LB', exp: e2 },
     { id: 'm1__LA__' + e1, medId: 'm1', qty: 30, lotNo: 'LA', exp: e1 },
   ]);

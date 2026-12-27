@@ -20,7 +20,10 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
   const tsOf = (id: string) => { const m = byId.get(id); return (m ? (placeOf(m) === 'sub' ? m.lastSubCountTs : m.lastCountTs) : 0) ?? 0; };
   const binOf = (m: Med) => (placeOf(m) === 'sub' ? m.binSub : binDisplayAll(m));
   const base = useRef(new Map<string, number>());
-  const saving = useRef<{ id: string; diff: number } | null>(null);
+  // Counts on their way. The walk does not wait for them: on slow wifi every shelf cost a second or two of standing still, a hundred times over before a requisition.
+  const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
+  const walkId = useRef(0);
+  const [begun, setBegun] = useState<readonly string[] | null>(null);
   const [diffs, setDiffs] = useState<Record<string, number>>({});
   const [last, setLast] = useState<{ id: string; diff: number; name: string; unit: string } | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
@@ -33,22 +36,21 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
   useEffect(() => { // a new walk
     if (!ids) return;
     base.current = new Map(ids.map((id) => [id, tsOf(id)]));
-    saving.current = null; walking.current = false; setDiffs({}); setLast(null); setSkipped([]); setBox(null); setAt(ids[0] ?? null); setWalkNo((n) => n + 1);
+    walkId.current++; walking.current = false; setBegun(ids); setSent(new Set()); setDiffs({}); setLast(null); setSkipped([]); setBox(null); setAt(ids[0] ?? null); setWalkNo((n) => n + 1);
   }, [ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isDone = (id: string) => tsOf(id) > (base.current.get(id) ?? 0) || !byId.get(id)?.active;
+  const isSaved = (id: string) => tsOf(id) > (base.current.get(id) ?? 0) || !byId.get(id)?.active;
+  const isDone = (id: string) => sent.has(id) || isSaved(id);
   const after = (id: string, skip: readonly string[]) => { // the next shelf still to do, wrapping round once; skipped ones are not offered again
     const list = ids ?? []; const i = list.indexOf(id);
     return [...list.slice(i + 1), ...list.slice(0, Math.max(0, i))].find((x) => !isDone(x) && !skip.includes(x)) ?? null;
   };
-  // The live record says it was counted (here or on another device): note the difference and move on.
+  // Counted: sent from here a moment ago, or the live record says so (another device). Move on.
   const nowDone = at ? isDone(at) : false;
-  useEffect(() => {
-    if (!at || !nowDone) return;
-    const s = saving.current;
-    if (s?.id === at) { setDiffs((d) => ({ ...d, [at]: s.diff })); setLast({ id: at, diff: s.diff, name: byId.get(at)?.name ?? '', unit: byId.get(at)?.unit ?? '' }); };
-    saving.current = null; setBox(null); setAt(after(at, skipped));
-  }, [nowDone, at]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (at && nowDone) { setBox(null); setAt(after(at, skipped)); } }, [nowDone, at]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One that could not be saved is still to do: past the last shelf the walk goes back to it.
+  const missed = !at && begun === ids ? (ids ?? []).find((id) => !isDone(id) && !skipped.includes(id)) ?? null : null;
+  useEffect(() => { if (missed) setAt(missed); }, [missed]);
   // The next drug's first box takes the cursor in the same step that shows the drug. It used to follow 60 ms later, and on a slow phone that was after the
   // person had tapped the loose-units box: "346" landed in the box field as 346 boxes. Only the opening sheet still needs the wait, and a tap there wins.
   // Checking a sheet is mostly one tap, so there no keyboard is raised.
@@ -83,10 +85,18 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
   const diff = m ? qty - sys : 0;
   const warn = m && has ? assessCount({ name: m.name, unit: m.unit, scope: loc, counted: qty, system: sys, other: loc === 'sub' ? m.floor : subQty(state, m.id), par: loc === 'sub' ? m.parSub : m.parFloor, ...(loc === 'floor' ? { pack: m.packSize } : {}) })[0] : undefined;
   const busy = !!m && !!state.busy[(loc === 'sub' ? 'subCount:' : 'count:') + m.id];
-  const commit = (v?: number) => { if (!m || busy) return; saving.current = { id: m.id, diff: v === undefined ? diff : v - sys }; void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, true, v, !!forReq); };
+  const commit = (v?: number) => {
+    if (!m || busy) return;
+    const id = m.id as string, d = v === undefined ? diff : v - sys, no = walkId.current;
+    const send = () => { setSent((x) => new Set(x).add(id)); setDiffs((x) => ({ ...x, [id]: d })); setLast({ id, diff: d, name: m.name, unit: m.unit }); };
+    void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, true, v, !!forReq, send).then((ok) => {
+      if (ok || no !== walkId.current) return;
+      setSent((x) => { const n = new Set(x); n.delete(id); return n; }); setDiffs(({ [id]: _gone, ...x }) => { void _gone; return x; }); setLast((x) => (x?.id === id ? null : x));
+    });
+  };
   const save = () => { if (has) commit(); };
   const sh = m ? shortages.get(m.id) : undefined;
-  const doneN = list.filter(isDone).length;
+  const doneN = list.filter(isDone).length, open = list.filter((id) => sent.has(id) && !isSaved(id)).length;
   const changed = Object.values(diffs).filter((d) => d !== 0).length;
   const next = at ? after(at, skipped) : null;
   const keepKeyboard = (e: React.PointerEvent) => e.preventDefault(); // the phone keyboard stays up from one drug to the next
@@ -128,7 +138,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
               <button type="button" className="btn-outline" onPointerDown={keepKeyboard} onClick={() => { const s = [...skipped, m.id as string]; setSkipped(s); setAt(after(m.id, s)); }}>ข้าม</button>
               <button type="button" className="btn-primary" data-testid="walk-save" disabled={!has || busy} onPointerDown={keepKeyboard} onClick={save}>{busy ? 'กำลังบันทึก…' : next ? 'บันทึก แล้วไปตัวถัดไป' : 'บันทึกตัวสุดท้าย'}</button>
             </div>
-            {last && <p className="cw-last" role="status" key={last.id}><Glyph e="ok" size={16} /> บันทึกแล้ว: {last.name} {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
+            {last && <p className="cw-last" role="status" key={last.id}><Glyph e="ok" size={16} /> {open > 0 ? 'กำลังบันทึก ' + nf(open) + ' ตัว · ล่าสุด' : 'บันทึกแล้ว'}: {last.name} {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
             {next && <p className="cw-next">ถัดไป: ชั้น <b>{binOf(byId.get(next)!) || '–'}</b> · {byId.get(next)!.name}</p>}
           </>
         ) : ids && (
@@ -136,6 +146,7 @@ export function CountWalk({ ids, shortages, forReq, onClose, onMore }: { ids: re
             {doneN > 0 && <span className="cw-ok" aria-hidden="true"><Glyph e="ok" size={44} /></span>}
             <b>{doneN ? 'นับแล้ว ' + nf(doneN) + ' ตัว' : 'ยังไม่ได้นับ'}</b>
             <p>{doneN ? (changed ? 'แก้ยอดให้ตรงของจริง ' + nf(changed) + ' ตัว' : 'ยอดในแอปตรงกับของจริงทุกตัว') : ''}{skipped.length > 0 && <>{doneN ? ' · ' : ''}ข้ามไว้ {nf(skipped.length)} ตัว</>}</p>
+            {open > 0 && <p role="status" data-testid="walk-open">กำลังบันทึกอีก {nf(open)} ตัว — อย่าเพิ่งปิดแอป</p>}
             {skipped.some((id) => !isDone(id)) && <button type="button" className="btn-outline" onClick={() => { const s = skipped.filter((id) => !isDone(id)); setSkipped([]); setAt(s[0] ?? null); }}>กลับไปนับตัวที่ข้าม</button>}
             {onMore && <button type="button" className="btn-outline" onClick={onMore}>นับชุดถัดไป</button>}
             <button type="button" className="btn-primary" onClick={onClose}>เสร็จแล้ว</button>
