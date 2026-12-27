@@ -25,7 +25,7 @@ function Harness({ text }: { text: string }) {
     <div>
       <button onClick={processHosxp}>process</button>
       <button onClick={() => { setHosxpCoveredFrom(YEST); setHosxpCoveredTo(YEST); }}>set-range</button>
-      <button onClick={commitReconcile} disabled={!state.hosxpRows}>commit-reconcile</button>
+      <button onClick={() => commitReconcile()} disabled={!state.hosxpRows}>commit-reconcile</button>
     </div>
   );
 }

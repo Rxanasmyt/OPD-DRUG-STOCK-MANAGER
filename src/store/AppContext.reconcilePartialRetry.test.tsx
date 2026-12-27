@@ -43,7 +43,7 @@ function ReconcileHarness() {
     <div>
       <div data-testid="applied">{JSON.stringify(state.hosxpAppliedRowIndexes)}</div>
       <button onClick={processHosxp}>process</button>
-      <button onClick={commitReconcile} disabled={!state.hosxpRows}>commit-reconcile</button>
+      <button onClick={() => commitReconcile()} disabled={!state.hosxpRows}>commit-reconcile</button>
     </div>
   );
 }
