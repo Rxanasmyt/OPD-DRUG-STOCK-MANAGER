@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Afternoon reminder (Mon–Fri) when nobody has done "นำเข้า HOSxP" (ตัดยอด) today. A skipped day lets every shelf number in the
 // app drift from the real shelf silently — and every alert (Min / par / emergency) is computed from those numbers.
-// Rule = same as the app's Home screen: any `reconcile_hosxp` transaction dated today (Bangkok time) counts as done.
+// Rule = same as the app's Home screen: done means no working day up to yesterday is left without a file. A `reconcile_hosxp` transaction dated today is the quick
+// first look; when there is none, the last covered day decides (Friday's file attached on Saturday leaves nothing to do on Monday).
 // Reads only today's transactions (single-field `ts` range — no composite index needed; `type` is filtered here).
 // Fixed-date national holidays (and their substitution days) are known; list lunar and special ones in the repo variable HOLIDAYS (comma-separated
 // YYYY-MM-DD).
 //   FIREBASE_SERVICE_ACCOUNT_KEY=... MOPH_NOTIFY_CLIENT_KEY=... MOPH_NOTIFY_SECRET_KEY=... node scripts/notify-hosxp-missing.mjs [--dry-run]
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { isWorkingDay } from './notify-low-stock.mjs';
-import { alertFlex, sendIfConfigured, waitUntilBangkokTime, stampRun, inOfficeHours, alreadySentToday } from './moph-notify.mjs';
+import { alertFlex, sendIfConfigured, waitUntilBangkokTime, stampRun, inOfficeHours, alreadySentToday, isWorkingDay, extraHolidays, skippedForDayOff } from './moph-notify.mjs';
 
 const BKK = 7 * 3600000;
 const bkkDay = (ms) => new Date(ms + BKK).toISOString().slice(0, 10);
@@ -17,7 +17,7 @@ const bkkDay = (ms) => new Date(ms + BKK).toISOString().slice(0, 10);
 export const bkkDayStart = (ms) => Date.parse(bkkDay(ms) + 'T00:00:00+07:00');
 
 /** Pure decision: should we remind? `txs` = today's transactions. */
-export function needsReminder({ txs, now = Date.now(), holidays = [], missing = null }) {
+export function needsReminder({ txs, now = Date.now(), holidays = [], missing = null, coveredKnown = false }) {
   const today = bkkDay(now);
   const dow = new Date(now + BKK).getUTCDay(); // 0 = Sunday … 6 = Saturday (Bangkok)
   if (dow === 0 || dow === 6) return { remind: false, reason: 'weekend' };
@@ -31,6 +31,7 @@ export function needsReminder({ txs, now = Date.now(), holidays = [], missing = 
   for (const t of txs) if (t.type === 'reconcile_hosxp') { net.set(key(t), (net.get(key(t)) ?? 0) + (t.reportedQty ?? -t.qty)); if ((t.reportedQty ?? 0) < 0) reversed.add(key(t)); }
   const done = txs.some((t) => t.type === 'reconcile_hosxp' && Number.isFinite(t.ts) && bkkDay(t.ts) === today && !((t.reportedQty ?? 0) < 0)
     && !(reversed.has(key(t)) && (net.get(key(t)) ?? 0) <= 0));
+  if (!done && coveredKnown && missing?.n === 0) return { remind: false, reason: 'nothing-owed' };
   if (!done) return { remind: true, reason: 'not-reconciled' };
   // An import today is not enough: it must also reach YESTERDAY. A file attached under a wrong/older covered date (real case: a header printed as
   // พ.ศ. 2555 → 2012, or a catch-up of an old day) leaves working days uncovered even though "something was imported today" — say so.
@@ -100,19 +101,20 @@ export async function main() {
   const keyJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (!keyJson) { console.error('FIREBASE_SERVICE_ACCOUNT_KEY env var is not set.'); process.exit(1); }
   const round = process.env.REMINDER_ROUND === '2' ? 2 : 1;
-  const w = await waitUntilBangkokTime(process.env.TARGET_TIME_BKK, { lateUntil: '16:30' }); // start early, send on the exact Bangkok minute
-  if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   initializeApp({ credential: cert(JSON.parse(keyJson)) });
   const db = getFirestore();
+  if (await skippedForDayOff(db, 'hosxp', { dryRun })) return;
+  const w = await waitUntilBangkokTime(process.env.TARGET_TIME_BKK, { lateUntil: '16:30' }); // start early, send on the exact Bangkok minute
+  if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   if (process.env.TARGET_TIME_BKK && !dryRun && await alreadySentToday(db, 'hosxp', { round })) { console.log('This round was already sent today (another trigger ran first) — nothing to do.'); return; }
   try {
     const now = Date.now();
     const snap = await db.collection('txs').where('ts', '>=', bkkDayStart(now)).get();
     const txs = snap.docs.map((d) => d.data());
-    const holidays = (process.env.HOLIDAYS || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const holidays = extraHolidays();
     const base = needsReminder({ txs, now, holidays });
     // How many working days are outstanding? ONE read (single-field index on coveredTo). A newest row that is a reversal is "uncertain" → say nothing about the count.
-    // Only checked when it can change the answer: nothing imported today (message detail) or an import that might not reach yesterday.
+    // Only checked when it can change the answer: nothing imported today (maybe nothing is owed) or an import that might not reach yesterday.
     let missing = { n: 0, first: null, last: null };
     let lastCoveredTo = null;
     if (base.remind || base.reason === 'already-reconciled') {
@@ -126,7 +128,7 @@ export async function main() {
         if (row && !reversed) { lastCoveredTo = row.coveredTo; missing = missingWorkdays(row.coveredTo, now, holidays); }
       } catch (e) { console.error('could not read the last covered date:', e.message || e); }
     }
-    const verdict = base.reason === 'already-reconciled' ? needsReminder({ txs, now, holidays, missing }) : base;
+    const verdict = base.remind || base.reason === 'already-reconciled' ? needsReminder({ txs, now, holidays, missing, coveredKnown: lastCoveredTo !== null }) : base;
     console.log(`Today's txs: ${txs.length} · verdict: ${verdict.reason} · round ${round}`);
     if (!verdict.remind) { if (!dryRun) await stampRun(db, 'hosxp', 'nothing', { why: verdict.reason }); return; }
     // Both rounds can start late and land close together: never send round 2 right after round 1 was sent (< 45 min).

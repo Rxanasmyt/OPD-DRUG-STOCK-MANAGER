@@ -124,7 +124,7 @@ export function UsageTab() {
           </div>
           {more}
           <button type="button" className="btn-outline rq-more" onClick={() => void exportCsv()}>↓ Export CSV — แยกรายเดือน ทุกรายการยา</button>
-          <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, margin: '12px 2px 0' }}>มาจากไฟล์ HOSxP ที่ตัดยอดทุกเช้า ไม่ต้องนำเข้าอะไรเพิ่ม · ไฟล์ที่รวมหลายวันเฉลี่ยเท่ากันทุกวัน · มูลค่าคิดจากราคาขายปัจจุบันในรายการยา ไม่ใช่ราคาทุนจากคลัง</p>
+          <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, margin: '12px 2px 0' }}>มาจากไฟล์ HOSxP ที่ตัดยอดทุกเช้า ไม่ต้องนำเข้าอะไรเพิ่ม · ไฟล์ที่รวมหลายวันแบ่งให้แต่ละวัน โดยวันหยุดคิดน้อยกว่าวันทำการ · มูลค่าคิดจากราคาขายปัจจุบันในรายการยา ไม่ใช่ราคาทุนจากคลัง</p>
         </>
       )}
     </div>

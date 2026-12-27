@@ -13,10 +13,10 @@ describe('what was dispensed in a period', () => {
     expect(r).toMatchObject({ value: 100, covered: 2, expected: 2, missing: [], byDay: [{ day: '2026-12-01', value: 20 }, { day: '2026-12-02', value: 80 }], byMonth: [{ month: '2026-12', value: 100 }] });
     expect(r.byCategory).toEqual([{ key: 'antimicrobial', value: 70 }, { key: 'pain', value: 30 }]);
   });
-  it('a file over a weekend that crosses the month is shared out by day', () => {
+  it('a file over a weekend that crosses the month is shared out by day, a Sunday for less than a working day', () => {
     const rows = [cut('a', 60, '2026-11-29', '2026-12-02')];
-    expect(dispensedReport(rows, MEDS, '2026-11-01', '2026-11-30', '2026-12-26').drugs[0]!.qty).toBe(30);
-    expect(dispensedReport(rows, MEDS, '2026-12-01', '2026-12-31', '2026-12-26').drugs[0]!.qty).toBe(30);
+    expect(dispensedReport(rows, MEDS, '2026-11-01', '2026-11-30', '2026-12-26').drugs[0]!.qty).toBeCloseTo((60 * 1.15) / 3.15, 6); // Sun 29 + Mon 30
+    expect(dispensedReport(rows, MEDS, '2026-12-01', '2026-12-31', '2026-12-26').drugs[0]!.qty).toBeCloseTo((60 * 2) / 3.15, 6);
   });
   it('a cancelled deduction leaves nothing behind', () => {
     const r = dispensedReport([cut('a', 10, '2026-12-01'), { ...cut('a', 0, '2026-12-01'), qty: 10, reportedQty: -10 }], MEDS, '2026-12-01', '2026-12-31', '2026-12-02');
@@ -25,7 +25,7 @@ describe('what was dispensed in a period', () => {
   it('before the covered days were recorded, a file stands for every day since the one before it', () => {
     const old = (q: number, day: string) => ({ type: 'reconcile_hosxp', medId: 'a', qty: -q, ts: Date.parse(day + 'T08:00:00+07:00') });
     const r = dispensedReport([old(10, '2026-10-02'), old(30, '2026-10-05'), old(8, '2026-10-20')], MEDS, '2026-10-01', '2026-10-31', '2026-10-21');
-    expect(r.byDay.map((d) => [d.day.slice(8), d.value])).toEqual([['02', 20], ['03', 20], ['04', 20], ['05', 20], ['20', 16]]); // Sat, Sun and Mon share Monday's 30
+    expect(r.byDay.map((d) => [d.day.slice(8), Math.round(d.value * 10) / 10])).toEqual([['02', 20], ['03', 6.9], ['04', 6.9], ['05', 46.2], ['20', 16]]); // Sat, Sun and Mon share Monday's 30
     expect(r.missing).toEqual([{ from: '2026-10-06', to: '2026-10-19', days: 14 }]); // two weeks are a gap, not a long weekend
   });
   it('days, months, categories and drugs add up to the same total', () => {

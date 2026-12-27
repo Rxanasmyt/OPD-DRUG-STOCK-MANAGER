@@ -577,6 +577,11 @@ export default function ReconcileScreen() {
                 {rangeSummary.shortOfYesterday.hasHoliday ? ' — ถ้าไฟล์นี้รวมวันหยุดยาวแล้ว ให้กด "แก้วันที่" ขยายให้ครบ' : ''}
               </div>
             )}
+            {rangeSummary?.daysOffLeft && (
+              <div className="rc-warn" data-tone="info" data-testid="range-days-off">
+                {iconText('ℹ️ ')}วันหยุด {thRangeLabelIso(rangeSummary.daysOffLeft.fromIso, rangeSummary.daysOffLeft.toIso)} ไม่อยู่ในไฟล์ใด — ถ้ามีการจ่ายยาในวันนั้น ให้ดึงรายงาน HOSxP ให้คลุมวันหยุดด้วย ไม่งั้นยอดชั้นจะสูงกว่าของจริง
+              </div>
+            )}
             <details className="rc-facts" data-testid="hosxp-file-verify">
               <summary>รายละเอียดไฟล์</summary>
               {fi && (

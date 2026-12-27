@@ -1,6 +1,6 @@
 // End-to-end runs of the two scheduled scripts' main() against a mocked Firestore + fetch — catches runtime slips in the parts the
 // pure-function tests don't reach (query chain, env handling, exit paths).
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn((x) => x) }));
 
@@ -218,5 +218,71 @@ describe('run health stamps (meta/notifyStatus)', () => {
     await main();
     expect(calls.stamps[0][1].monthly).toMatchObject({ result: 'sent', month: '2026-10' });
     vi.unstubAllGlobals();
+  });
+});
+
+// Real case: the external trigger starts the jobs every day; the stock summary reached the LINE group on Saturday 26 Dec 2026, and New Year was next.
+describe('scheduled runs on a day off', () => {
+  const at = (iso) => { vi.useFakeTimers(); vi.setSystemTime(new Date(iso)); };
+  const status = (kind, st) => vi.doMock('firebase-admin/firestore', () => ({ getFirestore: () => ({
+    doc: () => ({ set: async (d) => { stamps.push(d); }, get: async () => ({ data: () => ({ [kind]: st }) }) }),
+    collection: () => { const c = { where: () => c, orderBy: () => c, limit: () => c, get: async () => { reads++; return { docs: rows.map((r, i) => ({ id: 'd' + i, data: () => r })) }; } }; return c; },
+  }) }));
+  let stamps, reads, rows, f;
+  beforeEach(() => {
+    vi.resetModules(); stamps = []; reads = 0; rows = [];
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY = JSON.stringify({ project_id: 'p' });
+    process.env.MOPH_NOTIFY_CLIENT_KEY = 'ck'; process.env.MOPH_NOTIFY_SECRET_KEY = 'sk';
+    delete process.env.LINE_CHANNEL_ACCESS_TOKEN; delete process.env.HOLIDAYS; delete process.env.REPORT_MONTH; delete process.env.REMINDER_ROUND;
+    process.env.TARGET_TIME_BKK = '08:30'; process.argv = ['node', 'x'];
+    vi.spyOn(console, 'log').mockImplementation(() => {}); vi.spyOn(console, 'error').mockImplementation(() => {});
+    f = fetchOk(); vi.stubGlobal('fetch', f);
+  });
+  afterEach(() => { delete process.env.TARGET_TIME_BKK; delete process.env.HOLIDAYS; vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const low = { name: 'ยา ก', active: true, unit: 'เม็ด', parFloor: 100, floorMin: 50, parSub: 100, floor: 0 };
+
+  it.each([['2026-12-26T09:00:00+07:00', 'Saturday'], ['2026-12-31T09:00:00+07:00', 'New Year\'s Eve'], ['2027-01-01T09:00:00+07:00', 'New Year']])('stock summary: nothing read or sent on %s (%s), stamped as having run', async (iso) => {
+    at(iso); status('stock', { result: 'sent', ranAt: 1 }); rows = [low];
+    await (await import('./notify-low-stock.mjs')).main();
+    expect(f).not.toHaveBeenCalled(); expect(reads).toBe(0);
+    expect(stamps).toEqual([{ stock: { ranAt: Date.now(), result: 'nothing', why: 'day-off' } }]);
+  });
+  it('a special holiday named in HOLIDAYS counts too; a failure from the last working day stays visible', async () => {
+    at('2027-07-20T09:00:00+07:00'); process.env.HOLIDAYS = '2027-07-20'; status('stock', { result: 'failed', ranAt: 1 });
+    await (await import('./notify-low-stock.mjs')).main();
+    expect(f).not.toHaveBeenCalled(); expect(stamps).toEqual([]);
+  });
+  it('the summary still goes out on the working day after, and by hand on any day', async () => {
+    at('2027-01-04T09:00:00+07:00'); status('stock', { result: 'nothing', ranAt: 1 }); rows = [low];
+    await (await import('./notify-low-stock.mjs')).main();
+    expect(f).toHaveBeenCalledTimes(1);
+    vi.resetModules(); at('2026-12-26T09:00:00+07:00'); delete process.env.TARGET_TIME_BKK; status('stock', {});
+    await (await import('./notify-low-stock.mjs')).main();
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it('monthly report: not on New Year\'s Day, once on 4 January, not again on the 5th', async () => {
+    process.env.TARGET_TIME_BKK = '09:00';
+    const run = async (iso, st) => { vi.resetModules(); at(iso); status('monthly', st); stamps = []; await (await import('./notify-monthly-returns.mjs')).main(); return stamps[0]?.monthly; };
+    expect(await run('2027-01-01T09:00:00+07:00', { result: 'sent', month: '2026-11' })).toBeUndefined();
+    const sent = await run('2027-01-04T09:00:00+07:00', { result: 'sent', month: '2026-11' });
+    expect(sent).toMatchObject({ result: 'sent', month: '2026-12', autoMonth: '2026-12' });
+    const n = f.mock.calls.length; expect(n).toBeGreaterThan(0);
+    expect(await run('2027-01-05T09:00:00+07:00', sent)).toBeUndefined();
+    expect(f).toHaveBeenCalledTimes(n);
+  });
+  it('a report of another month sent by hand keeps the mark of the automatic one', async () => {
+    delete process.env.TARGET_TIME_BKK; process.env.REPORT_MONTH = '2026-10'; at('2027-01-05T13:00:00+07:00'); status('monthly', { result: 'sent', month: '2026-12', autoMonth: '2026-12' });
+    await (await import('./notify-monthly-returns.mjs')).main();
+    expect(stamps[0].monthly).toMatchObject({ month: '2026-10', autoMonth: '2026-12' });
+    delete process.env.REPORT_MONTH;
+  });
+  it('HOSxP: Friday\'s file attached on Saturday leaves nothing to do on Monday (the app says so too)', async () => {
+    process.env.TARGET_TIME_BKK = '15:00'; at('2026-12-28T15:00:00+07:00'); status('hosxp', {});
+    rows = [{ type: 'reconcile_hosxp', ts: Date.parse('2026-12-26T10:00:00+07:00'), coveredFrom: '2026-12-25', coveredTo: '2026-12-25' }];
+    await (await import('./notify-hosxp-missing.mjs')).main();
+    expect(f).not.toHaveBeenCalled(); expect(stamps[0].hosxp).toMatchObject({ result: 'nothing', why: 'nothing-owed' });
+    vi.resetModules(); status('hosxp', {}); rows = [{ ...rows[0], coveredFrom: '2026-12-24', coveredTo: '2026-12-24' }];
+    await (await import('./notify-hosxp-missing.mjs')).main();
+    expect(f).toHaveBeenCalledTimes(1);
   });
 });

@@ -35,6 +35,10 @@ it('LINE emergency quantity uses the same "regular delivery after the next one" 
 });
 
 // @ts-expect-error untyped script
-import { FIXED_HOLIDAYS_MMDD as SCRIPT_HOLIDAYS } from '../scripts/notify-low-stock.mjs';
-import { FIXED_HOLIDAYS_MMDD } from './utils/thaiHolidays';
-it('the LINE script knows the same fixed holidays', () => { expect(SCRIPT_HOLIDAYS).toEqual(FIXED_HOLIDAYS_MMDD); });
+import { isWorkingDay as scriptIsWorkingDay } from '../scripts/moph-notify.mjs';
+import { isWorkingDay } from './utils/thaiHolidays';
+it('the LINE scripts know the same working days (every day 2026–2030)', () => {
+  const bad: string[] = [];
+  for (let t = Date.parse('2026-01-01T12:00:00Z'); t < Date.parse('2031-01-01T00:00:00Z'); t += 86400000) { const iso = new Date(t).toISOString().slice(0, 10); if (isWorkingDay(iso) !== scriptIsWorkingDay(iso)) bad.push(iso); }
+  expect(bad).toEqual([]);
+});

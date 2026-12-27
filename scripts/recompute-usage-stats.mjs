@@ -20,7 +20,7 @@
 // issuing a second identical query against the same collection — one extra daily read of the same
 // data for two outputs, not two (matters given this project's own history of Firestore free-tier
 // quota incidents — see CHANGELOG.md's PR #116-121 entries). Hand-kept in sync with
-// analyzeWeekdayUsage() (src/store/AppContext.tsx) — same bangkokWeekday/isoDate Bangkok-anchored
+// analyzeWeekdayUsage() (src/store/AppContext.tsx) — same isoDate Bangkok-anchored
 // date math (src/utils/format.ts), same 91/180-day lookback windows, same confidence thresholds.
 // If either source function's logic changes, update here too (same convention every other script
 // in this directory already follows for its in-app counterpart).
@@ -32,7 +32,7 @@
 // Run automatically every day by .github/workflows/recompute-usage-stats.yml. To run locally:
 //   FIREBASE_SERVICE_ACCOUNT_KEY="$(cat serviceAccountKey.json)" node scripts/recompute-usage-stats.mjs
 
-import { runAutoPar } from './auto-par.mjs';
+import { loadAppModule, runAutoPar } from './auto-par.mjs';
 import { runParModel } from './par-model.mjs';
 import { loadTxRows } from './tx-archive.mjs';
 import { withLegacyReported } from './legacy-reported.mjs';
@@ -41,15 +41,12 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 const DAY = 24 * 60 * 60 * 1000;
 
-// Same fixed-UTC+7-offset trick as src/utils/format.ts's bangkokWeekday()/isoDate() — Thailand has
+// Same fixed-UTC+7-offset trick as src/utils/format.ts's isoDate() — Thailand has
 // no DST, so this gives the correct Bangkok wall-clock weekday/calendar-day for any real UTC
 // instant regardless of what timezone this script's own host happens to run in (GitHub Actions
 // runners are UTC, but this keeps the two implementations provably equivalent rather than relying
 // on that).
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
-function bangkokWeekday(ms) {
-  return new Date(ms + BANGKOK_OFFSET_MS).getUTCDay(); // 0=อาทิตย์..6=เสาร์
-}
 function isoDate(ms) {
   const shifted = new Date(ms + BANGKOK_OFFSET_MS);
   const y = shifted.getUTCFullYear(), m = shifted.getUTCMonth() + 1, d = shifted.getUTCDate();
@@ -155,35 +152,6 @@ function usableCalendar(days, drugsPerDay) {
   if (!counts.length) return [];
   const median = counts[Math.floor(counts.length / 2)];
   return days.filter((d) => (drugsPerDay.get(d) ?? 0) >= median * 0.3);
-}
-
-// Hand-kept copy of src/utils/refillIntervals.ts (this script runs outside the Vite build) — src/scriptSelectorParity.test.ts keeps them identical.
-// Splits one HOSxP file's quantity over the BUSINESS days it covers by REFILL INTERVAL: the shelf is refilled on business mornings, so every weekend day belongs
-// to the weekday before it (a Fri–Sun file, attached on Monday, lands entirely on Friday). Shares add up to 1; days after `nowMs` are not counted.
-function refillIntervalShares(fromIso, toIso, nowMs) {
-  const fromTs = new Date(fromIso + 'T00:00:00+07:00').getTime();
-  const toTs = new Date(toIso + 'T00:00:00+07:00').getTime();
-  const count = Math.max(1, Math.round((toTs - fromTs) / DAY) + 1);
-  const days = [];
-  for (let i = 0; i < count; i++) {
-    const ts = fromTs + i * DAY;
-    if (ts > nowMs) continue;
-    const wd = bangkokWeekday(ts);
-    days.push({ iso: isoDate(ts), weekday: wd !== 0 && wd !== 6 });
-  }
-  if (!days.length) return [];
-  const target = (idx) => {
-    const d = days[idx];
-    if (d.weekday) return d.iso;
-    for (let j = idx - 1; j >= 0; j--) if (days[j].weekday) return days[j].iso;
-    for (let j = idx + 1; j < days.length; j++) if (days[j].weekday) return days[j].iso;
-    let ts = fromTs - DAY;
-    while (bangkokWeekday(ts) === 0 || bangkokWeekday(ts) === 6) ts -= DAY;
-    return isoDate(ts);
-  };
-  const counts = new Map();
-  days.forEach((_, i) => { const t = target(i); counts.set(t, (counts.get(t) || 0) + 1); });
-  return Array.from(counts.entries()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([iso, c]) => ({ iso, share: c / days.length }));
 }
 
 /** How many of the days the app showed an empty shelf were real shortages. A shelf that reads 0 while HOSxP keeps dispensing the drug as usual is a wrong
@@ -369,13 +337,13 @@ async function main() {
   const cutoff = now - LOOKBACK_DAYS * DAY;
   const peakCutoff = now - PEAK_LOOKBACK_DAYS * DAY;
 
-  // key -> [bucket per weekday 0..6] -> Map<isoDate, summed qty that day>
-  const byKeyWeekday = new Map();
   // key -> Map<isoDate, summed qty that day> over the longer PEAK_LOOKBACK_DAYS window, not split
   // by weekday — just "how much went out THIS day" per med.
   const byKeyDay = new Map();
-  // Per-CALENDAR-day shares (weekdays only) — what usageCv is measured on; byKeyDay above holds demand per REFILL INTERVAL for the peak / p90.
+  // What each working day used by itself — what usageCv is measured on; byKeyDay above holds demand per REFILL INTERVAL for the peak / p90.
   const byKeyDayShare = new Map();
+  const { offDayWeights, refillIntervalShares, weekdayAverages, workingDayShares } = await loadAppModule('src/utils/refillIntervals.ts'); // the app's own file, no copy
+  const uses = [];
   // every business day some HOSxP file covered (any drug) — the calendar a drug's zero days are counted on
   const coveredBDays = new Set();
   for (const d of txSnap.docs) {
@@ -388,41 +356,29 @@ async function main() {
     if (!key) continue;
     // Real-world explanation: "เช้าวันจันทร์จะตัดยอดหน้างานโดยแนบไฟล์ ของวันศุกร์ เสาร์และอาทิตย์
     // เป็นจำนวน 3 วัน" — a batch's qty can represent SEVERAL real calendar days combined, not just
-    // the one `ts` happened to land on (always "today," even for a catch-up). Spread it evenly
-    // across every real day in its covered range (coveredFrom/coveredTo — falls back to a single
-    // day at x.ts for a tx row from before this field existed), mirroring analyzeWeekdayUsage()
-    // (src/store/AppContext.tsx) exactly.
+    // the one `ts` happened to land on. Spread over the days of its covered range, a day off counting for less than a working day, mirroring
+    // analyzeWeekdayUsage() (src/store/AppContext.tsx) exactly.
     const fromIso = x.coveredFrom || isoDate(x.ts);
     const toIso = x.coveredTo || isoDate(x.ts);
-    const fromTs = new Date(fromIso + 'T00:00:00+07:00').getTime();
-    const toTs = new Date(toIso + 'T00:00:00+07:00').getTime();
-    const daysCovered = Math.max(1, Math.round((toTs - fromTs) / DAY) + 1);
     // Bug fix (data integrity): same reportedQty-over-qty preference as Part 1 above.
-    const perDayQty = ((x.reportedQty ?? 0) < 0 ? x.reportedQty : Math.abs(x.reportedQty ?? x.qty)) / daysCovered;
-    for (let i = 0; i < daysCovered; i++) {
-      const dayTs = fromTs + i * DAY;
-      if (dayTs > now) continue;
-      const wd = bangkokWeekday(dayTs);
-      if (wd === 0 || wd === 6) continue; // this hospital never reconciles on a weekend
-      const dayKey = isoDate(dayTs);
-      if (dayTs >= peakCutoff) {
-        let shareMap = byKeyDayShare.get(key);
-        if (!shareMap) { shareMap = new Map(); byKeyDayShare.set(key, shareMap); }
-        shareMap.set(dayKey, (shareMap.get(dayKey) || 0) + perDayQty);
-      }
-      if (dayTs < cutoff) continue;
-      let buckets = byKeyWeekday.get(key);
-      if (!buckets) { buckets = [0, 1, 2, 3, 4, 5, 6].map(() => new Map()); byKeyWeekday.set(key, buckets); }
-      buckets[wd].set(dayKey, (buckets[wd].get(dayKey) || 0) + perDayQty);
+    const totalQty = (x.reportedQty ?? 0) < 0 ? x.reportedQty : Math.abs(x.reportedQty ?? x.qty);
+    uses.push({ key, from: fromIso, to: toIso, qty: totalQty });
+  }
+  const offDay = offDayWeights(uses);
+  for (const { key, from, to, qty } of uses) {
+    for (const { iso, share } of workingDayShares(from, to, now, offDay(key))) { // days off (weekends, holidays) are no part of a weekday pattern
+      if (new Date(iso + 'T00:00:00+07:00').getTime() < peakCutoff) continue;
+      let shareMap = byKeyDayShare.get(key);
+      if (!shareMap) { shareMap = new Map(); byKeyDayShare.set(key, shareMap); }
+      shareMap.set(iso, (shareMap.get(iso) || 0) + qty * share);
     }
-    // Peak / p90 population: this file's whole quantity by REFILL INTERVAL (weekend days belong to the Friday before them).
-    const totalQty = perDayQty * daysCovered;
-    for (const { iso, share } of refillIntervalShares(fromIso, toIso, now)) {
+    // Peak / p90 population: this file's whole quantity by REFILL INTERVAL (days off belong to the working day before them).
+    for (const { iso, share } of refillIntervalShares(from, to, now)) {
       if (new Date(iso + 'T00:00:00+07:00').getTime() < peakCutoff) continue;
       coveredBDays.add(iso);
       let dayMap = byKeyDay.get(key);
       if (!dayMap) { dayMap = new Map(); byKeyDay.set(key, dayMap); }
-      dayMap.set(iso, (dayMap.get(iso) || 0) + totalQty * share);
+      dayMap.set(iso, (dayMap.get(iso) || 0) + qty * share);
     }
   }
 
@@ -430,6 +386,7 @@ async function main() {
   const drugsPerDay = new Map();
   byKeyDay.forEach((dm) => dm.forEach((q, iso) => { if (q > 0) drugsPerDay.set(iso, (drugsPerDay.get(iso) ?? 0) + 1); }));
   const calendar = usableCalendar(Array.from(coveredBDays).sort(), drugsPerDay);
+  const recentDays = calendar.filter((iso) => new Date(iso + 'T00:00:00+07:00').getTime() >= cutoff);
   let analyzed = 0;
   let patterned = 0;
   let peaksFound = 0;
@@ -468,32 +425,22 @@ async function main() {
       peak = 'clear';
     }
 
-    const buckets = byKeyWeekday.get(key);
-    if (buckets) {
-      const weekdayAvgs = [];
-      for (let wd = 1; wd <= 5; wd++) {
-        const days = buckets[wd];
-        if (days.size < MIN_OCC_PER_WEEKDAY) { weekdayAvgs.length = 0; break; }
-        const sum = Array.from(days.values()).reduce((s, v) => s + v, 0);
-        weekdayAvgs.push({ wd, avg: sum / days.size, occ: days.size });
-      }
-      if (weekdayAvgs.length === 5) { // not enough confirmed history for every weekday otherwise
-        analyzed++;
-        const overallAvg = weekdayAvgs.reduce((s, w) => s + w.avg, 0) / 5;
-        if (overallAvg > 0) {
-          const pattern = weekdayAvgs.map((w) => Math.round((w.avg / overallAvg) * 100) / 100);
-          const peakDay = weekdayAvgs.reduce((a, b) => (b.avg > a.avg ? b : a));
-          const factor = peakDay.avg / overallAvg;
-          if (factor >= MEANINGFUL_FACTOR) {
-            const minOcc = Math.min(...weekdayAvgs.map((w) => w.occ));
-            weekday = { factor: Math.round(factor * 100) / 100, day: peakDay.wd, occ: minOcc, pattern };
-            patterned++;
-          } else if (m.weekdayPeakFactor || m.weekdayPattern) {
-            weekday = 'clear'; // pattern flattened out since the last run
-          }
+    const shares = byKeyDayShare.get(key), weekdayAvgs = shares ? weekdayAverages(shares, recentDays, MIN_OCC_PER_WEEKDAY) : null;
+    if (weekdayAvgs) {
+      analyzed++;
+      const overallAvg = weekdayAvgs.reduce((s, w) => s + w.avg, 0) / 5;
+      if (overallAvg > 0) {
+        const pattern = weekdayAvgs.map((w) => Math.round((w.avg / overallAvg) * 100) / 100);
+        const peakDay = weekdayAvgs.reduce((a, b) => (b.avg > a.avg ? b : a));
+        const factor = peakDay.avg / overallAvg;
+        if (factor >= MEANINGFUL_FACTOR) {
+          const minOcc = Math.min(...weekdayAvgs.map((w) => w.occ));
+          weekday = { factor: Math.round(factor * 100) / 100, day: peakDay.wd, occ: minOcc, pattern };
+          patterned++;
         }
       }
     }
+    if (!weekday && (m.weekdayPeakFactor || m.weekdayPattern)) weekday = 'clear'; // flattened out, or no longer used often enough to tell
 
     // demand over N business days in a row (P95) — same as AppContext.tsx analyzeWeekdayUsage()
     const series = calendar.map((iso) => (dayMap && dayMap.get(iso)) || 0);

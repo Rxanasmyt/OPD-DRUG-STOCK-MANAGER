@@ -1,6 +1,6 @@
 // Admin-only notice on the home screen: "ระบบแจ้งเตือน LINE ไม่ได้ทำงาน…" — read from meta/notifyStatus, which every scheduled LINE
 // notifier stamps after each run (even a run that had nothing to send). Silent until the first stamp exists (cannot tell "not set up yet"
-// from "broken"). The weekday jobs run on public holidays too (cron knows no holidays), so > 4 days without a run really is a problem.
+// from "broken"). On a day off the jobs send nothing but still stamp that they ran, so > 4 days without a run really is a problem.
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { SystemNotice } from './SystemNotice';

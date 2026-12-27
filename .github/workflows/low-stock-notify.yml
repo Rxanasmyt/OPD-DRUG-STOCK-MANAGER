@@ -73,3 +73,35 @@ jobs:
           # next regular warehouse delivery; otherwise REQ_HORIZON_DAYS (default 7). Drugs that will run out sooner are flagged 🚨.
           NEXT_DELIVERY_DATE: ${{ vars.NEXT_DELIVERY_DATE }}
           REQ_HORIZON_DAYS: ${{ vars.REQ_HORIZON_DAYS }}
+          # Weekends and national holidays are skipped by the script. Optional repo variable HOLIDAYS = comma-separated YYYY-MM-DD: special holidays to skip too.
+          HOLIDAYS: ${{ vars.HOLIDAYS }}
+
+  # The monthly returns report rides along: this workflow is started every day on time by the external trigger, while the report's own triggers only cover the 1st–3rd
+  # (New Year 2027: the first working day is the 4th). The script sends it once, on the first working day — or on the next one when that day failed.
+  monthly-returns:
+    if: github.event_name == 'schedule' || inputs.target_time != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: monthly-returns-report # same group as monthly-returns-report.yml: never two at once, so never sent twice
+      cancel-in-progress: false
+    steps:
+      - id: day
+        run: if [ "$(TZ=Asia/Bangkok date +%-d)" -le 10 ]; then echo "early=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.day.outputs.early
+        uses: actions/checkout@v4
+      - if: steps.day.outputs.early
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.day.outputs.early
+        run: npm ci
+      - if: steps.day.outputs.early
+        run: node scripts/notify-monthly-returns.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          TARGET_TIME_BKK: '09:00'
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
+          MOPH_NOTIFY_CLIENT_KEY: ${{ secrets.MOPH_NOTIFY_CLIENT_KEY }}
+          MOPH_NOTIFY_SECRET_KEY: ${{ secrets.MOPH_NOTIFY_SECRET_KEY }}
+          HOLIDAYS: ${{ vars.HOLIDAYS }}

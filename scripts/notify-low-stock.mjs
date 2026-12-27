@@ -23,7 +23,7 @@
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logPrivate } from './public-log.mjs';
-import { mophNotify, waitUntilBangkokTime, stampRun, alreadySentToday } from './moph-notify.mjs';
+import { mophNotify, waitUntilBangkokTime, stampRun, alreadySentToday, skippedForDayOff, isWorkingDay } from './moph-notify.mjs';
 
 const APP_URL = 'https://rxanasmyt.github.io/OPD-DRUG-STOCK-MANAGER/';
 const MAX_ROWS_PER_SECTION = 15; // keeps the broadcast readable — the app itself has the full list
@@ -188,25 +188,6 @@ export function requisitionDueIsos(y, m) {
     if (ws !== lastWeekStart) { firsts.push(d); lastWeekStart = ws; }
   }
   return [iso(firsts[0]), iso(firsts[2])];
-}
-// Hand copy of src/utils/thaiHolidays.ts (fixed-date national holidays + weekend substitution) — src/requisitionRoundsParity.test.ts keeps them identical.
-export const FIXED_HOLIDAYS_MMDD = ['01-01', '04-06', '04-13', '04-14', '04-15', '05-04', '06-03', '07-28', '08-12', '10-13', '10-23', '12-05', '12-10', '12-31'];
-function thaiFixedHolidays(y) {
-  const out = new Set();
-  const days = FIXED_HOLIDAYS_MMDD.map((md) => Date.UTC(y, Number(md.slice(0, 2)) - 1, Number(md.slice(3)), 12));
-  for (const t of days) out.add(new Date(t).toISOString().slice(0, 10));
-  for (const t of days) {
-    const w = new Date(t).getUTCDay();
-    if (w !== 0 && w !== 6) continue;
-    let s = t + (w === 6 ? 2 : 1) * 86400000;
-    while (out.has(new Date(s).toISOString().slice(0, 10)) || [0, 6].includes(new Date(s).getUTCDay())) s += 86400000;
-    out.add(new Date(s).toISOString().slice(0, 10));
-  }
-  return out;
-}
-export function isWorkingDay(iso) {
-  const w = new Date(Date.parse(iso + 'T12:00:00Z')).getUTCDay();
-  return w !== 0 && w !== 6 && !thaiFixedHolidays(Number(iso.slice(0, 4))).has(iso);
 }
 export function daysToNextRegularDelivery(now, leadDays = 7) {
   const DAYMS = 86400000;
@@ -632,10 +613,11 @@ export async function main() {
   if (!dryRun && !lineToken && !hasMoph) { console.error('Set LINE_CHANNEL_ACCESS_TOKEN and/or MOPH_NOTIFY_CLIENT_KEY + MOPH_NOTIFY_SECRET_KEY (or pass --dry-run to test without them).'); process.exit(1); }
 
   // Scheduled runs start early and wait for the exact Bangkok time (see moph-notify.mjs); data is read AFTER the wait.
-  const w = await waitUntilBangkokTime(process.env.TARGET_TIME_BKK, { lateUntil: '16:30' }); // GitHub often starts hours late: still useful in working hours
-  if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   initializeApp({ credential: cert(JSON.parse(keyJson)) });
   const db = getFirestore();
+  if (await skippedForDayOff(db, 'stock', { dryRun })) return;
+  const w = await waitUntilBangkokTime(process.env.TARGET_TIME_BKK, { lateUntil: '16:30' }); // GitHub often starts hours late: still useful in working hours
+  if (w.skip) { console.log('::warning::Skipped — the scheduled run was not on time, nothing was sent.'); return; }
   if (process.env.TARGET_TIME_BKK && !dryRun && await alreadySentToday(db, 'stock')) { console.log('Already sent today (another trigger ran first) — nothing to do.'); return; }
 
   try {

@@ -1,8 +1,8 @@
 // Real-world request: "การพิมพ์ใบเบิกจะทำทุกๆ วันแรกของวันราชการของสัปดาห์ที่ 1 และ 3 ของทุกเดือน".
 // Rule used here (confirm with the ward if it differs): weeks run Monday–Sunday; only weeks that have at least one working day
 // (Mon–Fri, holidays left out) inside the month are counted; round 1 = the first working day of the month's 1st such week, round 2 = the first
-// working day of its 3rd. A due day on a fixed-date national holiday (or its substitution day — utils/thaiHolidays.ts) moves to the next working
-// day of that week, and a week with no working day left is skipped (Fri 1 Jan 2027 → rounds on 4 and 18 Jan); lunar holidays are not known and are still moved by hand.
+// working day of its 3rd. A due day on a national holiday (or its substitution day — utils/thaiHolidays.ts) moves to the next working
+// day of that week, and a week with no working day left is skipped (Fri 1 Jan 2027 → rounds on 4 and 18 Jan).
 // Checked against the sheet's own tabs: Nov 2026 → 2 Nov / 16 Nov (Nov 1 is a Sunday, so the 1st week starts Mon 2 Nov), Dec 2026 → 1 Dec / 14 Dec.
 export interface RequisitionDue { round: 1 | 2; iso: string }
 

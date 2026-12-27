@@ -3,14 +3,15 @@
 // Feeds the return RATE on the executive returns dashboard (returned ÷ dispensed). Written to meta/dispensed-YYYY-MM (the app may read meta/*), so the
 // dashboard reads ONE small document per month instead of thousands of tx rows (this project has had Firestore quota incidents).
 //   doc: { month, computedAt, daysInMonth, expectedDays, coveredDays, coverage, meds: { <medId>: { name, unit, category, qty, value } } }
-// A HOSxP file covers coveredFrom..coveredTo (a Monday file covers the weekend): its quantity is spread evenly over those days (same as
-// recompute-usage-stats.mjs) and only the days inside the month count. `coverage` = covered days ÷ days that should be covered by now, so the app can
+// A HOSxP file covers coveredFrom..coveredTo (a Monday file covers the weekend): its quantity is shared out over those days (a weekend day
+// or a holiday 0.15 of a working day: src/utils/refillIntervals.ts) and only the days inside the month count. `coverage` = covered days ÷ days that should be covered by now, weighted the same way, so the app can
 // ignore a month whose data is still incomplete instead of inflating the rate. value = qty × the drug's CURRENT price (an estimate, like every usage value).
 // A cancelled reconcile (reversal row: positive qty + negative reportedQty) is subtracted, like the usage stats do; a drug's month total never goes below 0.
-//   node scripts/compute-dispensed-monthly.mjs                # current month, plus last month on days 1–3
+//   node scripts/compute-dispensed-monthly.mjs                # current month, plus last month on days 1–10
 //   MONTHS=2026-09,2026-10 node scripts/compute-dispensed-monthly.mjs   # backfill
 import { loadTxRows } from './tx-archive.mjs';
 import { withLegacyReported } from './legacy-reported.mjs';
+import { isWorkingDay } from './moph-notify.mjs';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -22,13 +23,17 @@ const monthStartIso = (ym) => ym + '-01';
 const daysInMonth = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
 const shiftYm = (ym, d) => { const [y, m] = ym.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1 + d, 1)); return x.getUTCFullYear() + '-' + String(x.getUTCMonth() + 1).padStart(2, '0'); };
 
-/** Months this run should (re)compute: the current month, plus the previous one in the first 3 days (late files) — or an explicit list. */
+/** Months this run should (re)compute: the current month, plus the previous one in the first 10 days — or an explicit list. The last file of a month comes in
+ * after its weekend or holidays: 30 December's on 4 January, when three days were already over and December stayed without it. */
 export function monthsToCompute(now = Date.now(), explicit = '') {
   const list = String(explicit || '').split(',').map((x) => x.trim()).filter((x) => /^\d{4}-(0[1-9]|1[0-2])$/.test(x));
   if (list.length) return [...new Set(list)];
   const cur = isoDate(now).slice(0, 7);
-  return Number(isoDate(now).slice(8, 10)) <= 3 ? [shiftYm(cur, -1), cur] : [cur];
+  return Number(isoDate(now).slice(8, 10)) <= 10 ? [shiftYm(cur, -1), cur] : [cur];
 }
+
+const OFF_DAY_WEIGHT = 0.15; // src/utils/refillIntervals.ts (src/utils/dispensedReport.test.ts compares the two)
+const weightOf = (iso) => (isWorkingDay(iso) ? 1 : OFF_DAY_WEIGHT);
 
 /** Pure: aggregate reconcile txs into one month's document. `meds` = [{id,name,unit,category,price}]. */
 export function aggregateDispensed(txs, meds, month, now = Date.now()) {
@@ -52,11 +57,10 @@ export function aggregateDispensed(txs, meds, month, now = Date.now()) {
     if (!med) continue;
     const from = dayMs(x.coveredFrom || isoDate(x.ts)); const to = dayMs(x.coveredTo || isoDate(x.ts));
     if (!(from <= to)) continue;
-    const n = Math.round((to - from) / DAY) + 1;
-    let inMonth = 0;
-    for (let i = 0; i < n; i++) { const d = from + i * DAY; if (d >= first && d <= lastDay) { inMonth++; if (dispensed > 0) covered.add(isoDate(d)); } } // a reversal does not make its days "covered"
+    let inMonth = 0, all = 0;
+    for (let d = from; d <= to; d += DAY) { const iso = isoDate(d), w = weightOf(iso); all += w; if (d >= first && d <= lastDay) { inMonth += w; if (dispensed > 0) covered.add(iso); } } // a reversal does not make its days "covered"
     if (!inMonth) continue;
-    qtyBy.set(med.id, (qtyBy.get(med.id) || 0) + (dispensed * inMonth) / n);
+    qtyBy.set(med.id, (qtyBy.get(med.id) || 0) + (dispensed * inMonth) / all);
   }
   const meds2 = {};
   for (const [id, qty] of qtyBy) { const m = byId.get(id); const q = Math.round(qty * 10) / 10; if (q > 0) meds2[id] = { name: m.name, unit: m.unit || '', category: m.category || 'other', qty: q, value: Math.round(q * (m.price || 0)) }; }
@@ -64,7 +68,8 @@ export function aggregateDispensed(txs, meds, month, now = Date.now()) {
   const yesterday = dayMs(isoDate(now)) - DAY;
   const expectedDays = yesterday >= lastDay ? dim : yesterday < first ? 0 : Math.round((yesterday - first) / DAY) + 1;
   const coveredDays = covered.size;
-  return { month, computedAt: now, daysInMonth: dim, expectedDays, coveredDays, coverage: expectedDays > 0 ? Math.min(1, coveredDays / expectedDays) : 0, meds: meds2 };
+  let due = 0, have = 0; for (let i = 0; i < expectedDays; i++) { const iso = isoDate(first + i * DAY), w = weightOf(iso); due += w; if (covered.has(iso)) have += w; }
+  return { month, computedAt: now, daysInMonth: dim, expectedDays, coveredDays, coverage: due > 0 ? have / due : 0, meds: meds2 };
 }
 
 export async function main() {
