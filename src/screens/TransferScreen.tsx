@@ -624,7 +624,7 @@ export default function TransferScreen() {
       {filled && filledMed && cartIds.length === 0 && (
         <div className="tf-bar tf-filled" data-testid="filled-bar" role="status" key={filled.id + filled.at} data-off={undone ? '1' : undefined}>
           <Glyph e={undone ? '↩️' : 'ok'} size={24} />
-          <span><b className="clip1">{filledMed.name}</b><small>{undone ? 'ยกเลิกการเติมแล้ว' : 'เติม ' + amountOf(filledMed, filled.qty) + ' แล้ว'} {filledTx ? ' · บนชั้น ' + nf(filledMed.floor) + ' · substock ' + nf(sub(filledMed.id)) : ''}</small></span>
+          <span><b>{filledMed.name}</b><small>{undone ? 'ยกเลิกการเติมแล้ว' : 'เติม ' + amountOf(filledMed, filled.qty) + ' แล้ว'} {filledTx ? ' · บนชั้น ' + nf(filledMed.floor) + ' · substock ' + nf(sub(filledMed.id)) : ''}</small></span>
           {filledTx && !undone && <button type="button" className="btn-outline" disabled={!!state.busy['moveReverse']} onClick={() => void reverseMove(filledTx)}>ยกเลิก</button>}
         </div>
       )}

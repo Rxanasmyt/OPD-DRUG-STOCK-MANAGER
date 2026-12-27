@@ -1493,7 +1493,7 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 .tf-save { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 48px; margin-top: 8px; border-radius: 12px; font-size: 14.5px; font-weight: 700; }
 .tf-save.btn-primary { animation: pop .2s var(--ease-out) both; }
 .tf-filled { display: flex; align-items: center; gap: 10px; color: var(--green); }
-.tf-filled > span { flex: 1; min-width: 0; color: var(--ink); } .tf-filled b { font-size: 13.5px; } .tf-filled small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.tf-filled > span { flex: 1; min-width: 0; color: var(--ink); } .tf-filled b { display: block; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; } .tf-filled small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); }
 .tf-filled button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 11px; font-size: 13px; font-weight: 700; }
 .tf-filled[data-off] { color: var(--muted); }
 .sc-save { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; margin-top: 8px; border-radius: 13px; font-size: 15px; font-weight: 700; }
