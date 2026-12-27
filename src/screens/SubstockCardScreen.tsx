@@ -19,13 +19,7 @@ import { EmptyState } from '../components/EmptyState';
 import { SearchInput } from '../components/SearchInput';
 
 import { PaperLedger, TYPE_META, labelFor, type LedgerRow } from '../components/PaperLedger';
-
-// Must match fetchSubstockLedger's/fetchFloorLedger's own *_LEDGER_TYPES (AppContext.tsx)
-// exactly — used below only to detect when a NEW relevant row has arrived via the live txs
-// listener, not to filter what's shown (the fetch functions already do the real filtering
-// server-round-trip).
-const SUBSTOCK_LEDGER_TYPES = new Set(['receive_from_central', 'transfer_to_floor', 'expired', 'count']);
-const FLOOR_LEDGER_TYPES = new Set(['receive_from_central', 'transfer_to_floor', 'reconcile_hosxp', 'adjust', 'return', 'damaged', 'ward_move_in', 'ward_move_out', 'count']);
+import { latestMoveTs, reanchor } from '../utils/ledger';
 
 /** The digital replacement for the paper "บัตรคุมสต็อกยา" (yellow stock card) — same
  * วันที่/รับ/จ่าย/คงเหลือ layout staff already read off the physical card, generated from real
@@ -178,10 +172,13 @@ export default function SubstockCardScreen() {
   // from the live value within the loaded window in 'recent' mode — either way correct for every
   // row actually present), so filtering down to one fiscal year here for display never has to
   // touch that math again.
+  const onSub = !!med && usesSubstock(med) && viewSide === 'sub';
+  const balanceNow = !med ? 0 : onSub ? subQty(state, med.id) : med.floor;
   const viewRows = useMemo(() => {
     if (!rows) return null;
-    return year === 'all' ? rows : rows.filter((r) => fiscalYear(r.ts) === year);
-  }, [rows, year]);
+    const shown = ledgerMode === 'recent' && med ? reanchor(rows, balanceNow, latestMoveTs(state.txs, med.id, onSub ? 'sub' : 'floor')) : rows;
+    return year === 'all' ? shown : shown.filter((r) => fiscalYear(r.ts) === year);
+  }, [rows, year, ledgerMode, med, balanceNow, onSub, state.txs]);
 
   // totals use the shared classifier so a CANCELLED receipt/refill nets against what it cancelled instead of being filed as a count adjustment
   const yearTotals = useMemo(() => {
@@ -214,21 +211,7 @@ export default function SubstockCardScreen() {
   // not just usesSubstock(med) directly (that alone would always force the substock side back
   // on, defeating the whole point of the toggle).
   const hasSub = med ? (canToggle && viewSide === 'sub') : true;
-  const latestRelevantTxTs = useMemo(() => {
-    if (!medId || !med) return 0;
-    const useSub = hasSub;
-    const types = useSub ? SUBSTOCK_LEDGER_TYPES : FLOOR_LEDGER_TYPES;
-    return state.txs.reduce((mx, t) => {
-      if (t.medId !== medId || !types.has(t.type)) return mx;
-      if (useSub) {
-        if ((t.type === 'expired' || t.type === 'count') && t.loc !== 'substock') return mx;
-      } else {
-        if (t.type === 'receive_from_central' && t.to !== 'floor') return mx;
-        if (t.type === 'count' && t.loc !== 'floor') return mx;
-      }
-      return t.ts > mx ? t.ts : mx;
-    }, 0);
-  }, [state.txs, medId, med, hasSub]);
+  const latestRelevantTxTs = useMemo(() => (medId && med ? latestMoveTs(state.txs, medId, hasSub ? 'sub' : 'floor') : 0), [state.txs, medId, med, hasSub]);
   useEffect(() => {
     seenTxTs.current = -1; // reset the baseline whenever a different med's card opens — openCard's own fetch will set the real one
   }, [medId]);

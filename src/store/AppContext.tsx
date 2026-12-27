@@ -8,6 +8,7 @@ import {
   runTransaction, getDoc, getCountFromServer, increment, deleteField, serverTimestamp, waitForPendingWrites, type Transaction, type Query, type DocumentData, type DocumentReference,
 } from 'firebase/firestore';
 import { getDocs } from './repositories/serverRead';
+import { onSide } from '../utils/ledger';
 import { auth, db, usernameToEmail, normalizeUsername, USERNAME_RE } from '../firebase';
 import { COUNTED_TAG, countedFromNote } from '../utils/countNote';
 import type {
@@ -6632,7 +6633,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // fresh each time (not the capped live 300) so the running balance is correct back to this
   // med's very first substock transaction, however long ago that was — true in 'full' mode
   // (LEDGER_RECENT_DAYS's own comment below), the only mode that still forward-sums from zero.
-  const SUBSTOCK_LEDGER_TYPES = new Set(['receive_from_central', 'transfer_to_floor', 'expired', 'count']);
   // Bug fix (Firestore quota incident, real-world report: "ถึง limit อีกแล้ว" — Firestore Usage
   // showed 114K reads/day, 228% over the free-tier cap, while this hospital hadn't changed how
   // it uses the app at all): opening ANY med's stock card used to always fetch that med's ENTIRE
@@ -6707,9 +6707,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Bug-guard: 'count' is logged for BOTH floor counts (loc:'floor', commitCount) and
       // substock counts (loc:'substock', commitSubCount) — without this loc check, a floor
       // count would wrongly appear on this substock ledger the moment 'count' was added to
-      // SUBSTOCK_LEDGER_TYPES above (same class of bug the pre-existing 'expired' guard here
+      // onSide() (same class of bug the pre-existing 'expired' guard here
       // was already written to prevent, generalized to the new type).
-      .filter((x) => SUBSTOCK_LEDGER_TYPES.has(x.type) && (x.type !== 'expired' || x.loc === 'substock') && (x.type !== 'count' || x.loc === 'substock'))
+      .filter((x) => onSide(x, 'sub'))
       .filter((x) => !hasNameTwin || x.medId === m.id || (x.medId != null && mergedFromIds.has(asMedId(x.medId))))
       .map((x) => ({ ts: x.ts, type: x.type, qty: x.type === 'transfer_to_floor' ? -Math.abs(x.qty) : x.qty, note: x.note || '', by: x.by }))
       .sort((a, b) => a.ts - b.ts);
@@ -6733,7 +6733,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // fetchSubstockLedger above) and every one is already stored with the correct sign for a
   // floor-inflow/outflow reading — unlike transfer_to_floor's flip in the substock ledger (an
   // outflow there), it's the same number read as an INFLOW here, so no sign massaging needed.
-  const FLOOR_LEDGER_TYPES = new Set(['receive_from_central', 'transfer_to_floor', 'reconcile_hosxp', 'adjust', 'return', 'damaged', 'ward_move_in', 'ward_move_out', 'count']);
   const fetchFloorLedger = useCallback(async (medId: MedId, mode: 'recent' | 'full' = 'recent') => {
     const m = state.meds.find((x) => x.id === medId);
     if (!m) return [];
@@ -6758,9 +6757,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .filter((x) => x.name === undefined || x.name === m.name || x.medId === m.id)
       // receive_from_central needs its own guard unlike the rest: a med WITH substock has this
       // type land at substock (to:'substock'), not floor — only the noSubstock case (to:'floor')
-      // belongs here. Every other type in FLOOR_LEDGER_TYPES is only ever logged against floor
+      // belongs here. Every other floor type in onSide() is only ever logged against floor
       // in the first place (see fetchSubstockLedger's comment), so no further guard needed.
-      .filter((x) => FLOOR_LEDGER_TYPES.has(x.type) && (x.type !== 'receive_from_central' || x.to === 'floor') && (x.type !== 'count' || x.loc === 'floor'))
+      .filter((x) => onSide(x, 'floor'))
       .filter((x) => !hasNameTwin || x.medId === m.id || (x.medId != null && mergedFromIds.has(asMedId(x.medId))))
       .map((x) => ({ ts: x.ts, type: x.type, qty: x.qty, note: x.note || '', by: x.by }))
       .sort((a, b) => a.ts - b.ts);
@@ -6812,10 +6811,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (candidates && candidates.length === 1) medId = candidates[0].id;
       }
       if (!medId) continue;
-      if (FLOOR_LEDGER_TYPES.has(x.type) && (x.type !== 'receive_from_central' || x.to === 'floor') && (x.type !== 'count' || x.loc === 'floor')) {
+      if (onSide(x, 'floor')) {
         floorDelta.set(medId, (floorDelta.get(medId) || 0) + x.qty);
       }
-      if (SUBSTOCK_LEDGER_TYPES.has(x.type) && (x.type !== 'expired' || x.loc === 'substock') && (x.type !== 'count' || x.loc === 'substock')) {
+      if (onSide(x, 'sub')) {
         const delta = x.type === 'transfer_to_floor' ? -Math.abs(x.qty) : x.qty;
         subDelta.set(medId, (subDelta.get(medId) || 0) + delta);
       }
