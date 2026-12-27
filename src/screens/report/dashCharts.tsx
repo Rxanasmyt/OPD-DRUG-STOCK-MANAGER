@@ -83,9 +83,9 @@ export function WeekdayBars({ days }: { days: { dow: number; label: string; coun
 }
 
 /** One bar per month. */
-export function Columns({ data, label, color = '#0a8f8b' }: { data: { label: string; value: number }[]; /** what the bars are, read out with their numbers */ label: string; color?: string }) {
+export function Columns({ data, label, color = '#0a8f8b', full }: { data: { label: string; value: number }[]; /** what the bars are, read out with their numbers */ label: string; color?: string; /** the value a whole column stands for (100 for per cent); without it the tallest bar fills the height and stands out */ full?: number }) {
   const W = 320; const H = 150; const padB = 28; const padT = 18;
-  const max = Math.max(1, ...data.map((d) => Math.max(0, d.value)));
+  const max = full ?? Math.max(1, ...data.map((d) => Math.max(0, d.value)));
   const bw = Math.min(34, (W - 10) / data.length - 6);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label + ': ' + data.map((d) => d.label + ' ' + nf(d.value)).join(', ')} style={{ display: 'block' }}>
@@ -94,10 +94,10 @@ export function Columns({ data, label, color = '#0a8f8b' }: { data: { label: str
         const h = Math.max(d.value > 0 ? 2 : 0, (Math.max(0, d.value) / max) * (H - padB - padT));
         return (
           <g key={d.label + i}>
-            <rect x={x} y={H - padB - h} width={bw} height={h} rx={4} fill={color} opacity={d.value === max ? 1 : 0.55} className="dash-col" style={{ animationDelay: i * 40 + 'ms' }} />
+            <rect x={x} y={H - padB - h} width={bw} height={h} rx={4} fill={color} opacity={full || d.value === max ? 1 : 0.55} className="dash-col" style={{ animationDelay: i * 40 + 'ms' }} />
             {/* 11px (was 8.5): the chart is ~330px wide, so SVG units ≈ CSS px. At 11px a value like "15,406" is ~38px wide, so every bar can only carry its
                 value when its slot is wide enough (≤7 bars); with more bars (12 months) only the tallest one is labelled instead of overlapping neighbours. */}
-            {d.value > 0 && (slot >= 42 || d.value === max) && <text x={x + bw / 2} y={H - padB - h - 4} fontSize={11} textAnchor="middle" fill="currentColor">{nf(d.value)}</text>}
+            {d.value > 0 && (slot >= (full ? 24 : 42) || d.value === max) && <text x={x + bw / 2} y={H - padB - h - 4} fontSize={11} textAnchor="middle" fill="currentColor">{nf(d.value)}</text>}
             <text x={x + bw / 2} y={H - 10} fontSize={11} textAnchor="middle" fill="currentColor" opacity={0.75}>{d.label}</text>
           </g>
         );

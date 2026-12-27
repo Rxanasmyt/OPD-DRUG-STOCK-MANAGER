@@ -2541,3 +2541,35 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .rt-more { width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--border-soft); background: transparent; color: var(--green); font-size: 13px; font-weight: 700; }
 .done-note { margin-top: 5px; font-size: 14.5px; font-weight: 700; }
 .rcv-paper { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; margin: 0 0 9px; padding: 0 12px; border: 1px dashed var(--border); border-radius: 12px; background: transparent; color: var(--ink); font-size: 13px; text-align: left; } .rcv-paper small { flex: none; color: var(--green); font-size: 12.5px; font-weight: 700; }
+
+/* ผลการใช้แอป (report/ResultsTab.tsx): the seven steps, one row each */
+.res-steps { list-style: none; margin: 0 0 12px; padding: 2px 13px; }
+.res-steps li + li { border-top: 1px solid var(--border-soft); }
+.res-steps button { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 10px; align-items: start; width: 100%; padding: 12px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.res-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: var(--green); background: rgba(var(--green-rgb), .1); }
+.res-tx b::after { content: '›'; margin-left: 5px; color: var(--muted); }
+.res-tx b { display: block; font-size: 13.5px; font-weight: 700; line-height: 1.35; }
+.res-tx small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.res-tx .res-before { font-weight: 600; }
+.res-n { text-align: right; max-width: 116px; }
+.res-n b { display: block; font-size: 20px; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.res-n small { display: block; font-size: 11px; line-height: 1.35; color: var(--muted); }
+.res-meter { grid-column: 2 / -1; height: 5px; margin-top: 8px; border-radius: 99px; background: var(--border-soft); overflow: hidden; }
+.res-meter i { display: block; height: 100%; border-radius: 99px; background: var(--green); }
+.res-next { padding: 13px; margin-bottom: 12px; }
+.res-next ul, .res-how ul { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.7; }
+.res-next li + li { margin-top: 5px; }
+.res-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 28px; padding: 13px; margin-bottom: 12px; }
+.res-scroll { overflow-x: auto; }
+.res-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.res-table th { padding: 4px 5px; font-size: 11px; font-weight: 600; color: var(--muted); text-align: right; vertical-align: bottom; }
+.res-table td { padding: 7px 5px; border-top: 1px solid var(--border-soft); text-align: right; white-space: nowrap; }
+.res-table :is(th, td):first-child { padding-left: 0; text-align: left; font-weight: 700; } .res-table :is(th, td):last-child { padding-right: 0; }
+.res-how { padding: 0 13px; margin-bottom: 12px; }
+.res-how summary { min-height: 44px; display: flex; align-items: center; font-size: 13px; font-weight: 700; cursor: pointer; } .res-how ul { padding-bottom: 12px; }
+.res-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.res-acts button { min-height: 44px; padding: 8px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 700; }
+@media print {
+  .dash-body > .res-steps { column-span: all; padding: 2px 9px; } .res-steps button { padding: 5px 0; } .res-tx b::after { content: none; } .dash-hero :is(.num-rise, .dash-hero-chip) { animation: none !important; opacity: 1 !important; transform: none !important; } .res-ic { background: none; border: 1px solid #999; color: #000; }
+  .res-meter { border: 1px solid #999; } .res-meter i { background: #000; } .res-how { display: none; } .res-steps small, .res-table th { color: #222 !important; }
+}

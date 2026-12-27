@@ -18,6 +18,7 @@ import { TurnTab } from './report/TurnTab';
 import { InsightsTab } from './report/InsightsTab';
 import { DiscTab } from './report/DiscTab';
 import { KpiTab } from './report/KpiTab';
+import { ResultsTab } from './report/ResultsTab';
 import { UsageTab } from './report/UsageTab';
 import { ReturnsTab } from './report/ReturnsTab';
 import { StockAsOfTab } from './report/StockAsOfTab';
@@ -480,7 +481,7 @@ export default function ReportScreen() {
             (exportDailyMetricsCsv / the tab's own CSV / exportStockAsOfCsv on their own
             fetched rows) — the generic exportReportCsv here only ever knows how to export
             whatever's in state right now, which doesn't make sense for a historical range. */}
-        {state.reportTab !== 'kpi' && state.reportTab !== 'usage' && state.reportTab !== 'stockasof' && state.reportTab !== 'returns' && state.reportTab !== 'rdash' && state.reportTab !== 'replenish' && state.reportTab !== 'refcheck' && state.reportTab !== 'parsim' && state.reportTab !== 'prices' && (
+        {state.reportTab !== 'kpi' && state.reportTab !== 'usage' && state.reportTab !== 'stockasof' && state.reportTab !== 'returns' && state.reportTab !== 'rdash' && state.reportTab !== 'results' && state.reportTab !== 'replenish' && state.reportTab !== 'refcheck' && state.reportTab !== 'parsim' && state.reportTab !== 'prices' && (
           <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
             <button onClick={exportReportCsv} className="btn-outline" style={{ flex: 1, padding: 12, borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 44 }}>
               ↓ Export CSV — {REPORT_FILES[state.reportTab]}
@@ -565,6 +566,8 @@ export default function ReportScreen() {
         )}
 
         {state.reportTab === 'usage' && <UsageTab />}
+
+        {state.reportTab === 'results' && <ResultsTab />}
 
         {state.reportTab === 'rdash' && <ReturnsDashboardTab fetchRecords={fetchDrugReturns} fetchDispensed={fetchDispensedMonths} fetchLosses={fetchLosses} toast={toast} />}
 
