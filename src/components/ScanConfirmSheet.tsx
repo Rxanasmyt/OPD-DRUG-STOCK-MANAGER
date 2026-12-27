@@ -2,9 +2,10 @@ import { MedNameBar } from './MedNameBar';
 import { useApp } from '../store/AppContext';
 import { BottomSheet } from './BottomSheet';
 import { NumberStepper } from './NumberStepper';
-import { PackSizeBadge } from './Qty';
+import { boxBreakdown, PackSizeBadge, shortUnit } from './Qty';
 import { StockSnapshot } from './StockSnapshot';
 import { nf } from '../utils/format';
+import { Glyph } from './Glyph';
 
 /**
  * One med, one confirm — shown right after a เติมหน้างาน (transfer) scan closes the camera.
@@ -14,16 +15,24 @@ import { nf } from '../utils/format';
  * lose track). This shows exactly what's about to go in — editable — before either scanning the
  * next item or going back to review the list, so each scan is an explicit, visible step instead
  * of a silent one.
+ *
+ * It saves, too. The two buttons used to say "ยืนยัน" and only put the drug in the basket: whoever scanned a shelf run and left without the last page had
+ * refilled drugs the app never heard of. The basket is still there for those who want to look everything over first, and says that it is not saved.
  */
 export default function ScanConfirmSheet() {
-  const { state, sub, setCartQty, confirmScanAndNext, confirmScanAndStop, cancelScanConfirm } = useApp();
+  const { state, sub, setCartQty, refillOne, toast, confirmScanAndNext, confirmScanAndStop, cancelScanConfirm } = useApp();
   const medId = state.scanConfirmMedId;
   const med = medId ? state.meds.find((m) => m.id === medId) : null;
 
   // Closing via backdrop tap/✕ (BottomSheet's own onClose) keeps whatever quantity is already
-  // showing — same as tapping "ยืนยัน · กลับไปหน้ารายการ" below — just without forcing a choice
+  // showing in the basket — same as "ใส่ตะกร้าไว้ก่อน" below — just without forcing a choice
   // first. Never silently discards: only the explicit "ยกเลิกรายการนี้" button does that.
   const onClose = () => confirmScanAndStop();
+  const qty = med ? state.cart[med.id] || 0 : 0;
+  const boxes = med ? boxBreakdown(qty, med.packSize, shortUnit(med.unit)) : null;
+  const amount = med ? (boxes && !boxes.startsWith('ไม่ครบ') ? boxes : nf(qty) + ' ' + shortUnit(med.unit)) : '';
+  // The camera is back as soon as the questions are answered; what became of the save is said over it. A refused one is still in the basket.
+  const save = (then: () => void) => { if (med) void refillOne(med.id, then).then((ok) => { if (ok) toast('เติม ' + med.name + ' ' + amount + ' แล้ว'); }); };
 
   return (
     <BottomSheet open={!!med} onClose={onClose} title={med ? med.name : undefined} header={med ? <MedNameBar variant="sheet" name={med.name} code={med.code} /> : undefined}>
@@ -55,25 +64,14 @@ export default function ScanConfirmSheet() {
           />
           <button
             onClick={() => cancelScanConfirm(med.id)}
-            style={{ display: 'block', width: '100%', textAlign: 'center', border: 0, background: 'transparent', color: 'var(--red)', fontSize: 12.5, fontWeight: 600, padding: '10px 0 4px' }}
+            style={{ display: 'block', width: '100%', textAlign: 'center', border: 0, background: 'transparent', color: 'var(--red)', fontSize: 12.5, fontWeight: 600, padding: '8px 0', minHeight: 40 }}
           >
             ยกเลิกรายการนี้ — ไม่เติมยาตัวนี้
           </button>
-          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-            <button
-              onClick={confirmScanAndStop}
-              className="btn-outline"
-              style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13, fontWeight: 600, minHeight: 46 }}
-            >
-              ยืนยัน · กลับไปหน้ารายการ
-            </button>
-            <button
-              onClick={confirmScanAndNext}
-              className="btn-primary"
-              style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13, fontWeight: 700, minHeight: 46 }}
-            >
-              ยืนยัน · สแกนตัวต่อไป
-            </button>
+          <button type="button" data-testid="scan-save-next" className="btn-primary sc-save" disabled={qty <= 0} onClick={() => save(confirmScanAndNext)}><Glyph e="ok" size={20} /> บันทึกเติม{qty > 0 ? ' ' + amount : ''} แล้วสแกนต่อ</button>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button type="button" className="btn-outline sc-alt" disabled={qty <= 0} onClick={() => save(confirmScanAndStop)}>บันทึกแล้วกลับ</button>
+            <button type="button" className="btn-outline sc-alt" onClick={confirmScanAndStop}>ใส่ตะกร้าไว้ก่อน<small>ยังไม่บันทึก</small></button>
           </div>
         </div>
       )}

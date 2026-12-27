@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseBinRange, binInRange, binSortKey, binCompare } from './binRange';
+import { parseBinRange, binInRange, binSortKey, binCompare, shelfZone } from './binRange';
 
 describe('parseBinRange', () => {
   it('parses a full "A1-A7" range', () => {
@@ -112,4 +112,8 @@ describe('binCompare', () => {
     const codes = ['B1', '', 'A1'];
     expect(codes.slice().sort(binCompare)).toEqual(['A1', 'B1', '']);
   });
+});
+
+describe('shelfZone', () => {
+  it.each([['FR2-1-1', 'FR'], ['a7', 'A'], ['ส5-3', 'ส'], [' HAD-3 ', 'HAD'], ['SM', 'SM'], ['12-3', ''], ['', ''], [undefined, '']])('%s → %s', (code, zone) => expect(shelfZone(code)).toBe(zone));
 });

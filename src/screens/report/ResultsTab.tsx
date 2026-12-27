@@ -10,12 +10,12 @@ import { effectiveSubCoverDays } from '../../store/selectors';
 import { fetchWhRequestSheets, type WhRequestSheet } from '../../store/repositories/whRequestRoundsRepo';
 import type { DailyMetrics } from '../../types';
 import type { ArchiveRow } from '../../utils/txArchive';
-import { isoDate, nf, thDate } from '../../utils/format';
+import { isoDate, nf, thDate, thRangeLabelIso } from '../../utils/format';
 import { downloadCsv } from '../../utils/csv';
 import { REPORT_FILES } from '../../utils/reportFiles';
 import { businessDaysIn } from '../../utils/parModel';
 import { labelOf, monthsOf, periodKey, previousPeriod, rangeOf, samePointEnd, shortLabelOf, type Period } from '../../utils/returnsDashboard';
-import { addDays, ledgerOf, maxFit, nextSteps, nightFigures, partsOf, pct, sheetFigures, stepFigures, type MaxFit, type NightFigures, type SheetFigures, type StepFigures } from '../../utils/appResults';
+import { addDays, cabinetFigures, cabinetsFrom, leftAlone, ledgerOf, maxFit, nextSteps, nightFigures, partsOf, pct, sheetFigures, stepFigures, type MaxFit, type NightFigures, type SheetFigures, type StepFigures } from '../../utils/appResults';
 import { Columns } from './dashCharts';
 import { PeriodPicker } from './PeriodPicker';
 
@@ -50,7 +50,7 @@ export function stepsOf(f: StepFigures, prev: StepFigures | null, fit: MaxFit, s
 }
 
 export function ResultsTab() {
-  const { state, fetchHistory, fetchDailyMetrics, refreshWhRequested, setReportTab, setRecvTab, go, toast } = useApp(), { meds, reconcileAcks: acks, whRounds } = state;
+  const { state, fetchHistory, fetchDailyMetrics, refreshWhRequested, setReportTab, setRecvTab, go, goCountList, toast } = useApp(), { meds, reconcileAcks: acks, whRounds } = state;
   const [nowMs] = useState(Date.now), shelfDays = state.parFloorCoverDays, subDays = effectiveSubCoverDays(state.parSubCoverDays, state.effectiveLeadTimeDays);
   const today = isoDate(nowMs), nowYm = today.slice(0, 7);
   const [period, setPeriod] = useState<Period>(() => looked ?? periodKey('fy', nowYm));
@@ -76,8 +76,9 @@ export function ResultsTab() {
     const l = ledgerOf(data.rows, meds), pr = rangeOf(prevP), f = stepFigures(l, range.from, range.to, today, acked), prev = stepFigures(l, pr.from, samePointEnd(period, prevP, today) ?? pr.to, today, acked);
     const fit = maxFit(l, meds, f.from, f.to, shelfDays, subDays, nowMs), night = nightFigures(data.night), sheets = sheetFigures(data.sheets, Object.entries(whRounds).flatMap(([category, w]) => (w ? [{ category, ...w }] : [])), range.from, range.to);
     const parts = partsOf(range.from, range.to, monthsOf(period), today).map((x) => ({ ...x, f: stepFigures(l, x.from, x.to, today, acked) })).filter((x) => x.f.entries > 0);
+    const cabinets = cabinetFigures(l, meds, f.from, f.to).filter((c) => c.short > 0);
     const whole = prev.entries > 0 && l.start <= addDays(pr.from, 7); // the month the app was started in is no month to compare with
-    return { f, night, parts, steps: stepsOf(f, whole ? prev : null, fit, sheets, night, { shelf: shelfDays, sub: subDays }), next: nextSteps(f, fit) };
+    return { f, night, parts, steps: stepsOf(f, whole ? prev : null, fit, sheets, night, { shelf: shelfDays, sub: subDays }), next: nextSteps(f, fit, cabinets), cabinets };
   }, [data, meds, period, prevP, range, today, acked, shelfDays, subDays, nowMs, whRounds]);
   const partial = range.to >= today, day = (iso: string) => thDate(Date.parse(iso + 'T00:00:00+07:00'));
   const cov = (x: StepFigures) => pct(x.covered, x.workdays), full = (x: StepFigures) => pct(x.lines - x.short, x.lines);
@@ -89,7 +90,8 @@ export function ResultsTab() {
       ['ผลการใช้แอป', labelOf(period), 'ข้อมูล ' + day(r.f.from) + ' – ' + day(r.f.to)], [],
       ['ขั้นตอน', 'ตัวเลขหลัก', 'หน่วย', 'ช่วงก่อน', 'รายละเอียด'], ...r.steps.map((s, i) => [i + 1 + '. ' + s.title, s.main, s.unit, s.before ?? '', s.lines.join(' / ')]), [],
       ['ช่วง', 'วันทำการ', 'วันที่แนบไฟล์แล้ว', 'รายการจ่าย', 'รายการที่ตัดได้ไม่ครบ', 'มูลค่ายาที่จ่าย', 'เติมชั้น (ครั้ง)', 'ลงเติมย้อนหลัง (ครั้ง)', 'นับหน้างาน (ครั้ง)', 'นับ substock (ครั้ง)', 'รับเข้า (ครั้ง)', 'มูลค่ารับเข้า', 'คืนยา (ครั้ง)', 'มูลค่าคืนยา', 'มูลค่ายาเสีย/หมดอายุ'],
-      ...r.parts.map(({ label, f }) => [label, f.workdays, f.covered, f.lines, f.short, Math.round(f.dispensedValue), f.refills, f.lateRefills, f.countsShelf, f.countsSub, f.receipts, Math.round(f.receivedValue), f.returns, Math.round(f.returnedValue), Math.round(f.lostValue)]),
+      ...r.parts.map(({ label, f }) => [label, f.workdays, f.covered, f.lines, f.short, Math.round(f.dispensedValue), f.refills, f.lateRefills, f.countsShelf, f.countsSub, f.receipts, Math.round(f.receivedValue), f.returns, Math.round(f.returnedValue), Math.round(f.lostValue)]), [],
+      ['ตู้ / ชั้น', 'ยาที่จ่าย', 'ลงแล้ว', 'รายการจ่าย', 'ตัดไม่ครบ'], ...r.cabinets.map((c) => [c.zone || 'ไม่ระบุชั้น', c.drugs, c.entered, c.lines, c.short]),
     ], REPORT_FILES.results);
     if (out === 'unavailable') toast('ดาวน์โหลดไม่ได้ในหน้านี้');
   };
@@ -139,6 +141,18 @@ export function ResultsTab() {
               <tbody>{r.parts.map(({ label, f }) => <tr key={label}><td>{label}</td><td>{p(cov(f))}</td><td>{p(full(f))}</td><td>{nf(f.refills)}</td><td>{nf(f.countsShelf + f.countsSub)}</td><td>{nf(Math.round(f.receivedValue))}</td><td>{nf(Math.round(f.returnedValue))}</td></tr>)}</tbody>
             </table></div>
           </section>
+          {r.cabinets.length > 0 && (
+            <section className="card dash-card" style={{ padding: 13, marginBottom: 12 }} data-testid="results-cabinets">
+              <div className="dash-card-h"><span>ตู้และชั้นที่ยอดยังไม่ตรง</span><small>{thRangeLabelIso(cabinetsFrom(r.f.from, r.f.to), r.f.to)}</small></div>
+              <p className="muted res-cab-note">“ลงแล้ว” คือยาที่มีการเติม นับ หรือรับเข้าชั้นในแอปอย่างน้อยหนึ่งครั้งในช่วงวันนี้ ตู้ที่ลงน้อย ยอดในแอปจะไม่พอตัด</p>
+              <div className="res-scroll"><table className="res-table">
+                <thead><tr><th>ตู้ / ชั้น</th><th>ยาที่จ่าย</th><th>ลงแล้ว</th><th>ตัดไม่ครบ</th></tr></thead>
+                <tbody>{r.cabinets.slice(0, 10).map((c) => <tr key={c.zone} data-low={leftAlone(c) ? '1' : undefined}><td>{c.zone || 'ไม่ระบุชั้น'}</td><td>{nf(c.drugs)} ตัว</td><td>{nf(c.entered)} ตัว ({p(pct(c.entered, c.drugs))})</td><td>{nf(c.short)} จาก {nf(c.lines)}</td></tr>)}</tbody>
+              </table></div>
+              {r.cabinets.length > 10 && <p className="muted res-cab-note">อีก {nf(r.cabinets.length - 10)} ตู้ ตัดไม่ครบรวม {nf(r.cabinets.slice(10).reduce((n, c) => n + c.short, 0))} รายการ</p>}
+              <button type="button" className="btn-outline no-print" style={{ width: '100%', minHeight: 46, marginTop: 8, borderRadius: 11, fontWeight: 700 }} onClick={() => goCountList('first')}>{iconText('🔢 ไปนับทีละตู้')}</button>
+            </section>
+          )}
           {r.parts.length > 1 && (
             <section className="card dash-card res-charts">
               <div>

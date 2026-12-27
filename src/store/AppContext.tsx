@@ -603,6 +603,8 @@ export interface AppCtx {
    * to be removing rows one at a time (or committing a transfer nobody wanted). */
   clearCart: () => void;
   commitTransfer: () => void;
+  /** Books one drug of the basket and leaves the rest and the page alone; true = on the shelf. */
+  refillOne: (id: MedId, onSend?: () => void) => Promise<boolean | undefined>;
 
   // receive
   setRecvNo: (v: string) => void;
@@ -996,7 +998,7 @@ interface OpenBooking { sig: string; key: string; at: number; who?: string }
 /** How long a message stays: long enough to be read once at an easy pace. A warning of two lines used to vanish as fast as "บันทึกแล้ว". */
 export const toastMs = (t: string): number => Math.min(9000, Math.max(2600, 700 + t.length * 45));
 /** Bookings that find themselves again (bookOnce, cancelOnce, sendOnce): pressing the button once more after a lost answer is safe, so nobody is asked to judge. */
-const SENT_ONCE = new Set(['transfer', 'receive', 'reconcile', 'reconcile-undo', 'returnSingle', 'returnCart', 'returnReverse', 'adjust', 'count', 'countAll', 'subCount', 'subCountAll', 'countReverse', 'countMove', 'moveReverse', 'scrapLot', 'closeAdvance', 'approveReceive', 'issueReq']);
+const SENT_ONCE = new Set(['transfer', 'refill', 'receive', 'reconcile', 'reconcile-undo', 'returnSingle', 'returnCart', 'returnReverse', 'adjust', 'count', 'countAll', 'subCount', 'subCountAll', 'countReverse', 'countMove', 'moveReverse', 'scrapLot', 'closeAdvance', 'approveReceive', 'issueReq']);
 const OFFLINE_OWN_MESSAGE = new Set(['signIn', 'signUp', 'exportAll']);
 const hhmmBkk = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });
 
@@ -2933,11 +2935,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   /** Books a refill of the shelf from substock: the basket, or — `late` — drugs that were carried to the shelf earlier and never entered, booked from the HOSxP
    *  screen right before the deduction (one booking either way; `late.row`: the id of a drug's row, which follows from the days of the file, so that a repeated press
-   *  and a colleague attaching the same file at the same moment both find it instead of booking it again). True = on the shelf. */
-  const bookRefill = useCallback(guardOnce('transfer', async (late?: { row: (medId: string) => string; cart: Record<string, number> }): Promise<boolean> => {
-    const cart: Record<string, number> = { ...(late ? late.cart : state.cart) }, from = screenNow.current;
+   *  and a colleague attaching the same file at the same moment both find it instead of booking it again). `one`: only that drug of the basket, from its own card;
+   *  the page stays where it is (`onSend` = the questions are answered, it is on its way). True = on the shelf. */
+  const refill = useCallback(async (late?: { row: (medId: string) => string; cart: Record<string, number> }, one?: MedId, onSend?: () => void): Promise<boolean> => {
+    const cart: Record<string, number> = one ? { [one]: state.cart[one] ?? 0 } : { ...(late ? late.cart : state.cart) }, from = screenNow.current;
     const ids = Object.keys(cart) as MedId[];
-    if (!ids.length) return false;
+    if (!ids.length || (one && !(cart[one]! > 0))) return false;
     // Entry guard: a refill that would push a shelf past its Max is usually a typed-quantity slip (or the wrong drug's row).
     const overMax = late ? [] : ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: m.parFloor }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
       .filter((x): x is { name: string; f: Finding[] } => !!x && x.f.length > 0);
@@ -2952,29 +2955,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (alreadyIn.length && !(await confirmAsync('⚠ ยาที่จะเติมอยู่บนชั้นแล้วตอนนับหรือเปล่า?\n' + alreadyIn.join('\n') + '\nถ้าอยู่แล้ว กด “ยกเลิก” แล้วไปยกเลิกการนับที่ท้ายหน้านับสต็อก จากนั้นค่อยเติม — ยอดชั้นและ substock จะถูกทั้งคู่\nถ้าเพิ่งหยิบมาเติมหลังนับ กด “ยืนยัน”'))) return false;
     const meds = state.meds;
     let resultRows: AppState['doneRows'] = [];
-    // One id per drug of this cart, fixed before anything is sent and kept until it is booked: the whole cart is one transaction, so if one row is there all are.
-    const sent = late ? undefined : bookings().get('transfer'), again = !!sent && Date.now() - sent.at < 30 * 60000;
-    const key = again ? sent.key : newKey(), rowId = (id: string) => txRef(late ? late.row(id) : key + 'c' + id.replace(/[^A-Za-z0-9]/g, ''));
-    let tries = again;
+    onSend?.();
+    // One id per drug, fixed before anything is sent and kept until it is booked, however the drug is sent the next time: from its card or with the whole basket.
+    const key = newKey(), open = new Map<string, OpenBooking>(), whole = bookings().get('transfer');
+    if (whole) { Object.keys(JSON.parse(whole.sig) as object).forEach((id) => keepBooking('refill:' + id, whole)); keepBooking('transfer', null); } // sent by a version that kept the basket as one
+    if (!late) for (const id of ids) { const b = bookings().get('refill:' + id); if (b) open.set(id, b); }
+    const rowId = (id: string) => txRef(late ? late.row(id) : (open.get(id)?.key ?? key) + 'c' + id.replace(/[^A-Za-z0-9]/g, ''));
+    const settle = (done: readonly string[]) => done.forEach((id, i) => keepBooking('refill:' + id, null, i < done.length - 1));
+    const inDoubt = new Set(open.keys());
+    /** Those on the shelf already, out of `which`. One booked with another number than is asked for now is not this refill: it is told apart. */
+    const landed = async (which: readonly string[], read: (ref: DocumentReference) => Promise<{ exists: () => boolean; data: () => unknown }>) =>
+      (await Promise.all(which.map(async (id) => { const r = await read(rowId(id)); return r.exists() ? { id, same: (r.data() as { qty?: number }).qty === cart[id] } : null; }))).filter((x): x is { id: string; same: boolean } => !!x);
+    const probe = [...ids.filter((id) => !open.has(id)).slice(0, 1), ...open.keys()]; // one transaction: a drug never sent before stands for the rest
+    let tries = open.size > 0;
     try {
-      if (sent && !again) { // an old try nobody finished: say so if it was saved, then start afresh
-        const [first] = Object.keys(JSON.parse(sent.sig) as object), landed = !!first && (await withTimeout(getDoc(txRef(sent.key + 'c' + first.replace(/[^A-Za-z0-9]/g, ''))))).exists();
-        keepBooking('transfer', null);
-        if (landed) throw new Error('booked-before');
-      }
       await sendOnce(async () => {
         if (tries) {
-          const seen = await Promise.all(ids.map(async (id) => ((await withTimeout(getDoc(rowId(id)))).exists() ? id : null)));
-          if (seen.every(Boolean)) { resultRows = ids.map((id) => { const m = meds.find((x) => x.id === id); return { name: m?.name ?? id, sub: 'บันทึกแล้วตั้งแต่ครั้งก่อน', qty: nf(cart[id]!) + ' ' + (m?.unit ?? ''), medId: id }; }); return; }
-          if (seen.some(Boolean)) throw new Error('part-booked:' + seen.filter(Boolean).join(','));
+          const seen = await landed(ids, (ref) => withTimeout(getDoc(ref)));
+          if (seen.length === ids.length && seen.every((x) => x.same)) { resultRows = ids.map((id) => { const m = meds.find((x) => x.id === id); return { name: m?.name ?? id, sub: 'บันทึกแล้วตั้งแต่ครั้งก่อน', qty: nf(cart[id]!) + ' ' + (m?.unit ?? ''), medId: id }; }); return; }
+          if (seen.length) throw new Error('part-booked:' + seen.map((x) => x.id).join(','));
         }
-        if (!tries && !late) keepBooking('transfer', { sig: JSON.stringify(cart), key, at: Date.now() });
+        if (!tries && !late) ids.forEach((id, i) => keepBooking('refill:' + id, { sig: String(cart[id]), key, at: Date.now() }, i < ids.length - 1));
         tries = true;
         await runTx(async (trx) => {
-        if (late) { // looked up inside the commit: another device may be booking the same refill right now
-          const there = (await Promise.all(ids.map(async (id) => ((await trx.get(rowId(id))).exists() ? id : '')))).filter(Boolean);
-          if (there.length === ids.length) return;
-          if (there.length) throw new Error('part-booked:' + there.join(','));
+        if (late || inDoubt.size) { // looked up inside the commit: another device (or this drug's own first try) may be booking the same refill right now
+          const there = await landed(late ? ids : [...inDoubt], (ref) => trx.get(ref));
+          if (late && there.length === ids.length) return;
+          if (there.length) throw new Error('part-booked:' + there.map((x) => x.id).join(','));
         }
         const rows: AppState['doneRows'] = [];
         const medReads: Record<string, number> = {};
@@ -2994,9 +3001,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // med's own lot reads concurrently too, since they don't depend on each other either)
         // collapses this phase to roughly one round-trip's worth of latency regardless of cart
         // size.
+        // The shelf batches a refill lands on have ids made of the lot number and expiry the live query has just shown, so they are read together with the lots
+        // (3 trips to the server instead of 5: the drug, its lots, each lot, each shelf batch, the save used to wait for one another). Should a lot turn out to
+        // carry another number by now, that one is read too.
+        const floorLotReading = new Map<string, Promise<void>>();
+        const readFloorLot = (flId: string): Promise<void> => {
+          let p = floorLotReading.get(flId);
+          if (!p) floorLotReading.set(flId, (p = trx.get(floorLotRef(flId)).then((snap) => { floorLotReads[flId] = (snap.data() as { qty?: number } | undefined)?.qty ?? 0; })));
+          return p;
+        };
         await Promise.all(ids.map(async (medId) => {
-          const medSnap = await trx.get(medRef(medId));
-          medReads[medId] = (medSnap.data() as { floor?: number } | undefined)?.floor ?? 0;
           // Bug fix (false "substock ไม่พอ" rejection + FEFO-skip risk): lotsCache (state.lots,
           // the onSnapshot cache) could miss a lot created between building the cart and
           // confirming here — e.g. a receive landing on this exact med mid-transfer. A live
@@ -3008,7 +3022,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // be fetchLotsByMedId (no qty filter) — every spent lot this med has EVER had, re-read
           // in full on every item in every cart, every retry. See fetchActiveLotsByMedId's own
           // doc comment (lotsRepo.ts).
-          const liveLotDocs = await fetchActiveLotsByMedId(medId);
+          const [medSnap, liveLotDocs] = await Promise.all([trx.get(medRef(medId)), fetchActiveLotsByMedId(medId)]);
+          medReads[medId] = (medSnap.data() as { floor?: number } | undefined)?.floor ?? 0;
           // Bug fix (FEFO correctness): a lot doc missing/lacking `exp` (legacy import, manual
           // Firestore edit) used to default to `exp: 0` — 1970 — which sorts FIRST, ahead of
           // every lot with a real near-term expiry. That's exactly backwards for FEFO: an
@@ -3027,7 +3042,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // *before* someone hits the shortage, not something this fix should hide.
           const now = Date.now();
           const orderedLots = liveLotDocs
-            .map((d) => ({ id: d.id, qty: (d.data() as { qty?: number }).qty ?? 0, exp: (d.data() as { exp?: number }).exp ?? Infinity }))
+            .map((d) => { const x = d.data() as { qty?: number; exp?: number; lotNo?: string }; return { id: d.id, qty: x.qty ?? 0, exp: x.exp ?? Infinity, floorLot: floorLotDocId(medId, x.lotNo, x.exp) }; })
             .filter((l) => l.qty > 0 && !(l.exp && l.exp <= now)).sort((a, b) => a.exp - b.exp);
           // Bug fix (Firestore read-budget waste, same mechanism as commitReconcile's
           // FEFO_LOT_CAP fix above): this used to trx.get() EVERY active substock lot this med
@@ -3058,8 +3073,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
           }
           lotIdsByMed[medId] = lotIds;
-          await Promise.all(lotIds.map(async (lotId) => {
-            const lotSnap = await trx.get(lotRef(lotId));
+          await Promise.all(lotIds.map(async (lotId, i) => {
+            const [lotSnap] = await Promise.all([trx.get(lotRef(lotId)), readFloorLot(orderedLots[i]!.floorLot)]);
             const data = lotSnap.data() as { qty?: number; lotNo?: string; exp?: number } | undefined;
             // Bug fix: used to default a missing lotNo/exp to ''/Infinity right here — harmless
             // as long as every real lot doc always had both (the old mandatory-lot/exp UI
@@ -3071,21 +3086,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             // used, but only as a local SORT key further down (fefoFloorLot/fefoLot's own
             // pattern), never written.
             lotReads[lotId] = { qty: data?.qty ?? 0, lotNo: data?.lotNo, exp: data?.exp };
+            await readFloorLot(floorLotDocId(medId, data?.lotNo, data?.exp)); // the same one, unless the lot was renamed a moment ago
           }));
         }));
-        // Best-effort read of any existing floorLots doc for each distinct (medId, lotNo, exp)
-        // this transfer might draw from, so the write phase below can merge qty instead of
-        // overwriting it. Never blocks/throws on failure to find one — a missing doc just means
-        // "no floor stock of this batch yet", handled the same as any other read miss.
-        const floorLotIdsSeen = new Set<string>();
-        await Promise.all(ids.flatMap((medId) => lotIdsByMed[medId].map((lotId) => {
-          const flId = floorLotDocId(medId, lotReads[lotId]?.lotNo, lotReads[lotId]?.exp);
-          if (floorLotIdsSeen.has(flId)) return Promise.resolve();
-          floorLotIdsSeen.add(flId);
-          return trx.get(floorLotRef(flId)).then((snap) => {
-            floorLotReads[flId] = (snap.data() as { qty?: number } | undefined)?.qty ?? 0;
-          });
-        })));
         // Real bug this closes: the cart's qty is capped against substock at the moment it
         // was typed (see bump()/setCartQty()), but nothing re-checked that against what's
         // actually still in the lots by the time this transaction runs — plausible any time
@@ -3173,11 +3176,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           rows.push({ name: m.name, sub: 'lot ' + takes.map((t) => lotLabel(t.lotNo) + ' (' + nf(t.take) + ')').join(', '), qty: nf(cart[medId]) + ' ' + m.unit, medId });
         }
         resultRows = rows;
-        }, async (trx) => (await trx.get(rowId(ids[0]!))).exists()); // one transaction for the whole cart: one row there, all there
+        }, async (trx) => (await landed(probe, (ref) => trx.get(ref))).length === probe.length);
       }, netWaiting);
       if (late) return true;
-      keepBooking('transfer', null);
+      settle(ids);
       hapticSuccess();
+      if (one) {
+        setState((st) => { const { [one]: _in, ...left } = st.cart, { [one]: _ok, ...had } = st.hadOk; void _in; void _ok; return { ...st, cart: left, hadOk: had }; });
+        return true;
+      }
       const moved = screenNow.current !== from;
       setState((st) => {
         const next = { ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !(id in cart))), hadOk: {} }; // drugs added while this was being saved stay in the basket
@@ -3192,9 +3199,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (late && msg.startsWith('insufficient:')) { toast('substock เหลือไม่พอสำหรับ ' + msg.slice('insufficient:'.length) + ' — ยังไม่ตัดยอด ตรวจรายการแล้วกดอีกครั้ง'); return false; }
       if (msg.startsWith('part-booked:')) { // the cart was changed after a try whose answer was lost: those drugs are on the shelf already
-        const done = msg.slice('part-booked:'.length).split(','); keepBooking('transfer', null);
+        const done = msg.slice('part-booked:'.length).split(','); settle(done);
         setState((st) => ({ ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !done.includes(id))) }));
-        toast('ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — เอาออกจากตะกร้าให้แล้ว ตรวจที่เหลือแล้วยืนยันอีกครั้ง');
+        toast(one ? 'ครั้งก่อนบันทึกไปแล้ว — ไม่ได้ลงซ้ำให้ ถ้าเติมเพิ่มจริง ใส่จำนวนแล้วกดบันทึกอีกครั้ง' : 'ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — เอาออกจากตะกร้าให้แล้ว ตรวจที่เหลือแล้วยืนยันอีกครั้ง');
         return false;
       }
       if (msg === 'missing-med') {
@@ -3222,8 +3229,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastErr(e, 'เติมหน้างานไม่สำเร็จ' + (cartNames ? ' (รายการ: ' + cartNames + ')' : '') + ' ลองใหม่อีกครั้ง');
       return false;
     }
-  }), [state.cart, state.meds, state.txs, userName, toast, toastErr, guardOnce, confirmAsync, runTx, netWaiting, bookings, keepBooking]);
+  }, [state.cart, state.meds, state.txs, userName, toast, toastErr, confirmAsync, runTx, netWaiting, bookings, keepBooking]);
+  const bookRefill = useCallback(guardOnce('transfer', (late?: Parameters<typeof refill>[0]) => refill(late)), [guardOnce, refill]);
+  /** One drug of the basket, straight from its card or the scan sheet. Live data: 473 of 477 refills in a month held a single drug, and each took three pages. */
+  const refillOne = useCallback(guardOnce('refill', (id: MedId, onSend?: () => void) => refill(undefined, id, onSend)), [guardOnce, refill]);
   const commitTransfer = useCallback(async () => { await bookRefill(); }, [bookRefill]);
+  // A refill whose answer was lost, now seen in the live list: it is on the shelf, so it leaves the basket. Left there it would read as work still to be saved.
+  useEffect(() => {
+    const open = [...bookings()].filter(([slot]) => slot.startsWith('refill:') && !busyKeys.current.has(slot) && !busyKeys.current.has('transfer'));
+    if (!open.length) return;
+    const rows = new Map(state.txs.map((t) => [t.id, t]));
+    const landed = open.flatMap(([slot, b]) => { const id = slot.slice(7), t = rows.get(b.key + 'c' + id.replace(/[^A-Za-z0-9]/g, '')); return t ? [{ slot, id, t }] : []; });
+    if (!landed.length) return;
+    landed.forEach((x) => keepBooking(x.slot, null));
+    const mine = landed.filter((x) => state.cart[x.id] === x.t.qty);
+    if (!mine.length) return;
+    setState((st) => ({ ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !mine.some((x) => x.id === id))) }));
+    toast('เติม ' + (mine.length === 1 ? mine[0]!.t.name : nf(mine.length) + ' ตัว') + ' บันทึกแล้วตั้งแต่ครั้งก่อน');
+  }, [state.txs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- receive ----------
   const setRecvNo = useCallback((v: string) => patch({ recvNo: v }), [patch]);
@@ -8000,7 +8023,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // doc comment — so cancelScanConfirm() can undo exactly this scan's effect (nothing, if
         // debounced) instead of always zeroing the whole med.
         lastScanConfirm.current = { medId: med.id, prevQty: state.cart[med.id] || 0 };
-        if (!isRepeat) bump(med.id, 1);
+        if (!isRepeat) bump(med.id, 1, { step: true }); // one box, like + on the card: the sheet saves with one press, and nobody carries the whole shortfall in one hand
         hapticSuccess();
         // Real-world request: "เติมยา HAD ไม่ต้องสแกน QR ซ้ำก่อนครับ" — TConfirmScreen's own
         // high-alert re-scan step (hadPending/startHadScan above) exists to prove "the physical
@@ -8513,7 +8536,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify, go, back, setFormDirty, confirmLeaveIfDirty,
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
-    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer,
+    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer, refillOne,
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,

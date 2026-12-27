@@ -1487,6 +1487,18 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
 .tf-guide--todo { color: var(--green); background: var(--green-tint); }
 .tf-guide--done { color: var(--green); background: transparent; }
 .tf-guide--over { color: var(--amber-ink); background: var(--amber-bg); }
+.unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--amber); border-radius: 14px; background: var(--amber-bg); color: var(--amber-ink); animation: pop .22s var(--ease-out) both; }
+.unsaved-h { display: flex; align-items: center; gap: 9px; flex: 1 1 150px; } .unsaved-h b { display: block; font-size: 13.5px; } .unsaved-h small { font-size: 12px; }
+.unsaved-b { display: flex; flex-wrap: wrap; gap: 7px; } .unsaved-b button { min-height: 44px; padding: 0 13px; border: 1px solid var(--amber); border-radius: 11px; background: var(--bg-card); color: var(--ink); font-size: 13px; font-weight: 600; }
+.tf-save { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 48px; margin-top: 8px; border-radius: 12px; font-size: 14.5px; font-weight: 700; }
+.tf-save.btn-primary { animation: pop .2s var(--ease-out) both; }
+.tf-filled { display: flex; align-items: center; gap: 10px; color: var(--green); }
+.tf-filled > span { flex: 1; min-width: 0; color: var(--ink); } .tf-filled b { font-size: 13.5px; } .tf-filled small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.tf-filled button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 11px; font-size: 13px; font-weight: 700; }
+.tf-filled[data-off] { color: var(--muted); }
+.sc-save { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; margin-top: 8px; border-radius: 13px; font-size: 15px; font-weight: 700; }
+.sc-alt { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 48px; padding: 6px 8px; border-radius: 11px; font-size: 13px; font-weight: 700; line-height: 1.35; } .sc-alt small { font-size: 11px; font-weight: 600; color: var(--amber-ink); }
+@media (prefers-reduced-motion: reduce) { .tf-save.btn-primary { animation: none; } }
 /* ---- UI polish round (real request: "UI UX Animation CSS FONT พัฒนาตรงไหนได้อีก") ---- */
 /* สรุปงานวันนี้: rows that need doing get a soft tint */
 .checklist-row--red { background: var(--red-bg) !important; }
@@ -2203,6 +2215,9 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .cf-txt { min-width: 0; display: grid; gap: 1px; } .cf-txt > b { font-size: 16px; font-weight: 800; line-height: 1.35; } .cf-txt > span { color: var(--muted); } .cf-txt > span b { color: var(--ink); }
 .count-first-note > details { margin-top: 6px; color: var(--muted); } .count-first-note summary { min-height: 34px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--red); }
 .count-short { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; padding: 3px 10px 3px 7px; border-radius: 999px; font-size: 12px; color: var(--red); background: var(--red-bg); }
+.cf-zones { margin-top: 10px; } .cf-zones > span { font-size: 12px; font-weight: 700; color: var(--muted); }
+.cf-zones > div { display: flex; gap: 7px; margin-top: 5px; overflow-x: auto; padding-bottom: 2px; }
+.cf-zones button { flex: none; min-height: 44px; padding: 0 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: var(--ink); font-size: 12.5px; white-space: nowrap; } .cf-zones button b { font-size: 14px; color: var(--green); }
 .count-first-print { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
 .count-first-print > button { min-height: 42px; padding: 6px 13px; border: 1px solid var(--red); border-radius: 12px; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: var(--red); background: var(--bg-card); }
 @media (min-width: 1024px) { .strip-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; } .strip-list > * { min-width: 0; } }
@@ -2571,6 +2586,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .res-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .res-table th { padding: 4px 5px; font-size: 11px; font-weight: 600; color: var(--muted); text-align: right; vertical-align: bottom; }
 .res-table td { padding: 7px 5px; border-top: 1px solid var(--border-soft); text-align: right; white-space: nowrap; }
+.res-table tr[data-low] td { background: var(--amber-bg); } .res-cab-note { margin: 0 0 6px; font-size: 12px; line-height: 1.55; }
 .res-table :is(th, td):first-child { padding-left: 0; text-align: left; font-weight: 700; } .res-table :is(th, td):last-child { padding-right: 0; }
 .res-how { padding: 0 13px; margin-bottom: 12px; }
 .res-how summary { min-height: 44px; display: flex; align-items: center; font-size: 13px; font-weight: 700; cursor: pointer; } .res-how ul { padding-bottom: 12px; }

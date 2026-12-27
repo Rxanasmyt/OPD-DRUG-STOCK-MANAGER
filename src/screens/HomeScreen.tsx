@@ -1,5 +1,6 @@
 import { COUNT_GOAL, countTodoIds, effectiveLastCoveredTo, missingReconcileDays, reconcileHoles, refillSplit, unknownExpiry } from '../store/selectors';
 import { TodayPlan, type PlanStep } from '../components/TodayPlan';
+import { UnsavedWork } from '../components/UnsavedWork';
 import ReturnsReportBanner from '../components/ReturnsReportBanner';
 import { Glyph, iconText } from '../components/Glyph';
 import { MedNameBar } from '../components/MedNameBar';
@@ -233,6 +234,7 @@ export default function HomeScreen() {
         </div>
       </div>
       {/* phone: one column in this order, so that the plan is the first thing on the screen; from 720px: the plan on the left, the shelf picture beside it */}
+      <UnsavedWork />
       <div className="home-top">
       <TodayPlan steps={plan} />
 
