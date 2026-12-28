@@ -200,8 +200,10 @@ export function WarehouseSlip() {
   const gotOf = (id: string) => (askedOf(id) > 0 ? state.whRequested[id]!.received + (inReceipt.get(id) ?? 0) : 0);
   // Goods typed in by hand days before their file came: together with this slip they would be more than was ever asked for. Nothing else in the app sees it
   // (the slip number is new, and the "received twice today" question only looks at today), so the same goods were counted twice without a word.
+  // Typed into the receipt below and not saved yet. The same drug on the slip is most likely the same goods, whether or not the two together pass what was asked for.
+  const typed = new Map<string, number>(); for (const it of state.recvItems) if (!it.src) typed.set(it.medId, (typed.get(it.medId) ?? 0) + it.qty);
   const inCart = !!slipNo && state.recvItems.some((it) => it.no === slipNo);
-  const twice = [...new Set(sound.map((r) => r.med!.id))].flatMap((id) => { const got = gotOf(id), here = sound.reduce((a, r) => a + (r.med!.id === id ? r.qty : 0), 0); return got > 0 && here > owedOf(id) && !overlap.some((o) => o.id === id) ? [{ id, med: byId.get(id)!, got, asked: askedOf(id), here }] : []; });
+  const twice = [...new Set(sound.map((r) => r.med!.id))].flatMap((id) => { const here = sound.reduce((a, r) => a + (r.med!.id === id ? r.qty : 0), 0), note = typed.get(id) ?? 0, over = gotOf(id) > 0 && here > owedOf(id), got = over ? gotOf(id) : note; return got > 0 && !overlap.some((o) => o.id === id) ? [{ id, med: byId.get(id)!, got, asked: askedOf(id), here, note, over }] : []; });
   const repeat = before || inCart || past === 'wait' ? [] : twice; // the same slip once more is one question about the slip, not one per drug
   const open = (o: { id: string }) => kept.same?.[o.id] === undefined;
   const undecided = overlap.filter(open), unsureTwice = repeat.filter(open);
@@ -319,8 +321,8 @@ export function WarehouseSlip() {
       {!quiet && unsureTwice.map((o) => (
         <div key={'twice' + o.id} className="ws-todo" data-tone="amber" data-testid="slip-twice">
           <b>{o.med.name}</b>
-          <small>ขอไว้ {nf(o.asked)} · รับเข้าไปแล้ว {nf(o.got)} · ใบนี้ {nf(o.here)} {o.med.unit}</small>
-          <p>รวมกันแล้วเกินที่ขอ — ที่รับไปแล้วเป็นของชุดเดียวกับใบนี้ไหม</p>
+          <small>{o.over ? 'ขอไว้ ' + nf(o.asked) + ' · รับเข้าไปแล้ว ' + nf(o.got) + (o.note > 0 ? ' (รวมที่พิมพ์ไว้ด้านล่าง ' + nf(o.note) + ' ยังไม่ได้กดรับ)' : '') : 'พิมพ์ไว้ด้านล่างแล้ว ' + nf(o.note) + ' ยังไม่ได้กดรับ'} · ใบนี้ {nf(o.here)} {o.med.unit}</small>
+          <p>{o.over ? 'รวมกันแล้วเกินที่ขอ — ที่รับไปแล้วเป็นของชุดเดียวกับใบนี้ไหม' : 'ที่พิมพ์ไว้เป็นของชุดเดียวกับใบนี้ไหม'}</p>
           <div className="ws-ideas">
             <button type="button" onClick={() => setSame([o.id], true)}>ใช่ — {o.here > o.got ? 'รับเพิ่มอีก ' + nf(o.here - o.got) : 'ไม่ต้องรับซ้ำ'}</button>
             <button type="button" data-k="alt" onClick={() => setSame([o.id], false)}>ไม่ใช่ ของใหม่ — รับเต็ม {nf(o.here)}</button>
@@ -409,7 +411,7 @@ export function WarehouseSlip() {
       {skipped.length > 0 && <details className="ws-skip"><summary>ไม่รับ {nf(skipped.length)} รายการ</summary>{skipped.map((r) => <div key={r.i}><span>{r.row.name}{r.off ? ' — ปิดใช้งานในแอป' : ''}</span><button type="button" onClick={() => set(r.i, { skip: false })}>รับด้วย</button></div>)}</details>}
       {inBefore.length > 0 && <details className="ws-skip" data-testid="slip-in"><summary>รับด้วยเลขใบนี้ไปแล้ว {nf(inBefore.length)} รายการ</summary>{inBefore.map((r) => { const rest = r.full - got[r.i]!; return <div key={r.i}><span>{r.med!.name}<small> lot {r.row.lot || '—'} · {rest > 0 ? 'รับแล้ว ' + nf(got[r.i]!) + ' จาก ' + nf(r.full) : 'รับแล้ว ' + nf(got[r.i]!)} {r.med!.unit}</small></span><button type="button" onClick={() => set(r.i, { more: true, ...(rest > 0 ? { qty: String(rest) } : {}) })}>{rest > 0 ? 'รับเพิ่ม ' + nf(rest) : 'รับอีก'}</button></div>; })}</details>}
       {inAlready.length > 0 && <details className="ws-skip" data-testid="slip-already"><summary>รับเข้าไปแล้ว ไม่รับซ้ำ {nf(inAlready.length)} รายการ</summary>{inAlready.map((r) => <div key={r.i}><span>{r.med!.name}</span><button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบ</button></div>)}</details>}
-      {!ready.length && !left && inAlready.length > 0 && <p className="ws-note" data-tone="ok"><Glyph e="ok" size={18} /> <span>ยาในใบนี้รับเข้าไปครบแล้ว — กด “เอาไฟล์ออก” ได้เลย</span></p>}
+      {!ready.length && !left && inAlready.length > 0 && <p className="ws-note" data-tone="ok"><Glyph e="ok" size={18} /> <span>{inAlready.some((r) => typed.has(r.med!.id)) ? 'ยาในใบนี้พิมพ์ไว้ด้านล่างแล้ว — กดรับเข้าที่รายการด้านล่าง แล้วเอาไฟล์นี้ออก' : 'ยาในใบนี้รับเข้าไปครบแล้ว — กด “เอาไฟล์ออก” ได้เลย'}</span></p>}
       {settled.length > 0 && <p className="ws-sub" data-testid="slip-settled">หักของที่รับล่วงหน้าแล้ว {nf(new Set(settled.map((r) => r.med!.id)).size)} ตัว — ยอดที่เข้าเพิ่มคือส่วนที่เหลือ</p>}
       {countedN > 0 && <p className="ws-sub" data-testid="slip-counted-n">{countedN === ready.length ? 'ของทุกรายการ' : nf(countedN) + ' รายการ'}นับรวมไว้แล้ว — ลงรับเป็นหลักฐาน ยอดไม่เพิ่ม</p>}
       {asked && (
@@ -427,6 +429,7 @@ export function WarehouseSlip() {
       <button type="button" className="btn-primary ws-go" data-testid="slip-add" data-stick={!left && (openOk || listed.length > 8) ? '1' : undefined} disabled={!ready.length || blocked || partial || saving} onClick={() => { if (left) { setEditing(null); toast('ยังเหลือ ' + nf(left) + ' รายการที่ต้องตัดสินใจก่อน'); if (!quiet) top.current?.querySelector('.ws-todo')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); } else void add(); }} data-wait={left ? '1' : undefined}>
         {saving ? 'กำลังบันทึก…' : allIn ? 'ใบนี้เคยรับแล้ว' : blocked ? 'ใบนี้อยู่ในใบรับแล้ว' : partial ? 'เทียบกับใบกระดาษก่อน' : left ? 'ตัดสินใจอีก ' + nf(left) + ' รายการก่อน' : countedN > 0 && countedN === ready.length ? 'ลงรับ ' + nf(ready.length) + ' รายการ (ยอดไม่เพิ่ม)' : 'รับเข้า substock ' + nf(ready.length) + ' รายการ'}
       </button>
+      {typed.size > 0 && ready.length > 0 && !saving && <p className="ws-sub" data-testid="slip-typed">ปุ่มนี้รับเฉพาะยาในใบ — ยาที่พิมพ์ไว้เอง {nf(typed.size)} ตัวด้านล่างกดรับแยกต่างหาก</p>}
     </section>
   );
 }

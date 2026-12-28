@@ -15,6 +15,8 @@ const TONE_ICON: Record<Tone, string> = { ok: '✓', warn: '!', err: '✕', info
 export function toastTone(t: string): Tone {
   if (/ไม่สำเร็จ|ผิดพลาด|ล้มเหลว|ไม่ได้|error|failed/i.test(t)) return 'err';
   if (/^(ต้อง|กรุณา|⚠)/.test(t)) return 'warn';
+  // "…ไปแล้ว" and "แล้วค่อย…" also stand in sentences that say why nothing was done: no tick on those
+  if (/ถูกลบออก|เหลือไม่พอสำหรับ|ไม่ให้เปิด|ค้างอยู่|เปลี่ยนไปแล้ว|ถูกหักไปแล้ว|ถูกปิดใช้งาน|ไม่มียอด|ไปก่อนแล้ว|^กำลังอ่าน|^อีกเครื่องกำลัง/.test(t)) return 'warn';
   // a finished action ("…แล้ว") stays a confirmation even when it goes on with advice ("— ปรับได้ก่อนยืนยัน")
   if (/แล้ว|สำเร็จ|เรียบร้อย/.test(t)) return 'ok';
   if (/ก่อน|เตือน|เกิน|ยังไม่/.test(t)) return 'warn';
