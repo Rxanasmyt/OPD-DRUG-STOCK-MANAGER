@@ -28,7 +28,7 @@ export default function ReceiptEdit({ id, onClose }: { id: string | null; onClos
     if (!f || !m) return (
       <div className="re-wait">{facts === null ? <p className="ws-sub">กำลังตรวจรายการนี้…</p> : <><p className="ws-sub">{facts === 'failed' ? 'โหลดรายการนี้ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่' : 'ไม่พบรายการนี้ หรือยาถูกลบออกจากระบบแล้ว'}</p>{facts === 'failed' && <button type="button" className="btn-outline" onClick={() => setAgain((n) => n + 1)}>ลองใหม่</button>}</>}</div>
     );
-    const { tx } = f, was = receivedOf(tx), typed = qty ?? String(was), n = parseInt(typed, 10) || 0, wait = waiting ?? !!f.waiting, stage = f.place === 'substock', place = stage ? 'substock' : 'ชั้นหน้างาน';
+    const { tx } = f, was = receivedOf(tx), typed = qty ?? String(was), n = parseInt(typed, 10) || 0, wait = waiting ?? !!f.waiting, stage = f.place === 'substock', place = stage ? 'นับ substock ' : 'นับชั้นหน้างาน';
     const ask = f.adjusted.length > 0 && f.countedTs == null && n !== was, p = planEdit(f, n, wait, !!keep), have = stage ? sub(m.id) : m.floor;
     const no = slipNoOf(tx.note), lot = parseReceiveNote(tx.note)?.lotLabel, came = receivedTs(tx), dirty = p.qtyChanged || p.statusChanged;
     const not = tx.by !== userName() && state.role !== 'admin' ? 'แก้ไขได้เฉพาะผู้ที่บันทึกรายการนี้ หรือ Admin' : Date.now() - tx.ts > EDIT_DAYS * 86400000 ? 'รายการนี้เก่ากว่า ' + EDIT_DAYS + ' วัน แก้ไขไม่ได้แล้ว' : null, locked = !!not || f.gone || f.used > 0;
@@ -60,7 +60,7 @@ export default function ReceiptEdit({ id, onClose }: { id: string | null; onClos
         <div className="re-result" role="status" data-stop={not || p.stop ? '1' : undefined} data-testid="receipt-edit-result">
           {not ?? p.stop ?? (!dirty ? <>แก้จำนวนหรือสถานะด้านบน แล้วกดบันทึก</>
             : p.by ? <>ยอดใน{stage ? ' substock' : 'หน้างาน'} <b>{nf(have)} → {nf(have + p.by)}</b> {tx.unit} <span className="re-by">({p.by > 0 ? 'เพิ่ม' : 'ลด'} {nf(Math.abs(p.by))})</span></>
-            : <><b>ยอดใน{stage ? ' substock' : 'หน้างาน'}ไม่เปลี่ยน</b>{p.keep === 'counted' ? ' — นับ' + place + 'หลังรับเข้าแล้วเมื่อ ' + thDate(f.countedTs!) + ' ' + hhmmBkk(f.countedTs!) + ' น. ยอดจึงถูกต้องอยู่ แก้เฉพาะบันทึกการรับ' : p.keep === 'counted-in' ? ' — ของชุดนี้นับรวมไว้ก่อนแล้ว แก้เฉพาะบันทึกการรับ' : p.keep === 'asked' ? ' — แก้เฉพาะบันทึกการรับ' : ''}</>)}
+            : <><b>ยอดใน{stage ? ' substock ' : 'หน้างาน'}ไม่เปลี่ยน</b>{p.keep === 'counted' ? ' — ' + place + 'หลังรับเข้าแล้วเมื่อ ' + thDate(f.countedTs!) + ' ' + hhmmBkk(f.countedTs!) + ' น. ยอดจึงถูกต้องอยู่ แก้เฉพาะบันทึกการรับ' : p.keep === 'counted-in' ? ' — ของชุดนี้นับรวมไว้ก่อนแล้ว แก้เฉพาะบันทึกการรับ' : p.keep === 'asked' ? ' — แก้เฉพาะบันทึกการรับ' : ''}</>)}
           {!not && !p.stop && p.qtyChanged && <small>ยอดค้างส่งในใบขอเบิกและสมุดรับยาแก้ตามให้เอง</small>}
         </div>
         {!not && p.count && <button type="button" className="btn-outline re-count" onClick={() => { onClose(); goCountFor(asMedId(f.medId), stage ? 'sub' : 'floor'); }}>ไปนับสต็อกยานี้</button>}
