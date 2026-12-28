@@ -1,7 +1,7 @@
 {
   "name": "kpnhos-drug-substock-opd-ipd-management",
   "private": true,
-  "version": "3.444.0",
+  "version": "3.444.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,7 +16,7 @@
     "restore-preset": "node scripts/restore-preresetsnapshot.mjs",
     "verify-backup": "node scripts/verify-backup.mjs",
     "notify-low-stock": "node scripts/notify-low-stock.mjs",
-    "manual:shots": "node scripts/manual-shots.mjs",
+    "manual:shots": "node scripts/manual-shots.mjs && node scripts/manual-shots-practice.mjs",
     "test:rules": "npx -y firebase-tools@13 emulators:exec --only firestore --project demo-opd-rules \"node --test rules-tests/*.spec.mjs\"",
     "test:restore-drill": "npx -y firebase-tools@13 emulators:exec --only firestore --project demo-opd-rules \"node scripts/restore-drill.mjs\""
   },

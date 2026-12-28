@@ -1185,10 +1185,6 @@ export function fefoFloorLot(state: AppState, medId: MedId) {
   return floorLotsFor(state, medId).sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity))[0];
 }
 
-export function userNameFor(role: Role | null): string {
-  return role === 'pharm' ? 'ภญ.นูรฮายาตี ส.' : role === 'tech' ? 'อับดุลเลาะ ม.' : role === 'admin' ? 'ผู้ดูแลระบบ' : '';
-}
-
 export function roleLabelFor(role: Role | null): string {
   return role === 'pharm' ? 'เภสัชกร' : role === 'tech' ? 'จพ.เภสัชกรรม' : role === 'admin' ? 'Admin' : '';
 }

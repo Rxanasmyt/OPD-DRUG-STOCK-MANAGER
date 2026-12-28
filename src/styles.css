@@ -272,6 +272,7 @@ input, textarea, select {
   transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 input::placeholder, textarea::placeholder { color: #6f766e; transition: opacity var(--dur-fast); }
+.login-field::placeholder { color: rgba(242,245,239,.6); }
 input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: var(--green) !important;
@@ -1008,6 +1009,11 @@ button.rc-sum-row { min-height: 44px; } .rc-sum > div:last-of-type > .rc-sum-row
 .login-manual-btn::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 35%, rgba(255,255,255,.35) 50%, transparent 65%); transform: translateX(-120%); animation: lmSheen 5s ease-in-out infinite; }
 @keyframes lmSheen { 0%, 60% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
 .login-manual-btn:hover .login-arrow { transform: translateX(3px); }
+.login-practice { display: block; width: fit-content; margin: 8px auto 0; padding: 11px 14px; min-height: 44px; border-radius: 12px; color: rgba(255,255,255,.86); font-size: 13px; line-height: 1.5; text-decoration: none; }
+.login-practice b { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.login-practice:hover { background: rgba(255,255,255,.1); }
+.more-practice { display: grid; place-content: center; text-align: center; min-height: 52px; margin-bottom: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-card); color: var(--ink); text-decoration: none; }
+.more-practice b { font-size: 14px; } .more-practice small { font-size: 12px; color: var(--muted); }
 .lf-card { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 20px; padding: 16px 16px 14px; color: #fff; backdrop-filter: blur(10px); margin-bottom: 14px; }
 .lf-card .lg-title, .lf-card .lg-sub { color: inherit; }
 .lf-chain { display: flex; flex-direction: column; margin-top: 12px; }
@@ -1342,6 +1348,7 @@ input[type='date'], input[type='time'], input[type='month'] { min-width: 0; max-
 .pcard-table .pc-date { width: 22%; } .pcard-table .pc-num { width: 19%; } .pcard-table .pc-src { width: 21%; } .pcard-table .pc-bal { width: 20%; }
 /* handwritten entries */
 .pcard-table td { font-family: var(--font-hand); font-weight: 500; font-size: 14px; line-height: 1.15; }
+@media (max-width: 380px) { .pcard-table td.pc-date { font-size: 13px; padding-inline: 2px; } }
 .pc-ink-blue, .pc-in { color: var(--ink-blue); }
 .pc-out, .pc-bal { color: var(--ink-black); }
 td.pc-bal { font-weight: 600; }
