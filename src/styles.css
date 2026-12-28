@@ -2542,6 +2542,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .aq > span { display: inline-flex; align-items: center; max-width: 100%; padding: 0 2px 0 11px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-card); }
 .aq i { min-width: 0; max-width: 210px; font-style: normal; font-size: 12.5px; }
 .aq button, .aq-bad > button { flex: none; width: 34px; height: 34px; border: 0; background: transparent; color: var(--muted); font-size: 18px; }
+.aq-reload { justify-self: start; min-height: 42px; margin: 8px 0 12px; padding: 9px 16px; border-radius: 11px; font-size: 14px; font-weight: 700; } .aq-bad .aq-reload { margin: 4px 0 2px; }
 .aq-bad { display: flex; gap: 9px; align-items: flex-start; margin: 0 0 12px; padding: 10px 6px 10px 12px; border: 1px solid rgba(var(--red-rgb), .4); border-radius: 13px; background: var(--red-bg); color: var(--red); animation: pageIn .24s var(--ease-out); }
 .aq-bad > div { flex: 1; min-width: 0; display: grid; gap: 6px; } .aq-bad p { margin: 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; } .aq-bad p b { display: block; } .aq-bad p span { color: var(--ink); }
 .da { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 22px; background: rgba(0, 60, 58, .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); pointer-events: none; animation: fade .14s ease-out; }

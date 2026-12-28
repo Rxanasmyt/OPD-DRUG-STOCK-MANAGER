@@ -40,7 +40,7 @@ import { latestOnly } from '../utils/latestOnly';
 import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsByNotePrefix, fetchTxsByIds, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchTxsCoveringSince, fetchCoveredSpans, fetchLatestReconcileRow } from './repositories/txsRepo';
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
 import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
-import { safeToAutoUpdate, probeActiveElement, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
+import { safeToAutoUpdate, probeActiveElement, probeHands, keepPlace, takePlace, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
 import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
@@ -159,6 +159,9 @@ type HosxpPersisted = {
   hosxpAppliedRowIndexes: number[]; hosxpKey?: string | null;
   hosxpFileInfo?: AppState['hosxpFileInfo']; hosxpDateConfirmed?: boolean;
 };
+/** The screens that open on their own, so that a new version taking over can put the person back where they were. */
+const AFTER_UPDATE: ReadonlySet<Screen> = new Set<Screen>(['transfer', 'reconcile', 'receive', 'count', 'report', 'settings', 'more', 'meds']);
+
 function writePersisted<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, JSON.stringify({ ts: Date.now(), value }));
@@ -1309,7 +1312,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // its initial/post-logout value of 'login', landing on a blank home screen until
           // the person tapped "หน้าหลัก" themselves. Land on 'home' only from that specific
           // state, so a live profile update mid-workflow doesn't yank them back to home.
-          patch((st) => ({ role: profile.role, authStatus: 'signedIn', screen: st.screen === 'login' ? 'home' : st.screen }));
+          const place = takePlace() as Screen | null; // set only by an update that applied itself a moment ago
+          patch((st) => ({ role: profile.role, authStatus: 'signedIn', screen: st.screen === 'login' ? (place && AFTER_UPDATE.has(place) ? place : 'home') : st.screen }));
           profileAnswer.current?.('ok');
           return;
         }
@@ -1684,6 +1688,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const applyUpdate = useCallback(() => {
     patch({ updateAvailable: false });
+    const at = stateForUpdateRef.current.screen; if (AFTER_UPDATE.has(at)) keepPlace(at);
     updateSWRef.current?.(true);
   }, [patch]);
   const dismissUpdate = useCallback(() => patch({ updateAvailable: false }), [patch]);
@@ -1701,7 +1706,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const tick = () => {
       const st = stateForUpdateRef.current;
       if (Date.now() - autoApplyAtRef.current < 20000) return; // an apply is already under way
-      if (!safeToAutoUpdate({ busy: { ...st.busy, attach: !!st.attachBusy || st.attachQueue.length > 0 }, qrOpen: st.qrOpen, confirmOpen: !!st.confirmDialog, promptOpen: !!st.promptDialog, ...probeActiveElement() })) return;
+      const typed = (o: Record<string, string>) => Object.values(o).some(Boolean);
+      const inHand = !!st.hosxpRows?.length || !!st.hosxpText.trim() || Object.keys(st.cart).length > 0 || st.recvItems.length > 0 || st.returnCart.length > 0 || !!st.adjMed || typed(st.countInputs) || typed(st.subCountInputs) || unsavedFormRef.current || !!readDraft('whslip', st.myUid);
+      if (!safeToAutoUpdate({ busy: { ...st.busy, attach: !!st.attachBusy || st.attachQueue.length > 0 }, qrOpen: st.qrOpen, confirmOpen: !!st.confirmDialog, promptOpen: !!st.promptDialog, ...probeActiveElement(), ...probeHands(), inHand })) return;
       autoApplyAtRef.current = Date.now();
       toast('กำลังอัปเดตเป็นเวอร์ชันใหม่…');
       setTimeout(() => applyUpdateRef.current(), 400);

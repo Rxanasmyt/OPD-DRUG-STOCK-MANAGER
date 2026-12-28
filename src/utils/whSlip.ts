@@ -350,6 +350,14 @@ export function pdfItemsToLines(items: readonly { str: string; transform: readon
 
 export class SlipError extends Error {}
 
+/** The PDF reader works in a second file. Once that has failed to load (the network dropped, a server sent it under a type the browser refuses) the library never tries
+ * again: every PDF after it failed until the app was closed, however often the file was attached. So it is fetched here and started from memory. */
+export async function ownPdfWorker(url: string): Promise<Worker> {
+  const r = await fetch(url), code = r.ok ? await r.text() : '';
+  if (!code || /^\s*</.test(code)) throw new Error('Failed to fetch the PDF reader'); // a page instead of the file: this version is no longer on the server
+  return new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
+}
+
 /** Opens the attached file (PDF, Excel or CSV) and reads it. Throws SlipError with a sentence for the person when it cannot. */
 export async function readSlipFile(file: { name: string; arrayBuffer: () => Promise<ArrayBuffer> }): Promise<SlipDoc> {
   const buf = await file.arrayBuffer();
@@ -359,14 +367,20 @@ export async function readSlipFile(file: { name: string; arrayBuffer: () => Prom
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const worker = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
     pdfjs.GlobalWorkerOptions.workerSrc = worker;
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+    const open = (own?: InstanceType<typeof pdfjs.PDFWorker>) => pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)), isEvalSupported: false, ...(own ? { worker: own } : {}) }).promise; // a copy: the reader takes what it is given away
+    let stop = () => { /* the reader's own worker goes with the document */ };
+    const pdf = await open().catch(async (e: unknown) => {
+      if (!/fake worker/i.test(String((e as Error)?.message ?? e))) throw e;
+      const w = await ownPdfWorker(worker); stop = () => w.terminate();
+      return Promise.race([open(new pdfjs.PDFWorker({ port: w as unknown as null })), new Promise<never>((_, no) => { w.addEventListener('error', () => no(new Error('Failed to fetch the PDF reader'))); })]);
+    });
     const memo = {};
     if (pdf.numPages > 60) throw new SlipError('ไฟล์นี้ยาว ' + pdf.numPages + ' หน้า เกิน 60 หน้าที่แอปอ่านได้ — ตรวจว่าเป็นใบเบิกจากคลังใบเดียว');
     for (let p = 1; p <= pdf.numPages; p++) {
       const page = await pdf.getPage(p);
       lines.push(...pdfItemsToLines((await page.getTextContent()).items as { str: string; transform: number[]; width: number }[], memo));
     }
-    void pdf.destroy();
+    void pdf.destroy().finally(stop);
     if (!lines.length) throw new SlipError('ไฟล์ PDF นี้เป็นภาพสแกน ไม่มีตัวอักษรให้อ่าน — ขอไฟล์ที่ออกจากโปรแกรมคลังโดยตรง (PDF หรือ Excel)');
   } else if (/\.(jpe?g|png|heic|webp)$/i.test(file.name)) {
     throw new SlipError('ยังอ่านรูปถ่ายไม่ได้ — ขอไฟล์ PDF หรือ Excel ที่ออกจากโปรแกรมคลัง');
