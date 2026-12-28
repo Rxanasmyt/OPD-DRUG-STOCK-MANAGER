@@ -506,7 +506,7 @@ export default function ReceiveScreen() {
             <label className="rcv-no"><span>เลขที่ใบเบิก</span><input value={state.recvNo} placeholder="เว้นว่างได้" onChange={(e) => setRecvNo(e.target.value)} style={inputStyle} /></label>
           )}
           {state.recvItems.some((it) => !it.settle && !it.src) && (
-            <label className="adv-check"><input type="checkbox" data-testid="recv-advance" checked={state.recvItems.some((it) => it.advance !== undefined)} onChange={(e) => setRecvAdvance(e.target.checked)} /><span><b>ยืมมา หรือยังไม่ผ่านตรวจรับ</b><small>แอปแยกไว้ที่แท็บ “รอตรวจรับ” แล้วหักให้ตอนใบจริงมา</small></span></label>
+            <label className="adv-check"><input type="checkbox" data-testid="recv-advance" checked={state.recvItems.some((it) => !it.src && it.advance !== undefined)} onChange={(e) => setRecvAdvance(e.target.checked)} /><span><b>ยืมมา หรือยังไม่ผ่านตรวจรับ</b><small>แอปแยกไว้ที่แท็บ “รอตรวจรับ” แล้วหักให้ตอนใบจริงมา</small></span></label>
           )}
           <button onClick={() => void commitReceive()} disabled={!!state.busy['receive']} className={'btn-primary' + (longList ? ' rcv-stick' : '')} style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['receive'] ? 0.7 : 1 }}>
             {state.busy['receive'] ? 'กำลังบันทึก…' : longList ? 'รับเข้า substock ' + nf(state.recvItems.length) + ' รายการ' : 'รับเข้า substock'}

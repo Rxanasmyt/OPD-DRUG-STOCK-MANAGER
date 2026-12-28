@@ -3335,7 +3335,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       m.name + (lotNo ? ' lot ' + lotNo : '') + ' อยู่ในใบรับนี้แล้ว ' + nf(dupLine.qty) + ' ' + m.unit
       + ' — เพิ่มอีก ' + nf(q) + ' ' + m.unit + ' (รวม ' + nf(dupLine.qty + q) + ') ใช่ไหม?\n(ถ้ากดซ้ำ ให้กดยกเลิก)'
     ))) return;
-    const adv = state.recvItems.find((it) => it.advance !== undefined)?.advance; // the receipt is already marked "before its slip"
+    const adv = state.recvItems.find((it) => !it.src && it.advance !== undefined)?.advance; // the typed lines are already marked "before its slip"
     const item: RecvItem = { medId: m.id, name: m.name, unit: m.unit, lotNo: lotNo || (adv !== undefined ? advanceLot(adv) : undefined), exp: expMs, qty: q, ...(adv !== undefined ? { advance: adv } : {}) };
     patch((st) => ({
       recvTab: 'in', recvItems: [...st.recvItems, item], recvLot: '', recvExp: '', recvQty: '', recvSearch: '',
@@ -3350,8 +3350,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   /** Lines read from a slip or typed from the requisition, made into lines of a receipt: the same checks as one-by-one adding, asked as a single question. */
   const checkLines = useCallback(async (lines: readonly RecvLine[], title: string): Promise<RecvItem[] | null> => {
-    const asAdvance = lines.some((l) => l.advance !== undefined);
-    if (state.recvItems.some((it) => (it.advance !== undefined) !== asAdvance)) { toast(asAdvance ? 'ใบรับมีรายการปกติค้างอยู่ — กดรับเข้าหรือลบออกก่อน แล้วค่อยรับของที่มาก่อนใบจริง' : 'ใบรับมีของที่รับล่วงหน้าค้างอยู่ — กดรับเข้าหรือลบออกก่อน แล้วค่อยรับใบนี้'); return null; }
     const items: RecvItem[] = [];
     const flagged: { name: string; f: Finding[] }[] = [];
     for (const l of lines) {
@@ -3373,11 +3371,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return flagged.length && !(await confirmAsync(summarizeFlagged(title, items.length, flagged))) ? null : items;
   }, [state, toast, confirmAsync]);
   const addRecvMany = useCallback(async (lines: readonly RecvLine[], title = 'รับตามใบเบิก'): Promise<boolean> => {
+    // Typed lines share one tick, "ahead of its slip". Lines of an attached slip carry their own, so a slip never waits for what was typed (28 Dec 2026: four typed
+    // drugs kept a whole slip from being received).
+    if (state.recvItems.some((it) => !it.src && it.advance !== undefined)) { toast('ใบรับมีของที่รับล่วงหน้าค้างอยู่ — กดรับเข้าหรือลบออกก่อน แล้วค่อยใส่รายการนี้'); return false; }
     const items = await checkLines(lines, title); if (!items) return false;
     patch((st) => ({ recvTab: 'in', recvItems: [...st.recvItems, ...items] }));
     toast('เพิ่มลงใบรับแล้ว ' + nf(items.length) + ' ตัว — ตรวจแล้วกด “รับเข้า substock” ด้านล่าง');
     return true;
-  }, [checkLines, patch, toast]);
+  }, [checkLines, patch, toast, state.recvItems]);
 
   const refreshAdvances = useCallback(async () => {
     try { const advances = await withTimeout(fetchOpenAdvances()); patch({ advances }); }
@@ -3531,7 +3532,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [patch]);
 
   const setRecvAdvance = useCallback((on: boolean) => patch((st) => ({ recvItems: st.recvItems.map((it) => {
-    if (it.settle) return it;
+    if (it.settle || it.src) return it; // a line of an attached slip: the slip itself says which it is
     if (on) return { ...it, advance: st.recvNo.trim(), lotNo: it.lotNo || advanceLot(st.recvNo) };
     const { advance: _a, ...rest } = it; void _a;
     return { ...rest, lotNo: rest.lotNo?.startsWith(ADVANCE_LOT) ? undefined : rest.lotNo };
