@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cabinetFigures, cabinetsFrom, ledgerOf, maxFit, nextSteps, nightFigures, partsOf, sheetFigures, stepFigures } from './appResults';
 import type { ArchiveRow } from './txArchive';
 import type { DailyMetrics, Med } from '../types';
+import { editedReason } from './receiptEdit';
 import { REVERSAL_PREFIX } from './returnReasons';
 import { COUNTED_AFTER_REASON, LATE_REFILL_REASON } from '../store/selectors';
 
@@ -49,6 +50,12 @@ describe('stepFigures', () => {
     expect(f).toMatchObject({ refills: 2, refillDrugs: 2, refillDays: 2, lateRefills: 1, countsShelf: 1, countsSub: 3, matched: 1, receipts: 1, receivedValue: 200, returns: 1, returnedValue: 30, losses: 1, lostValue: 8 });
     expect(f.subFoundValue).toBe(50); // (30 − 5) × 2: the first count of a drug only sets it up
     expect(f.entries).toBe(10);
+  });
+
+  it('goods whose quantity was put right a month later count in the month they came, with the right quantity', () => {
+    const wrong = row('receive_from_central', '2026-11-30', 999);
+    const l = ledgerOf([wrong, row('count', '2026-12-02', -999, { loc: 'substock', reason: REVERSAL_PREFIX + 'รับเข้า', note: '#' + wrong.id }), row('receive_from_central', '2026-12-02', 20, { id: wrong.id + 'e', reason: editedReason(wrong.ts) })], MEDS);
+    expect(stepFigures(l, '2026-11-01', '2026-11-30', T)).toMatchObject({ receipts: 1, receivedValue: 40 }); expect(stepFigures(l, '2026-12-01', '2026-12-31', T)).toMatchObject({ receipts: 0, receivedValue: 0 });
   });
 
   it('is empty, not wrong, before the app was used', () => {

@@ -23,7 +23,8 @@ import { fetchDailyMetricsByDateRange } from './repositories/dailyMetricsRepo';
 import { fetchParAdjustmentsSince, addParAdjustmentRecord, newParAdjustmentRef } from './repositories/parAdjustmentsRepo';
 import { fetchDrugReturnsByDateRange, drugReturnRef } from './repositories/returnsRepo';
 import { assessCount, assessTransfer, assessReceive, describeFindings, summarizeFlagged, type Finding } from '../utils/entryGuard';
-import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds } from '../utils/moveUndo';
+import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds, slipNoOf } from '../utils/moveUndo';
+import { EDIT_DAYS, WAITING_NOTE, changeLots, editedId, editedNote, editedReason, factsOf, planEdit, receivedTs, type LotQty, type ReceiptFacts } from '../utils/receiptEdit';
 import { offDayWeights, refillIntervalShares, weekdayAverages, workingDayShares, type FileUse } from '../utils/refillIntervals';
 import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 import { handlePop, setScreenDepth } from '../utils/backStack';
@@ -34,7 +35,7 @@ import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMed
 import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './repositories/usersRepo';
 import { QUIET_MS, SaveWatch } from '../utils/quiet';
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
-import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchOpenAdvances } from './repositories/advancesRepo';
+import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchAdvancesByTxs, fetchOpenAdvances } from './repositories/advancesRepo';
 import { ADVANCE_LOT, advanceLot } from '../utils/whSlip';
 import { latestOnly } from '../utils/latestOnly';
 import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsByNotePrefix, fetchTxsByIds, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchTxsCoveringSince, fetchCoveredSpans, fetchLatestReconcileRow } from './repositories/txsRepo';
@@ -47,7 +48,7 @@ import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, D
 import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
-import { addPricePoints, fetchMedPrices, voidPricePoint, voidPricePoints, type PriceLine } from './repositories/medPricesRepo';
+import { addPricePoints, fetchMedPrices, movePricePoint, voidPricePoint, voidPricePoints, type PriceLine } from './repositories/medPricesRepo';
 import { encodeQr, parseQr } from '../utils/qr';
 import { shortLabelName } from '../utils/labelName';
 import { printLabelSheet, printPickListSheet, printReplenishSheet, printRequisitionCheckSheet, printExecutiveSummarySheet, type PickListRow, type ReplenishRow, type PrintLabel, type ExecSummaryStat, type ExecSummaryRow } from '../utils/print';
@@ -72,7 +73,7 @@ import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { autoParRunOf } from '../utils/autoPar';
 import { parModelInfoOf } from '../utils/parModel';
 import { loadTxRows, fetchTxArchiveRefs } from './repositories/txArchiveRepo';
-import { COUNTED_IN_REASON, COUNT_LOT, countedBefore, countedFrom, isCountedIn, receivedOf, undoneIn, type CountRow } from '../utils/countedGoods';
+import { COUNTED_IN_REASON, COUNT_LOT, countedAfter, countedBefore, countedFrom, isCountedIn, receivedOf, undoneIn, type CountRow } from '../utils/countedGoods';
 import { withCurrentNames } from '../utils/txArchive';
 import { substockOutflow, OUTFLOW_LOOKBACK_DAYS, type OutflowRow } from '../utils/substockOutflow';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
@@ -252,10 +253,10 @@ const shelfLot = (medId: string, lotNo: string | undefined, exp: number, qty: nu
 const LINES_PER_COMMIT = 20;
 /** What rows running side by side left at their own index, in the order of the file. */
 const inOrder = <T,>(at: T[]): T[] => at.filter(() => true);
-/** Marks the transaction of goods received before their real slip; reverseMove looks for it. */
-const ADVANCE_NOTE = 'รับล่วงหน้า รอใบจริง';
 /** a count-type row, so every ledger and the drift check read it as a correction of that place */
 const recvNoLabel = (no: string) => 'ใบเบิก ' + (no.trim() || 'ไม่ระบุเลขที่');
+/** Of the lines one receipt has opened: what was set against a real slip or given back decides, then the one still open. */
+const advanceOf = (l: readonly Advance[]): Advance | undefined => l.find((a) => a.settled > 0) ?? l.find((a) => a.open) ?? l[0];
 
 // Bug fix (type-safety audit): every onSnapshot listener below used to cast a raw Firestore
 // doc straight to its TS type (`{ id: d.id, ...d.data() } as Med[]` etc.) with zero runtime
@@ -673,6 +674,10 @@ export interface AppCtx {
   /** "ลงผิดที่": cancel one count and open the other place's count tab on that drug with the same number filled in. */
   moveCountPlace: (tx: import('../types').Tx) => Promise<void>;
   reverseMove: (tx: import('../types').Tx) => Promise<void>;
+  /** What putting a received line right depends on, from the server. Null: there is no such row. */
+  loadReceipt: (id: string) => Promise<ReceiptFacts | null>;
+  /** "แก้ไข": the right quantity, or whether the warehouse has accepted it. 'changed': something moved since `seen` was read, nothing was saved. */
+  editReceipt: (seen: ReceiptFacts, to: { qty: number; waiting: boolean; keep: boolean }) => Promise<'saved' | 'changed' | undefined>;
   /** A whole receipt taken back: by its slip number, or the given rows when it has none. */
   reverseReceipt: (rows: readonly Tx[], no: string) => Promise<void | undefined>;
   /** Loads today's `returns` rows into state.todayReturns (duplicate warning + cancel list). */
@@ -3766,7 +3771,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (it.advance !== undefined) trx.set(advanceRef(it.rid!), newAdvance(it));
           trx.set(txRef(it.rid!), {
             type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.counted ? 0 : it.qty, ...(it.counted ? { reportedQty: it.qty, reason: COUNTED_IN_REASON } : {}), unit: it.unit, from: 'คลังยาใหญ่', to: toFloor ? 'floor' : 'substock',
-            note: slip(it) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (box ? ' · ' + box : '') + (it.src ? ' · ' + it.src : '') + (it.slipDate && it.slipDate !== todayIso ? ' · ใบลงวันที่ ' + thDate(Date.parse(it.slipDate)) : '') + (it.advance !== undefined ? ' · ' + ADVANCE_NOTE : '') + (it.counted ? ' — ของ ' + nf(it.qty) + ' ' + it.unit + ' นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : toFloor ? ' — ไม่มี substock ขึ้นหน้างานทันที' : ''), by: userName(), ts: at,
+            note: slip(it) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (box ? ' · ' + box : '') + (it.src ? ' · ' + it.src : '') + (it.slipDate && it.slipDate !== todayIso ? ' · ใบลงวันที่ ' + thDate(Date.parse(it.slipDate)) : '') + (it.advance !== undefined ? ' · ' + WAITING_NOTE : '') + (it.counted ? ' — ของ ' + nf(it.qty) + ' ' + it.unit + ' นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : toFloor ? ' — ไม่มี substock ขึ้นหน้างานทันที' : ''), by: userName(), ts: at,
           });
         }
         for (const [id, x] of shelf) trx.set(floorLotRef(id as FloorLotId), shelfLot(x.it.medId, x.it.lotNo, x.it.exp!, x.qty), { merge: true });
@@ -4151,6 +4156,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (byCat.size) patch({ whRequestedFetchedAt: null });
   }), [state.meds, patch, inTurn]);
 
+  /** A receipt's quantity was put right: the requisition line it was counted against changes by the difference, if the goods came after that requisition was printed. */
+  const correctReceiptOnRound = useCallback((medId: string, by: number, ts: number) => inTurn(async () => {
+    const m = state.meds.find((x) => x.id === medId), cat = m ? reqCategoryOf(m) : undefined;
+    if (!cat || !by || !/^[A-Za-z0-9]+$/.test(medId)) return;
+    try {
+      const snap = await withTimeout(getDoc(whRequestRoundRef(cat)));
+      const r = snap.exists() ? snap.data() as WhRequestRound : null, line = r?.lines?.[medId];
+      if (!r || !line || !(line.qty > 0) || typeof r.printedAt !== 'number' || ts < r.printedAt) return;
+      const n = Math.max(by, -Math.max(0, line.receivedQty ?? 0));
+      if (n) await withTimeout(updateDoc(whRequestRoundRef(cat), { ['lines.' + medId + '.receivedQty']: increment(n) }));
+      patch({ whRequestedFetchedAt: null });
+    } catch { /* non-critical, as when receiving */ }
+  }), [state.meds, patch, inTurn]);
+
   // ---------- undo เติมหน้างาน / รับเข้า ----------
   // Appends reversal rows (txs are append-only) and puts the quantities back into the SAME lots, found from the lot
   // provenance in the original note (utils/moveUndo.ts). Refuses — never guesses — when the note does not parse, the lot
@@ -4178,15 +4197,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       + '\nบันทึกเป็นรายการ "ยกเลิก" (ประวัติเดิมไม่ถูกลบ)'
     ))) return;
     // The live list may not have the reversal yet (another device, or a slow connection that DID save the first press): ask the server, only this drug's rows since the move.
+    let recounted = false; // counted after the goods had come: that count put the balance right, so only the receipt is taken back
     try {
-      const since = (await withTimeout(fetchTxsByNameSince(tx.name, tx.ts))).docs.map((d) => d.data() as { type: string; reason?: string; note?: string });
+      const since = (await withTimeout(fetchTxsByNameSince(med.name, tx.ts, [tx.name, ...(med.prevNames ?? [])]))).docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }));
       if (cancelledMoveIds(since, isReversalReason).has(tx.id)) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return; }
+      recounted = isReceive && !counted && countedAfter(since, { medId, loc: toFloorReceive ? 'floor' : 'substock', ts: tx.ts }) != null;
     } catch { toast('ตรวจประวัติไม่สำเร็จ (ออฟไลน์?) — ยังไม่ได้ยกเลิก ลองใหม่อีกครั้ง'); return; }
     const now = Date.now();
     const rsn = REVERSAL_PREFIX + kind;
     const mk = (loc: 'floor' | 'substock', q: number, detail: string) => ({ type: 'count' as const, name: tx.name, medId, qty: q, unit: tx.unit, reason: rsn, note: '#' + tx.id + ' · ' + detail, loc, by: userName(), ts: now });
     try {
-      const adv = isReceive && tx.note?.includes(ADVANCE_NOTE) ? (await fetchAdvancesByTx(tx.id))[0] : undefined;
+      const adv = isReceive ? advanceOf(await fetchAdvancesByTx(tx.id)) : undefined;
       const allLots = await fetchLotsByMedId(medId);
       const lotsInfo = allLots.docs.map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number; qty?: number }) }));
       const shelfLots = toFloorReceive ? (await fetchFloorLotsByMedId(asMedId(medId))).docs.map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number }) })) : [];
@@ -4197,9 +4218,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const advNow = adv ? (await trx.get(advanceRef(adv.id))).data() as Advance | undefined : undefined;
         if (advNow && advNow.settled > 0) throw new Error('moved-on:ของที่รับล่วงหน้าชุดนี้ถูกหักกับใบจริงแล้ว');
         const dropAdvance = () => { if (adv && advNow?.open) trx.update(advanceRef(adv.id), { open: false, closedBy: userName(), closedTs: now, closedNote: rsn }); };
-        if (counted) {
+        if (counted || recounted) {
           dropAdvance();
-          trx.set(row, { ...mk(toFloorReceive ? 'floor' : 'substock', 0, 'ยกเลิกรับเข้า (นับรวมไว้แล้ว ยอดไม่เปลี่ยน) ' + nf(qty) + ' ' + tx.unit), reportedQty: -qty });
+          trx.set(row, { ...mk(toFloorReceive ? 'floor' : 'substock', 0, 'ยกเลิกรับเข้า (' + (counted ? 'นับรวมไว้แล้ว' : 'นับสต็อกหลังรับแล้ว') + ' ยอดไม่เปลี่ยน) ' + nf(qty) + ' ' + tx.unit), reportedQty: -qty });
         } else if (isTransfer) {
           if (floor < qty) throw new Error('moved-on:หน้างานเหลือ ' + nf(floor) + ' น้อยกว่าที่เติมไป ' + nf(qty));
           const plan: { flId: string; flQty: number; lotNo: string | undefined; exp: number | undefined; subId: string | null; subQty: number; take: number }[] = [];
@@ -4254,10 +4275,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
       if (!first) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return; }
-      if (isReceive) { void unnoteReceipts([{ medId, qty, ts: tx.ts }]); if (tx.note?.includes('ใบคลัง')) voidPricePoint(medId, tx.id).then(() => { medPricesCache.current = null; }, () => { /* no price was kept for it */ }); }
+      if (isReceive) { void unnoteReceipts([{ medId, qty, ts: receivedTs(tx) }]); if (tx.note?.includes('ใบคลัง')) voidPricePoint(medId, tx.id).then(() => { medPricesCache.current = null; }, () => { /* no price was kept for it */ }); }
       if (adv) void refreshAdvances();
       hapticSuccess();
-      toast('ยกเลิก' + kind + 'แล้ว · ' + tx.name + ' ' + nf(qty) + ' ' + tx.unit);
+      toast('ยกเลิก' + kind + 'แล้ว · ' + tx.name + ' ' + nf(qty) + ' ' + tx.unit + (recounted ? ' · นับสต็อกหลังรับแล้ว ยอดจึงไม่เปลี่ยน' : ''));
     } catch (e) {
       const msg = (e as Error)?.message || '';
       if (msg.startsWith('moved-on:')) { toast('ยกเลิกไม่ได้ — ' + msg.slice(9) + ' (ยาถูกใช้/เคลื่อนไหวต่อไปแล้ว) ใช้ “ปรับยอด” พร้อมเหตุผลแทน'); return; }
@@ -4279,9 +4300,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!(await confirmAsync('ยกเลิกรับเข้าทั้งใบ?\n' + title + ' · ' + nf(rows.length) + ' รายการ\nระบบจะหักยอดที่รับเข้าออกทุกรายการ (lot เดิม) · ตัวที่เติมขึ้นชั้นหรือใช้ไปแล้วจะเว้นไว้ และบอกให้ทราบ\nบันทึกเป็นรายการ "ยกเลิก" (ประวัติเดิมไม่ถูกลบ)'))) return;
     const now = Date.now(), rsn = REVERSAL_PREFIX + 'รับเข้า';
     const kept: { t: Tx; why: string }[] = [], undone: Tx[] = [];
-    let lost: unknown = null;
+    let lost: unknown = null, owed = false;
     try {
-      const adv = new Map((await Promise.all(rows.filter((t) => t.note?.includes(ADVANCE_NOTE)).map(async (t) => [t.id, (await fetchAdvancesByTx(t.id))[0]] as const))).flatMap(([id, a]) => (a ? [[id, a.id] as const] : [])));
+      const byTx = new Map<string, Advance[]>(); for (const a of await fetchAdvancesByTxs(rows.map((t) => t.id))) byTx.set(a.txId, [...(byTx.get(a.txId) ?? []), a]);
+      const adv = new Map([...byTx].map(([id, l]) => [id, advanceOf(l)!.id] as const)); owed = adv.size > 0;
+      const after = await rowsSince(Math.min(...rows.map((t) => t.ts))).catch(() => stateForUpdateRef.current.txs), undoneNow = undoneIn(after);
+      // counted after the goods had come: that count put the balance right, so only the receipt is taken back
+      const recounted = new Set(rows.filter((t) => countedAfter(after, { medId: t.medId!, loc: t.to === 'floor' ? 'floor' : 'substock', ts: t.ts }, undoneNow) != null).map((t) => t.id));
       patch({ recvProgress: { done: 0, total: rows.length, undo: true } });
       await Promise.allSettled(inParts(rows, (t) => t.medId!, LINES_PER_COMMIT).map(async (part) => {
         let runs = 0;
@@ -4302,7 +4327,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             for (const t of todo) {
               const a = adv.get(t.id) ? advs.get(adv.get(t.id)!) as Advance | undefined : undefined, toFloor = t.to === 'floor';
               if (a && a.settled > 0) { res.kept.push({ t, why: 'ถูกหักกับใบจริงแล้ว' }); continue; }
-              const still = isCountedIn(t); // entered for the record only
+              const still = isCountedIn(t) || recounted.has(t.id); // entered for the record only, or counted since
               if (still) { /* the balance never changed */ } else if (toFloor) {
                 const f = floor.get(t.medId!) ?? 0;
                 if (f < t.qty) { res.kept.push({ t, why: 'หน้างานเหลือ ' + nf(f) }); continue; }
@@ -4314,7 +4339,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 let need = t.qty; for (const id of mine) { const take = Math.min(need, left.get(id) ?? 0); if (take > 0) { left.set(id, left.get(id)! - take); cutLots.add(id); need -= take; } }
               }
               if (a?.open) trx.update(advanceRef(adv.get(t.id)!), { open: false, closedBy: me, closedTs: now, closedNote: rsn });
-              trx.set(txRef(t.id + 'x'), { type: 'count', name: t.name, medId: t.medId!, qty: still ? 0 : -t.qty, ...(still ? { reportedQty: -receivedOf(t) } : {}), unit: t.unit, reason: rsn, note: '#' + t.id + (still ? ' · ยกเลิกรับเข้า (นับรวมไว้แล้ว ยอดไม่เปลี่ยน) ' : ' · ยกเลิกรับเข้า หัก' + (toFloor ? 'หน้างาน ' : ' lot ' + parseReceiveNote(t.note)!.lotLabel + ' ')) + nf(receivedOf(t)) + ' ' + t.unit, loc: toFloor ? 'floor' : 'substock', by: me, ts: now });
+              trx.set(txRef(t.id + 'x'), { type: 'count', name: t.name, medId: t.medId!, qty: still ? 0 : -t.qty, ...(still ? { reportedQty: -receivedOf(t) } : {}), unit: t.unit, reason: rsn, note: '#' + t.id + (still ? ' · ยกเลิกรับเข้า (' + (isCountedIn(t) ? 'นับรวมไว้แล้ว' : 'นับสต็อกหลังรับแล้ว') + ' ยอดไม่เปลี่ยน) ' : ' · ยกเลิกรับเข้า หัก' + (toFloor ? 'หน้างาน ' : ' lot ' + parseReceiveNote(t.note)!.lotLabel + ' ')) + nf(receivedOf(t)) + ' ' + t.unit, loc: toFloor ? 'floor' : 'substock', by: me, ts: now });
               res.undone.push(t);
             }
             for (const id of cutLots) trx.update(lotRef(id), { qty: left.get(id)! });
@@ -4330,14 +4355,101 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch({ recvProgress: null });
     if (undone.length) {
       hapticSuccess();
-      void unnoteReceipts(undone.map((t) => ({ medId: t.medId!, qty: receivedOf(t), ts: t.ts })));
+      void unnoteReceipts(undone.map((t) => ({ medId: t.medId!, qty: receivedOf(t), ts: receivedTs(t) })));
       void voidPricePoints(undone.filter((t) => t.note?.includes('ใบคลัง')).map((t) => ({ medId: t.medId!, txId: t.id }))).then(() => { medPricesCache.current = null; });
-      if (undone.some((t) => t.note?.includes(ADVANCE_NOTE))) void refreshAdvances();
+      if (owed) void refreshAdvances();
     }
     if (lost) { toastErr(lost, (undone.length ? 'ยกเลิกแล้ว ' + nf(undone.length) + ' จาก ' + nf(rows.length) + ' รายการ ที่เหลือ' : '') + 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
     if (kept.length) { await confirmAsync('ยกเลิกแล้ว ' + nf(undone.length) + ' รายการ · เว้นไว้ ' + nf(kept.length) + ' รายการที่ถูกเติม/ใช้ไปแล้ว\n' + kept.slice(0, 12).map((k) => '• ' + k.t.name + ' (รับ ' + nf(receivedOf(k.t)) + ' · ' + k.why + ')').join('\n') + (kept.length > 12 ? '\n… อีก ' + nf(kept.length - 12) + ' รายการ' : '') + '\nตัวที่เว้นไว้ ให้แก้ด้วย “ปรับยอด” พร้อมเหตุผล'); return; }
     toast('ยกเลิกรับเข้าแล้ว · ' + title + ' ' + nf(undone.length) + ' รายการ');
-  }), [state.txs, state.meds, state.role, userName, toast, toastErr, guardOnce, confirmAsync, runTx, netWaiting, slipReceipts, unnoteReceipts, refreshAdvances, patch]);
+  }), [state.txs, state.meds, state.role, userName, toast, toastErr, guardOnce, confirmAsync, runTx, netWaiting, slipReceipts, rowsSince, unnoteReceipts, refreshAdvances, patch]);
+
+  // ---------- "แก้ไข" on a received line (utils/receiptEdit.ts) ----------
+  const loadReceipt = useCallback(async (id: string): Promise<ReceiptFacts | null> => {
+    const found = await withTimeout(fetchTxsByIds([id, id + 'x'])), tx = found.find((t) => t.id === id), live = stateForUpdateRef.current;
+    const m = tx && live.meds.find((x) => x.id === tx.medId);
+    if (!tx || !m || tx.type !== 'receive_from_central') return null;
+    const [advances, since, lots, med] = await withTimeout(Promise.all([
+      fetchAdvancesByTx(id), fetchTxsByNameSince(m.name, tx.ts, [tx.name, ...(m.prevNames ?? [])]),
+      tx.to === 'floor' ? fetchFloorLotsByMedId(m.id) : fetchLotsByMedId(m.id), tx.to === 'floor' ? getDoc(medRef(m.id)) : null,
+    ]));
+    const after = [...new Map([...found, ...since.docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }))].map((t) => [t.id, t])).values()];
+    return factsOf(tx, after, advances, lots.docs.map((d) => { const l = d.data() as Partial<LotQty>; return { ...l, qty: l.qty ?? 0, id: d.id as string }; }), (med?.data() as { floor?: number } | undefined)?.floor ?? 0);
+  }, []);
+
+  const editReceipt = useCallback(guardOnce('moveReverse', async (seen: ReceiptFacts, to: { qty: number; waiting: boolean; keep: boolean }): Promise<'saved' | 'changed' | undefined> => {
+    const tx = seen.tx, me = userName(), m = state.meds.find((x) => x.id === tx.medId);
+    if (tx.by !== me && state.role !== 'admin') { toast('แก้ไขได้เฉพาะรายการที่คุณบันทึกเอง (หรือ Admin)'); return; }
+    if (Date.now() - tx.ts > EDIT_DAYS * DAY) { toast('รายการนี้เก่ากว่า ' + EDIT_DAYS + ' วัน แก้ไขไม่ได้แล้ว'); return; }
+    if (!m) { toast('ยานี้ถูกลบออกจากระบบแล้ว — แก้ไขไม่ได้'); return; }
+    if (!parseReceiveNote(tx.note)) { toast('อ่านข้อมูล lot ของรายการนี้ไม่ได้ (รายการเก่า) — ใช้ “ปรับยอด” หรือนับสต็อกแทน'); return; }
+    const place = seen.place, was = receivedOf(tx), stage = place === 'substock';
+    if (to.qty > was) {
+      const have = stage ? sub(m.id) : m.floor, up = planEdit(seen, to.qty, to.waiting, to.keep).by, par = stage ? m.parSub : m.parFloor;
+      const f: Finding[] = [...(to.qty > Math.max(par, 20) * 8 ? [{ code: 'huge' as const, severity: 'stop' as const, message: nf(to.qty) + ' ' + m.unit + ' มากผิดปกติเมื่อเทียบกับ par ' + nf(par) }] : []),
+        ...assessReceive({ name: m.name, unit: m.unit, qty: to.qty, sub: have + up - to.qty, parSub: stage && up ? m.parSub : 0, ...(tx.note?.includes('ใบคลัง') ? {} : { packSize: m.packSize }) })];
+      if (f.length && !(await confirmAsync(describeFindings(m.name, f)))) return;
+    }
+    let now: ReceiptFacts | null;
+    try { now = await loadReceipt(tx.id); } catch { toast('ตรวจประวัติไม่สำเร็จ (ออฟไลน์?) — ยังไม่ได้แก้ไข ลองใหม่อีกครั้ง'); return; }
+    if (!now || now.gone) { toast('รายการนี้ถูกยกเลิกหรือแก้ไขไปแล้ว'); return 'changed'; }
+    const plan = planEdit(now, to.qty, to.waiting, to.keep), shown = planEdit(seen, to.qty, to.waiting, to.keep);
+    if (!plan.qtyChanged && !plan.statusChanged) return 'changed';
+    if (plan.stop || plan.keep !== shown.keep || plan.statusChanged !== shown.statusChanged) { toast('มีการนับหรือเคลื่อนไหวเพิ่มเมื่อครู่ — ดูตัวเลขล่าสุดแล้วกดบันทึกอีกครั้ง'); return 'changed'; }
+    const at = Date.now(), came = receivedTs(tx), open = now.waiting, lots = now.lots, still = !!plan.keep, id = plan.qtyChanged ? editedId(tx.id) : tx.id, u = ' ' + tx.unit;
+    const slip = open?.slip ?? slipNoOf(tx.note), named = parseReceiveNote(tx.note)!.lotLabel, lotNo = open?.lotNo ?? (named === lotLabel(undefined) ? '' : named);
+    // a receipt that was waiting once before has used its own id up
+    const fresh = !to.waiting ? null : plan.qtyChanged ? id : open ? null : now.advances.length ? id + 'a' + now.advances.length : id;
+    const newWaiting = { medId: m.id, name: tx.name, unit: tx.unit, qty: to.qty, settled: 0, open: true, slip, lotNo, txId: id, ts: open?.ts ?? came, by: me };
+    try {
+      await sendOnce(() => runTx(async (trx) => {
+        const row = txRef(tx.id + 'x'), old = await trx.get(row);
+        if (old.exists()) { const o = old.data() as { ts?: number; by?: string; qty?: number }; if (plan.qtyChanged && o.by === me && (o.ts === at || o.ts === at + 1)) return; throw new Error('edit-gone'); }
+        const a = open ? (await trx.get(advanceRef(open.id))).data() as Advance | undefined : undefined;
+        if (open && !a?.open) { if (!plan.qtyChanged && a?.closedTs === at) return; throw new Error('edit-gone'); }
+        if (a && a.settled > 0) throw new Error('edit-gone');
+        const there = fresh && !plan.qtyChanged ? await trx.get(advanceRef(fresh)) : null;
+        if (there?.exists()) { if ((there.data() as Partial<Advance>).by === me) return; throw new Error('edit-gone'); }
+        let used = false; // part of it has moved on
+        if (plan.by && !stage) {
+          const floor = ((await trx.get(medRef(m.id))).data() as { floor?: number } | undefined)?.floor ?? 0;
+          if (floor + plan.by < 0) throw new Error('edit-moved');
+          const l = lots[0], on = l ? ((await trx.get(floorLotRef(l.id as FloorLotId))).data() as { qty?: number } | undefined)?.qty ?? 0 : 0;
+          used = floor < was;
+          trx.update(medRef(m.id), { floor: floor + plan.by });
+          if (l) trx.update(floorLotRef(l.id as FloorLotId), { qty: Math.max(0, on + plan.by) });
+        } else if (plan.by) {
+          const mine = await Promise.all(lots.map(async (l) => ({ ...l, qty: ((await trx.get(lotRef(l.id))).data() as { qty?: number } | undefined)?.qty ?? 0 })));
+          const change = changeLots(mine, plan.by); if (!change) throw new Error('edit-moved');
+          used = mine.reduce((n, l) => n + l.qty, 0) < was;
+          for (const [lot, qty] of change.set) trx.update(lotRef(lot), { qty });
+          if (change.add) { const nr = newLotRef(); trx.set(nr, { code: genLotCode(m.code, m.id, nr.id), medId: m.id, ...(lotNo ? { lotNo } : {}), qty: change.add, loc: 'ชั้น bulk' }); }
+        }
+        if (open && (plan.qtyChanged || !to.waiting)) trx.update(advanceRef(open.id), { open: false, closedBy: me, closedTs: at, closedNote: to.waiting ? 'แก้จำนวนเป็น ' + nf(to.qty) : 'แก้ไขเป็นผ่านตรวจรับแล้ว' });
+        if (fresh) trx.set(advanceRef(fresh), newWaiting);
+        if (!plan.qtyChanged) return;
+        const boxes = (n: number) => (m.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: tx.unit }, n) : undefined);
+        // The card shows the balance after either row. Once part of the goods has gone, cancelling first would take it below zero for a moment, so the new row goes first.
+        trx.set(row, { type: 'count', name: tx.name, medId: m.id, qty: still ? 0 : -was, ...(still ? { reportedQty: -was } : {}), unit: tx.unit, reason: REVERSAL_PREFIX + 'รับเข้า', note: '#' + tx.id + ' · ยกเลิกรับเข้า (แก้จำนวนเป็น ' + nf(to.qty) + (still ? ' ยอดไม่เปลี่ยน' : '') + ') ' + nf(was) + u, loc: place, by: me, ts: used ? at + 1 : at });
+        trx.set(txRef(id), {
+          type: 'receive_from_central', name: tx.name, medId: m.id, qty: still ? 0 : to.qty, ...(still ? { reportedQty: to.qty } : {}), reason: (still ? COUNTED_IN_REASON + ' · ' : '') + editedReason(came), unit: tx.unit, from: tx.from ?? 'คลังยาใหญ่', to: place,
+          note: editedNote(tx.note!, { from: nf(was) + u, boxesFrom: boxes(was), boxesTo: boxes(to.qty), waiting: to.waiting, tail: still ? ' — นับสต็อกแล้ว ยอดไม่เปลี่ยน' : stage ? '' : ' — ไม่มี substock ขึ้นหน้างานทันที' }), by: me, ts: used ? at : at + 1,
+        });
+      }), netWaiting);
+    } catch (e) {
+      const why = (e as Error)?.message;
+      if (why === 'edit-gone' || why === 'edit-moved') { toast(why === 'edit-gone' ? 'รายการนี้ถูกแก้ไขจากเครื่องอื่นแล้ว' : 'ยอดเปลี่ยนไปเมื่อครู่ ของชุดนี้เหลือไม่พอให้ลด — ดูตัวเลขล่าสุดอีกครั้ง'); return 'changed'; }
+      toastErr(e, 'แก้ไขไม่สำเร็จ ลองใหม่อีกครั้ง'); return;
+    }
+    if (plan.qtyChanged) {
+      void correctReceiptOnRound(m.id, to.qty - was, came);
+      if (tx.note?.includes('ใบคลัง')) movePricePoint(m.id, tx.id, id, to.qty).then(() => { medPricesCache.current = null; }, () => { /* no price was kept for it */ });
+    } else void logAudit({ type: 'med_edited', note: (to.waiting ? 'แก้เป็นรอตรวจรับ ' : 'แก้เป็นผ่านตรวจรับแล้ว ') + tx.name + ' ' + nf(was) + u + ' (' + recvNoLabel(slip) + ') — ยอดไม่เปลี่ยน' });
+    if (open || to.waiting) void refreshAdvances();
+    hapticSuccess();
+    toast('แก้ไขแล้ว · ' + tx.name + (plan.qtyChanged ? ' ' + nf(was) + ' → ' + nf(to.qty) + u : '') + (plan.statusChanged ? ' · ' + (to.waiting ? 'รอตรวจรับ' : 'ผ่านตรวจรับแล้ว') : '') + (plan.by ? '' : ' · ยอดไม่เปลี่ยน'));
+    return 'saved';
+  }), [state.meds, state.role, sub, userName, toast, toastErr, guardOnce, confirmAsync, loadReceipt, runTx, netWaiting, correctReceiptOnRound, logAudit, refreshAdvances]);
 
   // ---------- today's returns: duplicate warning + cancel ----------
   const refreshTodayReturns = useCallback(async () => {
@@ -8660,7 +8772,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    refreshAdvances, rowsSince, fetchFullRows, loadMedPrices, closeAdvance, returnAdvance, setRecvAdvance, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
+    refreshAdvances, rowsSince, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, setRecvAdvance, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

@@ -12,6 +12,8 @@ import { EmptyState } from '../../components/EmptyState';
 import { SearchInput } from '../../components/SearchInput';
 import { SkeletonList } from '../../components/Skeleton';
 import { Glyph } from '../../components/Glyph';
+import ReceiptEdit from '../../components/ReceiptEdit';
+import { EDIT_DAYS } from '../../utils/receiptEdit';
 import { PeriodPicker } from './PeriodPicker';
 import { ExecStat } from './shared';
 
@@ -38,7 +40,7 @@ export function GoodsInTab() {
   const { from, to } = useMemo(() => rangeOf(period), [period]), key = period.kind + period.key;
   const [got, setGot] = useState<{ key: string; rows: ArchiveRow[] } | null>(() => { const h = cache.get(key); return h && Date.now() - h.at < KEEP_MS ? { key, rows: h.rows } : null; });
   const [failed, setFailed] = useState(false), [again, setAgain] = useState(0), [readN, setRead] = useState(0), [reading, setReading] = useState(false), [detailFailed, setDetailFailed] = useState(false);
-  const [open, setOpen] = useState<string | null>(null), [allGaps, setAllGaps] = useState(false);
+  const [open, setOpen] = useState<string | null>(null), [allGaps, setAllGaps] = useState(false), [editing, setEditing] = useState<string | null>(null);
   useEffect(() => {
     let alive = true; setFailed(false);
     const hit = cache.get(key); if (hit && Date.now() - hit.at < KEEP_MS) { setGot({ key, rows: hit.rows }); return; }
@@ -84,7 +86,7 @@ export function GoodsInTab() {
     const all = await whole(); if (!all) return;
     await downloadCsv([
       ['วันที่', 'เวลา', 'เลขที่ใบเบิก', 'ชื่อยา', 'จำนวน', 'หน่วย', 'LotNo', 'วันหมดอายุ', 'เข้าที่', 'มูลค่าตามราคาขาย (บาท)', 'ผู้รับเข้า', 'หมายเหตุ'],
-      ...all.slice().reverse().flatMap((r) => r.lines.map((l) => [isoDate(l.ts), time(l.ts), r.no ?? '', l.name, l.qty, l.unit, l.lot ?? '', l.exp ?? '', l.toShelf ? 'หน้างาน' : 'substock', l.cancelled ? 0 : Math.round(l.value * 100) / 100, l.by ?? '', l.cancelled ? 'ยกเลิกแล้ว' : l.counted ? 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : ''])),
+      ...all.slice().reverse().flatMap((r) => r.lines.map((l) => [isoDate(l.ts), time(l.ts), r.no ?? '', l.name, l.qty, l.unit, l.lot ?? '', l.exp ?? '', l.toShelf ? 'หน้างาน' : 'substock', l.cancelled ? 0 : Math.round(l.value * 100) / 100, l.by ?? '', l.cancelled ? 'ยกเลิกแล้ว' : [l.was && 'แก้จาก ' + l.was, l.counted && 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน', waiting.has(l.id) && 'รอตรวจรับ'].filter(Boolean).join(' · ')])),
     ], 'สมุดรับยา_' + from + '_ถึง_' + (to < today ? to : today) + '.csv');
   };
   const print = async () => {
@@ -97,6 +99,8 @@ export function GoodsInTab() {
     });
     if (!ok) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
   };
+  const waiting = useMemo(() => new Set((state.advances ?? []).map((a) => a.txId)), [state.advances]);
+  const mayEdit = (l: { by?: string | undefined; cancelled: boolean; booked: number }) => !l.cancelled && l.by !== undefined && (l.by === userName() || state.role === 'admin') && Date.now() - l.booked <= EDIT_DAYS * 86400000;
   const receive = () => { setRecvTab('in'); go('receive'); };
 
   return (
@@ -142,8 +146,8 @@ export function GoodsInTab() {
                       </button>
                       {on && <div className="gi-lines" data-testid="goods-lines">{r.lines.map((l) => (
                         <div key={l.id} className="gi-line" data-off={l.cancelled ? '1' : undefined}>
-                          <span><b>{l.name}</b><small>{[l.lot ? 'lot ' + l.lot : 'ไม่ระบุ lot', l.exp ? 'หมดอายุ ' + l.exp : '', l.toShelf ? 'เข้าหน้างาน' : ''].filter(Boolean).join(' · ')}</small>{(l.cancelled || l.counted) && <small className="gi-mark">{l.cancelled ? 'ยกเลิกแล้ว' : 'นับรวมไว้ก่อนแล้ว ยอดไม่เปลี่ยน'}</small>}</span>
-                          <span><b>{nf(l.qty)} {l.unit}</b><small>{baht(l.value)}</small></span>
+                          <span><b>{l.name}</b><small>{[l.lot ? 'lot ' + l.lot : 'ไม่ระบุ lot', l.exp ? 'หมดอายุ ' + l.exp : '', l.toShelf ? 'เข้าหน้างาน' : ''].filter(Boolean).join(' · ')}</small>{(l.cancelled || l.counted || l.was || waiting.has(l.id)) && <small className="gi-mark">{l.cancelled ? 'ยกเลิกแล้ว' : [waiting.has(l.id) && 'รอตรวจรับ', l.was && 'แก้จาก ' + l.was, l.counted && 'นับรวมไว้ก่อนแล้ว ยอดไม่เปลี่ยน'].filter(Boolean).join(' · ')}</small>}</span>
+                          <span><b>{nf(l.qty)} {l.unit}</b><small>{mayEdit(l) && <button type="button" className="gi-edit" aria-label={'แก้ไขรับเข้า ' + l.name} onClick={() => setEditing(l.id)}>แก้ไข</button>}{baht(l.value)}</small></span>
                         </div>
                       ))}</div>}
                     </div>
@@ -157,6 +161,7 @@ export function GoodsInTab() {
             </>}
         </>
       )}
+      <ReceiptEdit id={editing} onClose={() => setEditing(null)} />
     </div>
   );
 }

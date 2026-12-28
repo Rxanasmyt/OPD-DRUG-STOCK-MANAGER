@@ -1,4 +1,4 @@
-import { arrayUnion, collection, doc, updateDoc, writeBatch, type DocumentReference } from 'firebase/firestore';
+import { arrayUnion, collection, doc, getDoc, updateDoc, writeBatch, type DocumentReference } from 'firebase/firestore';
 import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 import type { MedPrices, PricePoint } from '../../types';
@@ -19,6 +19,11 @@ export async function addPricePoints(lines: readonly PriceLine[]): Promise<void>
 }
 /** A receipt was cancelled: its line stays in the document, marked as not counting. */
 export const voidPricePoint = (medId: string, txId: string): Promise<void> => updateDoc(medPricesRef(medId), { void: arrayUnion(txId) });
+/** A receipt's quantity was put right: the same price under the row that took its place. */
+export async function movePricePoint(medId: string, from: string, to: string, q: number): Promise<void> {
+  const d = (await getDoc(medPricesRef(medId))).data() as Omit<MedPrices, 'medId'> | undefined, old = d?.points?.find((p) => p.t === from);
+  if (old && !d?.void?.includes(from)) await updateDoc(medPricesRef(medId), { points: arrayUnion({ ...old, t: to, q }), void: arrayUnion(from) });
+}
 /** The same for a whole receipt, in one go. A drug whose price was never kept is passed over. */
 export async function voidPricePoints(rows: readonly { medId: string; txId: string }[]): Promise<void> {
   const by = new Map<string, string[]>(); for (const r of rows) by.set(r.medId, [...(by.get(r.medId) ?? []), r.txId]);

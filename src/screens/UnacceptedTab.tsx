@@ -4,6 +4,7 @@ import { usesSubstock, requisitionCodeOf } from '../store/selectors';
 import { fetchClosedAdvances } from '../store/repositories/advancesRepo';
 import { Glyph } from '../components/Glyph';
 import { EmptyState } from '../components/EmptyState';
+import ReceiptEdit from '../components/ReceiptEdit';
 import { downloadCsv } from '../utils/csv';
 import { printUnaccepted } from '../utils/print';
 import { isoDate, nf, thDate } from '../utils/format';
@@ -18,7 +19,7 @@ const daysText = (d: number) => (d === 0 ? 'วันนี้' : nf(d) + ' ว�
 export function UnacceptedTab({ onAttach }: { onAttach: () => void }) {
   const { state, sub, userName, refreshAdvances, closeAdvance, returnAdvance, goSubstockCardFor, toast } = useApp();
   const [by, setBy] = useState<'med' | 'slip'>('med');
-  const [open, setOpen] = useState('');
+  const [open, setOpen] = useState(''), [editing, setEditing] = useState<string | null>(null);
   const [closed, setClosed] = useState<Advance[] | 'loading' | null>(null);
   useEffect(() => { void refreshAdvances(); }, [refreshAdvances]);
   const meds = useMemo(() => new Map(state.meds.map((m) => [m.id as string, m])), [state.meds]);
@@ -47,6 +48,7 @@ export function UnacceptedTab({ onAttach }: { onAttach: () => void }) {
         <div className="una-act">
           <button type="button" aria-label={'ตรวจรับแล้ว ' + a.name} disabled={!!state.busy['closeAdvance']} onClick={() => closeAdvance(a.id)}>ตรวจรับแล้ว</button>
           <button type="button" aria-label={'คืนของ ' + a.name} disabled={!!state.busy['closeAdvance']} onClick={() => returnAdvance(a.id)}>คืนของแล้ว</button>
+          {a.settled === 0 && <button type="button" aria-label={'แก้จำนวน ' + a.name} onClick={() => setEditing(a.txId)}>แก้จำนวน</button>}
         </div>
       </div>
     );
@@ -98,6 +100,7 @@ export function UnacceptedTab({ onAttach }: { onAttach: () => void }) {
           ))}
         </div>
       )}
+      <ReceiptEdit id={editing} onClose={() => setEditing(null)} />
     </div>
   );
 }

@@ -14,7 +14,7 @@ const LOOK_BACK_DAYS = 7;
 /** A row of the history, as it is stored or as it is packed. */
 export interface CountRow { id: string; type: string; qty: number; ts: number; medId?: string | undefined; reason?: string | undefined; note?: string | undefined; loc?: string | undefined; to?: string | undefined; reportedQty?: number | undefined }
 export const undoneIn = (rows: readonly CountRow[]): Set<string> => cancelledMoveIds([...rows] as { type: string; reason?: string; note?: string }[], isReversalReason);
-export const isCountedIn = (t: { type?: string | undefined; reason?: string | undefined }): boolean => t.type === 'receive_from_central' && t.reason === COUNTED_IN_REASON;
+export const isCountedIn = (t: { type?: string | undefined; reason?: string | undefined }): boolean => t.type === 'receive_from_central' && !!t.reason?.startsWith(COUNTED_IN_REASON);
 /** What came with a receipt, whether or not it changed the balance. */
 export const receivedOf = (t: { qty: number; reportedQty?: number | undefined }): number => t.reportedQty ?? t.qty;
 
@@ -39,4 +39,11 @@ export function countedBefore(rows: readonly CountRow[], q: { medId: string; loc
   const found = counts.reduce((n, t) => n + t.qty, 0) - mine.reduce((n, t) => n + (isCountedIn(t) && t.ts >= since ? receivedOf(t) : 0), 0);
   const likely = found >= q.qty / 2;
   return likely || (!!q.slipDate && isoDate(ts) > q.slipDate) ? { ts, found, likely } : null;
+}
+
+/** Was the place counted after these goods had come? Then its balance rests on that count, not on what the receipt said: taking a receipt back, or putting its quantity
+ * right, must leave the balance alone. When it was counted last; null when it was not. */
+export function countedAfter(rows: readonly CountRow[], q: { medId: string; loc: 'floor' | 'substock'; ts: number }, cancelled: ReadonlySet<string> = undoneIn(rows)): number | null {
+  const at = rows.flatMap((t) => (t.type === 'count' && t.medId === q.medId && t.ts > q.ts && (t.loc === 'substock' ? 'substock' : 'floor') === q.loc && !isReversalReason(t.reason) && !cancelled.has(t.id) ? [t.ts] : []));
+  return at.length ? Math.max(...at) : null;
 }

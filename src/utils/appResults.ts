@@ -1,6 +1,7 @@
 // "ผลการใช้แอป": what the whole app did in a month / quarter / fiscal year, one line per step of the daily work — HOSxP file, refill, count, requisition, goods in,
 // returns, Min/Max — with the previous period beside it. Everything is worked out from the packed history (utils/txArchive.ts, about a dozen reads for half a year),
 // the requisition sheets and the nightly figures. No patient and no staff name is read or shown. Pure: the screen fetches, this counts.
+import { receivedTs } from './receiptEdit';
 import type { ArchiveRow } from './txArchive';
 import type { DailyMetrics, Med } from '../types';
 import { COUNTED_AFTER_REASON, LATE_REFILL_REASON, emptyShelves, liveReconcileRows, usesSubstock } from '../store/selectors';
@@ -56,7 +57,7 @@ export function ledgerOf(rows: readonly ArchiveRow[], meds: readonly Med[]): Led
   for (const r of rows) {
     if (r.type === 'reconcile_hosxp' || isReversalReason(r.reason)) continue;
     if (r.type === 'count' && r.loc === 'substock') { const k = r.medId ?? r.name, x = first.get(k); if (!x || r.ts < x.ts) first.set(k, r); }
-    if (!undone.has(r.id)) rest.push({ r, day: isoDate(r.ts) });
+    if (!undone.has(r.id)) rest.push({ r, day: isoDate(r.type === 'receive_from_central' ? receivedTs(r) : r.ts) });
   }
   return {
     cuts, rest, covered, files: [...spans.values()].map((s) => ({ from: s.from, to: s.to, on: isoDate(s.at) })), start: [...spans.values()].reduce((d, s) => (s.from < d ? s.from : d), '9999'),

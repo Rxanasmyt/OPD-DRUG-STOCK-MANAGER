@@ -228,6 +228,9 @@ describe('likelyMed', () => {
 describe('receivedPerLine', () => {
   const l = (medId: string, lot: string, qty: number, exp = '2028-05-25') => ({ medId, lot, exp, qty });
   const r = (medId: string, note: string, qty: number) => ({ medId, qty, note: 'ใบเบิก 7099001 · ' + note });
+  it('a line whose quantity was put right counts with the right quantity when the slip is attached again', () => {
+    expect(receivedPerLine([l('a', 'T1', 350), l('a', 'T2', 70)], [r('a', 'lot T1 exp 25 พ.ค. 71 · 1x70 · ใบคลัง 5x70 · แก้จาก 350 เม็ด', 70), r('a', 'lot T2 exp 25 พ.ค. 71 · ใบคลัง 1x70 · รับล่วงหน้า รอใบจริง · แก้จาก 700 เม็ด', 70)], [])).toEqual({ got: [70, 70], stray: 0 });
+  });
   it('finds a line by drug, lot and expiry', () => {
     expect(receivedPerLine([l('a', 'T1', 350), l('a', 'T2', 70), null, l('b', '', 5, '')], [r('a', 'lot T2 exp 25 พ.ค. 71 · ใบคลัง 1x70', 70), r('b', 'lot ไม่ระบุ lot exp ไม่ทราบวันหมดอายุ', 5)], [])).toEqual({ got: [0, 70, 0, 5], stray: 0 });
   });
