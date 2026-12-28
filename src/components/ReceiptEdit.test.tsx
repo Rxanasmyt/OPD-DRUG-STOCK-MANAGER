@@ -43,7 +43,7 @@ describe('หน้าแก้ไขรายการรับเข้า', (
     type('1200'); expect(result()).toContain('1,000 → 1,200 เม็ด (เพิ่ม 200)');
     type('0'); expect(result()).toContain('ให้กด “ยกเลิก” แทน'); expect(save()).toBeDisabled();
     type('1000'); expect(save()).toBeDisabled();
-    fireEvent.click(s.getByRole('button', { name: 'รอตรวจรับ' })); expect(result()).toBe('ยอดใน substockไม่เปลี่ยน'); expect(save()).toBeEnabled();
+    fireEvent.click(s.getByRole('button', { name: 'รอตรวจรับ' })); expect(result()).toBe('ยอดใน substock ไม่เปลี่ยน'); expect(save()).toBeEnabled();
     const n = getAllTransactionLogs().length; await act(async () => { fireEvent.click(save()); });
     await waitFor(() => expect(screen.queryByTestId('receipt-edit')).toBeNull());
     expect(getAllTransactionLogs().slice(n).flatMap((l) => l.writes).filter((w) => w.path.startsWith('txs/'))).toEqual([]);
@@ -58,7 +58,7 @@ describe('หน้าแก้ไขรายการรับเข้า', (
   it('counted since: only the record changes, and it says when the count was', async () => {
     const at = T + 1800000;
     await boot(<RecentMoves kind="receive" />, { txs: [receipt(), { id: 'c', type: 'count', medId: 'a', name: 'ยา a', unit: 'เม็ด', qty: -5, loc: 'substock', reason: 'นับสต็อก', ts: at, by: 'x' }] }); await openList(); await sheet();
-    type('100'); expect(result()).toContain('ยอดใน substockไม่เปลี่ยน — นับ' + 'substock' + 'หลังรับเข้าแล้วเมื่อ ' + thDate(at) + ' ' + hhmmBkk(at) + ' น.'); expect(save()).toBeEnabled();
+    type('100'); expect(result()).toContain('ยอดใน substock ไม่เปลี่ยน — นับ substock หลังรับเข้าแล้วเมื่อ ' + thDate(at) + ' ' + hhmmBkk(at) + ' น.'); expect(save()).toBeEnabled();
   });
   it('the shelf was put right by hand since: asked first, and only then can it be saved', async () => {
     await boot(<RecentMoves kind="receive" />, { meds: [med('a', { noSubstock: true, floor: 1000 })], lots: [], txs: [receipt({ to: 'floor' }), { id: 'j', type: 'adjust', medId: 'a', name: 'ยา a', unit: 'เม็ด', qty: -900, ts: T + 1000, by: 'x', reason: 'ปรับยอด' }] });
@@ -70,6 +70,11 @@ describe('หน้าแก้ไขรายการรับเข้า', (
   it('set against a real slip: no fields, the reason instead', async () => {
     await boot(<RecentMoves kind="receive" />, { advances: [waits({ settled: 400 })] }); await openList(); const s = await sheet();
     expect(result()).toContain('หักกับใบจริงหรือคืนไปแล้ว 400 เม็ด'); expect(s.queryByText('การตรวจรับของคลัง')).toBeNull(); expect(screen.queryByRole('button', { name: 'บันทึกการแก้ไข' })).toBeNull();
+  });
+  it('a row this device has already: everything is read at once; one from the goods-in book only: in two steps', async () => {
+    const real = vi.mocked(getDocs).getMockImplementation()!, first = async (id: string) => { const gates: (() => void)[] = []; vi.mocked(getDocs).mockImplementation(((q: never) => new Promise((ok) => { gates.push(() => ok(real(q))); })) as never); let f: unknown; act(() => { void app.loadReceipt(id).then((x) => { f = x; }); }); const n = gates.length; for (let k = 0; k < 2; k++) await act(async () => { gates.splice(0).forEach((g) => g()); await new Promise((ok) => setTimeout(ok, 0)); }); vi.mocked(getDocs).mockImplementation(real as never); return [n, !!f]; };
+    await boot(<RecentMoves kind="receive" />); expect(await first('r1')).toEqual([4, true]);
+    seedCollection('txs', [receipt(), receipt({ id: 'old' })] as never); expect(await first('old')).toEqual([1, true]);
   });
   it('no connection: says so, and tries again', async () => {
     await boot(<RecentMoves kind="receive" />); await openList(); vi.mocked(getDocs).mockRejectedValueOnce(new Error('offline'));

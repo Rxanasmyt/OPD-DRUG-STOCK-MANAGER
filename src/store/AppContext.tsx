@@ -4366,13 +4366,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ---------- "แก้ไข" on a received line (utils/receiptEdit.ts) ----------
   const loadReceipt = useCallback(async (id: string): Promise<ReceiptFacts | null> => {
-    const found = await withTimeout(fetchTxsByIds([id, id + 'x'])), tx = found.find((t) => t.id === id), live = stateForUpdateRef.current;
+    // A row never changes once it is saved: one that is on this device already says what else to read, and everything is asked for at once.
+    const live = stateForUpdateRef.current, rows = withTimeout(fetchTxsByIds([id, id + 'x'])), tx = live.txs.find((t) => t.id === id) ?? (await rows).find((t) => t.id === id);
     const m = tx && live.meds.find((x) => x.id === tx.medId);
     if (!tx || !m || tx.type !== 'receive_from_central') return null;
-    const [advances, since, lots, med] = await withTimeout(Promise.all([
-      fetchAdvancesByTx(id), fetchTxsByNameSince(m.name, tx.ts, [tx.name, ...(m.prevNames ?? [])]),
+    const [found, advances, since, lots, med] = await withTimeout(Promise.all([
+      rows, fetchAdvancesByTx(id), fetchTxsByNameSince(m.name, tx.ts, [tx.name, ...(m.prevNames ?? [])]),
       tx.to === 'floor' ? fetchFloorLotsByMedId(m.id) : fetchLotsByMedId(m.id), tx.to === 'floor' ? getDoc(medRef(m.id)) : null,
     ]));
+    if (!found.some((t) => t.id === id)) return null; // not on the server yet
     const after = [...new Map([...found, ...since.docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }))].map((t) => [t.id, t])).values()];
     return factsOf(tx, after, advances, lots.docs.map((d) => { const l = d.data() as Partial<LotQty>; return { ...l, qty: l.qty ?? 0, id: d.id as string }; }), (med?.data() as { floor?: number } | undefined)?.floor ?? 0);
   }, []);
