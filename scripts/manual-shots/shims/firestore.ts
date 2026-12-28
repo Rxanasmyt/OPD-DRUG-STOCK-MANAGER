@@ -1,124 +1,151 @@
-// Fake firebase/firestore for the screenshot build: in-memory docs/collections, live listeners, equality `where`.
-// The driver script seeds it through window.__demo (seedCollection / fireCollection / fireDoc / seedDoc).
-interface Ref { path: string; id: string; filters?: { f: string; op: string; v: unknown }[]; sort?: { by?: string; dir?: string } | undefined; max?: number | undefined }
-type Row = { id: string; data: Record<string, unknown> };
-const w = window as unknown as { __demo: Record<string, unknown> };
-w.__demo = w.__demo || {};
-const listeners: { path: string; cb: (s: unknown) => void }[] = [];
-const docStore = new Map<string, Record<string, unknown> | null>();
-const collStore = new Map<string, Row[]>();
+// A small Firestore that lives in this page's memory: documents, live queries, batches, transactions. It never opens a connection. Two builds use it in place of
+// the real library: the manual's screenshots (vite.manual.config.ts) and the practice site (vite.demo.config.ts). It is filled through window.__demo.
+type Data = Record<string, unknown>;
+interface Filter { f: string; op: string; v: unknown }
+interface Ref { path: string; id: string; filters?: Filter[]; sort?: { by: string; dir: string }[]; max?: number | undefined }
+interface Listener { path: string; answer: () => void }
+interface Demo {
+  seedCollection: (path: string, rows: Data[]) => void; fireCollection: (path: string, rows: Data[]) => void;
+  seedDoc: (path: string, data: Data | null) => void; fireDoc: (path: string, data: Data | null) => void;
+  hasListener: (path: string) => boolean; listenerPaths: () => string[];
+  dump: (path: string) => (Data & { id: string })[];
+  /** Everything there is, and putting it back: how the practice site survives a reload. */
+  save: () => Record<string, Record<string, Data>>; load: (all: Record<string, Record<string, Data>>) => void;
+  /** Called after every write the app makes. */
+  onWrite?: () => void;
+}
+const w = window as unknown as { __demo: Demo };
+const d = (w.__demo = w.__demo || ({} as Demo));
+
+const colls = new Map<string, Map<string, Data>>();
+const listeners: Listener[] = [];
 let auto = 0;
-const ref = (path: string): Ref => ({ path, id: path.split('/').pop() ?? path });
+const run = Math.random().toString(36).slice(2, 8); // ids stay apart from those made before a reload
+const cut = (path: string): [string, string] => { const i = path.lastIndexOf('/'); return [path.slice(0, i), path.slice(i + 1)]; };
+const ref = (path: string): Ref => ({ path, id: cut(path)[1] });
+const isDoc = (path: string) => path.split('/').length % 2 === 0;
+const read = (path: string): Data | null => { const [c, id] = cut(path); return colls.get(c)?.get(id) ?? null; };
+const put = (path: string, data: Data | null) => {
+  const [c, id] = cut(path);
+  let rows = colls.get(c); if (!rows) { rows = new Map(); colls.set(c, rows); }
+  if (data) rows.set(id, data); else rows.delete(id);
+};
+const deep = (data: Data, field: string): unknown => (field in data ? data[field] : field.split('.').reduce<unknown>((o, k) => (o as Data | undefined)?.[k], data));
 
-function collSnap(path: string) {
-  const docs = (collStore.get(path) ?? []).map((r) => ({ id: r.id, data: () => r.data, ref: ref(path + '/' + r.id) }));
-  return { docs, size: docs.length, empty: docs.length === 0, forEach: (fn: (d: unknown) => void) => docs.forEach(fn), docChanges: () => [] };
-}
 function docSnap(path: string) {
-  const data = docStore.get(path) ?? null;
-  return { exists: () => data !== null, id: path.split('/').pop(), data: () => data ?? undefined, metadata: { fromCache: false } };
+  const data = read(path);
+  return { exists: () => data !== null, id: cut(path)[1], ref: ref(path), data: () => (data ? { ...data } : undefined), get: (f: string) => (data ? deep(data, f) : undefined), metadata: { fromCache: false, hasPendingWrites: false } };
 }
-const d = w.__demo;
-d.seedCollection = (path: string, rows: Record<string, unknown>[]) => {
-  collStore.set(path, rows.map((r, i) => { const { id, ...data } = r as { id?: string }; return { id: id ?? path + '-' + i, data: data as Record<string, unknown> }; }));
-  for (const r of collStore.get(path) ?? []) docStore.set(path + '/' + r.id, r.data);
+const less = (a: unknown, b: unknown) => ((a as number) < (b as number) ? -1 : (a as number) > (b as number) ? 1 : 0);
+const holds = (x: unknown, { op, v }: Filter): boolean => {
+  if (x === undefined || (x === null && v !== null)) return false;
+  switch (op) {
+    case '==': return x === v;
+    case '!=': return x !== v;
+    case '>': return less(x, v) > 0;
+    case '>=': return less(x, v) >= 0;
+    case '<': return less(x, v) < 0;
+    case '<=': return less(x, v) <= 0;
+    case 'in': return (v as unknown[]).includes(x);
+    case 'array-contains': return Array.isArray(x) && x.includes(v);
+    default: throw new Error('practice store: unknown filter ' + op);
+  }
 };
-d.fireCollection = (path: string, rows: Record<string, unknown>[]) => {
-  (d.seedCollection as (p: string, r: Record<string, unknown>[]) => void)(path, rows);
-  const snap = collSnap(path);
-  for (const l of listeners) if (l.path === path) l.cb(snap);
-};
-d.seedDoc = (path: string, data: Record<string, unknown> | null) => { docStore.set(path, data); };
-d.fireDoc = (path: string, data: Record<string, unknown> | null) => {
-  docStore.set(path, data);
-  for (const l of listeners) if (l.path === path) l.cb(docSnap(path));
-};
-d.hasListener = (path: string) => listeners.some((l) => l.path === path);
-d.listenerPaths = () => listeners.map((l) => l.path);
+function querySnap(q: Ref) {
+  let rows = [...(colls.get(q.path) ?? new Map<string, Data>())];
+  const val = ([id, data]: [string, Data], f: string) => (f === '__name__' ? id : deep(data, f));
+  for (const f of q.filters ?? []) rows = rows.filter((r) => holds(val(r, f.f), f));
+  for (const s of q.sort ?? []) rows = rows.filter((r) => val(r, s.by) !== undefined);
+  if (q.sort?.length) rows.sort((a, b) => { for (const s of q.sort!) { const c = less(val(a, s.by), val(b, s.by)); if (c) return s.dir === 'desc' ? -c : c; } return less(a[0], b[0]); });
+  if (q.max) rows = rows.slice(0, q.max);
+  const docs = rows.map(([id, data]) => ({ id, exists: () => true, data: () => ({ ...data }), get: (f: string) => deep(data, f), ref: ref(q.path + '/' + id), metadata: { fromCache: false, hasPendingWrites: false } }));
+  return { docs, size: docs.length, empty: docs.length === 0, forEach: (fn: (x: unknown) => void) => docs.forEach(fn), docChanges: () => [], metadata: { fromCache: false, hasPendingWrites: false } };
+}
+/** One answer per listener, once everything of a write is in place. */
+const tell = (touched: ReadonlySet<string>) => { for (const l of listeners.slice()) if (touched.has(l.path) && listeners.includes(l)) l.answer(); };
 
-export const collection = (_db: unknown, path: string) => ref(path);
-export const doc = (a: unknown, ...segs: string[]) => {
-  if (segs.length) return ref(segs.join('/'));
-  return ref(((a as Ref | undefined)?.path ?? '') + '/auto' + (++auto));
-};
-export const query = (base: Ref, ...clauses: unknown[]) => {
-  const cs = clauses as { f?: string; by?: string; dir?: string; n?: number }[];
-  return { ...base, filters: [...(base.filters ?? []), ...(cs.filter((c) => c?.f) as { f: string; op: string; v: unknown }[])], sort: cs.find((c) => c?.by) ?? base.sort, max: cs.find((c) => c?.n)?.n ?? base.max };
-};
+d.seedCollection = (path, rows) => { colls.set(path, new Map(rows.map((r, i) => { const { id, ...data } = r as { id?: string }; return [id ?? path + '-' + i, data]; }))); };
+d.fireCollection = (path, rows) => { d.seedCollection(path, rows); tell(new Set([path])); };
+d.seedDoc = (path, data) => put(path, data);
+d.fireDoc = (path, data) => { put(path, data); tell(new Set([path])); };
+d.hasListener = (path) => listeners.some((l) => l.path === path);
+d.listenerPaths = () => listeners.map((l) => l.path);
+d.dump = (path) => [...(colls.get(path) ?? [])].map(([id, data]) => ({ id, ...data }));
+d.save = () => Object.fromEntries([...colls].map(([c, rows]) => [c, Object.fromEntries(rows)]));
+d.load = (all) => { colls.clear(); for (const [c, rows] of Object.entries(all)) colls.set(c, new Map(Object.entries(rows))); };
+
+const path = (a: unknown, segs: string[]) => [(a as Ref | undefined)?.path, ...segs].filter(Boolean).join('/');
+export const collection = (a: unknown, ...segs: string[]) => ref(path(a, segs));
+export const doc = (a: unknown, ...segs: string[]) => ref(segs.length ? path(a, segs) : path(a, ['auto' + run + ++auto]));
 export const where = (f: string, op: string, v: unknown) => ({ f, op, v });
 export const orderBy = (by: string, dir = 'asc') => ({ by, dir });
 export const limit = (n: number) => ({ n });
-export const onSnapshot = (target: Ref, cb: (s: unknown) => void) => {
-  const entry = { path: target.path, cb };
+export const documentId = () => '__name__';
+export const query = (base: Ref, ...clauses: unknown[]): Ref => {
+  const cs = clauses as (Partial<Filter> & { by?: string; dir?: string; n?: number })[];
+  return {
+    ...base, filters: [...(base.filters ?? []), ...(cs.filter((c) => c.f) as Filter[])],
+    sort: [...(base.sort ?? []), ...(cs.filter((c) => c.by) as { by: string; dir: string }[])], max: cs.find((c) => c.n)?.n ?? base.max,
+  };
+};
+export const onSnapshot = (target: Ref, a: unknown, b?: unknown) => {
+  const cb = (typeof a === 'function' ? a : b) as (s: unknown) => void, single = isDoc(target.path);
+  const entry: Listener = { path: target.path, answer: () => cb(single ? docSnap(target.path) : querySnap(target)) };
   listeners.push(entry);
-  // collections that were already seeded answer immediately, like a real cache hit
-  if (collStore.has(target.path)) setTimeout(() => cb(collSnap(target.path)), 0);
-  else if (docStore.has(target.path)) setTimeout(() => cb(docSnap(target.path)), 0);
+  // What is filled in already answers at once, like the real library's own cache; the rest answers when it is.
+  if (colls.has(single ? cut(target.path)[0] : target.path) && (!single || read(target.path))) setTimeout(() => { if (listeners.includes(entry)) entry.answer(); }, 0);
   return () => { const i = listeners.indexOf(entry); if (i >= 0) listeners.splice(i, 1); };
 };
 export const getDoc = async (t: Ref) => docSnap(t.path);
-export const documentId = () => '__name__';
-export const getDocs = async (t: Ref) => {
-  let rows = (collStore.get(t.path) ?? []).map((r) => ({ ...r, data: { ...r.data, __name__: r.id } as Record<string, unknown> }));
-  for (const f of t.filters ?? []) {
-    if (f.op === 'array-contains') rows = rows.filter((r) => Array.isArray(r.data[f.f]) && (r.data[f.f] as unknown[]).includes(f.v));
-    if (f.op === '==') rows = rows.filter((r) => r.data[f.f] === f.v);
-    else if (['>', '>=', '<', '<='].includes(f.op)) rows = rows.filter((r) => { const x = r.data[f.f] as number, v = f.v as number; return x == null ? false : f.op === '>' ? x > v : f.op === '>=' ? x >= v : f.op === '<' ? x < v : x <= v; });
-    else if (f.op === 'in') rows = rows.filter((r) => (f.v as unknown[]).includes(r.data[f.f]));
-  }
-  const by = t.sort?.by;
-  if (by) { const k = (r: (typeof rows)[number]) => r.data[by] as number, sign = t.sort?.dir === 'desc' ? -1 : 1; rows = rows.filter((r) => r.data[by] !== undefined).sort((a, b) => sign * (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : a.id < b.id ? -1 : 1)); }
-  if (t.max) rows = rows.slice(0, t.max);
-  const docs = rows.map((r) => ({ id: r.id, data: () => { const { __name__: _n, ...x } = r.data; void _n; return x; }, ref: ref(t.path + '/' + r.id) }));
-  return { docs, size: docs.length, empty: docs.length === 0, forEach: (fn: (x: unknown) => void) => docs.forEach(fn) };
-};
-export const getCountFromServer = async (t: Ref) => ({ data: () => ({ count: (collStore.get(t.path) ?? []).length }) });
-// Batch / transaction writes land in the in-memory store and answer the listeners once, on commit — so a screenshot taken after saving shows the new balance.
+export const getDocs = async (t: Ref) => querySnap(t);
+export const getCountFromServer = async (t: Ref) => ({ data: () => ({ count: querySnap(t).size }) });
+
 const INC = Symbol('inc'), DEL = Symbol('del'), UNION = Symbol('union');
-type Write = { path: string; data: Record<string, unknown> | null; merge: boolean };
+type Mark = { [INC]?: number; [UNION]?: unknown[] };
+const isMap = (v: unknown): v is Data => !!v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype && !(INC in v) && !(UNION in v);
+/** What a field holds after `v` is written over `had`. */
+const settle = (had: unknown, v: unknown, merge: boolean): unknown => {
+  if (v && typeof v === 'object' && INC in v) return Number(had ?? 0) + (v as Mark)[INC]!;
+  if (v && typeof v === 'object' && UNION in v) { const old = Array.isArray(had) ? had : [], seen = new Set(old.map((x) => JSON.stringify(x))); return [...old, ...(v as Mark)[UNION]!.filter((x) => !seen.has(JSON.stringify(x)))]; }
+  if (!isMap(v)) return v;
+  const out: Data = merge && isMap(had) ? { ...had } : {};
+  for (const [k, x] of Object.entries(v)) { if ((x as unknown) === DEL) delete out[k]; else if (x !== undefined) out[k] = settle(merge ? out[k] : undefined, x, merge); }
+  return out;
+};
+type Write = { path: string; data: Data | null; how: 'set' | 'merge' | 'update' };
 function applyWrites(writes: Write[]) {
   const touched = new Set<string>();
-  for (const { path, data, merge } of writes) {
-    const cut = path.lastIndexOf('/'), coll = path.slice(0, cut), id = path.slice(cut + 1);
-    let next: Record<string, unknown> | null = null;
-    if (data) {
-      next = merge ? { ...(docStore.get(path) ?? {}) } : {};
-      for (const [k, v] of Object.entries(data)) {
-        if (merge && k.includes('.')) { // field path: lines.<medId>.receivedQty
-          const parts = k.split('.'), last = parts.pop()!;
-          let o = next;
-          for (const q of parts) { o[q] = { ...((o[q] as Record<string, unknown> | undefined) ?? {}) }; o = o[q] as Record<string, unknown>; }
-          o[last] = v && typeof v === 'object' && INC in v ? Number(o[last] ?? 0) + (v as { [INC]: number })[INC] : v;
-        } else if (v === DEL) delete next[k];
-        else if (v && typeof v === 'object' && INC in v) next[k] = Number(next[k] ?? 0) + (v as { [INC]: number })[INC];
-        else if (v && typeof v === 'object' && UNION in v) { const had = (next[k] as unknown[] | undefined) ?? [], seen = new Set(had.map((x) => JSON.stringify(x))); next[k] = [...had, ...(v as { [UNION]: unknown[] })[UNION].filter((x) => !seen.has(JSON.stringify(x)))]; }
-        else next[k] = v;
+  for (const { path: p, data, how } of writes) {
+    if (!data) put(p, null);
+    else if (how !== 'update') put(p, settle(how === 'merge' ? read(p) ?? {} : {}, data, how === 'merge') as Data);
+    else {
+      const next: Data = { ...(read(p) ?? {}) };
+      for (const [k, v] of Object.entries(data)) { // a dot is a way into a map: lines.<medId>.receivedQty
+        const parts = k.split('.'), last = parts.pop()!;
+        let o = next;
+        for (const q of parts) { o[q] = { ...((o[q] as Data | undefined) ?? {}) }; o = o[q] as Data; }
+        if ((v as unknown) === DEL) delete o[last]; else o[last] = settle(o[last], v, false);
       }
+      put(p, next);
     }
-    docStore.set(path, next);
-    const rows = collStore.get(coll);
-    if (rows) {
-      const at = rows.findIndex((r) => r.id === id);
-      const copy = rows.slice();
-      if (!next) { if (at >= 0) copy.splice(at, 1); } else if (at >= 0) copy[at] = { id, data: next }; else copy.push({ id, data: next });
-      collStore.set(coll, copy);
-      touched.add(coll);
-    }
-    for (const l of listeners.slice()) if (l.path === path) l.cb(docSnap(path));
+    touched.add(p); touched.add(cut(p)[0]);
   }
-  for (const l of listeners.slice()) if (touched.has(l.path)) l.cb(collSnap(l.path));
+  tell(touched);
+  d.onWrite?.();
 }
 const writer = (out: Write[]) => ({
-  set: (t: Ref, data: Record<string, unknown>, o?: { merge?: boolean }) => { out.push({ path: t.path, data, merge: !!o?.merge }); },
-  update: (t: Ref, data: Record<string, unknown>) => { out.push({ path: t.path, data, merge: true }); },
-  delete: (t: Ref) => { out.push({ path: t.path, data: null, merge: false }); },
+  set: (t: Ref, data: Data, o?: { merge?: boolean }) => { out.push({ path: t.path, data, how: o?.merge ? 'merge' : 'set' }); },
+  update: (t: Ref, data: Data) => { out.push({ path: t.path, data, how: 'update' }); },
+  delete: (t: Ref) => { out.push({ path: t.path, data: null, how: 'set' }); },
 });
-export const addDoc = async (c: Ref, data: Record<string, unknown>) => { const t = ref(c.path + '/auto' + (++auto)); applyWrites([{ path: t.path, data, merge: false }]); return t; };
-export const updateDoc = async (t: Ref, data: Record<string, unknown>) => applyWrites([{ path: t.path, data, merge: true }]);
-export const setDoc = async (t: Ref, data: Record<string, unknown>, o?: { merge?: boolean }) => applyWrites([{ path: t.path, data, merge: !!o?.merge }]);
-d.dump = (path: string) => (collStore.get(path) ?? []).map((r) => ({ id: r.id, ...r.data }));
+export const addDoc = async (c: Ref, data: Data) => { const t = doc(c); applyWrites([{ path: t.path, data, how: 'set' }]); return t; };
+export const updateDoc = async (t: Ref, data: Data) => applyWrites([{ path: t.path, data, how: 'update' }]);
+export const setDoc = async (t: Ref, data: Data, o?: { merge?: boolean }) => applyWrites([{ path: t.path, data, how: o?.merge ? 'merge' : 'set' }]);
 export const writeBatch = () => { const out: Write[] = []; return { ...writer(out), commit: async () => applyWrites(out) }; };
-export const runTransaction = async (_db: unknown, fn: (t: unknown) => unknown) => {
+let last: Promise<unknown> = Promise.resolve();
+/** One after the other, like the server makes them look: what a transaction has read cannot change under it. */
+export const runTransaction = (_db: unknown, fn: (t: unknown) => unknown) => { const mine = last.then(() => transact(fn)); last = mine.catch(() => undefined); return mine; };
+const transact = async (fn: (t: unknown) => unknown) => {
   const lag = (window as unknown as { __lag?: number }).__lag; if (lag) await new Promise((r) => setTimeout(r, lag * (0.6 + Math.random() * 0.8))); // a network, for timing
   const out: Write[] = [];
   const r = await fn({ get: async (t: Ref) => docSnap(t.path), ...writer(out) });
@@ -128,7 +155,7 @@ export const runTransaction = async (_db: unknown, fn: (t: unknown) => unknown) 
 export const increment = (n: number) => ({ [INC]: n });
 export const arrayUnion = (...v: unknown[]) => ({ [UNION]: v });
 export const deleteField = () => DEL;
-export const serverTimestamp = () => new Date();
+export const serverTimestamp = () => Date.now();
 export const waitForPendingWrites = async () => undefined;
 export const disableNetwork = async () => undefined;
 export const enableNetwork = async () => undefined;
