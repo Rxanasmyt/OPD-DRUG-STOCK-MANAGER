@@ -7,6 +7,7 @@ import ManualDialog from './ManualDialog';
 import LoginGuide from './LoginGuide';
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
+import { PRACTICE, inPractice } from '../practice';
 import versionRaw from '../../VERSION?raw';
 
 // Same "?raw" VERSION import MoreScreen already uses — one source of truth for the version
@@ -131,6 +132,7 @@ export default function LoginScreen() {
             <button type="button" className="login-manual-btn press-spring" data-testid="open-manual" onClick={() => setManual({ open: true })}>
               <Glyph e="📖" size={20} /> คู่มือการใช้งานฉบับสมบูรณ์ <span aria-hidden="true" className="login-arrow">›</span>
             </button>
+            {!inPractice() && <a className="login-practice" data-testid="open-practice" href={PRACTICE.url} target="_blank" rel="noopener noreferrer"><b>{PRACTICE.label}</b> {PRACTICE.sub}</a>}
           </div>
         </div>
       </div>
@@ -172,7 +174,7 @@ export default function LoginScreen() {
           >
             {isRegister && (
               <>
-                <Field icon="👤" label="ชื่อ-สกุล" value={state.authName} onChange={setAuthName} placeholder="เช่น ภญ.นูรฮายาตี ส." autoComplete="name" />
+                <Field icon="👤" label="ชื่อ-สกุล" value={state.authName} onChange={setAuthName} placeholder="เช่น ภญ.สมใจ ใจดี" autoComplete="name" />
                 <Field icon="🏥" label="แผนก" value={state.authDept} onChange={setAuthDept} placeholder="เภสัชกรรม" />
               </>
             )}
@@ -182,7 +184,7 @@ export default function LoginScreen() {
               // whatever it already is, this pattern can't say if it's actually registered.
               valid={isRegister && state.authUsername ? USERNAME_RE.test(state.authUsername) : null}
             />
-            {isRegister && <div style={{ fontSize: 11, opacity: 0.55, margin: '-4px 0 0' }}>ตัวอักษรอังกฤษเล็ก ตัวเลข . หรือ _ เท่านั้น (3-20 ตัว)</div>}
+            {isRegister && <div style={{ fontSize: 12, color: 'rgba(242,245,239,.75)', margin: '-4px 0 0' }}>ตัวอักษรอังกฤษเล็ก ตัวเลข . หรือ _ เท่านั้น (3-20 ตัว)</div>}
             <PasswordField
               value={state.authPassword} onChange={setAuthPassword} placeholder={isRegister ? 'อย่างน้อย 6 ตัวอักษร' : '••••••••'} autoComplete={isRegister ? 'new-password' : 'current-password'}
               valid={isRegister && state.authPassword ? state.authPassword.length >= 6 : null}
@@ -222,7 +224,7 @@ export default function LoginScreen() {
           </form>
 
           {isRegister ? (
-            <div style={{ marginTop: 14, fontSize: 11.5, opacity: 0.6, lineHeight: 1.6 }}>
+            <div style={{ marginTop: 14, fontSize: 12, color: 'rgba(242,245,239,.75)', lineHeight: 1.6 }}>
               สมัครแล้วบัญชีจะอยู่ในสถานะรออนุมัติ — เภสัชกรหรือ Admin ต้องกดอนุมัติและกำหนดบทบาทให้ก่อนจึงเข้าใช้งานได้
             </div>
           ) : (

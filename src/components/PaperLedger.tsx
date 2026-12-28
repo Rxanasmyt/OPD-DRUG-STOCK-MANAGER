@@ -78,7 +78,7 @@ export function PaperLedger({ rows, med, hasSub, yearLabel, minLines = PAPER_MIN
   // same "2x500" notation as everywhere else in the app
   const box = (n: number) => { const b = boxBreakdownLabel(med, Math.abs(n), true); return b && b.includes('x') ? b : null; };
   // balances keep their sign: a negative running balance means the log and the live stock disagree and must not look like a normal number
-  const qtyCell = (n: number, signed = false) => { const b = box(n); const sign = signed && n < 0 ? '-' : ''; return b ? <>{sign}{b}<small>{sign}{nf(Math.abs(n))}</small></> : sign + nf(Math.abs(n)); };
+  const qtyCell = (n: number, signed = false) => { const b = box(n); const sign = signed && n < 0 ? '-' : ''; return b ? <>{sign}{b.split('+')[0]}{b.includes('+') && <><wbr />+{b.split('+')[1]}</>}<small>{sign}{nf(Math.abs(n))}</small></> : sign + nf(Math.abs(n)); };
   const blanks = Math.max(minLines >= PAPER_MIN_LINES ? 3 : 1, minLines - rows.length - 1);
   return (
     <div className="pcard" data-testid="paper-ledger">

@@ -17,5 +17,5 @@ who is allowed to do what, how HOSxP import/receive/transfer/adjust works — **
 The manual's pictures are real screenshots of the app with invented demo data, kept in `public/manual/*.jpg`.
 After changing the look or steps of any documented screen (HOSxP import, เติมหน้างาน, รับเข้า, ปรับยอด/คืนยา, นับสต็อก, ฯลฯ),
 run `npm run manual:shots` (builds `vite.manual.config.ts` against fake Firebase modules, drives the UI with Playwright —
-see `scripts/manual-shots.mjs` and `scripts/manual-shots/fixtures.mjs`) and commit the refreshed images together with the
+see `scripts/manual-shots.mjs` and `scripts/manual-shots/fixtures.mjs`; `scripts/manual-shots-practice.mjs` takes those of the practice site) and commit the refreshed images together with the
 manual captions in `UserManual.tsx`. If a step in the script stops finding its button, the UI changed: update the script.

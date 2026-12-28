@@ -50,3 +50,12 @@ jobs:
           npx --yes firebase-tools@13 hosting:sites:get "$SITE" --project opd-drug-stock --non-interactive \
             || npx --yes firebase-tools@13 hosting:sites:create "$SITE" --project opd-drug-stock --non-interactive
           npx --yes firebase-tools@13 deploy --only hosting --config firebase.demo.json --project opd-drug-stock --non-interactive
+      # What people open must be this very build: every file is fetched from the live address and compared.
+      - name: Check the live address
+        run: |
+          url="https://$SITE.web.app"
+          for i in $(seq 12); do curl -fsS "$url/?check=$GITHUB_RUN_ID-$i" | cmp -s - dist-demo/index.html && break; sleep 5; done
+          cd dist-demo
+          find . -type f -not -name '.*' | sed 's|^\./||' | xargs -P 8 -I{} sh -c 'curl -fsS --retry 3 "$0/$1?check=$GITHUB_RUN_ID" | cmp - "$1" || { echo "::error::$1 differs at the live address"; exit 1; }' "$url" {}
+          curl -fsSI "$url/" | tr -d '\r'
+          echo "$(find . -type f -not -name '.*' | wc -l) files at $url are this build"

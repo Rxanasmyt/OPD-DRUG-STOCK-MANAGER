@@ -19,7 +19,7 @@ body { position: fixed; left: 0; right: 0; bottom: 0; top: var(--strip, 46px); h
 .pr-now.ok { margin: 0 -12px; padding: 0 12px; background: #1d6b45; }
 .pr-back { position: fixed; inset: var(--strip, 46px) 0 0; z-index: 20; background: rgba(20, 15, 45, .4); }
 .pr-list { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 100%); background: #fff; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px calc(24px + env(safe-area-inset-bottom)); box-shadow: 0 0 40px rgba(20, 15, 45, .3); }
-.pr-list header { display: flex; justify-content: space-between; align-items: center; }
+.pr-list header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .pr-list h2 { font-size: 20px; }
 .pr-list > p, .pr-list footer p, .pr-small { font-size: 13.5px; color: #56516e; }
 .pr-list > ol { list-style: none; margin-top: 10px !important; }
