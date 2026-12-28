@@ -2,6 +2,7 @@
 // Stored strings are the reason text itself (txs.reason / returns.reason) — existing ones must never be renamed:
 // ADR_RETURN_REASON drives the repeat-ADR report (selectors.ts), and old records carry these exact strings.
 import type { DrugReturnRecord } from '../types';
+import { thDate } from './format';
 
 export const ADR_RETURN_REASON = 'แพ้ยา/ผลข้างเคียงการรักษา';
 
@@ -29,9 +30,11 @@ export const isReversalReason = (reason: string | undefined): boolean => !!reaso
 export const RETURN_LOAN = 'คืนของที่ยืม';
 export const RETURN_LOAN_REASON = REVERSAL_PREFIX + RETURN_LOAN + ' (ยังไม่ผ่านตรวจรับ)';
 export const isLoanReturn = (t: { type?: string | undefined; note?: string | undefined }): boolean => t.type === 'count' && !!t.note?.startsWith(RETURN_LOAN);
+/** "… 2026-12-28 09:51", as a corrected receipt keeps the day the goods came (utils/receiptEdit), the Thai way. */
+const readStamp = (r: string): string => r.replace(/(\d{4}-\d\d-\d\d) (\d\d:\d\d)$/, (_, d: string, h: string) => thDate(Date.parse(d)) + ' ' + h + ' น.');
 export function txReasonLabel(t: { type?: string; reason?: string }): string {
   const r = t.reason ?? '';
-  if (!isReversalReason(r) || t.type === 'return') return r;
+  if (!isReversalReason(r) || t.type === 'return') return readStamp(r);
   const rest = r.slice(REVERSAL_PREFIX.length).trim();
   if (rest.startsWith(RETURN_LOAN)) return rest;
   return '↩ ยกเลิกรายการ' + (rest ? ' · ' + rest : '');

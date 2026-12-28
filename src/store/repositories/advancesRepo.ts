@@ -11,6 +11,11 @@ export async function fetchAdvancesByTx(txId: string): Promise<Advance[]> {
   const snap = await getDocs(query(advancesCollection(), where('txId', '==', txId)));
   return snap.docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id })).filter((a) => a.txId === txId);
 }
+/** The same for many receipts. */
+export async function fetchAdvancesByTxs(ids: readonly string[]): Promise<Advance[]> {
+  const parts = Array.from({ length: Math.ceil(ids.length / 30) }, (_, k) => ids.slice(k * 30, k * 30 + 30)), want = new Set(ids);
+  return (await Promise.all(parts.map((p) => getDocs(query(advancesCollection(), where('txId', 'in', p)))))).flatMap((s) => s.docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id }))).filter((a) => want.has(a.txId));
+}
 /** The lines a real slip has already been set against. A slip that only settled advances leaves no stock transaction, so this is its only trace. */
 export async function fetchSettledBySlip(slipNo: string): Promise<Advance[]> {
   const snap = await getDocs(query(advancesCollection(), where('real', 'array-contains', slipNo)));

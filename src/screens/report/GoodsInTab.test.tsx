@@ -6,6 +6,7 @@ import App from '../../App';
 import { renderWithApp } from '../../test-utils/renderWithApp';
 import { signInAs, fireCollection, seedCollection, hasListener } from '../../test-utils/firebaseTestDouble';
 import { clearGoodsInCache } from './GoodsInTab';
+import { editedReason } from '../../utils/receiptEdit';
 import * as csv from '../../utils/csv';
 import * as doc from '../../utils/printDoc';
 
@@ -58,6 +59,16 @@ describe('สมุดรับยาจากคลัง', () => {
     await waitFor(() => expect(list()).toHaveLength(3));
     fireCollection('txs', [row('5', 'a', 10, NOW - 60000, '7003', 'ทดสอบ'), { id: '5x', type: 'count', medId: 'a', name: 'a', unit: 'เม็ด', qty: -10, ts: NOW, by: 'ทดสอบ', loc: 'substock', reason: '↩ ยกเลิกรายการคืน · ลงผิด', note: '#5 ' }] as never);
     await waitFor(() => expect(list()[0]).toContain('ยกเลิกทั้งใบแล้ว'));
+  });
+
+  it('"แก้ไข" stands on the own lines of the last 35 days only, for an admin on all of them; a corrected line says so', async () => {
+    const by = 'ทดสอบ', at = NOW - 2 * DAY, rows = [row('1', 'a', 300, at, '7001', by), row('2', 'b', 50, at, '7001', 'ภก. สมมติ หนึ่ง'), row('4', 'b', 10, at, '7001', by),
+      { id: '4x', type: 'count', medId: 'b', name: 'b', unit: 'เม็ด', qty: -10, ts: NOW - 5, by, loc: 'substock', reason: '↩ ยกเลิกรายการคืน · รับเข้า', note: '#4 · ยกเลิกรับเข้า' }, { ...row('4e', 'b', 7, NOW - 4, '7001', by), reason: editedReason(at), note: row('4', 'b', 7, at, '7001', by).note + ' · รับล่วงหน้า รอใบจริง · แก้จาก 10 เม็ด' }];
+    seedCollection('txs', rows); seedCollection('advances', [{ id: '4e', medId: 'b', name: 'b', unit: 'เม็ด', qty: 7, settled: 0, open: true, slip: '7001', lotNo: '', txId: '4e', ts: at, by }]); await open();
+    await waitFor(() => expect(list()).toHaveLength(1)); fireEvent.click(screen.getAllByTestId('goods-receipt')[0]!);
+    const lines = [...screen.getByTestId('goods-lines').querySelectorAll('.gi-line')].map((l) => l.textContent!); expect(lines).toHaveLength(3);
+    expect(lines.map((l) => l.includes('แก้ไข'))).toEqual(lines.map((l) => !l.includes('50 เม็ด'))); expect(lines.find((l) => l.includes('7 เม็ด'))).toContain('แก้จาก 10 เม็ด');
+    fireEvent.click(screen.getByRole('button', { name: 'แก้ไขรับเข้า Testazole 400 mg' })); expect(await screen.findByRole('dialog', { name: 'แก้ไขรายการรับเข้า' })).toBeInTheDocument();
   });
 
   it('exports and prints every line, the cancelled ones only in the file', async () => {

@@ -1208,6 +1208,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .rt-row-main { flex: 1; min-width: 0; } .rt-row-name { font-size: 13.5px; font-weight: 700; } .rt-row-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 .rt-cancel { border: 1.5px solid var(--red); background: transparent; color: var(--red); border-radius: 999px; font-weight: 800; font-size: 12.5px; min-height: 44px; padding: 0 14px; cursor: pointer; flex: none; }
 .rt-cancel:disabled { opacity: .4; }
+.rt-acts { display: flex; gap: 6px; flex: none; } .rt-edit { border: 1.5px solid var(--border-strong); background: transparent; color: var(--ink); border-radius: 999px; font-weight: 800; font-size: 12.5px; min-height: 44px; padding: 0 14px; cursor: pointer; } .rt-edit:disabled { opacity: .4; }
+.rt-wait { color: var(--amber-ink); font-weight: 700; }
+@media (max-width: 359px) { .rt-cancel, .rt-edit { padding: 0 10px; } }
+/* แก้ไขรายการรับเข้า */
+.re-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-bottom: 10px; } .re-name { font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; } .re-sub { margin-top: -11px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.re-field { display: block; } .re-field > small { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.55; color: var(--muted); } .re-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 7px; font-size: 13.5px; font-weight: 700; }
+.re-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; } .re-pick button { min-height: 46px; padding: 6px 8px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--bg-card); color: var(--ink); font-size: 13.5px; font-weight: 700; } .re-pick button[aria-pressed='true'] { border-color: var(--green); background: var(--green-tint); color: var(--green); }
+.re-result { padding: 12px 14px; border-radius: 12px; background: var(--bg-subtle); font-size: 14px; line-height: 1.6; } .re-result b { font-variant-numeric: tabular-nums; } .re-by { white-space: nowrap; } .re-result small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--muted); } .re-result[data-stop] { background: var(--amber-bg); color: var(--amber-ink); }
+.re-save, .re-count { width: 100%; min-height: 48px; border-radius: 13px; font-size: 14.5px; font-weight: 700; } .re-wait { padding: 18px 0 26px; text-align: center; }
 .rt-pill { font-size: 11px; font-weight: 800; border-radius: 999px; padding: 4px 10px; flex: none; } .rt-pill--off { background: var(--bg-subtle); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .rt-hnchip, .rt-chip[data-active='1'], .rt-bar { animation: none; } }
 
@@ -2485,7 +2494,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .una-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 11px 14px; border: 0; background: none; color: inherit; text-align: left; } .una-row > span:first-child { flex: 1; min-width: 0; } .una-row b { display: block; font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; } .una-row small, .una-line small, .una-slip small { display: block; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
 .una-n { flex: none; text-align: right; font-size: 12.5px; color: var(--amber-ink); } .una-n b { display: inline; font-size: 20px; font-variant-numeric: tabular-nums; }
 .una-open { padding: 0 14px 10px; background: var(--bg-subtle); } .una-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 0; } .una-line > div:first-child { flex: 1 1 200px; min-width: 0; } .una-line b { font-size: 14px; line-height: 1.45; } .una-list > .una-line, .una-list > div > .una-line { padding: 10px 14px; } .una-open .una-line + .una-line, .una-slip ~ .una-line { border-top: 1px dashed var(--border-soft); }
-.una-act { display: flex; gap: 7px; } .una-act button { min-height: 40px; padding: 6px 13px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-card); color: var(--green); font-size: 12.5px; font-weight: 700; } .una-act button + button { color: var(--muted); }
+.una-act { display: flex; flex-wrap: wrap; gap: 7px; } .una-act button { white-space: nowrap; min-height: 40px; padding: 6px 13px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-card); color: var(--green); font-size: 12.5px; font-weight: 700; } .una-act button + button { color: var(--muted); }
 .una-slip { padding: 11px 14px 7px; background: var(--amber-bg); } .una-slip b { font-size: 14px; } .una-slip small { color: var(--amber-ink); }
 .una-chip { display: inline-block; margin: 1px 0 3px; padding: 1px 9px; border: 0; border-radius: 99px; background: var(--amber-bg); color: var(--amber-ink); font-size: 11.5px; font-weight: 700; line-height: 1.7; } button.una-chip { margin-top: 9px; padding: 6px 12px; min-height: 36px; font-size: 12.5px; }
 @media (min-width: 900px) { .rcv-tabs { grid-template-columns: repeat(3, minmax(0, 210px)); padding: 10px 14px; } .una-head { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; } .una-head .btn-primary { grid-column: auto; padding: 0 20px; } }
@@ -2620,6 +2629,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .gi-row > span:nth-child(2), .gi-line > span:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; } .gi-row > span:nth-child(2) b { white-space: nowrap; }
 .gi-row .gi-mark, .gi-line .gi-mark { color: var(--amber-ink); font-weight: 700; }
 .gi-row[data-off] b, .gi-line[data-off] b { color: var(--muted); text-decoration: line-through; }
+.gi-edit { min-height: 40px; margin: -10px 6px -10px 0; padding: 4px 8px; border: 0; background: none; color: var(--green); font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .gi-lines { padding: 0 13px 8px; animation: fade .2s var(--ease-out); }
 .gi-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 9px 0; border-top: 1px dashed var(--border); } .gi-line b { font-size: 13.5px; } .gi-line > span:nth-child(2) { max-width: 46vw; }
 [data-testid="goods-in-link"] { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; }

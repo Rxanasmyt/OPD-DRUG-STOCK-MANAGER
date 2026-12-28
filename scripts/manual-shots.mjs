@@ -268,6 +268,10 @@ await page.evaluate(() => { const D = window.__demo, had = D.dump('txs'), by = h
   D.fireCollection('txs', [...rows, ...had]); });
 await page.locator('button:has-text("ทำรายการต่อ")').click(); await page.waitForTimeout(700); await page.click('[data-testid=recent-moves-receive] .rt-today-head'); await page.waitForTimeout(400); await page.click('.rt-slip-main'); await page.waitForTimeout(400);
 await page.evaluate(() => document.querySelector('[data-testid=recent-moves-receive]').scrollIntoView({ block: 'center' })); await shot('08t-receive-undo');
+// "แก้ไข" on one line of it: the sheet looks for the lot the goods went into
+await page.evaluate(() => { const D = window.__demo; window.__hadLots = D.dump('lots'); D.fireCollection('lots', [...window.__hadLots, { id: 'slipLot', medId: 'm1', lotNo: 'A0', exp: Date.UTC(2029, 11, 31), qty: 500 }]); });
+await page.getByRole('button', { name: /^แก้ไขรับเข้า/ }).first().click(); await page.getByTestId('receipt-edit').waitFor(); await page.getByTestId('receipt-edit').locator('input').first().fill('300'); await page.waitForTimeout(700); await shot('08u-receive-edit');
+await page.keyboard.press('Escape'); await page.getByTestId('receipt-edit').waitFor({ state: 'detached' }); await page.evaluate(() => window.__demo.fireCollection('lots', window.__hadLots));
 await page.evaluate(() => window.__demo.fireCollection('txs', window.__hadTxs));
 // --- ปรับยอด/คืนยา
 await nav('เพิ่มเติม'); await page.click('[data-testid="more-returns"]'); await page.waitForTimeout(800);

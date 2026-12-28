@@ -520,6 +520,23 @@ test('advances: handing borrowed goods back — lot, waiting line and ledger row
   }));
   assert.equal((await getDoc(doc(d, 'lots/loan'))).data().qty, 30);
 });
+test('a received line put right — lot, cancelled row, new row, the waiting entry closed and a new one opened — passes in one transaction for a technician, and the price moves along', async () => {
+  const d = as('tech1'), me = (await getDoc(doc(d, 'users/tech1'))).data().name, wait = { medId: 'm1', name: 'x', unit: 'เม็ด', qty: 1000, settled: 0, open: true, slip: '7', lotNo: 'L1', txId: 'fix', ts: 1, by: me };
+  const row = { type: 'receive_from_central', name: 'x', medId: 'm1', qty: 1000, unit: 'เม็ด', from: 'คลังยาใหญ่', to: 'substock', note: 'ใบเบิก 7 · lot L1 exp 31 พ.ค. 71 · ใบคลัง 10x100', by: me, ts: Date.now() }, price = { t: 'fix', q: 1000 };
+  await env.withSecurityRulesDisabled(async (ctx) => { const x = ctx.firestore();
+    await setDoc(doc(x, 'lots/fix'), { medId: 'm1', lotNo: 'L1', qty: 1000, loc: 'ชั้น bulk', code: 'c' }); await setDoc(doc(x, 'advances/fix'), wait); await setDoc(doc(x, 'txs/fix'), row); await setDoc(doc(x, 'medPrices/fix'), { name: 'x', unit: 'เม็ด', points: [price] }); });
+  await assertSucceeds(runTransaction(d, async (t) => {
+    const lot = (await t.get(doc(d, 'lots/fix'))).data();
+    t.update(doc(d, 'lots/fix'), { qty: lot.qty - 900 });
+    t.update(doc(d, 'advances/fix'), { open: false, closedBy: me, closedTs: Date.now(), closedNote: 'แก้จำนวนเป็น 100' }); t.set(doc(d, 'advances/fixe'), { ...wait, qty: 100, txId: 'fixe' });
+    t.set(doc(d, 'txs/fixx'), { type: 'count', name: 'x', medId: 'm1', qty: -1000, unit: 'เม็ด', reason: '↩ ยกเลิกรายการคืน · รับเข้า', note: '#fix · ยกเลิกรับเข้า (แก้จำนวนเป็น 100)', loc: 'substock', by: me, ts: Date.now() });
+    t.set(doc(d, 'txs/fixe'), { ...row, qty: 100, reason: 'แก้ไขรายการรับของวันที่ 2026-12-28 10:00', note: row.note + ' · แก้จาก 1,000 เม็ด', ts: Date.now() + 1 });
+  }));
+  assert.equal((await getDoc(doc(d, 'lots/fix'))).data().qty, 100);
+  await assertSucceeds(updateDoc(doc(d, 'medPrices/fix'), { points: [price, { t: 'fixe', q: 100 }], void: ['fix'] }));
+  await assertFails(updateDoc(doc(d, 'txs/fix'), { qty: 100 })); // the row itself is never changed
+  await assertFails(updateDoc(doc(d, 'advances/fix'), { open: true })); // nor is a closed entry opened again
+});
 test('a line sent again after a lost answer is booked once: the row is looked for under its own id, and eight lines fit one transaction', async () => {
   const d = as('tech1'), me = (await getDoc(doc(d, 'users/tech1'))).data().name, ids = Array.from({ length: 8 }, (_, i) => 'once' + i);
   await env.withSecurityRulesDisabled(async (ctx) => { for (const id of ids) await setDoc(doc(ctx.firestore(), 'meds', id), { ...MED, code: id, name: id, floor: 10, noSubstock: true }); });
