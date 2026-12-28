@@ -8,6 +8,8 @@ who is allowed to do what, how HOSxP import/receive/transfer/adjust works — **
 - `src/screens/LoginGuide.tsx` (daily-steps card) and `src/screens/LoginFlow.tsx` (flow map) on the login page
 - Tab/menu names live only in `src/navLabels.ts` (`TAB`, `MENU`); add a new screen to `SCREEN_MANUAL` there
   (TypeScript will not compile until you do) and make sure the section it points at describes the change.
+- The practice site (`demo/`, see `demo/README.md`) runs the real screens by itself, but its exercises name steps and buttons: re-read `demo/lessons.ts`.
+  Its data is invented and must stay so; `src/` never imports from `demo/`.
 - Add a line to `CHANGELOG.md` mentioning the manual update. `src/navLabels.test.tsx` guards the wiring, but it cannot
   check wording — re-read the affected manual section against the new behaviour.
 

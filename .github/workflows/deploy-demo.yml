@@ -1,0 +1,52 @@
+name: Deploy practice site
+
+# The practice site (demo/README.md): the real screens on invented data, at an address of its own. It is a separate Hosting site of the same project; this
+# workflow never touches the real site, the database or its rules.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: demo-hosting
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SITE: opd-drug-stock-demo
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx vitest run demo
+      - run: npm run demo:build
+      # The build must hold no way to the real database: neither its address nor its key, nor the library that would open it.
+      - name: Check that the build cannot reach the real data
+        run: |
+          key=$(sed -n "s/.*apiKey: *['\"]\([^'\"]*\)['\"].*/\1/p" src/firebase.ts | head -1)
+          test -n "$key"
+          for word in "$key" firebaseapp.com firestore.googleapis.com identitytoolkit.googleapis.com firebaseio.com; do
+            if grep -rqF -- "$word" dist-demo; then echo "::error::the practice build contains an address or key of the real project"; exit 1; fi
+          done
+          grep -q "connect-src 'self' blob: data:;" dist-demo/index.html
+      - name: Deploy
+        env:
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/firebase-sa.json"' EXIT
+          echo "$FIREBASE_SERVICE_ACCOUNT_KEY" > "$RUNNER_TEMP/firebase-sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          npx --yes firebase-tools@13 hosting:sites:get "$SITE" --project opd-drug-stock --non-interactive \
+            || npx --yes firebase-tools@13 hosting:sites:create "$SITE" --project opd-drug-stock --non-interactive
+          npx --yes firebase-tools@13 deploy --only hosting --config firebase.demo.json --project opd-drug-stock --non-interactive
