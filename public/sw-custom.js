@@ -20,16 +20,15 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// "แชร์" from LINE or the file manager to the installed app (share_target in the manifest): the files are parked for the page, which takes them out as soon as
-// somebody is signed in (src/utils/sharedFiles.ts). Nothing leaves the phone.
+// "แชร์" from LINE or the file manager to the installed app (share_target in the manifest): the files are parked for the page, which opens them as soon as
+// somebody is signed in and takes each one out when it is done with it (src/utils/sharedFiles.ts). What an earlier share left waiting stays. Nothing leaves the phone.
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'POST' || new URL(event.request.url).pathname !== new URL('share-target', self.registration.scope).pathname) return;
   event.respondWith((async () => {
     try {
       const files = (await event.request.formData()).getAll('files').filter((f) => typeof f !== 'string');
-      await caches.delete('shared-files');
-      const box = await caches.open('shared-files');
-      await Promise.all(files.map((f, i) => box.put('shared-' + i, new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name), 'x-at': String(Date.now()) } }))));
+      const box = await caches.open('shared-files'), at = Date.now();
+      await Promise.all(files.map((f, i) => box.put('shared-' + at + '-' + String(i).padStart(3, '0'), new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name), 'x-at': String(at) } }))));
     } catch (e) { /* the app opens anyway; the file can still be attached by hand */ }
     return Response.redirect(new URL('./?shared=1', self.registration.scope).href, 303);
   })());

@@ -11,6 +11,7 @@ import { fetchWhPairs, saveWhPairs } from '../store/repositories/metaRepo';
 import { watchWhRounds } from '../store/repositories/whRequestRoundsRepo';
 import { slipNoOf } from '../utils/moveUndo';
 import { holdUpdate } from '../utils/autoUpdate';
+import { doneWithShared } from '../utils/sharedFiles';
 import { advanceLot, likelyMed, matchSlipRow, packMeaning, readSlipFile, receivedPerLine, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import { countedBefore, countedFrom, undoneIn, type CountRow } from '../utils/countedGoods';
 import { baht, deliveriesOf, priceMove, unitPriceOf } from '../utils/medPrices';
@@ -134,10 +135,10 @@ export function WarehouseSlip() {
     setReading(true); setSure(false); setChecked(false);
     const release = holdUpdate();
     try {
-      const doc = await readSlipFile(f);
+      const doc = await readSlipFile(f); void doneWithShared(f);
       setKept({ doc, file: f.name, choice: {}, same: {} }); setOpenOk(false); setQ(''); setEditing(null); setFinding(null); void refreshAdvances(); void refreshWhRequested(true);
       window.setTimeout(() => top.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 120);
-    } catch (e) { const why = e instanceof SlipError ? e.message : readerLost(e) ? READER_LOST_TEXT : 'อ่านไฟล์นี้ไม่สำเร็จ — ไฟล์อาจเสียหายหรือมีรหัสผ่าน ลองขอไฟล์ใหม่จากคลัง'; setErr((x) => [...x, { name: f.name, why }]); }
+    } catch (e) { const why = e instanceof SlipError ? e.message : readerLost(e) ? READER_LOST_TEXT : 'อ่านไฟล์นี้ไม่สำเร็จ — ไฟล์อาจเสียหายหรือมีรหัสผ่าน ลองขอไฟล์ใหม่จากคลัง'; if (why !== READER_LOST_TEXT) void doneWithShared(f); setErr((x) => [...x, { name: f.name, why }]); }
     finally { setReading(false); window.setTimeout(release, 1000); }
   };
   const pick = (f: File[]) => { if (f.length && !reading) { setErr([]); void attachFiles(f); } };

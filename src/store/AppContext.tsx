@@ -56,6 +56,7 @@ import { inLanes } from '../utils/lanes';
 import { inParts } from '../utils/inParts';
 import { readDraft, writeDraft } from '../utils/draft';
 import { sortFiles, readerLost, READER_LOST_TEXT } from '../utils/attach';
+import { doneWithShared, isParked, leaveShared, sharedRead, takeSharedFiles } from '../utils/sharedFiles';
 import { isPlainText, HosxpFormatError, parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDaysFromFilename, type RawUsageRow } from '../utils/usageImport';
 import { LOCS, FRIDGE_LOCS } from '../data/locations';
 import { binCompare } from '../utils/binRange';
@@ -863,12 +864,13 @@ export interface AppCtx {
   processHosxpFile: (file: File) => void;
   /** Files from a picker, a drop anywhere, a paste or the phone's share sheet: each goes to the screen it belongs to, the first is read at once and the rest wait.
    * `replace`: picked with "เปลี่ยนไฟล์", so it takes the place of the HOSxP file on the screen. */
-  attachFiles: (files: readonly File[], opts?: { replace?: boolean }) => Promise<void>;
+  attachFiles: (files: readonly File[], opts?: { replace?: boolean; front?: readonly File[] }) => Promise<void>;
   /** The next waiting HOSxP file is read. */
   nextHosxpFile: () => void;
   /** Takes the next waiting slip out of the queue. */
   takeSlipFile: () => File | null;
   dropQueued: (file: File) => void;
+  attachWaiting: () => Promise<void>;
   clearAttachNotes: () => void;
   setHosxpConfirmFuzzy: (v: boolean) => void;
   setHosxpCoveredFrom: (v: string) => void;
@@ -2243,6 +2245,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // of who's signed in) and settings like expiryWarnDays/device untouched.
   const logout = useCallback((keepDrafts?: unknown) => {
     signOut(auth);
+    void leaveShared(keepDrafts === 'keep-drafts');
     // `myUid: null` in the same update keeps the saved drafts (cart, counts, receipt) out of reach of the "save what is on screen" effects, which would
     // otherwise store the cleared screen over them.
     patch({ ...CLEARED_WORK, authUsername: '', authPassword: '', ...(keepDrafts === 'keep-drafts' ? { myUid: null } : {}) });
@@ -7366,7 +7369,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const processHosxpFile = useCallback((file: File) => {
     const locked = hosxpLocked(); if (locked) { toast(locked); return; }
     const reader = new FileReader();
-    const fail = (why: string) => { patch((st) => ({ attachBusy: null, attachNotes: [...st.attachNotes, { name: file.name, why }] })); };
+    const fail = (why: string) => { if (why !== READER_LOST_TEXT) void doneWithShared(file); patch((st) => ({ attachBusy: null, attachNotes: [...st.attachNotes, { name: file.name, why }] })); };
     patch({ attachBusy: 'hosxp' });
     reader.onerror = () => fail('อ่านไฟล์ไม่สำเร็จ — ลองแนบใหม่อีกครั้ง');
     reader.onload = async () => {
@@ -7425,6 +7428,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const range = useFileRange ? fileDateRange : nameRange ?? due;
       const coveredFrom = range?.from ?? '', coveredTo = range?.to ?? '';
       const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+      void doneWithShared(file); // kept as an open file from here on
       patch({
         attachBusy: null, hosxpKey: newKey(), hosxpRows: rows, hosxpConfirmFuzzy: false, hosxpDateConfirmed: false, hosxpCoveredFrom: coveredFrom, hosxpCoveredTo: coveredTo, hosxpText: '', hosxpAppliedRowIndexes: [],
         hosxpFileInfo: { name: file.name, rowCount: rows.length, totalQty, dateRange: fileDateRange, nameRange, zeroRows, ...parseExtra, fingerprint: rows.length + ':' + totalQty + ':' + (rows[0]?.name ?? '') },
@@ -7437,10 +7441,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ---------- attaching: one way in for every file ----------
   const queueRef = useRef(state.attachQueue); queueRef.current = state.attachQueue;
-  const attachFiles = useCallback(async (files: readonly File[], opts?: { replace?: boolean }) => {
-    if (!files.length || state.attachBusy) return;
+  const attachFiles = useCallback(async (files: readonly File[], opts?: { replace?: boolean; front?: readonly File[] }) => {
+    if (!files.length) return;
+    if (state.attachBusy) { toast('กำลังอ่านไฟล์ก่อนหน้าอยู่ — รอสักครู่แล้วแนบอีกครั้ง'); return; }
     patch({ attachBusy: 'sort', attachNotes: [] });
     const sorted = await sortFiles(files);
+    for (const s of sorted) if (!s.door && s.why !== READER_LOST_TEXT) void doneWithShared(s.file);
     const good = sorted.flatMap((s) => (s.door ? [{ door: s.door, file: s.file }] : [])), bad = sorted.flatMap((s) => (s.door ? [] : [{ name: s.file.name, why: s.why ?? '' }]));
     const same = (a: File, b: File) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
     const fresh = good.filter((g) => !queueRef.current.some((x) => same(x.file, g.file)));
@@ -7449,19 +7455,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const now = days.length && !locked && (!open || opts?.replace) ? days[0]! : null; // read at once; the rest wait behind it
     patch((st) => ({ attachBusy: null, attachNotes: bad, attachQueue: [...st.attachQueue, ...days.filter((d) => d !== now), ...slips] }));
     if (!fresh.length) return;
-    if (days.length) { if (screen !== 'reconcile') go('reconcile'); if (now) processHosxpFile(now.file); else toast(locked ?? 'มีไฟล์ HOSxP ค้างอยู่ — ต่อคิวไว้ให้แล้ว ทำไฟล์นี้ให้เสร็จก่อน'); }
-    else { patch({ recvTab: 'in' }); if (screen !== 'receive') go('receive'); }
-    if (days.length && slips.length) toast('ใบเบิกจากคลัง ' + nf(slips.length) + ' ไฟล์ รออยู่ที่หน้ารับเข้า');
+    const toSlip = !days.length || (!!opts?.front?.length && opts.front.every((f) => slips.some((s) => s.file === f))); // what was handed over last decides the screen
+    if (days.length) { if (!toSlip && screen !== 'reconcile') go('reconcile'); if (now) processHosxpFile(now.file); else if (!toSlip) toast(locked ?? 'มีไฟล์ HOSxP ค้างอยู่ — ต่อคิวไว้ให้แล้ว ทำไฟล์นี้ให้เสร็จก่อน'); }
+    if (toSlip) { patch({ recvTab: 'in' }); if (screen !== 'receive') go('receive'); }
+    else if (slips.length) toast('ใบเบิกจากคลัง ' + nf(slips.length) + ' ไฟล์ รออยู่ที่หน้ารับเข้า');
   }, [state.attachBusy, patch, toast, go, hosxpLocked, processHosxpFile]);
-  const dropQueued = useCallback((file: File) => patch((st) => ({ attachQueue: st.attachQueue.filter((x) => x.file !== file) })), [patch]);
+  const unqueue = useCallback((file: File) => patch((st) => ({ attachQueue: st.attachQueue.filter((x) => x.file !== file) })), [patch]);
+  const dropQueued = useCallback((file: File) => { void doneWithShared(file); unqueue(file); }, [unqueue]);
   const nextHosxpFile = useCallback(() => {
     const n = queueRef.current.find((x) => x.door === 'hosxp'); if (!n || hosxpLocked()) return;
-    dropQueued(n.file); processHosxpFile(n.file);
-  }, [dropQueued, processHosxpFile, hosxpLocked]);
+    unqueue(n.file); processHosxpFile(n.file);
+  }, [unqueue, processHosxpFile, hosxpLocked]);
   const takeSlipFile = useCallback((): File | null => {
     const n = queueRef.current.find((x) => x.door === 'slip'); if (!n) return null;
-    dropQueued(n.file); return n.file;
-  }, [dropQueued]);
+    unqueue(n.file); return n.file;
+  }, [unqueue]);
+  // Files that were picked, not shared, cannot be opened again by the app once the page is gone: their names are kept, so that nobody believes they were done.
+  const hadQueue = useRef(false);
+  useEffect(() => {
+    if (!state.myUid) { hadQueue.current = false; return; }
+    const names = state.attachQueue.filter((q) => !isParked(q.file)).map((q) => q.file.name);
+    if (names.length) writeDraft('waiting', state.myUid, names); else if (hadQueue.current) writeDraft('waiting', state.myUid, null);
+    hadQueue.current = names.length > 0;
+  }, [state.myUid, state.attachQueue]);
+  /** Once per sign-in: what was shared to the app, and the names of what was still waiting when the page went away. */
+  const attachWaiting = useCallback(async () => {
+    const uid = state.myUid, lost = hadQueue.current ? [] : readDraft<string[]>('waiting', uid) ?? []; // still waiting in this very page: nothing is lost
+    if (lost.length) writeDraft('waiting', uid, null);
+    const { files, late } = await takeSharedFiles();
+    const last = Math.max(0, ...files.map((f) => f.lastModified));
+    if (files.length) { await attachFiles(files, { front: files.filter((f) => f.lastModified === last) }); sharedRead(); }
+    const again = [...late.map((name) => ({ name, why: 'รอเปิดนานเกินไป — แนบอีกครั้งได้เลย' })), ...lost.map((name) => ({ name, why: 'ยังไม่ได้เปิด แอปถูกโหลดใหม่ไปก่อน — แนบอีกครั้งได้เลย' }))];
+    if (!again.length) return;
+    patch((st) => ({ attachNotes: [...st.attachNotes, ...again] }));
+    toast('มีไฟล์ที่แนบไว้แต่ยังไม่ได้เปิด ' + nf(again.length) + ' ไฟล์ — ดูชื่อไฟล์ที่หน้าแนบไฟล์');
+  }, [state.myUid, attachFiles, patch, toast]);
   const clearAttachNotes = useCallback(() => patch({ attachNotes: [] }), [patch]);
 
   const setHosxpConfirmFuzzy = useCallback((v: boolean) => patch({ hosxpConfirmFuzzy: v }), [patch]);
@@ -8639,7 +8667,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addMed, updateMedFull, mergeWardMeds, mergeAllWardPairs, shareAllMeds, autoCategorizeAll, autoRouteAll, toggleMedActive, startStockHold, endStockHold, deleteMed, deleteAllInactiveMeds, resetAllStockLedgers, resetAllQuantities, scanMedCountTsIssues, repairMedCountTsIssues, setMedsFocusId,
     goSubstockCardFor, openLookup, closeLookup, goMedsFor, goCountFor, goCountList, clearCountFocus, setSubstockFocusId,
     fetchSubstockLedger, fetchFloorLedger, fetchStockAsOf, exportStockAsOfCsv, fetchDailyMetrics, exportDailyMetricsCsv, fetchDispensing, fetchHistory, fetchParAdjustments, setCountInput, commitCount, commitAllCounts, setSubCountInput, commitSubCount, commitAllSubCounts,
-    setHosxpText, processHosxp, processHosxpFile, attachFiles, nextHosxpFile, takeSlipFile, dropQueued, clearAttachNotes, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
+    setHosxpText, processHosxp, processHosxpFile, attachFiles, nextHosxpFile, takeSlipFile, dropQueued, attachWaiting, clearAttachNotes, setHosxpConfirmFuzzy, setHosxpCoveredFrom, setHosxpCoveredTo, commitReconcile, fetchReconcileGaps, fetchReconcileMonth,
     openScanSearch, closeQr, qrDecoded, qrManual, setQrCode, setQrManualReason, startHadScan,
     confirmScanAndNext, confirmScanAndStop, cancelScanConfirm,
     doneAgain,
