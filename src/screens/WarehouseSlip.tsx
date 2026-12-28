@@ -4,12 +4,13 @@ import { Glyph } from '../components/Glyph';
 import { drugSearch } from '../utils/drugSearch';
 import { readDraft, writeDraft } from '../utils/draft';
 import { ATTACH_ACCEPT, readerLost, READER_LOST_TEXT, warmReaders } from '../utils/attach';
-import { AttachQueue } from '../components/AttachQueue';
+import { AttachQueue, ReaderReload } from '../components/AttachQueue';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate, thTime } from '../utils/format';
 import { bulkOf, reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
 import { fetchWhPairs, saveWhPairs } from '../store/repositories/metaRepo';
 import { watchWhRounds } from '../store/repositories/whRequestRoundsRepo';
 import { slipNoOf } from '../utils/moveUndo';
+import { holdUpdate } from '../utils/autoUpdate';
 import { advanceLot, likelyMed, matchSlipRow, packMeaning, readSlipFile, receivedPerLine, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import { countedBefore, countedFrom, undoneIn, type CountRow } from '../utils/countedGoods';
 import { baht, deliveriesOf, priceMove, unitPriceOf } from '../utils/medPrices';
@@ -131,12 +132,13 @@ export function WarehouseSlip() {
 
   const load = async (f: File) => {
     setReading(true); setSure(false); setChecked(false);
+    const release = holdUpdate();
     try {
       const doc = await readSlipFile(f);
       setKept({ doc, file: f.name, choice: {}, same: {} }); setOpenOk(false); setQ(''); setEditing(null); setFinding(null); void refreshAdvances(); void refreshWhRequested(true);
       window.setTimeout(() => top.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 120);
     } catch (e) { const why = e instanceof SlipError ? e.message : readerLost(e) ? READER_LOST_TEXT : 'อ่านไฟล์นี้ไม่สำเร็จ — ไฟล์อาจเสียหายหรือมีรหัสผ่าน ลองขอไฟล์ใหม่จากคลัง'; setErr((x) => [...x, { name: f.name, why }]); }
-    finally { setReading(false); }
+    finally { setReading(false); window.setTimeout(release, 1000); }
   };
   const pick = (f: File[]) => { if (f.length && !reading) { setErr([]); void attachFiles(f); } };
   const queued = state.attachQueue.filter((q) => q.door === 'slip').length;
@@ -169,6 +171,7 @@ export function WarehouseSlip() {
         <span><b>{reading ? 'กำลังอ่านไฟล์…' : 'แนบไฟล์ใบเบิกจากคลัง'}</b><small>PDF, Excel หรือ CSV — แอปอ่านยา จำนวน lot และวันหมดอายุให้ทั้งใบ แล้วรับเข้าได้เลย · เลือกหลายใบพร้อมกันได้</small></span>
       </button>
       {err.map((x) => <p key={x.name} className="ws-note" data-tone="red" role="alert"><Glyph e="⚠️" size={18} /> <span><b>{x.name}</b> — {x.why}</span></p>)}
+      <ReaderReload notes={err} />
       <AttachQueue door="slip" />
     </>
   );
