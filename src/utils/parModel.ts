@@ -180,8 +180,16 @@ class Seen {
   }
 }
 
-/** Units a busy requisition cycle of `W` business days uses; a cover other than the one the model ran with (changed today in the settings) comes from the formula alone. */
-export const cycleNeed = (f: Pick<ParForecast, 'rate' | 'sd' | 'z' | 'cycle'>, W: number): number => (f.cycle.w === W ? f.cycle.need : Math.ceil(f.rate * W + f.z * f.sd * Math.sqrt(W) - 1e-9));
+/** Units a busy requisition cycle of `W` business days uses. For a cover other than the one the model ran with (changed today in the settings) the figure of the
+ * night is carried over in proportion to the formula, so its cap and the drug's own past cycles still count: the formula alone gave 20 of 263 drugs up to twice
+ * what the next night made of them, right when somebody pressed "use all suggestions". Shorter covers shrink a capped figure by less, never leaving it short. */
+export const cycleNeed = (f: Pick<ParForecast, 'rate' | 'sd' | 'z' | 'cycle'>, W: number): number => {
+  if (f.cycle.w === W) return f.cycle.need;
+  const plain = (w: number) => f.rate * w + f.z * f.sd * Math.sqrt(w), then = plain(f.cycle.w), now = plain(W);
+  if (!(then > 0) || !(f.cycle.need > 0)) return Math.ceil(now - 1e-9);
+  const r = now / then, capped = f.cycle.need < then - 1;
+  return Math.ceil((capped ? Math.min(now, f.cycle.need * (r < 1 ? Math.sqrt(r) : r)) : f.cycle.need * r) - 1e-9);
+};
 /** Business days in `calendarDays` of cover. */
 export const businessDaysIn = (calendarDays: number): number => Math.max(1, Math.round((calendarDays * 5) / 7));
 /** What a busy run of `days` business days uses, for any cover the settings allow. */

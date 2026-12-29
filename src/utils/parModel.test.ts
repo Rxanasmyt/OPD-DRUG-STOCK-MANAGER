@@ -16,6 +16,14 @@ describe('buildParModel', () => {
     expect([f.min, shelfNeed(f, 4), cycleNeed(f, 17), f.rate, f.sd]).toEqual([20, 40, 170, 10, 0]);
     expect(shelfNeed(f, 20)).toBe(200); // a cover longer than what is stored
     expect(cycleNeed(f, 5)).toBe(50); // a cover changed in the settings today
+    // the night's cap and own cycles are carried over: a drug capped at 60 where the formula says 180 does not jump to the formula's figure
+    const capped = { rate: 5, sd: 20, z: 1.2, cycle: { w: 17, need: 60, own: 0 } }, plain = (w: number) => 5 * w + 1.2 * 20 * Math.sqrt(w);
+    expect(cycleNeed(capped, 17)).toBe(60);
+    expect(cycleNeed(capped, 15)).toBeLessThanOrEqual(60);
+    expect(cycleNeed(capped, 15)).toBeGreaterThan(50);
+    expect(cycleNeed(capped, 20)).toBeGreaterThan(60);
+    expect(cycleNeed(capped, 20)).toBeLessThan(plain(20) / 2);
+    expect(cycleNeed({ ...capped, cycle: { w: 17, need: 0, own: 0 } }, 15)).toBe(Math.ceil(plain(15)));
   });
   it('covers the busy runs of an uneven drug, and longer windows never need less', () => {
     const h = rep(60, (i) => [5, 40, 0, 12, 25, 3, 60][i % 7]!), f = one(h)!;
