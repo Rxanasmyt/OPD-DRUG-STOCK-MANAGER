@@ -23,6 +23,9 @@ function Harness() {
 const text = (id: string) => screen.getByTestId(id).textContent;
 const recv = (id: string, qty: number, ts: number, o = {}) => ({ id, type: 'receive_from_central', medId: 'm1', name: MED.name, qty, unit: 'แคปซูล', by: 'ภก.ก', ts, ...o });
 
+/** Half a minute ago, but still today: a run just past midnight in Thailand made it yesterday, and a deployment stopped on that. */
+const justNow = () => { const now = Date.now(); return Math.max(now - 33000, now - ((now + 7 * 3600000) % 86400000)); };
+
 async function setup(txs: Record<string, unknown>[]) {
   const user = userEvent.setup();
   renderWithApp(<Harness />);
@@ -37,7 +40,7 @@ async function setup(txs: Record<string, unknown>[]) {
 
 describe('receiving a drug that was already received today', () => {
   it('asks with both amounts; “no” keeps the bill unsaved, “yes” saves it', async () => {
-    const press = await setup([recv('t1', 20, Date.now() - 33000)]);
+    const press = await setup([recv('t1', 20, justNow())]);
     await press('save');
     await waitFor(() => expect(text('confirm')).toContain('วันนี้รับยานี้เข้าไปแล้ว'));
     expect(text('confirm')).toMatch(/รับแล้ว 20 แคปซูล .*โดย ภก\.ก.*กำลังรับเพิ่ม 200/);
