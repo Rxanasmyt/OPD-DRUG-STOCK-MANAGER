@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { binDisplayAll, reqCountPlace, subQty, subToPairCount, type PairCount, type ShelfShortage } from '../store/selectors';
+import { shelfRoomOf, binDisplayAll, reqCountPlace, subQty, subToPairCount, type PairCount, type ShelfShortage } from '../store/selectors';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
 import type { Med } from '../types';
@@ -94,7 +94,7 @@ export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMor
     type(n.box === '' && n.rem === '' ? '' : String(parseIntSafe(n.box) * pack + parseIntSafe(n.rem)));
   };
   const diff = m ? qty - sys : 0;
-  const warn = m && has ? assessCount({ name: m.name, unit: m.unit, scope: loc, counted: qty, system: sys, other: loc === 'sub' ? m.floor : subQty(state, m.id), par: loc === 'sub' ? m.parSub : m.parFloor, ...(loc === 'floor' ? { pack: m.packSize } : {}) })[0] : undefined;
+  const warn = m && has ? assessCount({ name: m.name, unit: m.unit, scope: loc, counted: qty, system: sys, other: loc === 'sub' ? m.floor : subQty(state, m.id), par: loc === 'sub' ? m.parSub : shelfRoomOf(m), ...(loc === 'floor' ? { pack: m.packSize } : {}) })[0] : undefined;
   const busy = !!m && !!state.busy[(loc === 'sub' ? 'subCount:' : 'count:') + m.id];
   const commit = (v?: number) => {
     if (!m || busy) return;

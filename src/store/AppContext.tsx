@@ -44,7 +44,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, probeHands, keepPlace, takePlace, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, shelfRoomOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -7371,7 +7371,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // The number of the OTHER store, an extra digit, a 0 for stock that exists, or far outside par (utils/entryGuard.ts): read back and asked before saving.
     const odd = loc === 'sub'
       ? assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: q, system: subQty(state, m.id), other: m.floor, par: m.parSub })
-      : assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, m.id), par: m.parFloor, pack: m.packSize });
+      : assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, m.id), par: shelfRoomOf(m), pack: m.packSize });
     if (odd.length && !(await confirmAsync(describeFindings((loc === 'sub' ? 'นับ substock — ' : 'นับ หน้างาน — ') + m.name, odd)))) return false;
     onSend?.();
     try {
@@ -7393,7 +7393,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const odd = entries.flatMap(({ m, q }) => {
       const f = !m ? [] : loc === 'sub'
         ? assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: q, system: subQty(state, m.id), other: m.floor, par: m.parSub })
-        : assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, m.id), par: m.parFloor, pack: m.packSize });
+        : assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, m.id), par: shelfRoomOf(m), pack: m.packSize });
       return m && f.length ? [{ name: m.name, f }] : [];
     });
     if (!(await confirmCountPlace(loc, entries.length))) return;

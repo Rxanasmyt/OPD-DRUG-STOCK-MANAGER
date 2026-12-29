@@ -7,7 +7,7 @@ import { SENT_UNKNOWN, roundKeyOn, requisitionRoundFor } from '../utils/requisit
 import { binCompare } from '../utils/binRange';
 import { isWorkingDay } from '../utils/thaiHolidays';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
-import { comingWeekdays, dayFactor, dayProfileOf } from '../utils/dayPar';
+import { comingWeekdays, dayFactor, dayProfileOf, plainWeekdays } from '../utils/dayPar';
 import { MIN_WINDOW, businessDaysIn, cycleNeed, shelfNeed, type ParForecast } from '../utils/parModel';
 /** The history-based shelf Min never goes above this share of Max (see parBreakdown). */
 export const HISTORY_MIN_CAP = 0.7;
@@ -211,14 +211,16 @@ export function shelfParFor(m: Med, coming: (n: number) => number[]): ShelfPar {
   const forMax = dayFactor(w.p, coming(w.cover)), forMin = dayFactor(w.p, coming(MIN_WINDOW)), same = (f: number) => Math.abs(f - 1) < 0.1; // within 10 %: not worth a number that moves every day
   // One ordinary big prescription always fits, as in the week's Max. A box count that did not change stays exactly the week's figure.
   const max = same(forMax) ? m.parFloor : roundToBoxOrStep(Math.max(m.parFloor * forMax, Math.min(m.parFloor, m.peakDayP90Qty ?? 0)), m.packSize);
-  // The week's Min is cut at 70 % of Max; before a busy day the whole two-day need counts, up to 90 %.
+  // The week's Min is cut at 70 % of Max, and so is the day's when only Max comes down: a Min right under Max asks for a small refill every morning. Before a busy day the whole two-day need counts, up to 90 %.
   const need = forMin > 1 ? Math.max(week.min, m.parForecast?.min ?? 0) * forMin : week.min * forMin;
-  const min = same(forMin) ? Math.min(week.min, Math.max(1, max - 1)) : week.min <= 0 ? week.min : Math.max(1, Math.min(roundStep(need), Math.floor(max * (forMin > 1 ? 0.9 : HISTORY_MIN_CAP))));
+  const min = same(forMin) ? (max < week.max ? Math.min(week.min, Math.max(1, Math.floor(max * HISTORY_MIN_CAP))) : week.min) : week.min <= 0 ? week.min : Math.max(1, Math.min(roundStep(need), Math.floor(max * (forMin > 1 ? 0.9 : HISTORY_MIN_CAP))));
   return { min, max, byDay: min !== week.min || max !== week.max };
 }
 export const shelfParOf = (m: Med, now: number = Date.now()): ShelfPar => shelfParFor(m, (n) => comingWeekdays(isoDate(now), n));
 export const shelfMinOf = (m: Med, now?: number): number => shelfParOf(m, now).min;
 export const shelfMaxOf = (m: Med, now?: number): number => shelfParOf(m, now).max;
+/** The most the shelf is ever filled to in a week: what a shelf count is checked against, or a shelf rightly filled for a clinic day looks like a substock count typed on the wrong tab. */
+export const shelfRoomOf = (m: Med): number => Math.max(m.parFloor, ...[1, 2, 3, 4, 5].map((wd) => shelfParFor(m, (n) => plainWeekdays(wd, n)).max));
 /** The first of the next two working days on which this drug is used at least a quarter more than usual: 0 = the working day the shelf is filled for now, 1 = the one after. */
 export function busyDayAhead(m: Med, now: number = Date.now()): { in: 0 | 1; weekday: number } | null {
   const w = m.parLocked || !usesSubstock(m) ? null : dayProfileOf(m.parForecast?.wd);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { comingWeekdays, dayFactor, dayProfileOf, plainWeekdays, weekdayProfile } from './dayPar';
-import { busyDayAhead, needsPreGapTopUp, shelfMaxOf, shelfMinOf, shelfParFor, shelfParOf, suggestedChange, wantTransferQty } from '../store/selectors';
+import { busyDayAhead, needsPreGapTopUp, shelfMaxOf, shelfMinOf, shelfParFor, shelfParOf, shelfRoomOf, suggestedChange, wantTransferQty } from '../store/selectors';
 import type { Med } from '../types';
+import { assessCount } from './entryGuard';
 
 /** 12 plain weeks, Mon 2026-08-31 on. */
 const days: string[] = [];
@@ -53,6 +54,22 @@ describe('shelf Min/Max of the day', () => {
     const wed = at('2026-11-11'), none = med(); none.parForecast = { ...none.parForecast!, wd: undefined as never };
     for (const m of [med({ parLocked: true }), med({ noSubstock: true }), none, med({ parFloor: 3, floorMin: 1 })]) expect(shelfParOf(m, wed)).toEqual({ min: m.floorMin, max: m.parFloor, byDay: false });
     expect(shelfMinOf(med({ floorMin: 0 }), wed)).toBe(0); // "never flag" stays
+  });
+  it('keeps Min well under a Max that came down on its own', () => {
+    const p = [0.06, 1.01, 1.82, 0.73, 1.37], m = med({ parFloor: 1096, floorMin: 742, packSize: 30, parForecast: { ...med().parForecast!, min: 742, wd: { p, q: p, cover: 3 } } });
+    const thu = shelfParFor(m, (n) => plainWeekdays(4, n));
+    expect(thu.max).toBeLessThan(900);
+    expect(thu.min).toBeLessThanOrEqual(Math.floor(thu.max * 0.7));
+  });
+  it('a shelf rightly filled for the clinic day is not taken for a substock count', () => {
+    const m = med({ floorMin: 40 }), eve = shelfMaxOf(m, at('2026-11-11'));
+    expect(shelfRoomOf(m)).toBeGreaterThanOrEqual(eve);
+    const m2 = med({ parForecast: { ...med().parForecast!, wd: { p: [0.1, 0.1, 0.1, 4.6, 0.1], q: [1, 1, 1, 46, 1], cover: 2 } } }), full = shelfMaxOf(m2, at('2026-11-11'));
+    expect(full).toBeGreaterThan(150);
+    const over = (par: number) => assessCount({ name: 'x', unit: 'เม็ด', scope: 'floor', counted: full, system: full - 5, other: 0, par }).some((f) => f.code === 'over_shelf');
+    expect(over(m2.parFloor)).toBe(true); // what it said against the week's Max
+    expect(over(shelfRoomOf(m2))).toBe(false);
+    expect(shelfRoomOf(med({ parLocked: true }))).toBe(100);
   });
   it('still holds one ordinary big prescription on a light day, in whole boxes', () => {
     expect(shelfMaxOf(med({ peakDayP90Qty: 90 }), at('2026-11-13'))).toBeGreaterThanOrEqual(90);
