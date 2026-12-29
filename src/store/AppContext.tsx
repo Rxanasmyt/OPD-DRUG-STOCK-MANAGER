@@ -44,7 +44,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, probeHands, keepPlace, takePlace, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -1997,7 +1997,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (state.authStatus !== 'signedIn' || !state.dbReady || !lowStockNotifyEnabled) return;
     const floorMeds = state.meds.filter((m) => m.active && usesSubstock(m) && !isOnStockHold(m));
-    const belowMinCount = floorMeds.filter((m) => m.floor < floorMinOf(m)).length;
+    const belowMinCount = floorMeds.filter((m) => m.floor < shelfMinOf(m)).length;
     const urgentCount = floorMeds.filter(isUrgentLow).length;
     void maybeNotifyLowStock(belowMinCount, urgentCount);
   }, [state.authStatus, state.dbReady, state.meds, lowStockNotifyEnabled]);
@@ -2449,7 +2449,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         if (suggestTransferQty(state, m) <= 0) {
           const ok = await confirmAsync(
-            'หน้างาน ' + m.name + ' ถึงหรือเกิน Max แล้ว (' + nf(m.floor) + ' / Max ' + nf(m.parFloor) + ') — '
+            'หน้างาน ' + m.name + ' ถึงหรือเกิน Max แล้ว (' + nf(m.floor) + ' / Max ' + nf(shelfMaxOf(m)) + ') — '
             + 'ยืนยันว่าต้องการเบิกเพิ่มจริงๆ ใช่ไหม (เช่น เบิกล่วงหน้าเพื่อทำ pre-pack)?'
           );
           if (!ok) return;
@@ -2518,7 +2518,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Real min-max: only pick items actually at/below their reorder point (Min), not
         // anything a hair under capacity (Max) — that's the whole point of having the two be
         // different numbers instead of one target chasing two jobs.
-        if (m.floor < floorMinOf(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
+        if (m.floor < shelfMinOf(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
       });
       return { ...st, cart, filter: 'low' };
     });
@@ -2574,8 +2574,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   /** One drug on a fill sheet: where to pick it, where it goes, how much. `short`: what the shelf still lacks after this pick because substock has no more — not
    * the few units left out by picking whole boxes, which used to be printed as "substock ไม่พอ" although there was plenty. */
   const replenishRow = (m: Med, qty: number): ReplenishRow => {
-    const need = Math.max(0, m.parFloor - m.floor), have = subQty(state, m.id);
-    return { bin: binDisplayAll(m), from: m.binSub ?? '', fromQty: have, name: m.name, unit: m.unit, packSize: m.packSize, min: floorMinOf(m), max: m.parFloor, have: m.floor, qty, short: have < need ? Math.max(0, need - qty) : 0, route: effectiveRouteOf(m) };
+    const par = shelfParOf(m), need = Math.max(0, par.max - m.floor), have = subQty(state, m.id);
+    return { bin: binDisplayAll(m), from: m.binSub ?? '', fromQty: have, name: m.name, unit: m.unit, packSize: m.packSize, min: par.min, max: par.max, have: m.floor, qty, short: have < need ? Math.max(0, need - qty) : 0, route: effectiveRouteOf(m) };
   };
 
   const printPickList = useCallback(() => {
@@ -2603,7 +2603,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // the main pick rows below whenever it happened to have leftover substock — same gap
     // TransferScreen's own list had. It belongs in the separate "ยาขาดชั่วคราว" section only
     // (see heldMeds below), never mixed into today's actionable checklist.
-    const low = state.meds.filter((m) => m.active && m.floor < floorMinOf(m));
+    const low = state.meds.filter((m) => m.active && m.floor < shelfMinOf(m));
     const items = low.filter((m) => hasSubToMove(m, subQty(state, m.id)) && !isOnStockHold(m));
     // Received straight onto the shelf: nothing to pick, but a low shelf all the same. They were left off, so the sheet looked complete when it was not.
     const direct = low.filter((m) => !hasSubToMove(m, subQty(state, m.id)) && !isOnStockHold(m));
@@ -2968,7 +2968,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!ids.length || (one && !(cart[one]! > 0))) return false;
     // Entry guard: a refill that would push a shelf past its Max is usually a typed-quantity slip (or the wrong drug's row).
     const startedAt = Date.now();
-    const overMax = late ? [] : ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: m.parFloor }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
+    const overMax = late ? [] : ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: shelfMaxOf(m) }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
       .filter((x): x is { name: string; f: Finding[] } => !!x && x.f.length > 0);
     if (overMax.length && !(await confirmAsync(summarizeFlagged('เติมหน้างาน', ids.length, overMax)))) return false;
     // Counted the shelf a moment ago and found about this many more? Then the refill was probably on the shelf already (see countLikelyIncludes).
@@ -8190,8 +8190,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // received. A noSubstock med's real "running low" signal is its floor level, same check
         // transfer purpose already uses.
         med = pool.find((m) => {
-          if (purpose !== 'receive') return m.floor < floorMinOf(m);
-          return usesSubstock(m) ? subQty(state, m.id) < m.parSub : m.floor < floorMinOf(m);
+          if (purpose !== 'receive') return m.floor < shelfMinOf(m);
+          return usesSubstock(m) ? subQty(state, m.id) < m.parSub : m.floor < shelfMinOf(m);
         }) || pool[0] || null;
         if (!med) { toast('ไม่พบยาที่ผูกกับชั้น ' + bin + ' ในระบบ'); return; }
       } else {

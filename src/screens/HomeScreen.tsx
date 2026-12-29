@@ -12,7 +12,7 @@ import { LineSendButtons } from '../components/LineSendButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
-import { shelfShortages, toneFor, daysUntil, usesSubstock, hasSubToMove, floorMinOf, isUrgentLow, assessEmergency, isDeliveryOverdue, reqCatsLeft, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
+import { shelfShortages, toneFor, daysUntil, usesSubstock, hasSubToMove, shelfMinOf, shelfMaxOf, isUrgentLow, assessEmergency, isDeliveryOverdue, reqCatsLeft, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour, bangkokWeekday, thRangeLabelIso } from '../utils/format';
 import { LATE_DAYS, unacceptedByMed, waitedDays } from '../utils/unaccepted';
 import { MedDot } from '../components/MedDot';
@@ -98,7 +98,7 @@ export default function HomeScreen() {
   // in these tiles/lists (ต้องเติมหน้างาน, เร่งด่วนวันนี้, ต่ำกว่า par substock) even though
   // nothing here can actually fix it — same gap TransferScreen's own list had. StockHoldBanner
   // already surfaces it elsewhere with the reason and a resolve action.
-  const low = useMemo(() => meds.filter((m) => m.floor < floorMinOf(m) && !isOnStockHold(m)), [meds]);
+  const low = useMemo(() => meds.filter((m) => m.floor < shelfMinOf(m) && !isOnStockHold(m)), [meds]);
   // Meaningless for noSubstock meds (liquids/sprays) — they have no substock stage to be
   // low in; excluded here rather than always showing a permanent, unactionable "0/par" row.
   const lowSub = useMemo(() => meds.filter((m) => usesSubstock(m) && sub(m.id) < m.parSub && !isOnStockHold(m)), [meds, sub]);
@@ -115,7 +115,7 @@ export default function HomeScreen() {
   const refill = useMemo(() => refillSplit(meds, new Set(countTodo), sub), [meds, countTodo, sub]);
   // What the list below offers: only shelves that can be refilled now (emptiest first), then drugs with no substock, which are received instead. It used to
   // open with drugs whose shelf number should be counted first, right under a plan that said so.
-  const refillRows = useMemo(() => [...refill.ready].sort((a, b) => a.floor / (floorMinOf(a) || 1) - b.floor / (floorMinOf(b) || 1)).concat(low.filter((m) => !hasSubToMove(m, sub(m.id)))), [refill, low, sub]);
+  const refillRows = useMemo(() => [...refill.ready].sort((a, b) => a.floor / (shelfMinOf(a) || 1) - b.floor / (shelfMinOf(b) || 1)).concat(low.filter((m) => !hasSubToMove(m, sub(m.id)))), [refill, low, sub]);
   // Friday = last working day before the weekend: shelves under 85% of Max should be topped up now, not only those below Min (see needsPreGapTopUp()).
   const preGapDay = isPreGapDay(Date.now());
   const preGapCount = useMemo(() => (preGapDay ? meds.filter((m) => m.active && needsPreGapTopUp(m)).length : 0), [meds, preGapDay]);
@@ -371,7 +371,7 @@ export default function HomeScreen() {
                   sideways onto the action button next to it. Moved into this wrapping row instead. */}
               <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <UsageRateBadge m={m} />
-                <DeficitBadge amount={Math.max(0, m.parFloor - m.floor)} unit={m.unit} urgent={isUrgentLow(m)} packSize={m.packSize} />
+                <DeficitBadge amount={Math.max(0, shelfMaxOf(m) - m.floor)} unit={m.unit} urgent={isUrgentLow(m)} packSize={m.packSize} />
               </div>
           </div>
         ))}

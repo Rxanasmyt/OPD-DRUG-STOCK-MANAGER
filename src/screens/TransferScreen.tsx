@@ -12,7 +12,7 @@ import { isReversalReason } from '../utils/returnReasons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { Med, MedId } from '../types';
-import { usesSubstock, hasSubToMove, floorMinOf, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck, stillBelowMin } from '../store/selectors';
+import { usesSubstock, hasSubToMove, shelfMinOf, shelfMaxOf, busyDayAhead, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck, stillBelowMin } from '../store/selectors';
 import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday, thDateWithWeekday } from '../utils/format';
 import { binCompare } from '../utils/binRange';
 import { isWorkingDay, nextWorkingIso } from '../utils/thaiHolidays';
@@ -26,7 +26,7 @@ import { CategoryPicker } from '../components/CategoryPicker';
 import { FilterRow } from '../components/FilterRow';
 import { flipList } from '../utils/flipList';
 import { categoryLabel } from '../data/categories';
-import { WEEKDAY_CLINICS } from '../data/clinics';
+import { WEEKDAY_CLINICS, WEEKDAY_NAME } from '../data/clinics';
 import { ROUTES, routeGroupLabel } from '../data/routes';
 import StockHoldBanner from '../components/StockHoldBanner';
 
@@ -194,12 +194,12 @@ export default function TransferScreen() {
   // not by a transfer) — the same usage / Min-Max / days-left information, just a รับเข้า button instead of a cart stepper.
   // `meds` above stays the cart-able set (fill-all / fill-urgent / the pick list never include them).
   const shown = useMemo(() => state.meds.filter((m) => m.active && !isOnStockHold(m)), [state.meds]);
-  const lowShown = useMemo(() => shown.filter((m) => m.floor < floorMinOf(m)), [shown]);
+  const lowShown = useMemo(() => shown.filter((m) => m.floor < shelfMinOf(m)), [shown]);
   const urgentShown = useMemo(() => shown.filter(isUrgentLow), [shown]);
   // Shelves under 85% of Max — what to top up BEFORE a gap with no refill (weekend/holiday); see needsPreGapTopUp() in selectors.ts.
   const preGapShown = useMemo(() => shown.filter(needsPreGapTopUp), [shown]);
   const preGapDay = isPreGapDay(Date.now());
-  const low = useMemo(() => meds.filter((m) => m.floor < floorMinOf(m)), [meds]);
+  const low = useMemo(() => meds.filter((m) => m.floor < shelfMinOf(m)), [meds]);
   // Subset of `low` already at/below half of Min — see isUrgentLow()'s doc comment
   // (selectors.ts) for why this exists: a short-staffed day needs a way to do just the
   // can't-wait items without either doing everything below Min or guessing which ones matter.
@@ -214,7 +214,7 @@ export default function TransferScreen() {
   const filter = state.filter === 'auto' ? (split.ready.length ? 'ready' : 'low') : state.filter;
   const usual = filter === 'ready' ? 'pick' : 'need', sort = sortBy ?? usual;
   // A drug in the basket keeps its card although the shelf was filled meanwhile (another device, or its own last refill): the bar below said "1 ตัว" and no card had it.
-  const inFilter = (m: Med) => (!!state.cart[m.id] && filter !== 'had' && filter !== 'fridge') || (filter === 'ready' ? readyIds.has(m.id) : filter === 'low' ? m.floor < floorMinOf(m) : filter === 'urgent' ? isUrgentLow(m) : filter === 'pregap' ? needsPreGapTopUp(m)
+  const inFilter = (m: Med) => (!!state.cart[m.id] && filter !== 'had' && filter !== 'fridge') || (filter === 'ready' ? readyIds.has(m.id) : filter === 'low' ? m.floor < shelfMinOf(m) : filter === 'urgent' ? isUrgentLow(m) : filter === 'pregap' ? needsPreGapTopUp(m)
     : filter === 'had' ? m.had : filter === 'fridge' ? !!m.fridge : true);
   // The screen opens on "ต่ำกว่า Min", so searching a well-stocked drug used to answer "ไม่พบ" as if it were not in the app. Nothing in the filter → show it from all drugs.
   const searchHits = useMemo(() => (search.active ? shown.filter(search.has) : []), [shown, search]);
@@ -251,7 +251,7 @@ export default function TransferScreen() {
         // The route someone walks to PICK the stock: substock shelf order (blank substock codes last, same reasoning as 'bin').
         return binCompare(a.binSub || '', b.binSub || '') || a.name.localeCompare(b.name, 'th');
       }
-      return a.floor / Math.max(1, a.parFloor) - b.floor / Math.max(1, b.parFloor);
+      return a.floor / Math.max(1, shelfMaxOf(a)) - b.floor / Math.max(1, shelfMaxOf(b));
     }), [filteredByStatus, catTab, sort, widened]);
 
   // Real-world request: "แยกยากินกับยาฉีด...เพื่อง่ายต่อการเบิกยาจริงหน้างาน เพื่อไม่ให้ความสับสน" —
@@ -424,7 +424,7 @@ export default function TransferScreen() {
                 const inCart = !!state.cart[m.id];
                 // At/above Min and not in the cart: nothing to decide here, so fold the detail (tiles, FEFO, badges, actions) into one quiet line until asked for
                 // (a drug with no Max set yet is never "พอแล้ว" — an unconfigured level needs a look, same rule as the snapshot's tone)
-                const calm = !inCart && m.parFloor > 0 && m.floor >= floorMinOf(m) && expandedId !== m.id && !openCalm.has(m.id);
+                const calm = !inCart && m.parFloor > 0 && m.floor >= shelfMinOf(m) && expandedId !== m.id && !openCalm.has(m.id);
                 return (
                   <div
                     key={m.id}
@@ -480,7 +480,7 @@ export default function TransferScreen() {
                       : <button type="button" className="btn-primary tf-save" data-testid="card-save" disabled={sending.has(m.id)} onClick={stopRowNav(() => saveOne(m))}><Glyph e="ok" size={18} /> {sending.has(m.id) ? 'กำลังบันทึก…' : 'บันทึกเติม ' + amountOf(m, state.cart[m.id] ?? 0)}</button>)}
                     {calm ? (
                       <div data-testid="calm-row" style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: 'var(--muted)' }}>
-                        <span>หน้างาน <b style={{ color: 'var(--ink)' }}>{nf(m.floor)}</b> / Max {nf(m.parFloor)} {m.unit}</span>
+                        <span>หน้างาน <b style={{ color: 'var(--ink)' }}>{nf(m.floor)}</b> / Max {nf(shelfMaxOf(m))} {m.unit}</span>
                         <span>· {hasSubToMove(m, sub(m.id)) ? <>substock <b style={{ color: 'var(--ink)' }}>{nf(sub(m.id))}</b></> : 'ไม่มี substock'}</span>
                         <span style={{ color: 'var(--green)', fontWeight: 700 }}>✓ พอแล้ว</span>
                         <PackSizeBadge packSize={m.packSize} unit={m.unit} />
@@ -556,10 +556,11 @@ export default function TransferScreen() {
                             the quantity is still built with + one box at a time, and a live guide next to the chip says how many more presses reach Max,
                             when it is reached, and when the cart has gone past it. */}
                         {(() => {
-                          const need = Math.max(0, m.parFloor - m.floor);
+                          const need = Math.max(0, shelfMaxOf(m) - m.floor);
                           const badge = <DeficitBadge amount={need} unit={shortUnit(m.unit)} urgent={isUrgentLow(m)} packSize={m.packSize} />;
                           const guide = need > 0 && sub(m.id) > 0 ? pressGuide(m, state.cart[m.id] || 0, need, sub(m.id)) : null;
-                          return (need > 0 || needsZeroFloorCheck(m) || m.weekdayPeakDay === todayWeekday) ? (
+                          const ahead = busyDayAhead(m), busy = ahead ? 'มักใช้มากวัน' + WEEKDAY_NAME[ahead.weekday] : m.weekdayPeakDay === todayWeekday ? 'มักใช้มากวันนี้' : ''; // the shelf's Min/Max already allow for it
+                          return (need > 0 || needsZeroFloorCheck(m) || busy) ? (
                             <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               {need > 0 && badge}
                               {guide && <span data-testid="press-guide" data-tone={guide.tone} className={'tf-guide tf-guide--' + guide.tone} role="status">{guide.text}</span>}
@@ -568,9 +569,9 @@ export default function TransferScreen() {
                                   {iconText('⚠ ยอด 0 — ยังไม่ได้นับ? นับ ›')}
                                 </button>
                               )}
-                              {m.weekdayPeakDay === todayWeekday && (
-                                <span title="ยานี้มักใช้มากกว่าปกติในวันนี้ของสัปดาห์ จากสถิติ HOSxP ย้อนหลัง — ลองเผื่อเติมมากกว่าปกติ" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 20, padding: '2.5px 8px' }}>
-                                  {iconText('📅 มักใช้มากวันนี้')}
+                              {busy && (
+                                <span data-testid="busy-day" title="ยานี้มักใช้มากกว่าปกติในวันนี้ของสัปดาห์ จากสถิติ HOSxP ย้อนหลัง" style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, color: 'var(--ipd)', background: 'var(--ipd-bg)', borderRadius: 20, padding: '2.5px 8px' }}>
+                                  {iconText('📅 ' + busy)}
                                 </span>
                               )}
                             </div>
@@ -625,7 +626,7 @@ export default function TransferScreen() {
           <Glyph e={undone ? '↩️' : 'ok'} size={24} />
           <span><b>{filledMed.name}</b><small>{undone ? 'ยกเลิกการเติมแล้ว' : 'เติม ' + amountOf(filledMed, filled.qty) + ' แล้ว'} {filledTx ? ' · บนชั้น ' + nf(filledMed.floor) + ' · substock ' + nf(sub(filledMed.id)) : ''}</small></span>
           {filledTx && !undone && <button type="button" className="btn-outline" disabled={!!state.busy['moveReverse']} onClick={() => void reverseMove(filledTx)}>ยกเลิก</button>}
-          {low1 && <div className="tf-below" data-testid="still-below"><span>ยอดในแอปยังต่ำกว่า Min ({nf(floorMinOf(filledMed))}) — ชั้นยังไม่เต็ม เติมเพิ่มได้ · ชั้นเต็มแล้ว นับให้ตรงตอนนี้เลย</span><button type="button" className="btn-outline" onClick={() => countHere(filledMed.id)}>นับชั้นนี้</button></div>}
+          {low1 && <div className="tf-below" data-testid="still-below"><span>ยอดในแอปยังต่ำกว่า Min ({nf(shelfMinOf(filledMed))}) — ชั้นยังไม่เต็ม เติมเพิ่มได้ · ชั้นเต็มแล้ว นับให้ตรงตอนนี้เลย</span><button type="button" className="btn-outline" onClick={() => countHere(filledMed.id)}>นับชั้นนี้</button></div>}
         </div>
       )}
       {cartIds.length > 0 && (

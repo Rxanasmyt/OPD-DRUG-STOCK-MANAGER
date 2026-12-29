@@ -27,6 +27,7 @@
 // best-scoring ones. Runs in scripts/recompute-usage-stats.mjs (bundled from this file); parBreakdown() reads the result from Med.parForecast.
 import { missingDays, quantileLinear, usableCalendar, DEMAND_LOOKBACK_BDAYS, DEMAND_MIN_HISTORY } from './demandWindows';
 import { isWorkingDay } from './thaiHolidays';
+import type { DayProfile } from './dayPar';
 
 export type ValueClass = 'A' | 'B' | 'C';
 /** What the model stores on a drug (Med.parForecast). All figures in the drug's own unit, per business day. */
@@ -42,6 +43,8 @@ export interface ParForecast {
   cycle: { w: number; need: number; own: number };
   /** business days the figures come from */
   days: number;
+  /** only for a drug clearly used more on some weekdays (utils/dayPar.ts): what turns the weekly shelf Min/Max into today's */
+  wd?: DayProfile;
 }
 export interface ParModelDrug { id: string; price: number; highAlert: boolean; hasSubstock: boolean; /** demand per business day, oldest first, zero days included, same calendar for every drug */ series: readonly number[] }
 export interface ParModelInfo {

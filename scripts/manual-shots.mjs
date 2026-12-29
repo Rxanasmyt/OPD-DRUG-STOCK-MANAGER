@@ -322,12 +322,13 @@ for (const [id, label] of [['11-adjust', 'ยาเสีย / ยาหมด�
 }
 // --- ทำไมได้เลขนี้: ที่มาของค่าแนะนำของยาหนึ่งตัว (ตัวเลขสมมติ แล้วคืนค่าเดิม)
 {
-  const keep = await page.evaluate(() => { const all = window.__demo.dump('meds'); window.__demo.fireCollection('meds', all.map((m) => (m.name.startsWith('METFORMIN') ? { ...m, used30: 5200, usedPrev30: 4900, recentStockoutDays30: undefined, parForecast: { cls: 'B', min: 610, max: [330, 610, 860, 1090, 1310, 1520, 1720, 1910, 2100, 2280], rate: 248, sd: 74, z: 1.5, cycle: { w: 17, need: 4680, own: 0.23 }, days: 58 } } : m))); return all; });
+  const keep = await page.evaluate(() => { const all = window.__demo.dump('meds'); window.__demo.fireCollection('meds', all.map((m) => (m.name.startsWith('METFORMIN') ? { ...m, used30: 5200, usedPrev30: 4900, recentStockoutDays30: undefined, parForecast: { cls: 'B', min: 610, max: [330, 610, 860, 1090, 1310, 1520, 1720, 1910, 2100, 2280], rate: 248, sd: 74, z: 1.5, cycle: { w: 17, need: 4680, own: 0.23 }, days: 58, wd: { p: [0.86, 1.72, 0.78, 0.94, 0.7], q: [205, 440, 180, 228, 160], cover: 4 } } } : m))); return all; });
   await more('จัดการรายการยา'); await page.locator('main input').first().fill('METFORMIN'); await page.waitForTimeout(700);
   await page.getByText('METFORMIN 500 mg เม็ด').first().click(); await page.waitForTimeout(700);
   if (!(await page.locator('[data-testid=par-explain]').count())) { await page.getByRole('button', { name: /แก้ไข/ }).first().click(); await page.waitForTimeout(700); }
   await page.locator('[data-testid=par-explain] summary').click(); await page.waitForTimeout(400);
   await page.evaluate(() => { const e = document.querySelector('[data-testid=par-explain]'); if (e) { e.style.scrollMarginTop = '80px'; e.scrollIntoView({ block: 'start' }); } }); await page.waitForTimeout(400); await shot('14c-par-why');
+  await page.evaluate(() => { const e = document.querySelector('[data-testid=par-by-weekday]'); if (e) { e.style.scrollMarginTop = '80px'; e.scrollIntoView({ block: 'start' }); } }); await page.waitForTimeout(400); await shot('14d-par-by-day');
   await page.evaluate((all) => window.__demo.fireCollection('meds', all), keep); await page.keyboard.press('Escape'); await page.waitForTimeout(500);
   const cancel = page.locator('[role=dialog] .mf-foot button:has-text("ยกเลิก")'); if (await cancel.count()) { await cancel.first().click(); await page.waitForTimeout(500); }
 }
