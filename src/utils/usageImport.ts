@@ -20,6 +20,9 @@ const THAI_MONTHS: string[][] = [
   ['มกราคม', 'ม.ค.'], ['กุมภาพันธ์', 'ก.พ.'], ['มีนาคม', 'มี.ค.'], ['เมษายน', 'เม.ย.'], ['พฤษภาคม', 'พ.ค.'], ['มิถุนายน', 'มิ.ย.'],
   ['กรกฎาคม', 'ก.ค.'], ['สิงหาคม', 'ส.ค.'], ['กันยายน', 'ก.ย.'], ['ตุลาคม', 'ต.ค.'], ['พฤศจิกายน', 'พ.ย.'], ['ธันวาคม', 'ธ.ค.'],
 ];
+const MONTH_NO = new Map(THAI_MONTHS.flatMap((names, i) => names.map((n) => [n, i + 1] as const)));
+/** "3 ธันวาคม 2569", with the day a range starts on before it ("1 - 3 …") and the year where one is written. */
+const NAMED_DATE = new RegExp('(^|[^\\d:./,-])(?:(\\d{1,2})\\s*(?:[-–—]|ถึง(?:\\s*วันที่)?)\\s*)?(\\d{1,2})\\s*(' + [...MONTH_NO.keys()].map((n) => n.replace(/\./g, '\\.')).join('|') + ')\\s*(\\d{4}|[6-9]\\d(?![\\d:.]))?', 'g');
 /** The date range a HOSxP report states in its own title rows (above the column header), as ISO
  * 'YYYY-MM-DD' strings, or null when no date could be read. Accepts dd/mm/yyyy, dd-mm-yyyy and
  * dd.mm.yyyy (Buddhist-era years like 2569 are converted to CE) and ISO yyyy-mm-dd. With several
@@ -28,29 +31,29 @@ const THAI_MONTHS: string[][] = [
  * before it deducts stock for the wrong day. */
 export function detectDateRange(texts: string[]): { from: string; to: string } | null {
   const found = new Set<string>();
-  // Thai month names ("19 พฤศจิกายน 2569", abbreviations too) — what a real HOSxP title row prints.
-  const re = /(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/g;
   const norm = (y: number, mo: number, d: number): string | null => {
-    const year = y > 2400 ? y - 543 : y;
+    const year = y > 2400 ? y - 543 : y >= 60 && y <= 99 ? 1957 + y : y; // "69" is 2569; other two-digit years are left alone, they may be a time or a count
     if (year < 2000 || year > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
     const dt = new Date(Date.UTC(year, mo - 1, d));
     if (dt.getUTCMonth() !== mo - 1) return null;
     return year + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
   };
+  const add = (y: number, mo: number, d: number): string | null => { const iso = norm(y, mo, d); if (iso) found.add(iso); return iso; };
+  /** The first day of "1 - 3 ธันวาคม 2569": read alone, the 3rd made a file of three days look like one of a single day. */
+  const since = (first: string | undefined, y: number, mo: number, d: number) => { if (first && +first < d) add(y, mo, +first); };
   for (const t0 of texts) {
-    const t = t0.replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0E50));
-    for (let mi = 0; mi < 12; mi++) {
-      for (const name of THAI_MONTHS[mi]!) {
-        const esc = name.replace(/\./g, '\\.');
-        for (const m of t.matchAll(new RegExp('(\\d{1,2})\\s*' + esc + '\\s*(\\d{4})', 'g'))) {
-          const iso = norm(+m[2], mi + 1, +m[1]);
-          if (iso) found.add(iso);
-        }
-      }
-    }
-    for (const m of t.matchAll(re)) {
-      const iso = m[1] ? norm(+m[1], +m[2], +m[3]) : norm(+m[6], +m[5], +m[4]);
-      if (iso) found.add(iso);
+    const t = t0.replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0E50)).replace(/พ\.\s?ศ\.|เดือน/g, ' ');
+    const named = [...t.matchAll(NAMED_DATE)].map((m) => ({ at: m.index, end: m.index + m[0].length, first: m[2], d: +m[3]!, mo: MONTH_NO.get(m[4]!)!, y: m[5] ? +m[5] : null }));
+    named.forEach((x, i) => {
+      if (x.y !== null) { if (add(x.y, x.mo, x.d)) since(x.first, x.y, x.mo, x.d); return; }
+      const next = named[i + 1]; // "29 ธันวาคม - 3 มกราคม 2570": the year stands at the end only
+      if (!next || next.y === null || !norm(next.y, next.mo, next.d) || !/^\s*(?:[-–—]|ถึง)/.test(t.slice(x.end, next.at + 1))) return;
+      add(x.mo > next.mo ? next.y - 1 : next.y, x.mo, x.d);
+    });
+    for (const m of t.matchAll(/(\d{4})-(\d{1,2})-(\d{1,2})|(?:(^|[^\d:./,-])(\d{1,2})\s*(?:[-–—]|ถึง(?:\s*วันที่)?)\s*)?(\d{1,2})([/.-])(\d{1,2})[/.-](\d{4}|\d{2}(?!\d))/g)) {
+      if (m[1]) { add(+m[1], +m[2]!, +m[3]!); continue; }
+      if (m[9]!.length === 2 && m[7] !== '/') continue;
+      if (add(+m[9]!, +m[8]!, +m[6]!) && m[7] === '/') since(m[5], +m[9]!, +m[8]!, +m[6]!);
     }
   }
   if (!found.size) return null;
