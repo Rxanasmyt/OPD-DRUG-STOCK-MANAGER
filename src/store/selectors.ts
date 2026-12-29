@@ -7,7 +7,8 @@ import { SENT_UNKNOWN, roundKeyOn, requisitionRoundFor } from '../utils/requisit
 import { binCompare } from '../utils/binRange';
 import { isWorkingDay } from '../utils/thaiHolidays';
 import { DEMAND_LONG_WINDOW_MAX, DEMAND_WINDOW_MAX } from '../utils/demandWindows';
-import { businessDaysIn, cycleNeed, shelfNeed, type ParForecast } from '../utils/parModel';
+import { comingWeekdays, dayFactor, dayProfileOf } from '../utils/dayPar';
+import { MIN_WINDOW, businessDaysIn, cycleNeed, shelfNeed, type ParForecast } from '../utils/parModel';
 /** The history-based shelf Min never goes above this share of Max (see parBreakdown). */
 export const HISTORY_MIN_CAP = 0.7;
 /** The P90 × days shelf floor never exceeds this × the real busiest run of the same length (parBreakdown). */
@@ -199,6 +200,33 @@ export function floorMinOf(m: Med): number {
   return defaultFloorMin(m.parFloor);
 }
 
+/** The shelf Min/Max of ONE day. The stored figures are the week's; a drug clearly used more on some weekdays (a clinic day) has them scaled to the working days that
+ * are about to come — see utils/dayPar.ts for why and what it scored. Everything about refilling the shelf TODAY reads these; the setting itself (drug form, weekly
+ * update, substock, requisition) stays on floorMinOf()/parFloor. Left at the week's figures: no clear weekday pattern, a figure locked by the team, no substock,
+ * and a Max below 4 (one unit more or less is noise). */
+export interface ShelfPar { min: number; max: number; /** differs from the week's figures */ byDay: boolean }
+export function shelfParFor(m: Med, coming: (n: number) => number[]): ShelfPar {
+  const week = { min: floorMinOf(m), max: m.parFloor, byDay: false }, w = m.parLocked || !usesSubstock(m) || !(m.parFloor >= 4) ? null : dayProfileOf(m.parForecast?.wd);
+  if (!w) return week;
+  const forMax = dayFactor(w.p, coming(w.cover)), forMin = dayFactor(w.p, coming(MIN_WINDOW)), same = (f: number) => Math.abs(f - 1) < 0.1; // within 10 %: not worth a number that moves every day
+  // One ordinary big prescription always fits, as in the week's Max. A box count that did not change stays exactly the week's figure.
+  const max = same(forMax) ? m.parFloor : roundToBoxOrStep(Math.max(m.parFloor * forMax, Math.min(m.parFloor, m.peakDayP90Qty ?? 0)), m.packSize);
+  // The week's Min is cut at 70 % of Max; before a busy day the whole two-day need counts, up to 90 %.
+  const need = forMin > 1 ? Math.max(week.min, m.parForecast?.min ?? 0) * forMin : week.min * forMin;
+  const min = same(forMin) ? Math.min(week.min, Math.max(1, max - 1)) : week.min <= 0 ? week.min : Math.max(1, Math.min(roundStep(need), Math.floor(max * (forMin > 1 ? 0.9 : HISTORY_MIN_CAP))));
+  return { min, max, byDay: min !== week.min || max !== week.max };
+}
+export const shelfParOf = (m: Med, now: number = Date.now()): ShelfPar => shelfParFor(m, (n) => comingWeekdays(isoDate(now), n));
+export const shelfMinOf = (m: Med, now?: number): number => shelfParOf(m, now).min;
+export const shelfMaxOf = (m: Med, now?: number): number => shelfParOf(m, now).max;
+/** The first of the next two working days on which this drug is used at least a quarter more than usual: 0 = the working day the shelf is filled for now, 1 = the one after. */
+export function busyDayAhead(m: Med, now: number = Date.now()): { in: 0 | 1; weekday: number } | null {
+  const w = m.parLocked || !usesSubstock(m) ? null : dayProfileOf(m.parForecast?.wd);
+  if (!w) return null;
+  const next = comingWeekdays(isoDate(now), 2), i = next.findIndex((wd) => w.p[wd - 1]! >= 1.25);
+  return i < 0 ? null : { in: i as 0 | 1, weekday: next[i]! };
+}
+
 /** Hospital requisition rhythm (told by the owner, 2026-12): a normal round every 14 days, and the central warehouse delivers about 7 days
  * after the request is sent. With par = 21 days of cover the stock of a normally-used drug is ~half of par at request time and keeps falling
  * until the delivery lands, so a plain "% of par" cannot tell a normal cycle from a real shortage on its own — see isBelowSubMin()/
@@ -293,7 +321,7 @@ export function isAwaitingRequest(r: WhRequestLine | undefined, now: number, lea
 export const PRE_GAP_TOPUP_FRACTION = 0.85;
 /** The shelf level below which a pre-gap refill is suggested (the whole shortfall to Max is then refilled). */
 export function preGapLevelOf(m: Med): number {
-  return Math.ceil(m.parFloor * PRE_GAP_TOPUP_FRACTION);
+  return Math.ceil(shelfMaxOf(m) * PRE_GAP_TOPUP_FRACTION);
 }
 /** "เติมก่อนหยุด": a drug with a substock stage that is not on a supplier hold and whose shelf is under the pre-gap level (includes everything already below Min). */
 export function needsPreGapTopUp(m: Med): boolean {
@@ -314,7 +342,7 @@ export function isPreGapDay(now: number): boolean {
  * chip filter, the fillUrgent() bulk action, and the badge all agree on one definition.
  * Always one of the drugs below Min: an empty shelf with no Max set yet (Min 0) is not "urgent" — 8 such drugs stood in the list on 26 Dec 2026. */
 export function isUrgentLow(m: Med): boolean {
-  const min = floorMinOf(m);
+  const min = shelfMinOf(m);
   return m.floor < min && m.floor <= min * 0.5;
 }
 
@@ -520,13 +548,13 @@ export function countBatch(meds: readonly Med[], worstFirst: readonly string[], 
 }
 /** Refilled, yet by the app still under Min although the substock has more: either the shelf holds more than the app knows, or more should go up, and whoever stands
  * there now can tell. Live, 35 days: 232 of 559 refills ended so; 37 % of those could not cover what was dispensed within 5 days, against 1 % of the others. */
-export const stillBelowMin = (m: Med, curSub: number, now: number): boolean => m.floor < floorMinOf(m) && curSub > 0 && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 12 * 3600000);
+export const stillBelowMin = (m: Med, curSub: number, now: number): boolean => m.floor < shelfMinOf(m, now) && curSub > 0 && !(typeof m.lastCountTs === 'number' && now - m.lastCountTs < 12 * 3600000);
 /** Below Min split by what can be done about it right now. A number that is not to be believed is counted before anything else: with none in the substock either, the
  * drug used to be sent on to the requisition as used up (live: 37 of the 50 there), and a full Max of goods that were on the shelf would have been asked for. */
 export function refillSplit(meds: readonly Med[], doubtful: ReadonlySet<string>, subOf: (id: MedId) => number): { ready: Med[]; countFirst: Med[]; noStock: Med[] } {
   const out = { ready: [] as Med[], countFirst: [] as Med[], noStock: [] as Med[] };
   for (const m of meds) {
-    if (!m.active || !hasSubToMove(m, subOf(m.id)) || isOnStockHold(m) || !(m.floor < floorMinOf(m))) continue;
+    if (!m.active || !hasSubToMove(m, subOf(m.id)) || isOnStockHold(m) || !(m.floor < shelfMinOf(m))) continue;
     (doubtful.has(m.id) ? out.countFirst : subOf(m.id) <= 0 ? out.noStock : out.ready).push(m);
   }
   return out;
@@ -989,7 +1017,7 @@ export function categoryStats(state: AppState, meds: Med[], expiryWarnDays: numb
   meds.forEach((m) => {
     const r = rowFor(categoryOf(m));
     r.meds++;
-    if (m.floor < floorMinOf(m)) r.low++;
+    if (m.floor < shelfMinOf(m)) r.low++;
     r.value += (m.floor + subQty(state, m.id)) * (m.price || 0);
     r.used30 += m.used30 || 0;
   });
@@ -1200,7 +1228,7 @@ export function roleLabelFor(role: Role | null): string {
 // unconfigured par as "needs a look" (amber), never a false "healthy" green.
 export function toneFor(m: Med): string {
   if (m.parFloor === 0) return 'var(--amber)';
-  const r = m.floor / m.parFloor;
+  const r = m.floor / shelfMaxOf(m);
   return r < 0.34 ? 'var(--red)' : r < 0.75 ? 'var(--amber)' : 'var(--green)';
 }
 
@@ -1294,7 +1322,7 @@ export function boxBreakdownLabel(m: Pick<Med, 'packSize' | 'unit'>, qty: number
 // overfill risk there worth trading "never falls short" away for.
 /** What the shelf SHOULD be given to reach Max (rounded the way suggestTransferQty explains), before looking at what substock holds. */
 export function wantTransferQty(m: Med): number {
-  const need = Math.max(0, m.parFloor - m.floor);
+  const need = Math.max(0, shelfMaxOf(m) - m.floor);
   if (need <= 0) return 0;
   const step = packStep(m);
   return m.packSize && m.packSize > 1
@@ -1327,7 +1355,7 @@ export function transferShortfalls(state: AppState): { med: Med; want: number; a
   const out: { med: Med; want: number; avail: number; gap: number }[] = [];
   for (const m of state.meds) {
     if (!m.active || !usesSubstock(m) || isOnStockHold(m)) continue;
-    if (!(m.floor < floorMinOf(m))) continue;
+    if (!(m.floor < shelfMinOf(m))) continue;
     const want = wantTransferQty(m);
     if (want <= 0) continue;
     const avail = subQty(state, m.id);

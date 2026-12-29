@@ -6,7 +6,7 @@ import { findDrugs } from '../utils/drugSearch';
 import { useBackClose } from '../utils/backStack';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useApp } from '../store/AppContext';
-import { subQty, hasSubToMove, floorMinOf } from '../store/selectors';
+import { subQty, hasSubToMove, shelfMinOf } from '../store/selectors';
 import { nf } from '../utils/format';
 import type { Screen } from '../types';
 import { Glyph } from './Glyph';
@@ -84,7 +84,7 @@ function Palette({ onClose, pages }: { onClose: () => void; pages: PalettePage[]
                 <>
                   <span className="pal-ico"><Glyph e="pill" size={20} /></span>
                   <span className="pal-name">{it.med.name}<small>{it.med.bin ? 'ชั้น ' + it.med.bin : 'ไม่ระบุชั้น'}</small></span>
-                  <span className="pal-qty" data-low={it.med.parFloor > 0 && it.med.floor < floorMinOf(it.med) ? '1' : '0'}>
+                  <span className="pal-qty" data-low={it.med.parFloor > 0 && it.med.floor < shelfMinOf(it.med) ? '1' : '0'}>
                     <b>หน้างาน {nf(it.med.floor)}</b>{hasSubToMove(it.med, subQty(state, it.med.id)) && <small>substock {nf(subQty(state, it.med.id))}</small>}
                   </span>
                 </>

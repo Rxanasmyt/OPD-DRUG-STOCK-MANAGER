@@ -23,6 +23,7 @@
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logPrivate } from './public-log.mjs';
+import { todayMinOr, withTodayMin } from './today-shelf-min.mjs';
 import { mophNotify, waitUntilBangkokTime, stampRun, alreadySentToday, skippedForDayOff, isWorkingDay } from './moph-notify.mjs';
 
 const APP_URL = 'https://rxanasmyt.github.io/OPD-DRUG-STOCK-MANAGER/';
@@ -160,7 +161,7 @@ function countTodoIds(meds, subOf, now) {
 function refillSplit(meds, doubtful, subOf) {
   const out = { ready: [], countFirst: [], noStock: [] };
   for (const m of meds) {
-    if (!m.active || !(usesSubstock(m) || subOf(m.id) > 0) || isOnStockHold(m) || !((m.floor || 0) < floorMinOf(m))) continue;
+    if (!m.active || !(usesSubstock(m) || subOf(m.id) > 0) || isOnStockHold(m) || !((m.floor || 0) < todayMinOr(m, floorMinOf(m)))) continue;
     (doubtful.has(m.id) ? out.countFirst : subOf(m.id) <= 0 ? out.noStock : out.ready).push(m);
   }
   return out;
@@ -268,8 +269,8 @@ export function buildReport({ meds, lots, floorLots = [], expiryWarnDays = 30, n
   const todoIds = countTodoIds(active, subQty, now);
   const split = refillSplit(active, new Set(todoIds), subQty);
   const readyIds = new Set(split.ready.map((m) => m.id));
-  const belowMinAll = active.filter((m) => !isOnStockHold(m) && (m.floor || 0) < floorMinOf(m))
-    .map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: floorMinOf(m), ready: readyIds.has(m.id), how: readyIds.has(m.id) ? 'เติมได้เลย' : usesSubstock(m) ? 'substock หมด รอเบิก' : 'ไม่มี substock เบิกจากคลังใหญ่' }));
+  const belowMinAll = active.filter((m) => !isOnStockHold(m) && (m.floor || 0) < todayMinOr(m, floorMinOf(m)))
+    .map((m) => ({ id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: m.floor || 0, ref: todayMinOr(m, floorMinOf(m)), ready: readyIds.has(m.id), how: readyIds.has(m.id) ? 'เติมได้เลย' : usesSubstock(m) ? 'substock หมด รอเบิก' : 'ไม่มี substock เบิกจากคลังใหญ่' }));
   const belowSubParAll = active.filter((m) => !isOnStockHold(m) && (usesSubstock(m) ? supplyOf(m) < (m.parSub || 0) : (m.floor || 0) + subQty(m.id) < (m.parFloor || 0)))
     .map((m) => usesSubstock(m)
       ? { id: m.id, name: m.name, unit: m.unit, bin: binOf(m), cur: supplyOf(m), ref: m.parSub || 0, urgent: supplyOf(m) < subMinOf(m) && !isAwaitingDelivery(requestedAt[m.id], now, leadDays) }
@@ -636,7 +637,7 @@ export async function main() {
       db.collection('floorLots').where('qty', '>', 0).get().catch((e) => { console.error('could not read floorLots (expiry of shelf-only drugs is left out):', e.message || e); return { docs: [] }; }),
       db.doc('meta/settings').get().catch(() => null),
     ]);
-    const allMeds = medSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const allMeds = await withTodayMin(medSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
     const lots = lotSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const floorLots = floorLotSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const settings = settingsSnap && typeof settingsSnap.data === 'function' ? (settingsSnap.data() || {}) : {};

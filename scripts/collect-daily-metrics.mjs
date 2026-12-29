@@ -38,6 +38,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { loadAppModule } from './auto-par.mjs';
 import { logPrivate } from './public-log.mjs';
+import { todayMinOr, withTodayMin } from './today-shelf-min.mjs';
 
 const DAY = 86400000;
 const CANCEL = '↩ ยกเลิกรายการคืน · '; // REVERSAL_PREFIX, src/utils/returnReasons.ts
@@ -253,7 +254,7 @@ async function main() {
   const subCoverDays = typeof settings.parSubCoverDays === 'number' ? settings.parSubCoverDays : 28;
 
   // ---- คงคลัง (see this file's header comment on the "as of script run time" limitation) ----
-  const activeMeds = meds.filter((m) => m.active);
+  const activeMeds = await withTodayMin(meds.filter((m) => m.active));
   const activeIds = new Set(activeMeds.map((m) => m.id));
   const subByMed = new Map();
   for (const l of lots) subByMed.set(l.medId, (subByMed.get(l.medId) || 0) + (l.qty || 0));
@@ -267,7 +268,7 @@ async function main() {
     totalFloorQty += floor;
     totalSubQty += sub;
     totalStockValue += (floor + sub) * (m.price || 0);
-    const min = floorMinOf(m);
+    const min = todayMinOr(m, floorMinOf(m));
     if (!isOnStockHold(m)) {
       if (floor < min) lowStockCount++;
       // <= matches selectors.ts's isUrgentLow() exactly (a med at exactly half its Min is urgent).

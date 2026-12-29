@@ -10,8 +10,16 @@ export async function runParModel(db, drugs, perDay, effectiveLeadTimeDays, now,
   const floorDays = typeof st.parFloorCoverDays === 'number' ? st.parFloorCoverDays : 4;
   const subDays = Math.max(typeof st.parSubCoverDays === 'number' ? st.parSubCoverDays : 28, effectiveLeadTimeDays || 0);
   const M = await loadAppModule('src/utils/parModel.ts');
-  const { seriesOf } = M.modelSeries(perDay);
+  const { weekdayProfile } = await loadAppModule('src/utils/dayPar.ts');
+  const { days, seriesOf } = M.modelSeries(perDay);
   const { forecasts, info } = M.buildParModel(drugs.map(({ med, key }) => ({ id: med.id, price: Number(med.price) || 0, highAlert: !!med.had, hasSubstock: !med.noSubstock, series: seriesOf(key) })), floorDays, subDays);
+  // Shelf Min/Max by weekday (src/utils/dayPar.ts): only where a substock can refill the shelf each morning.
+  const cover = Math.max(1, Math.min(10, Math.round(floorDays)));
+  let byWeekday = 0;
+  for (const { med, key } of drugs) {
+    const f = forecasts.get(med.id), w = f && !med.noSubstock ? weekdayProfile(seriesOf(key), days) : null;
+    if (w) { f.wd = { ...w, cover }; byWeekday++; }
+  }
   const writes = [];
   for (const { med } of drugs) {
     const f = forecasts.get(med.id) ?? null;
@@ -25,13 +33,13 @@ export async function runParModel(db, drugs, perDay, effectiveLeadTimeDays, now,
   }
   await settingsRef.set({ parModel: { ...info, at: now } }, { merge: true });
   const pct = (b) => (b && b.n ? Math.round((100 * b.ok) / b.n) + ' %' : '–');
-  return `✓ Min/Max model: ${forecasts.size} med(s) from ${info.days} business day(s), ${writes.length} written; enough in the last weeks: shelf ${pct(info.check?.shelf)}, substock ${pct(info.check?.sub)}.`;
+  return `✓ Min/Max model: ${forecasts.size} med(s) from ${info.days} business day(s), ${byWeekday} by weekday, ${writes.length} written; enough in the last weeks: shelf ${pct(info.check?.shelf)}, substock ${pct(info.check?.sub)}.`;
 }
 
-/** Firestore gives a map back with its keys in another order: put them in the model's order before comparing. */
+/** Firestore gives a map back with its keys in another order: put them in the model's order before comparing. A key the new forecast no longer has (`wd`) stays, so it counts as a change. */
 function orderedLike(f, stored) {
   if (!stored || typeof stored !== 'object') return null;
   if (!f) return stored;
-  const pick = (like, v) => (like && typeof like === 'object' && !Array.isArray(like) && v && typeof v === 'object' ? Object.fromEntries(Object.keys(like).map((k) => [k, pick(like[k], v[k])])) : v);
+  const pick = (like, v) => (like && typeof like === 'object' && !Array.isArray(like) && v && typeof v === 'object' ? Object.fromEntries([...Object.keys(like), ...Object.keys(v).filter((k) => !(k in like))].map((k) => [k, pick(like[k], v[k])])) : v);
   return pick(f, stored);
 }

@@ -62,6 +62,7 @@ describe('files dropped anywhere', () => {
     act(() => { fireCollection('meds', [{ id: 'm1', code: 'M1', name: 'Paracetamol 500 mg', unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 9, parFloor: 9, floor: 100, bin: 'A', used30: 0, usedPrev30: 0, volatility: 0 }]); });
     drop([file(REPORT(2), 'b_26-12-69.csv'), file(REPORT(1), 'a_25-12-69.csv')]);
     await waitFor(() => expect(screen.getByTestId('attach-queue')).toHaveTextContent('b_26-12-69.csv'));
+    await waitFor(() => expect(localStorage.getItem('opd-waiting-u1')).not.toBeNull()); // kept by an effect, a moment after the row is drawn
     const kept = localStorage.getItem('opd-waiting-u1'); expect(kept).toContain('b_26-12-69.csv'); expect(kept).not.toContain('a_25'); expect(kept).not.toContain('Paracetamol'); // names only
     await act(async () => { await app.attachWaiting(); }); // the data coming back after a pause, in the same page
     expect(screen.queryByTestId('attach-notes')).toBeNull(); expect(localStorage.getItem('opd-waiting-u1')).toBe(kept);

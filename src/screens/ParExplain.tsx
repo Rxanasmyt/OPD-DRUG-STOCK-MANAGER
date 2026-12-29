@@ -3,11 +3,42 @@ import { iconText } from '../components/Glyph';
 // Max / Min / par substock (parBreakdown — the same computation, not a copy), next to what's set
 // now, plus an expiry-risk read the formula itself does NOT use. For the pharmacist to judge, not to act.
 import { useApp } from '../store/AppContext';
-import { parBreakdown, effectiveSubCoverDays, floorMinOf, subQty, daysOfStockLeft, daysUntil, type ModelPar, type ParBreakdown } from '../store/selectors';
-import { nf } from '../utils/format';
+import { parBreakdown, effectiveSubCoverDays, floorMinOf, shelfParFor, usesSubstock, subQty, daysOfStockLeft, daysUntil, type ModelPar, type ParBreakdown } from '../store/selectors';
+import { comingWeekdays, dayProfileOf, plainWeekdays } from '../utils/dayPar';
+import { isoDate, nf } from '../utils/format';
+import { WEEKDAY_CLINICS, WEEKDAY_NAME } from '../data/clinics';
 import type { Med } from '../types';
 
 const f1 = (n: number) => (Math.round(n * 10) / 10).toLocaleString('th-TH');
+
+/** What an ordinary week looks like for a drug whose weekdays differ: use per weekday, and the shelf Min/Max that go with it (utils/dayPar.ts). */
+function ByWeekday({ med }: { med: Med }) {
+  const w = dayProfileOf(med.parForecast?.wd);
+  if (!w || !usesSubstock(med)) return null;
+  const today = comingWeekdays(isoDate(Date.now()), 1)[0];
+  return (
+    <div data-testid="par-by-weekday">
+      <div style={{ fontSize: 12, fontWeight: 700, margin: '10px 0 4px' }}>Min / Max หน้างานในแต่ละวัน</div>
+      <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+        <thead><tr className="muted"><th style={{ textAlign: 'left' }}>วัน</th><th>ใช้เฉลี่ย</th><th>Min</th><th>Max</th></tr></thead>
+        <tbody>
+          {[1, 2, 3, 4, 5].map((wd) => {
+            const p = shelfParFor(med, (n) => plainWeekdays(wd, n)), clinic = WEEKDAY_CLINICS[wd]?.replace(/^[^:]*: */, '');
+            return (
+              <tr key={wd} style={{ textAlign: 'center', borderTop: '1px solid var(--border-soft)', background: wd === today ? 'var(--bg-subtle)' : undefined, fontWeight: wd === today ? 700 : 400 }}>
+                <td style={{ textAlign: 'left', padding: '5px 4px' }}>{WEEKDAY_NAME[wd]}{clinic && <div className="muted" style={{ fontSize: 11, fontWeight: 400 }}>{clinic}</div>}</td>
+                <td>{f1(w.q[wd - 1]!)}</td><td>{nf(p.min)}</td><td>{nf(p.max)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>
+        {med.parLocked ? 'ยาตัวนี้ล็อก Min/Max ไว้ จึงใช้ค่าที่ทีมตั้งเท่ากันทุกวัน' : `คิดจากยอดจ่ายจริงแยกตามวัน ย้อนหลังได้ถึง 6 เดือน · Min ดู 2 วันทำการข้างหน้า Max ดู ${w.cover} วัน จึงสูงขึ้นตั้งแต่ก่อนวันที่ใช้มาก · สัปดาห์ที่มีวันหยุดราชการ ค่าจะต่างจากตารางนี้`}
+      </div>
+    </div>
+  );
+}
 
 export function ParExplain({ med }: { med: Med }) {
   const { state } = useApp();
@@ -98,6 +129,7 @@ export function ParExplain({ med }: { med: Med }) {
           </table>
         </div>
       )}
+      <ByWeekday med={med} />
       <div style={{ fontSize: 12, fontWeight: 700, margin: '10px 0 4px' }}>ความเสี่ยงหมดอายุ (ข้อมูลประกอบ — สูตรข้างบนไม่ได้ใช้ตัวนี้)</div>
       <div style={{ fontSize: 11.5, lineHeight: 1.6 }}>
         {nearestExpDays === null ? <span className="muted">ไม่มีล็อตที่ระบุวันหมดอายุ</span> : (
