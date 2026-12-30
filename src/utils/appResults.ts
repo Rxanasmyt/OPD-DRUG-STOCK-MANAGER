@@ -164,7 +164,7 @@ export function nextSteps(f: StepFigures, fit: MaxFit | null, cabinets: readonly
   const runs = f.missing.reduce<{ from: string; to: string }[]>((l, d) => { const p = l[l.length - 1]; if (p && nextWorkingIso(p.to) === d) p.to = d; else l.push({ from: d, to: d }); return l; }, []);
   if (runs.length) out.push('ยังไม่มีไฟล์ HOSxP ' + nf(f.missing.length) + ' วันทำการ: ' + runs.slice(-4).map((r) => thRangeLabelIso(r.from, r.to)).join(', ') + (runs.length > 4 ? ' และก่อนหน้านั้น' : ''));
   const s = pct(f.short, f.lines) ?? 0;
-  if (s >= 10) out.push('รายการจ่าย ' + s + '% ชั้นในแอปมีน้อยกว่าที่จ่าย — ลงการเติมชั้นทุกครั้ง หรือกด “ใช่ — ลงเติม … ตัว แล้วตัดยอด” ตอนแนบไฟล์');
+  if (s >= 10) out.push('รายการจ่าย ' + s + '% ชั้นในแอปมีน้อยกว่าที่จ่าย — ลงการเติมชั้นทุกครั้ง และเดินนับยาที่ยอดไม่พอหลังตัดยอด');
   if (s >= 10 && f.shortDirect >= 10 && f.shortDirect >= f.short * 0.1) out.push((pct(f.shortDirect, f.short) ?? 0) + '% ของรายการที่ตัดไม่ครบเป็นยาที่ไม่มี substock ของเข้าชั้นตรงจึงไม่มีการเติมให้ลง — ลงรับเข้าทุกครั้งที่คลังส่ง (แนบใบเบิก แอปลงให้ทั้งใบ) และนับชั้นหนึ่งครั้งให้ยอดตั้งต้นถูก');
   const low = cabinets.filter((c) => c.zone && c.short >= 10 && leftAlone(c)).slice(0, 5), sum = (l: readonly CabinetFigures[], k: 'short' | 'drugs' | 'entered') => l.reduce((n, c) => n + c[k], 0);
   if (low.length && sum(low, 'short') >= sum(cabinets, 'short') * 0.2) out.push('ตู้ ' + low.map((c) => c.zone).join(', ') + ' ยังไม่ค่อยมีการลงเติมหรือนับ (ลงแล้ว ' + nf(sum(low, 'entered')) + ' จาก ' + nf(sum(low, 'drugs')) + ' ตัว) และเป็น ' + (pct(sum(low, 'short'), sum(cabinets, 'short')) ?? 0) + '% ของรายการที่ตัดไม่ครบ — แบ่งคนดูแลรายตู้ แล้วเริ่มจาก “นับทั้งตู้” ในหน้านับสต็อก');

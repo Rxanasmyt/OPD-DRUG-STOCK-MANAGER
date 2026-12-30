@@ -166,7 +166,7 @@ export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMor
             {open > 0 && <p role="status" data-testid="walk-open">กำลังบันทึกอีก {nf(open)} ตัว — อย่าเพิ่งปิดแอป</p>}
             {skipped.some((id) => !isDone(id)) && <button type="button" className="btn-outline" onClick={() => { const s = skipped.filter((id) => !isDone(id)); setSkipped([]); setAt(s[0] ?? null); }}>กลับไปนับตัวที่ข้าม</button>}
             {toBack.length > 0 && <>
-              <p className="cw-back">ชั้นมีเกินแอป {nf(toBack.length)} ตัว {toBack.some((p) => p.taken > 0) ? 'น่าจะหยิบจาก substock มาแล้วไม่ได้ลง' : 'ทั้งที่แอปว่า substock หมด'} — นับ substock ของตัวเหล่านี้ต่อ ยอดจะถูกทั้งสองที่</p>
+              <p className="cw-back">{toBack.some((p) => p.over <= 0) ? 'ชั้นมีหรือจ่ายเกินแอป ' : 'ชั้นมีเกินแอป '}{nf(toBack.length)} ตัว {toBack.some((p) => p.taken > 0) ? 'น่าจะหยิบจาก substock มาแล้วไม่ได้ลง' : 'ทั้งที่แอปว่า substock หมด'} — นับ substock ของตัวเหล่านี้ต่อ ยอดจะถูกทั้งสองที่</p>
               <button type="button" className="btn-primary" data-testid="walk-back" onClick={() => { wentBack.current = true; setBack(toBack); }}><Glyph e="📦" size={18} /> นับ substock ต่อ {nf(toBack.length)} ตัว</button>
             </>}
             {onMore && <button type="button" className="btn-outline" onClick={onMore}>นับชุดถัดไป</button>}

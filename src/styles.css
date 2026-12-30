@@ -890,7 +890,6 @@ button.rc-sum-row { min-height: 44px; } .rc-sum > div:last-of-type > .rc-sum-row
 .rc-readback b { color: var(--ink); }
 .rc-short button[aria-pressed="true"] { background: var(--green-tint); border-color: var(--green); } .rc-short button[aria-pressed="false"] { color: var(--muted); }
 .rc-late { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--amber-bg); color: var(--amber-ink); font-size: 12.5px; line-height: 1.5; } .rc-late span { flex: 1; min-width: 0; } .rc-late button { flex: none; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--green); font-size: 12px; font-weight: 700; padding: 6px 11px; min-height: 36px; }
-.rc-cut-only { width: 100%; border: 0; background: transparent; color: var(--ink); font-size: 13.5px; font-weight: 700; min-height: 42px; margin-top: 4px; }
 .rc-commit-btn { border: 0; width: 100%; border-radius: 14px; font-size: 15.5px; font-weight: 800; min-height: 54px; padding: 14px; letter-spacing: .01em; }
 .rc-commit-btn:disabled { background: var(--border); color: var(--muted); box-shadow: none; }
 

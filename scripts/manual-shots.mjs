@@ -188,7 +188,7 @@ await page.waitForTimeout(500);
 if (await page.locator('text=ตรวจก่อนบันทึก').count()) { await shot('03c2-transfer-warn'); await page.locator('button:has-text("ยืนยัน")').last().click(); }
 await page.waitForTimeout(1200); await shot('03d-transfer-done');
 // one drug saved on its own card, then the sheet after a scan (the code typed by hand: there is no camera here)
-await nav('หน้าหลัก'); await nav('เติมหน้างาน'); await page.locator('.chip:has-text("เติมได้เลย")').first().click(); await page.waitForTimeout(700); await scrollMain(0);
+await nav('หน้าหลัก'); await nav('เติมหน้างาน'); await page.locator('.chip:has-text("ต่ำกว่า Min")').first().click(); await page.waitForTimeout(700); await scrollMain(0); // shelves the file emptied wait to be counted, so they are not under "เติมได้เลย"
 await plus.first().click(); await page.click('[data-testid=card-save]'); await page.waitForSelector('[data-testid=filled-bar] button'); await page.waitForTimeout(3000); await shot('03f-transfer-saved');
 await page.click('[aria-label="สแกน QR เติมหน้างาน"]'); await page.locator('button:has-text("กรอกรหัสด้วยมือ")').first().click(); await page.waitForTimeout(400);
 await page.fill('input[placeholder="เช่น MED-0035"]', await page.evaluate(() => window.__demo.dump('meds').find((m) => /metformin/i.test(m.name)).code)); await page.click('button:has-text("ยืนยันรหัส")');

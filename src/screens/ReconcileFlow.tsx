@@ -128,7 +128,7 @@ export function ShortfallList({ result, countedAt, onCount, onPrint, onWalk, pai
   const left = rows.filter((r) => !r.done), todo = left.map((r) => r.medId as string);
   return (
     <div className="sf" data-testid="shortfall-list">
-      <div className="sf-h"><b>{left.length ? 'ยอดบนชั้นไม่พอ ' + nf(left.length) + ' ตัว — ควรนับ' : 'นับครบทุกตัวที่ยอดไม่พอแล้ว'}</b><small>ตัดได้เท่าที่แอปมี ยอดบนชั้นจริงจึงน่าจะมากกว่านี้ (เติมหรือรับแล้วไม่ได้บันทึก)</small></div>
+      <div className="sf-h"><b>{left.length ? 'ยอดบนชั้นไม่พอ ' + nf(left.length) + ' ตัว — ควรนับ' : 'นับครบทุกตัวที่ยอดไม่พอแล้ว'}</b><small>ตัดได้เท่าที่แอปมี — นับชั้นก่อน แล้วแอปบอกว่าตัวไหนควรนับ substock ต่อ</small></div>
       {onWalk && todo.length > 1 && <button type="button" className="btn-primary cw-start" data-testid="short-walk" onClick={() => onWalk(todo)}><Glyph e="🔢" size={18} /> เดินนับทีละชั้น {todo.length > COUNT_GOAL ? COUNT_GOAL + ' ตัวแรก' : nf(todo.length) + ' ตัว'}</button>}
       {(all ? rows : rows.slice(0, 5)).map((r) => (
         <div key={r.medId} className="sf-row" data-done={r.done ? '1' : '0'}>
