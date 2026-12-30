@@ -585,3 +585,22 @@ test('two devices at the same moment: a day is deducted once, a return is cancel
   await assertSucceeds(settle()); await assertSucceeds(settle());
   assert.equal((await getDoc(doc(d1, 'advances', 'pairAdv'))).data().settled, 20);
 });
+
+test('meds: renaming a drug from the edit form (sends the former names too) — admin yes, also on a drug carrying every optional field; tech, pharm and non-list values no', async () => {
+  const full = {
+    ...MED, fridge: true, subMin: 2, lastSubCountTs: 1, shared: true, binIpd: 'I1', binSub: 'S1', category: 'c', packSize: 100, route: 'oral', hosxpAliases: ['a', 'b'], whCode: 'W1', reqCategory: 'tab', parLocked: true,
+    outOfStockSince: 1, outOfStockReason: 'r', outOfStockExpectedReturn: 2, weekdayPeakFactor: 1.2, weekdayPeakDay: 1, weekdayPeakOccurrences: 5, weekdayPattern: [{ wd: 1, avg: 2 }], peakDayQty: 9, peakDayDate: '2026-12-01',
+    peakDayP90Qty: 5, dispenseDays30: 9, usageCv: 0.4, demandP95ByWindow: [1, 2], recentDailyRate: 3, demandDayP90: 4, demandP95Long: [1, 2], outflow: { perDay: 1 }, prevNames: ['older'], parForecast: { shelf: { min: 1 } },
+  };
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'meds/full'), full); });
+  // the exact fields updateMedFull writes (src/store/AppContext.tsx)
+  const form = (names) => ({
+    name: 'ชื่อใหม่', unit: 'เม็ด', dosageForm: 'tab', price: 2, had: false, fridge: deleteField(), bin: 'A2', parSub: 10, parFloor: 5, floorMin: 2, subMin: deleteField(), parLocked: deleteField(), ward: 'opd', noSubstock: false,
+    volatility: 1.1, shared: true, binIpd: 'I2', binSub: 'S2', category: 'c', packSize: 50, route: 'oral', hosxpAliases: ['a'], whCode: 'W2', reqCategory: 'tab', prevNames: names,
+  });
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/m1'), form(['Paracetamol'])));
+  await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/full'), form(['older', 'Paracetamol'])));
+  await assertFails(updateDoc(doc(as('admin1'), 'meds/m1'), { prevNames: 'x' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'meds/m1'), { prevNames: ['x'] }));
+  await assertFails(updateDoc(doc(as('pharm1'), 'meds/m1'), { prevNames: ['x'] }));
+});
