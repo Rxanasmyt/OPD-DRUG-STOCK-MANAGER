@@ -354,7 +354,7 @@ export default function CountScreen() {
               <div className="scroll-fade-x">{zones.map(([z, ids]) => <button key={z} type="button" onClick={() => setWalk(countBatch(state.meds, ids, ids.length))}><b>{z}</b> {nf(ids.length)} ตัว</button>)}</div>
             </div>
           )}
-          <details><summary>ทำไมต้องนับยากลุ่มนี้</summary>รวมสองกลุ่มไว้ที่เดียว: (1) ยอดบนชั้นไม่ตรงกับการจ่าย (2) ยอดเป็น 0 ที่ไม่มีใครยืนยันใน 7 วัน — กลุ่มแรก HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด ยอดในแอปจึงต่ำกว่าของจริง มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · ตัวที่ต้องนับเท่านั้นขึ้นก่อน (ไม่มี substock หรือ substock ในแอปหมด) แล้วตามด้วยตัวที่เกิดบ่อยสุด ส่วนตัวที่ substock ยังมี กด “ใช่ — ลงเติม” ตอนแนบไฟล์ HOSxP ก็ตรงได้ · นับแล้วหายจากรายการทันที</details>
+          <details><summary>ทำไมต้องนับยากลุ่มนี้</summary>รวมสองกลุ่มไว้ที่เดียว: (1) ยอดบนชั้นไม่ตรงกับการจ่าย (2) ยอดเป็น 0 ที่ไม่มีใครยืนยันใน 7 วัน — กลุ่มแรก HOSxP จ่ายมากกว่ายอดที่แอปมีตั้งแต่ 2 วันขึ้นไป นับจากนับครั้งล่าสุด ยอดในแอปจึงต่ำกว่าของจริง มักเกิดจากเติมชั้นหรือรับยาแล้วไม่ได้บันทึก · ตัวที่ต้องนับเท่านั้นขึ้นก่อน (ไม่มี substock หรือ substock ในแอปหมด) แล้วตามด้วยตัวที่เกิดบ่อยสุด ส่วนตัวที่ substock ยังมี นับชั้นแล้วนับ substock ต่อตามที่แอปชวน · นับแล้วหายจากรายการทันที</details>
           <div className="count-first-print">
             {([[10, 'พิมพ์ใบเดินนับ 10 ตัวแรก'], [Infinity, 'พิมพ์ทั้งรายการ']] as const).filter(([n]) => n === 10 || meds.length > 10).map(([n, label]) => (
               <button key={n} type="button" onClick={() => printList(n)}><Glyph e="printer" size={17} /> {label}</button>
@@ -365,7 +365,7 @@ export default function CountScreen() {
       {loc === 'floor' && pairs.length > 0 && (
         <div className="pairb" data-testid="pair-banner">
           <Glyph e="📦" size={22} />
-          <div><b>นับ substock ต่ออีก {nf(pairs.length)} ตัว</b><small>{pairs.slice(0, 2).map((x) => x.med.name + (x.taken ? ' (~' + nf(x.taken) + ' ' + x.med.unit + ')' : ' (แอปว่าหมด)')).join(' · ')}{pairs.length > 2 ? ' …' : ''} — ชั้นมีมากกว่าระบบ {pairs.some((x) => x.taken > 0) ? 'น่าจะหยิบมาโดยไม่ได้ลง' : 'น่าจะมีของเข้าที่ไม่ได้ลงรับ'}</small></div>
+          <div><b>นับ substock ต่ออีก {nf(pairs.length)} ตัว</b><small>{pairs.slice(0, 2).map((x) => x.med.name + (x.taken ? ' (~' + nf(x.taken) + ' ' + x.med.unit + ')' : ' (แอปว่าหมด)')).join(' · ')}{pairs.length > 2 ? ' …' : ''} — {pairs.some((x) => x.over <= 0) ? 'ชั้นมีหรือจ่ายมากกว่าระบบ' : 'ชั้นมีมากกว่าระบบ'} {pairs.some((x) => x.taken > 0) ? 'น่าจะหยิบมาโดยไม่ได้ลง' : 'น่าจะมีของเข้าที่ไม่ได้ลงรับ'}</small></div>
           <button type="button" onClick={() => { setLoc('sub'); setQ(''); setCatTab('all'); setScope('pair'); document.querySelector('main')?.scrollTo({ top: 0 }); }}>นับ substock ต่อ</button>
         </div>
       )}
@@ -445,7 +445,7 @@ export default function CountScreen() {
                   <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
                     ระบบคำนวณ {nf(sysQty)} {m.unit}{boxCapable && <> (กล่องละ {nf(m.packSize as number)} {m.unit})</>} · <span style={stale ? { color: 'var(--amber-ink)', fontWeight: 700 } : undefined}>{daysSince === null ? 'ยังไม่เคยนับ' : 'นับล่าสุด ' + (daysSince <= 0 ? 'วันนี้' : daysSince + ' วันก่อน')}</span>
                   </div>
-                  {loc === 'sub' && pairOf.has(m.id) && <div className="pair-hint">ชั้นนับได้เกินระบบ {nf(pairOf.get(m.id)!.over)} — {pairOf.get(m.id)!.taken ? 'substock น่าจะเหลือราว ' + nf(sysQty - pairOf.get(m.id)!.taken) + ' ' + m.unit : 'แอปว่า substock หมด อาจยังมีของที่ไม่ได้ลงรับ'}</div>}
+                  {loc === 'sub' && pairOf.has(m.id) && <div className="pair-hint">{pairOf.get(m.id)!.over > 0 ? 'ชั้นนับได้เกินระบบ ' + nf(pairOf.get(m.id)!.over) : 'HOSxP จ่ายเกินยอดบนชั้นในแอป'} — {pairOf.get(m.id)!.taken ? 'substock น่าจะเหลือราว ' + nf(sysQty - pairOf.get(m.id)!.taken) + ' ' + m.unit : 'แอปว่า substock หมด อาจยังมีของที่ไม่ได้ลงรับ'}</div>}
                   {loc === 'sub' && noDate.has(m.id) && (
                     <button type="button" className="count-exp" aria-expanded={expOpen === m.id} onClick={(e) => { e.stopPropagation(); setExpOpen((x) => (x === m.id ? null : m.id)); }}><Glyph e="📅" size={15} /> ไม่รู้วันหมดอายุ — {expOpen === m.id ? 'ปิด' : 'ใส่'}</button>
                   )}

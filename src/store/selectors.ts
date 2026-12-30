@@ -17,6 +17,7 @@ import { formClash, isTablet, measureClash } from '../utils/drugForm';
 import { ADR_RETURN_REASON, REVERSAL_PREFIX, cancelledReturnRows, isReversalReason, reversalTargetId } from '../utils/returnReasons';
 import type { AppState, User, FileCompleteness, HosxpLeftOut, HosxpMatch, Lot, Med, MedId, Role, Ward, Tx, TxType, DailyMetrics, ParAdjustmentRecord, DayMissKind, ReconcileMonthDay, ReconcileAck } from '../types';
 import { asMedId } from '../types';
+import { COUNTED_TAG } from '../utils/countNote';
 import { hasRealExp, DAY, daysUntil, isoDate, nf, thRangeLabelIso } from '../utils/format';
 import { UNCATEGORIZED, DRUG_CATEGORIES, categoryLabel } from '../data/categories';
 import { suggestRoute } from '../data/routeSuggest';
@@ -432,8 +433,8 @@ export function countLikelyIncludes(txs: readonly Tx[], cancelled: ReadonlySet<s
   return last;
 }
 
-export interface PairCount { med: Med; /** units the shelf count was above the app */ over: number; /** units probably taken from substock without being recorded, never more than substock shows; 0 = the app has none there at all */ taken: number }
-/** Shelf counted HIGHER than the app → the extra usually came out of substock without a refill being recorded, so the app's substock is now too high. Live data,
+export interface PairCount { med: Med; /** units the shelf count was above the app; 0 or less = only HOSxP's figure says something came from the substock */ over: number; /** units probably taken from substock without being recorded, never more than substock shows; 0 = the app has none there at all */ taken: number }
+/** Shelf counted HIGHER than the app, or HOSxP dispensed more than the app had there → the extra usually came out of substock without a refill being recorded, so the app's substock is now too high. Live data,
  * three months: 534 such counts, only 168 had the substock counted within three days. Lists drugs whose latest shelf count (in the recent feed) was over and
  * whose substock has not been counted since; small differences (under a fifth of the shelf Max) are ignored. A substock the app has at 0 is asked for as well: what the
  * shelf had too much of was delivered without being recorded, and the rest of that delivery lies there. */
@@ -455,10 +456,12 @@ export function subToPairCount(meds: readonly Med[], txs: readonly Tx[], cancell
   const out: PairCount[] = [];
   for (const m of meds) {
     const c = last.get(m.id);
-    if (!c || c.qty <= 0 || !m.active || !usesSubstock(m) || (m.lastSubCountTs ?? 0) > c.ts - 3600000) continue; // counted together, substock first
+    if (!c || !m.active || !usesSubstock(m) || (m.lastSubCountTs ?? 0) > c.ts - 3600000) continue; // counted together, substock first
     const inSub = Math.max(0, subOf(m.id));
     const short = ((m.shortLastTs ?? 0) < c.ts ? m.shortQty14 ?? 0 : 0) + (liveShort.get(m.id) ?? 0);
     if (c.qty + short < Math.max(1, m.parFloor * 0.2)) continue;
+    // Counted as the app had it, or less: what HOSxP dispensed beyond the app's shelf came from somewhere all the same (an empty shelf after a refill nobody entered).
+    if (c.qty <= 0 && (inSub <= 0 || !c.note?.includes(COUNTED_TAG))) continue;
     out.push({ med: m, over: c.qty, taken: Math.min(inSub, c.qty + short) });
   }
   return out.sort((a, b) => b.taken * b.med.price - a.taken * a.med.price || a.med.name.localeCompare(b.med.name, 'th'));
@@ -525,7 +528,7 @@ export function shelfAccuracy(meds: readonly Med[], short: ReadonlyMap<string, S
   const wrong = used.filter((m) => short.has(m.id)).length;
   return { used: used.length, wrong, pct: used.length ? Math.round((1 - wrong / used.length) * 100) : null };
 }
-/** Nothing but a count puts this shelf right. A forgotten refill is entered with the next HOSxP file ("ใช่ — ลงเติม … ตัว แล้วตัดยอด") as long as the app's substock has
+/** Nothing but a count puts this shelf right. A forgotten refill is entered with the next HOSxP file (ticked on its row before the deduction) as long as the app's substock has
  * the units; a drug without a substock, or with none left in the app, came in without being recorded. Live, 20 working days: 51 drugs, 265 of 678 short lines. */
 export const onlyCountHelps = (m: Med, curSub: number): boolean => !usesSubstock(m) || curSub <= 0;
 /** Proved too low on two days or more. Those only a count can help come first, then the most days: of the short lines nothing else would put right, twenty counts in

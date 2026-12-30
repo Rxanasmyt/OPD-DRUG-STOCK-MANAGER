@@ -64,7 +64,7 @@ export default function ReconcileScreen() {
   // Rows the pharmacist explicitly chose to skip (no drug to map to). Reset whenever a new file loads.
   const [skippedRows, setSkippedRows] = useState<Set<number>>(new Set());
   const [ackUnusual, setAckUnusual] = useState(false);
-  useEffect(() => { setSkippedRows(new Set()); setAckUnusual(false); setNotLate(new Set()); }, [state.hosxpRows?.length, state.hosxpFileInfo?.fingerprint]);
+  useEffect(() => { setSkippedRows(new Set()); setAckUnusual(false); setTicked(new Set()); }, [state.hosxpRows?.length, state.hosxpFileInfo?.fingerprint]);
 
   // Real-world request: "ป้องกันการแนบไฟล์ผิดวัน หรือสามารถรู้ได้ว่าวันไหนที่ทำการแนบไฟล์ไปแล้ว
   // วันไหนยังไม่แนบ ตอนนี้ไม่รู้อะไรเลย" — gapDays below already answers this, but only AFTER its
@@ -162,9 +162,10 @@ export default function ReconcileScreen() {
     return { count: all.length, coverable };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconcileRows, state.lots, state.hosxpCoveredTo]);
-  // Refills made and never entered: booked together with the deduction unless the person takes a drug out (the button on its row).
-  const [notLate, setNotLate] = useState<ReadonlySet<string>>(new Set());
-  const late = shortfalls.coverable.filter((x) => !notLate.has(x.medId)).map((x) => ({ medId: x.medId, qty: x.wanted }));
+  // The shelf is deducted as far as it goes and counted afterwards. A refill made and never entered is booked with it only for the drugs somebody ticks: offered for
+  // all of them on the main button, it was pressed for refills nobody had made, which took goods out of the substock that still lay there.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const late = shortfalls.coverable.filter((x) => ticked.has(x.medId)).map((x) => ({ medId: x.medId, qty: x.wanted }));
   const pairIds = useMemo(() => new Set<string>(state.reconcileResult ? subToPairCount(state.meds, state.txs, cancelledMoveIds(state.txs, isReversalReason), (id) => sub(id)).map((x) => x.med.id) : []), [state.reconcileResult, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const [walk, setWalk] = useState<string[] | null>(null), [walkLeft, setWalkLeft] = useState<string[]>([]); // counting what the file proved wrong, without leaving this screen
   const nextWalk = walkLeft.filter((id) => !walk?.includes(id) && (state.meds.find((m) => m.id === id)?.lastCountTs ?? 0) <= (state.reconcileResult?.at ?? 0));
@@ -690,7 +691,7 @@ export default function ReconcileScreen() {
           )}
           {effectiveFilter === 'short' && shortfalls.count > 0 && (
             <div data-testid="shortfall-banner" className="rc-note-line">
-              ชั้นในแอปมีน้อยกว่าที่จ่าย <b>{nf(shortfalls.count)} ตัว</b>{shortfalls.coverable.length > 0 ? <> — มีใน substock <b>{nf(shortfalls.coverable.length)} ตัว</b> ถ้าหยิบมาเติมแล้วลืมลง กดปุ่มล่างสุด แอปลงเติมให้แล้วตัดยอดเลย · ตัวที่ไม่ได้เติมจริง กดออกได้</> : <> และใน substock ก็ไม่มี — ตัดได้เท่าที่มี ควรนับชั้น</>}
+              <span>ชั้นในแอปมีน้อยกว่าที่จ่าย <b>{nf(shortfalls.count)} ตัว</b> — แอปตัดเท่าที่มี แล้วพาไปนับหลังตัดยอด{shortfalls.coverable.length > 0 && <> · ตัวที่<b>แน่ใจ</b>ว่าหยิบจาก substock มาเติมแล้วลืมลง ให้ติ๊กที่ยาตัวนั้น</>}</span>
             </div>
           )}
           {rowsWithIdx.some((r) => r.counted) && (
@@ -753,13 +754,13 @@ export default function ReconcileScreen() {
                 )}
                 {!r.applied && r.med && r.due > r.before && (() => {
                   // The usual cause of "HOSxP paid out more than the shelf holds" is a refill taken from substock and never recorded: exactly the missing amount,
-                  // rounded up to whole boxes and capped at what substock holds, is booked together with the deduction. The button takes this drug out of that.
-                  const id = r.med!.id, c = shortfalls.coverable.find((x) => x.medId === id), on = !!c && !notLate.has(id);
+                  // rounded up to whole boxes and capped at what substock holds, can be booked together with the deduction — when it is ticked here.
+                  const id = r.med!.id, c = shortfalls.coverable.find((x) => x.medId === id), on = !!c && ticked.has(id);
                   return (
                     <div className="rc-short" data-testid="short-row">
                       <span>ชั้นมี {nf(r.before)} · ขาด <b>{nf(r.due - r.before)}</b> {r.med!.unit}</span>
                       <button type="button" data-testid="count-shortcut" onClick={() => goCountFor(id)}>นับ</button>
-                      {c && <button type="button" data-testid="late-transfer" aria-pressed={on} aria-label={'ลงเติมย้อนหลัง ' + r.med!.name} onClick={() => setNotLate((prev) => { const n = new Set(prev); if (on) n.add(id); else n.delete(id); return n; })}>{on ? '✓ เติม ' + nf(c.wanted) : 'ไม่ได้เติม'}</button>}
+                      {c && <button type="button" data-testid="late-transfer" aria-pressed={on} aria-label={'ลงเติมย้อนหลัง ' + r.med!.name} onClick={() => setTicked((prev) => { const n = new Set(prev); if (on) n.delete(id); else n.add(id); return n; })}>{on ? '✓ ลงเติม ' + nf(c.wanted) : 'เติมแล้วลืมลง ' + nf(c.wanted)}</button>}
                     </div>
                   );
                 })()}
@@ -839,22 +840,21 @@ export default function ReconcileScreen() {
               </div>
             )}
             {state.busy['reconcile'] && state.reconcileProgress && <ReconcileProgress done={state.reconcileProgress.done} total={state.reconcileProgress.total} />}
-          {canCommit && !state.busy['reconcile'] && shortfalls.coverable.length > 0 && (
+          {canCommit && !state.busy['reconcile'] && shortfalls.count > 0 && (
             <div className="rc-late" data-testid="late-ask">
-              <span>ชั้นในแอปไม่พอ แต่ substock มี <b>{nf(shortfalls.coverable.length)} ตัว</b> — หยิบมาเติมแล้วลืมลงใช่ไหม</span>
-              {effectiveFilter !== 'short' && <button type="button" onClick={() => { setRowFilter('short'); document.getElementById('reconcile-table')?.scrollIntoView({ block: 'center' }); }}>ดูรายชื่อ</button>}
+              <span>{late.length > 0 ? <>ติ๊กลงเติมย้อนหลังไว้ <b>{nf(late.length)} ตัว</b> — ตัวอื่นตัดเท่าที่ชั้นมี</> : <>ชั้นในแอปไม่พอ <b>{nf(shortfalls.count)} ตัว</b> — ตัดเท่าที่มี แล้วนับชั้นต่อหลังตัดยอด</>}</span>
+              {effectiveFilter !== 'short' && shortfalls.coverable.length > 0 && <button type="button" onClick={() => { setRowFilter('short'); document.getElementById('reconcile-table')?.scrollIntoView({ block: 'center' }); }}>เติมแล้วลืมลง?</button>}
             </div>
           )}
           <button onClick={() => commitReconcile(late.length ? late : undefined)} disabled={!canCommit || !!state.busy['reconcile']} className="btn-primary rc-commit-btn">
             {state.busy['reconcile']
               ? (state.busy['transfer'] ? 'กำลังลงเติมย้อนหลัง…' : 'กำลังตัดยอด…')
               : canCommit && late.length
-                ? 'ใช่ — ลงเติม ' + nf(late.length) + ' ตัว แล้วตัดยอด'
+                ? 'ลงเติม ' + nf(late.length) + ' ตัว แล้วตัดยอด'
                 : isResuming
                   ? `ตัดยอดส่วนที่เหลือต่อ (${reconcileRows.length - appliedCount} รายการ)`
-                  : 'ตัดยอดหน้างานตามไฟล์นี้'}
+                  : canCommit && shortfalls.count > 0 ? 'ตัดยอดเท่าที่ชั้นมี' : 'ตัดยอดหน้างานตามไฟล์นี้'}
           </button>
-          {canCommit && !state.busy['reconcile'] && late.length > 0 && <button type="button" data-testid="cut-only" className="rc-cut-only" onClick={() => commitReconcile()}>ไม่ได้เติม — ตัดเท่าที่ชั้นมี</button>}
           </div>
         </>
       )}

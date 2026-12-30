@@ -54,7 +54,7 @@ describe('ReconcileScreen — guided flow', () => {
     expect(await screen.findByTestId('short-row')).toHaveTextContent('ชั้นมี 100 · ขาด 50 เม็ด');
     expect(screen.getByRole('tab', { name: 'ชั้นมีไม่พอ (1)' })).toHaveAttribute('aria-selected', 'true');
 
-    await user.click(screen.getByRole('button', { name: /ตัดยอดหน้างานตามไฟล์นี้/ }));
+    await user.click(screen.getByRole('button', { name: /ตัดยอดเท่าที่ชั้นมี/ }));
     const result = await screen.findByTestId('reconcile-result');
     expect(result).toHaveTextContent('ตัดยอดเสร็จแล้ว');
     expect(result).toHaveTextContent('จ่าย 150 · ตัดได้ 100 · ขาด 50 เม็ด');
