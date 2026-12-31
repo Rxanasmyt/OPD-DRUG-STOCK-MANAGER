@@ -1,4 +1,4 @@
-import { collection, doc, query, where, type DocumentReference } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where, type DocumentReference } from 'firebase/firestore';
 import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 import type { Advance } from '../../types';
@@ -21,10 +21,13 @@ export async function fetchSettledBySlip(slipNo: string): Promise<Advance[]> {
   const snap = await getDocs(query(advancesCollection(), where('real', 'array-contains', slipNo)));
   return snap.docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id })).filter((a) => a.real?.includes(slipNo));
 }
+const openOf = (docs: readonly { id: string; data: () => unknown }[]): Advance[] => docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id })).filter((a) => a.open).sort((a, b) => a.ts - b.ts);
 export async function fetchOpenAdvances(): Promise<Advance[]> {
-  const snap = await getDocs(query(advancesCollection(), where('open', '==', true)));
-  return snap.docs.map((d) => ({ ...(d.data() as Omit<Advance, 'id'>), id: d.id })).filter((a) => a.open).sort((a, b) => a.ts - b.ts);
+  return openOf((await getDocs(query(advancesCollection(), where('open', '==', true)))).docs);
 }
+/** The same list, kept current: what one device receives, accepts or hands back shows on the others at once. */
+export const watchOpenAdvances = (onNext: (open: Advance[]) => void, onError: (e: unknown) => void): (() => void) =>
+  onSnapshot(query(advancesCollection(), where('open', '==', true)), (s) => { if (!(s.docs.length === 0 && s.metadata?.fromCache)) onNext(openOf(s.docs)); }, onError);
 /** Lines that were settled, returned or closed since `ts`, newest first. */
 export async function fetchClosedAdvances(ts: number): Promise<Advance[]> {
   const snap = await getDocs(query(advancesCollection(), where('closedTs', '>=', ts)));

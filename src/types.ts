@@ -632,6 +632,7 @@ export interface Advance {
   /** the lot the units were booked under until their real lot is known */ lotNo: string;
   txId: string; ts: number; by: string;
   /** the hospital that lent the goods; entries from before 31 Dec 2026 do not say */ lender?: string | undefined;
+  /** goods on loan: the day they were promised back, YYYY-MM-DD, once somebody has set it */ due?: string | undefined;
   /** numbers of the real slips set against it so far */ real?: string[] | undefined;
   /** how it ended, once nothing of it is waiting any more */ closedBy?: string; closedTs?: number; closedNote?: string;
 }

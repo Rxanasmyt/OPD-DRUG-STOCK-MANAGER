@@ -16,7 +16,7 @@ export type FakeDoc = { id: string; data: () => Record<string, unknown>; ref?: {
 type CollectionCb = (snap: { docs: FakeDoc[]; forEach: (fn: (d: FakeDoc) => void) => void }) => void;
 type DocCb = (snap: { exists: () => boolean; id: string; data: () => Record<string, unknown> | undefined; metadata: { fromCache: boolean } }) => void;
 
-interface Registered { path: string; cb: CollectionCb | DocCb }
+interface Registered { path: string; cb: CollectionCb | DocCb; fail?: ((e: unknown) => void) | undefined }
 
 const listeners: Registered[] = [];
 let authListener: ((user: { uid: string } | null) => void) | null = null;
@@ -175,6 +175,12 @@ export function fireCollection(path: string, rows: (Record<string, unknown> & { 
   for (const l of listeners) if (l.path === path) (l.cb as CollectionCb)(snap);
 }
 
+/** The server ends the live list on this path with an error. As in the real SDK that listener is then dead: nothing reaches it any more. */
+export function failListener(path: string) {
+  const dead = listeners.filter((l) => l.path === path);
+  for (const l of dead) { listeners.splice(listeners.indexOf(l), 1); l.fail?.(new Error('simulated listener failure')); }
+}
+
 /** Simulates the given DOCUMENT path's live data changing — drives every onSnapshot callback
  * registered for that exact path via onSnapshot(doc(db, ...segments), ...). Pass `data: null`
  * to simulate the doc not existing. `fromCache` defaults to false (a confirmed server read —
@@ -253,8 +259,8 @@ vi.mock('firebase/firestore', () => ({
   documentId: () => '__name__',
   orderBy: () => ({}),
   limit: () => ({}),
-  onSnapshot: (target: { path: string }, cb: CollectionCb | DocCb) => {
-    const entry: Registered = { path: target.path, cb };
+  onSnapshot: (target: { path: string }, cb: CollectionCb | DocCb, fail?: (e: unknown) => void) => {
+    const entry: Registered = { path: target.path, cb, fail };
     listeners.push(entry);
     return () => {
       const i = listeners.indexOf(entry);

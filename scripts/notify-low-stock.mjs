@@ -24,7 +24,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logPrivate } from './public-log.mjs';
 import { todayMinOr, withTodayMin } from './today-shelf-min.mjs';
-import { mophNotify, waitUntilBangkokTime, stampRun, alreadySentToday, skippedForDayOff, isWorkingDay } from './moph-notify.mjs';
+import { alertFlex, mophNotify, waitUntilBangkokTime, stampRun, alreadySentToday, skippedForDayOff, isWorkingDay } from './moph-notify.mjs';
 
 const APP_URL = 'https://rxanasmyt.github.io/OPD-DRUG-STOCK-MANAGER/';
 const MAX_ROWS_PER_SECTION = 15; // keeps the broadcast readable — the app itself has the full list
@@ -123,6 +123,17 @@ async function lineBroadcast(token, text) {
 
 // Second channel (same one the EB Notify app uses): MOPH Notify → LINE group with the "หมอพร้อม" bot — see moph-notify.mjs.
 export { mophNotify };
+
+/** Goods on loan that must go back within two days, or are late: one line per hospital, the earliest day first. Same rule as the plan on the app's home screen. */
+export function loansDue(advances, now = Date.now()) {
+  const by = new Map(), today = Date.parse(bkkDay(now));
+  for (const a of advances) {
+    if (!a.open || !a.lender || !(a.qty > (a.settled || 0)) || !/^\d{4}-\d{2}-\d{2}$/.test(a.due || '')) continue;
+    const d = Math.round((Date.parse(a.due) - today) / 86400000); if (d > 2) continue;
+    const g = by.get(a.lender) ?? { lender: a.lender, d, meds: new Set() }; g.d = Math.min(g.d, d); g.meds.add(a.medId); by.set(a.lender, g);
+  }
+  return [...by.values()].sort((a, b) => a.d - b.d).map((g) => ({ late: g.d < 0, text: `${g.lender} — ${g.meds.size} รายการ · ${g.d < 0 ? 'เลยกำหนด ' + -g.d + ' วัน' : g.d === 0 ? 'ครบกำหนดวันนี้' : 'อีก ' + g.d + ' วัน'}` }));
+}
 
 const DAY_MS = 86400000;
 /** Whole CALENDAR days from today to `exp` in Thailand — identical to the app's daysUntil() (src/utils/format.ts): a lot labelled to expire on
@@ -671,13 +682,17 @@ export async function main() {
     const leadDaysMeasured = whLeadDaysFromSamples(leadSamples);
     if (horizonDays == null) horizonDays = daysToNextRegularDelivery(Date.now(), leadDaysMeasured);
     const report = buildReport({ meds, lots, floorLots, scope, expiryWarnDays, horizonDays, requestedAt, leadDays: whLeadDaysFromSamples(leadSamples), usageStatsRecomputedAt: typeof settings.usageStatsRecomputedAt === 'number' ? settings.usageStatsRecomputedAt : null });
-    if (report.empty) {
+    let loans = [];
+    try { loans = loansDue((await db.collection('advances').where('open', '==', true).get()).docs.map((d) => d.data())); } catch (e) { console.error('could not read advances (loans to hand back are left out):', e.message || e); }
+    const loanCard = loans.length ? alertFlex({ icon: '🏢', title: 'ถึงกำหนดคืนยาที่ยืม', tone: loans.some((l) => l.late) ? 'red' : 'orange', lines: loans.map((l) => l.text).slice(0, 12), buttonLabel: 'เปิดแอปสต็อกยา', footnote: 'ดูรายการยาที่แท็บ “รับเข้า” → “รอตรวจรับ / ยืม” → “ยืมจาก รพ.อื่น”' }) : null;
+    if (report.empty && !loanCard) {
       console.log('Nothing below par today — skipping notification (no alert fatigue for a clean day).');
       if (!dryRun) await stampRun(db, 'stock', 'nothing');
       return;
     }
     const dateLabel = dateLabelBkk();
-    const text = buildText(report, dateLabel);
+    const loanText = loans.length ? '🏢 ถึงกำหนดคืนยาที่ยืม\n' + loans.map((l) => '• ' + l.text).join('\n') : '';
+    const text = [report.empty ? '' : buildText(report, dateLabel), loanText].filter(Boolean).join('\n\n');
     logPrivate('--- message ---\n' + text + '\n---------------', `Message ready: ${text.length} characters (not printed — public log).`);
     if (dryRun) { console.log('(--dry-run — not sending)'); return; }
 
@@ -685,7 +700,7 @@ export async function main() {
     const failures = [];
     if (hasMoph) {
       try {
-        await mophNotify(mophKey, mophSecret, [buildFlex(report, dateLabel)]);
+        await mophNotify(mophKey, mophSecret, [...(report.empty ? [] : [buildFlex(report, dateLabel)]), ...(loanCard ? [loanCard] : [])]);
         console.log('MOPH Notify: sent to LINE group.');
       } catch (e) { failures.push(e); console.error(String(e.message || e)); }
     }

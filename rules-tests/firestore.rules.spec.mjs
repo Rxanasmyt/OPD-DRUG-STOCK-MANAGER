@@ -375,6 +375,13 @@ test('advances: opened by whoever receives, settled upwards only, closed under t
   await assertFails(setDoc(doc(as('tech1'), 'advances/a3'), { ...row, lender: 5 }));
   await assertFails(setDoc(doc(as('tech1'), 'advances/a3'), { ...row, lender: '' }));
   await assertFails(updateDoc(doc(as('tech1'), 'advances/a2'), { lender: 'รพ.อื่น' }));
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'advances/a2'), { due: '2027-01-15' })); // the day a loan goes back
+  await assertSucceeds(updateDoc(doc(as('tech1'), 'advances/a2'), { due: '' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'advances/a2'), { due: 'tomorrow' }));
+  await assertFails(updateDoc(doc(as('pending1'), 'advances/a2'), { due: '2027-01-15' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { due: '2027-01-15' })); // goods of the warehouse are not on loan
+  await assertSucceeds(setDoc(doc(as('tech1'), 'advances/a4'), { ...row, lender: 'รพ.สมมติ', due: '2027-01-15' }));
+  await assertFails(setDoc(doc(as('tech1'), 'advances/a5'), { ...row, due: '2027-01-15' }));
   await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { qty: 500 }));
   await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 101 }));
   await assertSucceeds(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 40, open: true, real: ['7'] }));
