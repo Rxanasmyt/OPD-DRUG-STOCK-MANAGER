@@ -730,7 +730,8 @@ describe('mergeWardMeds — lost-update-race regression', () => {
 // time (same "wait for the effect that consumes the previous update" shape as AdjustHarness),
 // then exposes commitReceive once exactly one item is queued.
 function ReceiveHarness() {
-  const { state, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, commitReceive } = useApp();
+  const { state, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, commitReceive, setRecvKind } = useApp();
+  useEffect(() => { if (state.recvItems.length && !state.recvKind) setRecvKind('ok'); }, [state.recvItems.length, state.recvKind, setRecvKind]);
   useEffect(() => { if (!state.recvMed && !state.recvItems.length) pickRecvMed(MED.id); }, [state.recvMed, state.recvItems.length, pickRecvMed]);
   useEffect(() => { if (state.recvMed && !state.recvLot) setRecvLot('LOT1'); }, [state.recvMed, state.recvLot, setRecvLot]);
   useEffect(() => { if (state.recvLot && !state.recvExp) setRecvExp('2027-01-01'); }, [state.recvLot, state.recvExp, setRecvExp]);
@@ -1223,7 +1224,8 @@ describe('commitReceive — lot duplication regression', () => {
 });
 
 function ReceiveManyHarness({ medIds }: { medIds: string[] }) {
-  const { state, pickRecvMed, setRecvQty, addRecv, commitReceive } = useApp();
+  const { state, pickRecvMed, setRecvQty, addRecv, commitReceive, setRecvKind } = useApp();
+  useEffect(() => { if (state.recvItems.length && !state.recvKind) setRecvKind('ok'); }, [state.recvItems.length, state.recvKind, setRecvKind]);
   return (
     <>
       {medIds.map((id) => (

@@ -11,6 +11,10 @@ export const LATE_DAYS = 14;
 export interface Unaccepted { medId: string; name: string; unit: string; left: number; since: number; lines: Advance[] }
 
 /** One entry per drug, the longest waiting first. */
+/** Lent by another hospital: waits for being handed back, not for the warehouse. */
+export const isLoan = (a: Pick<Advance, 'lender'>): boolean => !!a.lender;
+export const waitingOnly = (open: readonly Advance[] | null): Advance[] => (open ?? []).filter((a) => !isLoan(a));
+export const loansOnly = (open: readonly Advance[] | null): Advance[] => (open ?? []).filter(isLoan);
 export function unacceptedByMed(open: readonly Advance[] | null): Unaccepted[] {
   const by = new Map<string, Unaccepted>();
   for (const a of open ?? []) {
@@ -21,5 +25,5 @@ export function unacceptedByMed(open: readonly Advance[] | null): Unaccepted[] {
   return [...by.values()].sort((a, b) => a.since - b.since || a.name.localeCompare(b.name, 'th'));
 }
 export const unacceptedQty = (open: readonly Advance[] | null, medId: string): number => (open ?? []).reduce((n, a) => n + (a.medId === medId ? leftOf(a) : 0), 0);
-/** The number of the paper it came with; goods lent without any paper have none. */
-export const paperOf = (a: Pick<Advance, 'slip'>): string => a.slip.trim() || 'ยืม · ไม่มีใบ';
+/** The number of the paper it came with, if any, and who lent it. */
+export const paperOf = (a: Pick<Advance, 'slip' | 'lender'>): string => (a.lender ? a.lender + (a.slip.trim() ? ' · ใบ ' + a.slip.trim() : '') : a.slip.trim() || 'ไม่มีเลขที่ใบ');

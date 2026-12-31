@@ -27,7 +27,8 @@ const MED = {
 // own ReceiveHarness — deliberately skips setRecvLot/setRecvExp (the thing under test is that
 // addRecv() no longer needs either before it'll queue the item).
 function NoLotReceiveHarness() {
-  const { state, pickRecvMed, setRecvQty, addRecv, commitReceive } = useApp();
+  const { state, pickRecvMed, setRecvQty, addRecv, commitReceive, setRecvKind } = useApp();
+  useEffect(() => { if (state.recvItems.length && !state.recvKind) setRecvKind('ok'); }, [state.recvItems.length, state.recvKind, setRecvKind]);
   useEffect(() => { if (!state.recvMed && !state.recvItems.length) pickRecvMed(MED.id); }, [state.recvMed, state.recvItems.length, pickRecvMed]);
   useEffect(() => { if (state.recvMed && !state.recvQty) setRecvQty('10'); }, [state.recvMed, state.recvQty, setRecvQty]);
   useEffect(() => { if (state.recvQty && !state.recvItems.length) addRecv(); }, [state.recvQty, state.recvItems.length, addRecv]);
@@ -86,7 +87,8 @@ describe('addRecv — optional lot/exp regression', () => {
   it('a drug without substock: the shelf keeps the lot when an expiry is given, and nothing is invented when it is not', async () => {
     const EXP = Date.UTC(2028, 4, 31);
     function Shelf() {
-      const { state, addRecvMany, commitReceive } = useApp();
+      const { state, addRecvMany, commitReceive, setRecvKind } = useApp();
+      useEffect(() => { if (state.recvItems.length && !state.recvKind) setRecvKind('ok'); }, [state.recvItems.length, state.recvKind, setRecvKind]);
       return <><button onClick={() => void addRecvMany([{ medId: 'm1', qty: 30, lotNo: 'B7', exp: EXP }, { medId: 'm1', qty: 5 }])}>add</button><button disabled={!state.recvItems.length} onClick={commitReceive}>commit-receive</button></>;
     }
     const user = userEvent.setup();

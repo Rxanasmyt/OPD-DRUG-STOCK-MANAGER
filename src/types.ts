@@ -582,6 +582,8 @@ export interface AuditEntry {
   note: string;
 }
 
+/** What the person says about goods typed in without a slip file: accepted by the warehouse, not yet, or lent by another hospital. */
+export type RecvKind = 'ok' | 'wait' | 'loan';
 export interface RecvItem {
   /** This line's transaction id, fixed before it is first sent: sent again after a lost answer, it is still received once. */
   rid?: string | undefined;
@@ -598,6 +600,8 @@ export interface RecvItem {
   settle?: number | undefined;
   /** Received before the real slip exists: the number of the advance slip ('' when there is none). Kept on the line itself so a restored receipt still knows. */
   advance?: string | undefined;
+  /** Lent by this hospital: goes back there, so no slip of the warehouse ever settles it. Always together with `advance`. */
+  lender?: string | undefined;
   /** What the slip charged for one pack and how many of the app's units are in it, the maker's code, and the slip's own date: kept as the drug's price history. */
   price?: { p: number; k: number } | undefined; company?: string | undefined; slipDate?: string | undefined;
   /** Slip number the line was read from. On the line, not only in the form: two slips can share one receipt, and a restored receipt keeps it. */
@@ -627,6 +631,7 @@ export interface Advance {
   id: string; medId: string; name: string; unit: string; qty: number; settled: number; open: boolean; slip: string;
   /** the lot the units were booked under until their real lot is known */ lotNo: string;
   txId: string; ts: number; by: string;
+  /** the hospital that lent the goods; entries from before 31 Dec 2026 do not say */ lender?: string | undefined;
   /** numbers of the real slips set against it so far */ real?: string[] | undefined;
   /** how it ended, once nothing of it is waiting any more */ closedBy?: string; closedTs?: number; closedNote?: string;
 }
@@ -1017,6 +1022,7 @@ export interface AppState {
   recvLot: string;
   recvExp: string;
   recvQty: string;
+  /** the kind of receipt of the typed lines; null until somebody has chosen */ recvKind: RecvKind | null; recvLender: string;
   recvItems: RecvItem[];
   /** open advances, null until first read */
   advances: Advance[] | null;

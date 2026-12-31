@@ -5,6 +5,7 @@ import type { ArchiveRow } from './txArchive';
 import type { Med } from '../types';
 import { isCountedIn, receivedOf, undoneIn } from './countedGoods';
 import { dispensedReport } from './dispensedReport';
+import { lenderOf } from './loans';
 import { parseReceiveNote, slipNoOf } from './moveUndo';
 import { cameAt, editedFrom, receivedTs, replacedIds } from './receiptEdit';
 import { expLabel, isoDate, lotLabel } from './format';
@@ -12,7 +13,7 @@ import { usesSubstock } from '../store/selectors';
 
 /** What only the full row knows. */
 export interface FullRow { id: string; by?: string | undefined; note?: string | undefined; unit?: string | undefined }
-export interface GoodsLine { id: string; ts: number; medId: string; name: string; unit: string; qty: number; value: number; /** in stock before the receipt was entered: recorded, not added */ counted: boolean; cancelled: boolean; toShelf: boolean; lot?: string | undefined; exp?: string | undefined; no?: string | undefined; by?: string | undefined; /** put right since: what it said before */ was?: string | undefined; /** when the row was booked, which for a corrected line is later than the goods came */ booked: number }
+export interface GoodsLine { id: string; ts: number; medId: string; name: string; unit: string; qty: number; value: number; /** in stock before the receipt was entered: recorded, not added */ counted: boolean; cancelled: boolean; toShelf: boolean; /** lent by this hospital */ lender?: string | undefined; lot?: string | undefined; exp?: string | undefined; no?: string | undefined; by?: string | undefined; /** put right since: what it said before */ was?: string | undefined; /** when the row was booked, which for a corrected line is later than the goods came */ booked: number }
 export interface Receipt { key: string; ts: number; lines: GoodsLine[]; /** '' none on it, undefined: not read yet */ no: string | undefined; by: string | undefined; /** of the lines that stand */ value: number; standing: number }
 
 export function goodsLines(rows: readonly ArchiveRow[], meds: readonly Med[], from: string, to: string, full: ReadonlyMap<string, FullRow> = new Map()): GoodsLine[] {
@@ -20,7 +21,7 @@ export function goodsLines(rows: readonly ArchiveRow[], meds: readonly Med[], fr
   // A corrected line stands on the day the goods came, in place of the one it corrects.
   return rows.filter((r) => { if (r.type !== 'receive_from_central' || replaced.has(r.id)) return false; const d = isoDate(receivedTs(r)); return d >= from && d <= to; }).map((r) => {
     const m = byId.get(r.medId ?? ''), f = full.get(r.id), lot = f ? parseReceiveNote(f.note) : null, qty = receivedOf(r);
-    return { id: r.id, ts: cameAt(r, all), booked: r.ts, medId: r.medId ?? '', name: m?.name ?? r.name, unit: m?.unit ?? f?.unit ?? '', qty, value: qty * (m?.price || 0), counted: isCountedIn(r), cancelled: gone.has(r.id), toShelf: r.to === 'floor', ...(lot && lot.lotLabel !== lotLabel(undefined) ? { lot: lot.lotLabel } : {}), ...(lot && lot.expText !== expLabel(undefined) ? { exp: lot.expText } : {}), ...(f ? { no: slipNoOf(f.note), by: f.by ?? '', ...(editedFrom(f.note) ? { was: editedFrom(f.note)! } : {}) } : {}) };
+    return { id: r.id, ts: cameAt(r, all), booked: r.ts, medId: r.medId ?? '', name: m?.name ?? r.name, unit: m?.unit ?? f?.unit ?? '', qty, value: qty * (m?.price || 0), counted: isCountedIn(r), ...(lenderOf(r) ? { lender: lenderOf(r) } : {}), cancelled: gone.has(r.id), toShelf: r.to === 'floor', ...(lot && lot.lotLabel !== lotLabel(undefined) ? { lot: lot.lotLabel } : {}), ...(lot && lot.expText !== expLabel(undefined) ? { exp: lot.expText } : {}), ...(f ? { no: slipNoOf(f.note), by: f.by ?? '', ...(editedFrom(f.note) ? { was: editedFrom(f.note)! } : {}) } : {}) };
   }).sort((a, b) => a.ts - b.ts);
 }
 

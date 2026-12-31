@@ -60,7 +60,8 @@ describe('commitTransfer — unexpected-failure toast names the cart\'s meds', (
 });
 
 function ReceiveTwoMedsHarness() {
-  const { state, pickRecvMed, setRecvQty, setRecvLot, addRecv, commitReceive } = useApp();
+  const { state, pickRecvMed, setRecvQty, setRecvLot, addRecv, commitReceive, setRecvKind } = useApp();
+  useEffect(() => { if (state.recvItems.length && !state.recvKind) setRecvKind('ok'); }, [state.recvItems.length, state.recvKind, setRecvKind]);
   return (
     <>
       <button onClick={() => pickRecvMed(asMedId('m1'))}>pick-m1</button>

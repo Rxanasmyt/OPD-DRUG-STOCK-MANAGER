@@ -91,7 +91,7 @@ describe('somebody goes on working while a slow save is still under way', () => 
     const line = (id: string, qty: number) => ({ medId: id, name: 'ยา ' + id, unit: 'เม็ด', lotNo: 'L1', exp: undefined, qty });
     await act(async () => { await app.addRecvMany([{ ...line('a', 600), no: '7099001' }]); app.go('receive'); });
     const release = hold();
-    act(() => { void app.commitReceive(); });
+    act(() => app.setRecvKind('ok')); act(() => { void app.commitReceive(); });
     await act(async () => { await Promise.resolve(); });
     await act(async () => { app.go('home'); await app.addRecvMany([{ ...line('b', 40), no: '7099002' }]); });
     await act(async () => { release(); await Promise.resolve(); });

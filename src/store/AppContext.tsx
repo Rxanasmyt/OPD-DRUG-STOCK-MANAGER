@@ -12,7 +12,7 @@ import { onSide } from '../utils/ledger';
 import { auth, db, usernameToEmail, normalizeUsername, USERNAME_RE } from '../firebase';
 import { COUNTED_TAG, countedFromNote } from '../utils/countNote';
 import type {
-  ReconcileAck, AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, PendingReceive, Ward, DailyMetrics, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
+  ReconcileAck, AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, RecvKind, PendingReceive, Ward, DailyMetrics, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
 } from '../types';
 import { asMedId } from '../types';
 import type { Advance, MedPrices, RecvLine } from '../types';
@@ -36,7 +36,8 @@ import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './r
 import { QUIET_MS, SaveWatch } from '../utils/quiet';
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
 import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchAdvancesByTxs, fetchOpenAdvances } from './repositories/advancesRepo';
-import { ADVANCE_LOT, advanceLot } from '../utils/whSlip';
+import { ADVANCE_LOT } from '../utils/whSlip';
+import { asKind, cleanLender, isTyped, lenderOf, loanText } from '../utils/loans';
 import { latestOnly } from '../utils/latestOnly';
 import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsByNotePrefix, fetchTxsByIds, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchTxsCoveringSince, fetchCoveredSpans, fetchLatestReconcileRow } from './repositories/txsRepo';
 import { medRef, newMedRef, subscribeMeds, fetchAllMeds } from './repositories/medsRepo';
@@ -300,7 +301,7 @@ const WHOLE_HISTORY_TIMEOUT_MS = 90000;
 const CLEARED_WORK: Partial<AppState> = {
   cart: {},
   search: '', filter: 'auto', wardFilter: 'all',
-  recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [],
+  recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [], recvKind: null, recvLender: '',
   adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRounds: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
   qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, attachQueue: [], attachBusy: null, attachNotes: [], hosxpKey: null, netWait: 0, reconcileProgress: null, reconcileResult: null,
@@ -435,7 +436,7 @@ function freshState(): AppState {
     cart: {}, search: '', filter: 'auto', wardFilter: 'all',
 
 
-    recvNo: '', recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [], advances: null,
+    recvNo: '', recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [], recvKind: null, recvLender: '', advances: null,
     pendingReceives: [],
 
     adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRounds: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
@@ -660,7 +661,8 @@ export interface AppCtx {
   /** borrowed goods went back to where they came from: out of substock, no longer owed */
   returnAdvance: (id: string) => void;
   /** Marks the whole receipt as goods received before their real slip, or takes the mark off. */
-  setRecvAdvance: (on: boolean) => void;
+  setRecvKind: (kind: RecvKind) => void;
+  setRecvLender: (name: string) => void;
   addToReturnCart: () => Promise<void>;
   removeReturnCartItem: (i: number) => void;
   /** Loads cart line `i` back into the return form to edit it (qty / reason / note / drug); saved with addToReturnCart (replaces the line in place). */
@@ -1012,6 +1014,8 @@ interface OpenBooking { sig: string; key: string; at: number; who?: string }
 /** How long a message stays: long enough to be read once at an easy pace. A warning of two lines used to vanish as fast as "บันทึกแล้ว". */
 export const toastMs = (t: string): number => Math.min(9000, Math.max(2600, 700 + t.length * 45));
 /** Bookings that find themselves again (bookOnce, cancelOnce, sendOnce): pressing the button once more after a lost answer is safe, so nobody is asked to judge. */
+/** Nothing typed is left in the receipt: the next one is asked about afresh. */
+const kindAfter = (left: readonly RecvItem[]): Partial<Pick<AppState, 'recvKind' | 'recvLender'>> => (left.some(isTyped) ? {} : { recvKind: null, recvLender: '' });
 const SENT_ONCE = new Set(['transfer', 'refill', 'receive', 'reconcile', 'reconcile-undo', 'returnSingle', 'returnCart', 'returnReverse', 'adjust', 'count', 'countAll', 'subCount', 'subCountAll', 'countReverse', 'countMove', 'moveReverse', 'scrapLot', 'closeAdvance', 'approveReceive', 'issueReq']);
 const OFFLINE_OWN_MESSAGE = new Set(['signIn', 'signUp', 'exportAll']);
 
@@ -3340,8 +3344,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       m.name + (lotNo ? ' lot ' + lotNo : '') + ' อยู่ในใบรับนี้แล้ว ' + nf(dupLine.qty) + ' ' + m.unit
       + ' — เพิ่มอีก ' + nf(q) + ' ' + m.unit + ' (รวม ' + nf(dupLine.qty + q) + ') ใช่ไหม?\n(ถ้ากดซ้ำ ให้กดยกเลิก)'
     ))) return;
-    const adv = state.recvItems.find((it) => !it.src && it.advance !== undefined)?.advance; // the typed lines are already marked "before its slip"
-    const item: RecvItem = { medId: m.id, name: m.name, unit: m.unit, lotNo: lotNo || (adv !== undefined ? advanceLot(adv) : undefined), exp: expMs, qty: q, ...(adv !== undefined ? { advance: adv } : {}) };
+    const item: RecvItem = { medId: m.id, name: m.name, unit: m.unit, lotNo: lotNo || undefined, exp: expMs, qty: q };
     patch((st) => ({
       recvTab: 'in', recvItems: [...st.recvItems, item], recvLot: '', recvExp: '', recvQty: '', recvSearch: '',
       // scanNext: real-world request, same reasoning as ScanConfirmSheet's "ยืนยัน · สแกนตัวต่อไป"
@@ -3376,14 +3379,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return flagged.length && !(await confirmAsync(summarizeFlagged(title, items.length, flagged))) ? null : items;
   }, [state, toast, confirmAsync]);
   const addRecvMany = useCallback(async (lines: readonly RecvLine[], title = 'รับตามใบเบิก'): Promise<boolean> => {
-    // Typed lines share one tick, "ahead of its slip". Lines of an attached slip carry their own, so a slip never waits for what was typed (28 Dec 2026: four typed
-    // drugs kept a whole slip from being received).
-    if (state.recvItems.some((it) => !it.src && it.advance !== undefined)) { toast('ใบรับมีของที่รับล่วงหน้าค้างอยู่ — กดรับเข้าหรือลบออกก่อน แล้วค่อยใส่รายการนี้'); return false; }
     const items = await checkLines(lines, title); if (!items) return false;
     patch((st) => ({ recvTab: 'in', recvItems: [...st.recvItems, ...items] }));
     toast('เพิ่มลงใบรับแล้ว ' + nf(items.length) + ' ตัว — ตรวจแล้วกด “รับเข้า substock” ด้านล่าง');
     return true;
-  }, [checkLines, patch, toast, state.recvItems]);
+  }, [checkLines, patch, toast]);
 
   const refreshAdvances = useCallback(async () => {
     try { const advances = await withTimeout(fetchOpenAdvances()); patch({ advances }); }
@@ -3397,7 +3397,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * the real one. Stock never changes. Throws when somebody else settled them meanwhile. */
   const settleAdvances = useCallback(async (it: RecvItem, slipNo: string): Promise<void> => {
     const n = it.settle ?? 0;
-    const open = (await withTimeout(fetchOpenAdvances())).filter((a) => a.medId === it.medId);
+    const open = (await withTimeout(fetchOpenAdvances())).filter((a) => a.medId === it.medId && !a.lender); // what another hospital lent is not on this slip
     const lots = it.lotNo || it.exp != null ? (await fetchActiveLotsByMedId(it.medId)).map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number; qty?: number; loc?: string }) })) : [];
     const m = state.meds.find((x) => x.id === it.medId);
     const trace = it.rid ? auditRef(it.rid + 's') : null, note = 'หักรับล่วงหน้า ' + it.name + ' ' + nf(n) + ' ' + it.unit + ' กับ ' + recvNoLabel(slipNo) + (it.lotNo ? ' · lot ' + it.lotNo : '') + ' — ยอดไม่เปลี่ยน';
@@ -3438,29 +3438,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   /** Closes a line by hand: the warehouse has accepted it on a paper slip that never became a file. Stock stays as it is. */
   const closeAdvance = useCallback(guardOnce('closeAdvance', async (id: string) => {
     const a = state.advances?.find((x) => x.id === id); if (!a) return;
-    const typed = await promptAsync('ตรวจรับแล้ว: ' + a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit + '\nยอดใน substock ไม่เปลี่ยน แต่ไม่ขึ้นว่ารอตรวจรับอีก\nใส่เลขที่ใบจริง (ไม่มีให้เว้นว่าง แล้วกดตกลง)');
+    const what = a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit, lent = a.lender;
+    const typed = await promptAsync(lent ? 'ไม่ต้องคืน: ' + what + ' (' + lent + ')\nปิดรายการยืมนี้ ยอดใน substock ไม่เปลี่ยน\nใส่เหตุผล เช่น คลังใหญ่คืนให้แล้ว (เว้นว่างได้)' : 'ตรวจรับแล้ว: ' + what + '\nยอดใน substock ไม่เปลี่ยน แต่ไม่ขึ้นว่ารอตรวจรับอีก\nใส่เลขที่ใบจริง (ไม่มีให้เว้นว่าง แล้วกดตกลง)');
     if (typed === null) return;
-    const no = typed.trim();
+    const no = lent ? '' : typed.trim(), why = 'ไม่ต้องคืน' + (typed.trim() ? ' — ' + typed.trim().slice(0, 100) : '');
     try {
       const at = Date.now(); let gone = false; // closed at exactly `at` = by this very press, whose answer was lost
       await sendOnce(() => runTx(async (trx) => {
         const cur = (await trx.get(advanceRef(id))).data() as Advance | undefined;
         gone = !cur?.open && cur?.closedTs !== at; if (!cur?.open) return;
-        trx.update(advanceRef(id), { open: false, ...(no ? { real: [...new Set([...(cur.real ?? []), no])] } : {}), closedBy: userName(), closedTs: at, closedNote: no ? recvNoLabel(no) : 'ปิดเอง' });
+        trx.update(advanceRef(id), { open: false, ...(lent ? { settled: cur.qty } : {}), ...(no ? { real: [...new Set([...(cur.real ?? []), no])] } : {}), closedBy: userName(), closedTs: at, closedNote: lent ? why : no ? recvNoLabel(no) : 'ปิดเอง' });
       }), netWaiting);
       if (gone) { toast('รายการนี้ถูกบันทึกจากเครื่องอื่นแล้ว'); void refreshAdvances(); return; }
-      void logAudit({ type: 'med_edited', note: 'ตรวจรับแล้ว ' + a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit + ' (' + (a.slip || '—') + (no ? ' → ใบ ' + no : '') + ') — ยอดไม่เปลี่ยน' });
+      void logAudit({ type: 'med_edited', note: lent ? 'ปิดรายการยืม ' + what + ' (' + lent + ') ' + why + ' — ยอดไม่เปลี่ยน' : 'ตรวจรับแล้ว ' + what + ' (' + (a.slip || '—') + (no ? ' → ใบ ' + no : '') + ') — ยอดไม่เปลี่ยน' });
       patch((st) => ({ advances: (st.advances ?? []).filter((x) => x.id !== id) }));
-      toast('บันทึกว่าตรวจรับแล้ว · ' + a.name);
+      toast((lent ? 'ปิดรายการยืมแล้ว · ' : 'บันทึกว่าตรวจรับแล้ว · ') + a.name);
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }), [state.advances, promptAsync, userName, logAudit, patch, toast, toastErr, guardOnce, runTx, netWaiting, refreshAdvances]);
 
   /** Borrowed goods went back: they leave substock (their provisional lot first, then whatever expires first) and stop being owed. */
   const returnAdvance = useCallback(guardOnce('closeAdvance', async (id: string) => {
     const a = state.advances?.find((x) => x.id === id); const m = a && state.meds.find((x) => x.id === a.medId); if (!a || !m) return;
-    const stage = usesSubstock(m), place = stage ? 'substock' : 'ชั้นหน้างาน', have = stage ? sub(m.id) : m.floor, left = a.qty - a.settled, want = Math.min(left, have);
+    const stage = usesSubstock(m), place = stage ? 'substock' : 'ชั้นหน้างาน', have = stage ? sub(m.id) : m.floor, left = a.qty - a.settled, whose = a.lender || a.slip || 'ไม่มีเลขที่ใบ';
+    let want = Math.min(left, have);
     if (!(want > 0)) { toast(place + ' ไม่มี ' + a.name + ' เหลือให้คืน'); return; }
-    if (!(await confirmAsync('คืนของที่ยืมมา?\n' + a.name + ' ' + nf(want) + ' ' + a.unit + ' (' + (a.slip || 'ไม่มีเลขที่ใบ') + ')\n' + place + ': ' + nf(have) + ' → ' + nf(have - want) + (want < left ? '\n⚠ ค้างอยู่ ' + nf(left) + ' แต่มีให้คืนแค่ ' + nf(want) + ' ที่เหลือยังค้างต่อ' : '')))) return;
+    if (a.lender) { // a loan is often handed back in parts
+      const typed = await promptAsync('คืนของที่ยืมให้ ' + a.lender + '\n' + a.name + ' ค้างคืน ' + nf(left) + ' ' + a.unit + ' · ' + place + ' มี ' + nf(have) + '\nใส่จำนวนที่คืน แอปจะหักออกจาก ' + place + ' (เว้นว่าง = คืน ' + nf(want) + ')');
+      if (typed === null) return;
+      const t = typed.replace(/[,\s]/g, ''), n = t ? Number(t) : want;
+      if (!Number.isInteger(n) || n < 1 || n > want) { toast('จำนวนที่คืนต้องเป็นเลขเต็ม 1 ถึง ' + nf(want) + ' — ยังไม่ได้บันทึก'); return; }
+      want = n;
+    } else if (!(await confirmAsync('คืนของที่ยืมมา?\n' + a.name + ' ' + nf(want) + ' ' + a.unit + ' (' + whose + ')\n' + place + ': ' + nf(have) + ' → ' + nf(have - want) + (want < left ? '\n⚠ ค้างอยู่ ' + nf(left) + ' แต่มีให้คืนแค่ ' + nf(want) + ' ที่เหลือยังค้างต่อ' : '')))) return;
     try {
       const lots = stage ? (await fetchActiveLotsByMedId(m.id)).map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number }) }))
         .sort((x, y) => Number(y.lotNo === a.lotNo) - Number(x.lotNo === a.lotNo) || (x.exp ?? Infinity) - (y.exp ?? Infinity)).slice(0, 7) : [];
@@ -3473,16 +3481,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (need > 0) throw new Error('not-enough');
         for (const t of takes) trx.update(lotRef(t.id), { qty: t.to });
         const to = cur.settled + want;
-        trx.update(advanceRef(id), { settled: to, open: to < cur.qty, ...(to >= cur.qty ? { closedBy: userName(), closedTs: Date.now(), closedNote: 'คืนของแล้ว ' + nf(want) } : {}) });
-        trx.set(row(0), { type: 'count', name: m.name, medId: m.id, qty: -want, unit: m.unit, reason: RETURN_LOAN_REASON, note: RETURN_LOAN + ' · ' + (a.slip || 'ไม่มีเลขที่ใบ'), loc: stage ? 'substock' : 'floor', by: userName(), ts: Date.now() } satisfies Omit<import('../types').Tx, 'id'>);
+        trx.update(advanceRef(id), { settled: to, open: to < cur.qty, ...(to >= cur.qty ? { closedBy: userName(), closedTs: Date.now(), closedNote: a.lender ? 'คืนครบแล้ว' : 'คืนของแล้ว ' + nf(want) } : {}) });
+        trx.set(row(0), { type: 'count', name: m.name, medId: m.id, qty: -want, unit: m.unit, reason: RETURN_LOAN_REASON, note: RETURN_LOAN + ' · ' + whose, loc: stage ? 'substock' : 'floor', by: userName(), ts: Date.now() } satisfies Omit<import('../types').Tx, 'id'>);
       }, () => undefined);
-      toast('คืนของแล้ว · ' + a.name + ' ' + nf(want) + ' ' + a.unit);
+      toast('คืนของแล้ว · ' + a.name + ' ' + nf(want) + ' ' + a.unit + (want < left ? ' · ยังค้างคืน ' + nf(left - want) : ''));
       void refreshAdvances();
     } catch (e) {
       const why = (e as Error)?.message;
       if (why === 'advance-gone' || why === 'not-enough') { toast(why === 'not-enough' ? 'ยอดใน' + place + 'เปลี่ยนไปแล้ว ลองใหม่อีกครั้ง' : 'รายการนี้ถูกบันทึกจากเครื่องอื่นแล้ว'); void refreshAdvances(); } else toastErr(e, 'คืนของไม่สำเร็จ ลองใหม่อีกครั้ง');
     }
-  }), [state.advances, state.meds, sub, confirmAsync, bookOnce, userName, refreshAdvances, toast, toastErr, guardOnce]);
+  }), [state.advances, state.meds, sub, confirmAsync, promptAsync, bookOnce, userName, refreshAdvances, toast, toastErr, guardOnce]);
 
   /** Everything received under this slip number on any device and not cancelled since, and the earlier goods it was set against. Found by the number itself, so half a
    * slip shows as half a slip. `mine`: rows of the receipt on this screen, which do not count. `ever`: every row the slip has had, cancelled and one's own as well. */
@@ -3536,13 +3544,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch({ recvMed: null, recvSearch: '', recvLot: '', recvExp: '', recvQty: '' });
   }, [patch]);
 
-  const setRecvAdvance = useCallback((on: boolean) => patch((st) => ({ recvItems: st.recvItems.map((it) => {
-    if (it.settle || it.src) return it; // a line of an attached slip: the slip itself says which it is
-    if (on) return { ...it, advance: st.recvNo.trim(), lotNo: it.lotNo || advanceLot(st.recvNo) };
-    const { advance: _a, ...rest } = it; void _a;
-    return { ...rest, lotNo: rest.lotNo?.startsWith(ADVANCE_LOT) ? undefined : rest.lotNo };
-  }) })), [patch]);
-  const removeRecvItem = useCallback((i: number) => patch((st) => ({ recvItems: st.recvItems.filter((_, j) => j !== i) })), [patch]);
+  const setRecvKind = useCallback((recvKind: RecvKind) => patch({ recvKind }), [patch]);
+  const setRecvLender = useCallback((recvLender: string) => patch({ recvLender }), [patch]);
+  const removeRecvItem = useCallback((i: number) => patch((st) => { const recvItems = st.recvItems.filter((_, j) => j !== i); return { recvItems, ...kindAfter(recvItems) }; }), [patch]);
 
   // Records what was just RECEIVED against the latest printed requisition (whRequestRounds/{category}.lines.<med>.receivedQty += qty) so
   // "ขอ 500 · รับ 300 · ค้าง 200" is exact. Only drugs that are on that round (qty > 0) are touched; a receive that has nothing to do with a
@@ -3613,7 +3617,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const receiveDone = useCallback((from: Screen, booked: ReadonlySet<string>, rows: AppState['doneRows'], note: string, stay: boolean) => {
     const moved = screenNow.current !== from, quiet = moved || stay;
     setState((st) => {
-      const recvItems = st.recvItems.filter((it) => !it.rid || !booked.has(it.rid)), next = { ...st, recvItems, recvNo: recvItems.length ? st.recvNo : '' };
+      const recvItems = st.recvItems.filter((it) => !it.rid || !booked.has(it.rid)), next = { ...st, recvItems, recvNo: recvItems.length ? st.recvNo : '', ...kindAfter(recvItems) };
       return quiet ? next : { ...next, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'receive', doneRows: rows, doneNote: note };
     });
     if (quiet) toast('รับเข้าสำเร็จ · ' + note);
@@ -3629,8 +3633,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const direct = Array.isArray(only); // the button of the receive screen hands over its click event
     let items = direct ? only : state.recvItems;
     const from = screenNow.current;
-    const incoming = items.filter((it) => it.qty > 0); // a line fully covered by an advance brings nothing new
     if (!items.length) return false;
+    const listed = items;
+    if (!direct && items.some(isTyped)) {
+      const kind = state.recvKind, lender = cleanLender(state.recvLender);
+      if (!kind) { toast('เลือกประเภทการรับเข้าก่อน — ผ่านตรวจรับแล้ว ยังไม่ผ่าน หรือยืมจาก รพ.อื่น'); return false; }
+      if (kind === 'loan' && !lender) { toast('ใส่ชื่อโรงพยาบาลที่ให้ยืมก่อน'); return false; }
+      items = items.map((it) => (isTyped(it) ? asKind(it, kind, state.recvNo, lender) : it));
+    }
+    const incoming = items.filter((it) => it.qty > 0); // a line fully covered by an advance brings nothing new
     // Bug fix (data integrity): recvItems is purely local state, never reflected in Firestore
     // until this commit — nothing stops the med from being deleted (by someone else, another
     // device) in the gap between adding it here and confirming. Without this check, the
@@ -3671,9 +3682,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!asked) return false;
     items = asked;
     // Typed by hand from a paper slip while an advance of the same drug is still open: the one way left to book it twice.
-    const waiting = [...new Set(incoming.filter((it) => !it.settle && it.advance === undefined && !it.src).map((it) => it.medId))].flatMap((id) => { const n = (state.advances ?? []).filter((a) => a.medId === id).reduce((x, a) => x + a.qty - a.settled, 0); return n > 0 ? ['• ' + incoming.find((x) => x.medId === id)!.name + ': รับล่วงหน้าไว้แล้ว ' + nf(n)] : []; });
+    const waiting = [...new Set(incoming.filter((it) => !it.settle && it.advance === undefined && !it.src).map((it) => it.medId))].flatMap((id) => { const n = (state.advances ?? []).filter((a) => a.medId === id && !a.lender).reduce((x, a) => x + a.qty - a.settled, 0); return n > 0 ? ['• ' + incoming.find((x) => x.medId === id)!.name + ': รับล่วงหน้าไว้แล้ว ' + nf(n)] : []; });
     if (waiting.length && !(await confirmAsync('⚠ ยานี้รับล่วงหน้าไว้แล้ว ยังรอใบจริง\n' + waiting.join('\n') + '\nถ้าใบนี้คือของชุดเดิม ให้ยกเลิก แล้วแนบไฟล์ใบเบิกให้แอปหัก หรือปิดรายการในการ์ด “รอใบจริง”\nของที่กำลังรับเป็นของใหม่จริงใช่ไหม?'))) return false;
-    const before = new Set([...original, ...items]), fresh = new Set<string>(), used = new Set(items.flatMap((it) => (it.rid ? [it.rid] : [])));
+    const before = new Set([...listed, ...original, ...items]), fresh = new Set<string>(), used = new Set(items.flatMap((it) => (it.rid ? [it.rid] : [])));
     // Two devices with the same slip: while the first is still sending (seconds, on slow wifi) the look-up above finds nothing yet, and both used to book the whole
     // slip. A line of a slip has one name on every device — slip, drug, batch, and which time round — so whoever comes second finds it there.
     const named = new Set<string>(), taken = new Set<string>();
@@ -3734,7 +3745,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Lines that have landed. A partial failure takes exactly these out of the list, so pressing save again sends only what is missing.
     const booked: RecvItem[] = [];
     const at = Date.now(); // one receipt, one time: its rows stay together in every list
-    const newAdvance = (it: RecvItem) => ({ medId: it.medId, name: it.name, unit: it.unit, qty: it.qty, settled: 0, open: true, slip: it.advance || (it.no ?? state.recvNo).trim(), lotNo: it.lotNo ?? '', txId: it.rid!, ts: at, by: userName() });
+    const newAdvance = (it: RecvItem) => ({ medId: it.medId, name: it.name, unit: it.unit, qty: it.qty, settled: 0, open: true, slip: it.advance || (it.no ?? state.recvNo).trim(), lotNo: it.lotNo ?? '', txId: it.rid!, ts: at, by: userName(), ...(it.lender ? { lender: it.lender } : {}) });
     const lotKey = (it: RecvItem) => it.medId + '|' + (it.lotNo ?? '') + '|' + (it.exp ?? '');
     /** Some lines in one step. The web SDK sends one commit at a time, so a slip of 70 lines saved line by line took 70 round trips (33 seconds on slow wifi, measured);
      * about twenty lines share one now. Each line finds its own row first (`rid`), so sending it again after a lost answer books nothing twice. */
@@ -3770,8 +3781,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else lotAdd.set(lotKey(it), { it, qty: (lotAdd.get(lotKey(it))?.qty ?? 0) + it.qty });
           if (it.advance !== undefined) trx.set(advanceRef(it.rid!), newAdvance(it));
           trx.set(txRef(it.rid!), {
-            type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.counted ? 0 : it.qty, ...(it.counted ? { reportedQty: it.qty, reason: COUNTED_IN_REASON } : {}), unit: it.unit, from: 'คลังยาใหญ่', to: toFloor ? 'floor' : 'substock',
-            note: slip(it) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (box ? ' · ' + box : '') + (it.src ? ' · ' + it.src : '') + (it.slipDate && it.slipDate !== todayIso ? ' · ใบลงวันที่ ' + thDate(Date.parse(it.slipDate)) : '') + (it.advance !== undefined ? ' · ' + WAITING_NOTE : '') + (it.counted ? ' — ของ ' + nf(it.qty) + ' ' + it.unit + ' นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : toFloor ? ' — ไม่มี substock ขึ้นหน้างานทันที' : ''), by: userName(), ts: at,
+            type: 'receive_from_central', name: it.name, medId: it.medId, qty: it.counted ? 0 : it.qty, ...(it.counted ? { reportedQty: it.qty } : {}), ...(it.counted || it.lender ? { reason: [it.counted && COUNTED_IN_REASON, it.lender && loanText(it.lender)].filter(Boolean).join(' · ') } : {}), unit: it.unit, from: it.lender || 'คลังยาใหญ่', to: toFloor ? 'floor' : 'substock',
+            note: slip(it) + ' · lot ' + lotLabel(it.lotNo) + ' exp ' + expLabel(it.exp) + (box ? ' · ' + box : '') + (it.src ? ' · ' + it.src : '') + (it.slipDate && it.slipDate !== todayIso ? ' · ใบลงวันที่ ' + thDate(Date.parse(it.slipDate)) : '') + (it.lender ? ' · ' + loanText(it.lender) : it.advance !== undefined ? ' · ' + WAITING_NOTE : '') + (it.counted ? ' — ของ ' + nf(it.qty) + ' ' + it.unit + ' นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : toFloor ? ' — ไม่มี substock ขึ้นหน้างานทันที' : ''), by: userName(), ts: at,
           });
         }
         for (const [id, x] of shelf) trx.set(floorLotRef(id as FloorLotId), shelfLot(x.it.medId, x.it.lotNo, x.it.exp!, x.qty), { merge: true });
@@ -3798,7 +3809,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!failed.length) ownReceiptsRef.current.clear();
     const own1 = booked.filter((it) => !taken.has(it.rid!)); // the other device has noted its own
     void savePrices(own1.map((it) => [it, it.rid!, it.qty] as const));
-    void noteReceiptsAgainstRounds(own1.map((it) => ({ medId: it.medId, qty: it.qty })));
+    void noteReceiptsAgainstRounds(own1.filter((it) => !it.lender).map((it) => ({ medId: it.medId, qty: it.qty })));
     if (settledRows.length || items.some((it) => it.advance !== undefined)) void refreshAdvances();
     const done = new Set(booked.map((it) => it.rid!));
     if (failed.length) {
@@ -3810,11 +3821,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
     if (taken.size) toast('อีกเครื่องรับเข้าใบเบิก ' + nos.join(', ') + ' อยู่พร้อมกัน — ' + (own1.length ? nf(taken.size) + ' รายการเข้าไปแล้วจากเครื่องนั้น' : 'เข้าไปแล้วทั้ง ' + nf(taken.size) + ' รายการ') + ' เครื่องนี้ไม่ลงซ้ำ');
-    if (taken.size && !own1.length && !settledRows.length) { patch((st) => { const left = st.recvItems.filter((it) => !it.rid || !done.has(it.rid)); return { recvItems: left, recvNo: left.length ? st.recvNo : '' }; }); return true; }
+    if (taken.size && !own1.length && !settledRows.length) { patch((st) => { const left = st.recvItems.filter((it) => !it.rid || !done.has(it.rid)); return { recvItems: left, recvNo: left.length ? st.recvNo : '', ...kindAfter(left) }; }); return true; }
     hapticSuccess();
     receiveDone(from, done, [...settledRows, ...items.filter((it) => !taken.has(it.rid!)).map((it) => ({ name: it.name, sub: (it.counted ? 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน · ' : '') + 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) }))], receiptNote(), !!stay);
     return true;
-  }), [state.recvItems, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, askCounted, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
+  }), [state.recvItems, state.recvKind, state.recvLender, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, askCounted, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
 
   /** A slip straight from its card into stock. `sent` is called once every question is answered and the lines are safe, so the card can go. */
   const receiveSlip = useCallback(async (lines: readonly RecvLine[], opts: { stay?: boolean; sent?: () => void } = {}): Promise<boolean> => {
@@ -4216,7 +4227,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const medSnap = await trx.get(medRef(asMedId(medId)));
         const floor = (medSnap.data() as { floor?: number } | undefined)?.floor ?? 0;
         const advNow = adv ? (await trx.get(advanceRef(adv.id))).data() as Advance | undefined : undefined;
-        if (advNow && advNow.settled > 0) throw new Error('moved-on:ของที่รับล่วงหน้าชุดนี้ถูกหักกับใบจริงแล้ว');
+        if (advNow && advNow.settled > 0) throw new Error('moved-on:ของชุดนี้ถูกหักกับใบจริงหรือคืนไปแล้ว');
         const dropAdvance = () => { if (adv && advNow?.open) trx.update(advanceRef(adv.id), { open: false, closedBy: userName(), closedTs: now, closedNote: rsn }); };
         if (counted || recounted) {
           dropAdvance();
@@ -4275,7 +4286,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
       if (!first) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return; }
-      if (isReceive) { void unnoteReceipts([{ medId, qty, ts: receivedTs(tx) }]); if (tx.note?.includes('ใบคลัง')) voidPricePoint(medId, tx.id).then(() => { medPricesCache.current = null; }, () => { /* no price was kept for it */ }); }
+      if (isReceive) { if (!lenderOf(tx)) void unnoteReceipts([{ medId, qty, ts: receivedTs(tx) }]); if (tx.note?.includes('ใบคลัง')) voidPricePoint(medId, tx.id).then(() => { medPricesCache.current = null; }, () => { /* no price was kept for it */ }); }
       if (adv) void refreshAdvances();
       hapticSuccess();
       toast('ยกเลิก' + kind + 'แล้ว · ' + tx.name + ' ' + nf(qty) + ' ' + tx.unit + (recounted ? ' · นับสต็อกหลังรับแล้ว ยอดจึงไม่เปลี่ยน' : ''));
@@ -4326,7 +4337,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const cutLots = new Set<string>(), cutShelf = new Set<string>(), cutFloor = new Set<string>();
             for (const t of todo) {
               const a = adv.get(t.id) ? advs.get(adv.get(t.id)!) as Advance | undefined : undefined, toFloor = t.to === 'floor';
-              if (a && a.settled > 0) { res.kept.push({ t, why: 'ถูกหักกับใบจริงแล้ว' }); continue; }
+              if (a && a.settled > 0) { res.kept.push({ t, why: 'ถูกหักกับใบจริงหรือคืนไปแล้ว' }); continue; }
               const still = isCountedIn(t) || recounted.has(t.id); // entered for the record only, or counted since
               if (still) { /* the balance never changed */ } else if (toFloor) {
                 const f = floor.get(t.medId!) ?? 0;
@@ -4355,7 +4366,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch({ recvProgress: null });
     if (undone.length) {
       hapticSuccess();
-      void unnoteReceipts(undone.map((t) => ({ medId: t.medId!, qty: receivedOf(t), ts: receivedTs(t) })));
+      void unnoteReceipts(undone.filter((t) => !lenderOf(t)).map((t) => ({ medId: t.medId!, qty: receivedOf(t), ts: receivedTs(t) })));
       void voidPricePoints(undone.filter((t) => t.note?.includes('ใบคลัง')).map((t) => ({ medId: t.medId!, txId: t.id }))).then(() => { medPricesCache.current = null; });
       if (owed) void refreshAdvances();
     }
@@ -4379,7 +4390,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return factsOf(tx, after, advances, lots.docs.map((d) => { const l = d.data() as Partial<LotQty>; return { ...l, qty: l.qty ?? 0, id: d.id as string }; }), (med?.data() as { floor?: number } | undefined)?.floor ?? 0);
   }, []);
 
-  const editReceipt = useCallback(guardOnce('moveReverse', async (seen: ReceiptFacts, to: { qty: number; waiting: boolean; keep: boolean }): Promise<'saved' | 'changed' | undefined> => {
+  const editReceipt = useCallback(guardOnce('moveReverse', async (seen: ReceiptFacts, to: { qty: number; waiting: boolean; keep: boolean; lender?: string }): Promise<'saved' | 'changed' | undefined> => {
     const tx = seen.tx, me = userName(), m = state.meds.find((x) => x.id === tx.medId);
     if (tx.by !== me && state.role !== 'admin') { toast('แก้ไขได้เฉพาะรายการที่คุณบันทึกเอง (หรือ Admin)'); return; }
     if (Date.now() - tx.ts > EDIT_DAYS * DAY) { toast('รายการนี้เก่ากว่า ' + EDIT_DAYS + ' วัน แก้ไขไม่ได้แล้ว'); return; }
@@ -4387,7 +4398,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!parseReceiveNote(tx.note)) { toast('อ่านข้อมูล lot ของรายการนี้ไม่ได้ (รายการเก่า) — ใช้ “ปรับยอด” หรือนับสต็อกแทน'); return; }
     const place = seen.place, was = receivedOf(tx), stage = place === 'substock';
     if (to.qty > was) {
-      const have = stage ? sub(m.id) : m.floor, up = planEdit(seen, to.qty, to.waiting, to.keep).by, par = stage ? m.parSub : m.parFloor;
+      const have = stage ? sub(m.id) : m.floor, up = planEdit(seen, to.qty, to.waiting, to.keep, to.lender).by, par = stage ? m.parSub : m.parFloor;
       const f: Finding[] = [...(to.qty > Math.max(par, 20) * 8 ? [{ code: 'huge' as const, severity: 'stop' as const, message: nf(to.qty) + ' ' + m.unit + ' มากผิดปกติเมื่อเทียบกับ par ' + nf(par) }] : []),
         ...assessReceive({ name: m.name, unit: m.unit, qty: to.qty, sub: have + up - to.qty, parSub: stage && up ? m.parSub : 0, ...(tx.note?.includes('ใบคลัง') ? {} : { packSize: m.packSize }) })];
       if (f.length && !(await confirmAsync(describeFindings(m.name, f)))) return;
@@ -4395,24 +4406,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let now: ReceiptFacts | null;
     try { now = await loadReceipt(tx.id); } catch { toast('ตรวจประวัติไม่สำเร็จ (ออฟไลน์?) — ยังไม่ได้แก้ไข ลองใหม่อีกครั้ง'); return; }
     if (!now || now.gone) { toast('รายการนี้ถูกยกเลิกหรือแก้ไขไปแล้ว'); return 'changed'; }
-    const plan = planEdit(now, to.qty, to.waiting, to.keep), shown = planEdit(seen, to.qty, to.waiting, to.keep);
-    if (!plan.qtyChanged && !plan.statusChanged) return 'changed';
+    const plan = planEdit(now, to.qty, to.waiting, to.keep, to.lender), shown = planEdit(seen, to.qty, to.waiting, to.keep, to.lender);
+    if (!plan.rowChanged && !plan.statusChanged) return 'changed';
     if (plan.stop || plan.keep !== shown.keep || plan.statusChanged !== shown.statusChanged) { toast('มีการนับหรือเคลื่อนไหวเพิ่มเมื่อครู่ — ดูตัวเลขล่าสุดแล้วกดบันทึกอีกครั้ง'); return 'changed'; }
-    const at = Date.now(), came = receivedTs(tx), open = now.waiting, lots = now.lots, still = !!plan.keep, id = plan.qtyChanged ? editedId(tx.id) : tx.id, u = ' ' + tx.unit;
+    const at = Date.now(), came = receivedTs(tx), open = now.waiting, lots = now.lots, still = !!plan.keep, lender = to.waiting ? to.lender ?? '' : '', lentBefore = lenderOf(tx), id = plan.rowChanged ? editedId(tx.id) : tx.id, u = ' ' + tx.unit;
     const slip = open?.slip ?? slipNoOf(tx.note), named = parseReceiveNote(tx.note)!.lotLabel, lotNo = open?.lotNo ?? (named === lotLabel(undefined) ? '' : named);
     // a receipt that was waiting once before has used its own id up
-    const fresh = !to.waiting ? null : plan.qtyChanged ? id : open ? null : now.advances.length ? id + 'a' + now.advances.length : id;
-    const newWaiting = { medId: m.id, name: tx.name, unit: tx.unit, qty: to.qty, settled: 0, open: true, slip, lotNo, txId: id, ts: open?.ts ?? came, by: me };
+    const fresh = !to.waiting ? null : plan.rowChanged ? id : open ? null : now.advances.length ? id + 'a' + now.advances.length : id;
+    const newWaiting = { medId: m.id, name: tx.name, unit: tx.unit, qty: to.qty, settled: 0, open: true, slip, lotNo, txId: id, ts: open?.ts ?? came, by: me, ...(lender ? { lender } : {}) };
     try {
       await sendOnce(() => runTx(async (trx) => {
         const row = txRef(tx.id + 'x'), old = await trx.get(row);
-        if (old.exists()) { const o = old.data() as { ts?: number; by?: string; qty?: number }; if (plan.qtyChanged && o.by === me && (o.ts === at || o.ts === at + 1)) return; throw new Error('edit-gone'); }
+        if (old.exists()) { const o = old.data() as { ts?: number; by?: string; qty?: number }; if (plan.rowChanged && o.by === me && (o.ts === at || o.ts === at + 1)) return; throw new Error('edit-gone'); }
         const a = open ? (await trx.get(advanceRef(open.id))).data() as Advance | undefined : undefined;
-        if (open && !a?.open) { if (!plan.qtyChanged && a?.closedTs === at) return; throw new Error('edit-gone'); }
+        if (open && !a?.open) { if (!plan.rowChanged && a?.closedTs === at) return; throw new Error('edit-gone'); }
         if (a && a.settled > 0) throw new Error('edit-gone');
-        const there = fresh && !plan.qtyChanged ? await trx.get(advanceRef(fresh)) : null;
+        const there = fresh && !plan.rowChanged ? await trx.get(advanceRef(fresh)) : null;
         if (there?.exists()) { if ((there.data() as Partial<Advance>).by === me) return; throw new Error('edit-gone'); }
-        let used = false; // part of it has moved on
+        let used = !plan.qtyChanged; // part of it has moved on, or no balance changes at all
         if (plan.by && !stage) {
           const floor = ((await trx.get(medRef(m.id))).data() as { floor?: number } | undefined)?.floor ?? 0;
           if (floor + plan.by < 0) throw new Error('edit-moved');
@@ -4427,15 +4438,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           for (const [lot, qty] of change.set) trx.update(lotRef(lot), { qty });
           if (change.add) { const nr = newLotRef(); trx.set(nr, { code: genLotCode(m.code, m.id, nr.id), medId: m.id, ...(lotNo ? { lotNo } : {}), qty: change.add, loc: 'ชั้น bulk' }); }
         }
-        if (open && (plan.qtyChanged || !to.waiting)) trx.update(advanceRef(open.id), { open: false, closedBy: me, closedTs: at, closedNote: to.waiting ? 'แก้จำนวนเป็น ' + nf(to.qty) : 'แก้ไขเป็นผ่านตรวจรับแล้ว' });
+        if (open && (plan.rowChanged || !to.waiting)) trx.update(advanceRef(open.id), { open: false, closedBy: me, closedTs: at, closedNote: to.waiting ? (plan.qtyChanged ? 'แก้จำนวนเป็น ' + nf(to.qty) : lender ? 'แก้ไขเป็น' + loanText(lender) : 'แก้ไขเป็นรอตรวจรับ') : 'แก้ไขเป็นผ่านตรวจรับแล้ว' });
         if (fresh) trx.set(advanceRef(fresh), newWaiting);
-        if (!plan.qtyChanged) return;
+        if (!plan.rowChanged) return;
         const boxes = (n: number) => (m.packSize ? boxBreakdownLabel({ packSize: m.packSize, unit: tx.unit }, n) : undefined);
         // The card shows the balance after either row. Once part of the goods has gone, cancelling first would take it below zero for a moment, so the new row goes first.
-        trx.set(row, { type: 'count', name: tx.name, medId: m.id, qty: still ? 0 : -was, ...(still ? { reportedQty: -was } : {}), unit: tx.unit, reason: REVERSAL_PREFIX + 'รับเข้า', note: '#' + tx.id + ' · ยกเลิกรับเข้า (แก้จำนวนเป็น ' + nf(to.qty) + (still ? ' ยอดไม่เปลี่ยน' : '') + ') ' + nf(was) + u, loc: place, by: me, ts: used ? at + 1 : at });
+        trx.set(row, { type: 'count', name: tx.name, medId: m.id, qty: still ? 0 : -was, ...(still ? { reportedQty: -was } : {}), unit: tx.unit, reason: REVERSAL_PREFIX + 'รับเข้า', note: '#' + tx.id + ' · ยกเลิกรับเข้า (' + (plan.qtyChanged ? 'แก้จำนวนเป็น ' + nf(to.qty) : 'แก้ประเภทการรับ') + (still ? ' ยอดไม่เปลี่ยน' : '') + ') ' + nf(was) + u, loc: place, by: me, ts: used ? at + 1 : at });
         trx.set(txRef(id), {
-          type: 'receive_from_central', name: tx.name, medId: m.id, qty: still ? 0 : to.qty, ...(still ? { reportedQty: to.qty } : {}), reason: (still ? COUNTED_IN_REASON + ' · ' : '') + editedReason(came), unit: tx.unit, from: tx.from ?? 'คลังยาใหญ่', to: place,
-          note: editedNote(tx.note!, { from: nf(was) + u, boxesFrom: boxes(was), boxesTo: boxes(to.qty), waiting: to.waiting, tail: still ? ' — นับสต็อกแล้ว ยอดไม่เปลี่ยน' : stage ? '' : ' — ไม่มี substock ขึ้นหน้างานทันที' }), by: me, ts: used ? at : at + 1,
+          type: 'receive_from_central', name: tx.name, medId: m.id, qty: still ? 0 : to.qty, ...(still ? { reportedQty: to.qty } : {}), reason: (still ? COUNTED_IN_REASON + ' · ' : '') + editedReason(came) + (lender ? ' · ' + loanText(lender) : ''), unit: tx.unit, from: lender || (lentBefore ? undefined : tx.from) || 'คลังยาใหญ่', to: place,
+          note: editedNote(tx.note!, { lender, from: plan.qtyChanged ? nf(was) + u : lentBefore ? loanText(lentBefore) : open ? 'รอตรวจรับ' : 'ผ่านตรวจรับแล้ว', boxesFrom: boxes(was), boxesTo: boxes(to.qty), waiting: to.waiting, tail: still ? ' — นับสต็อกแล้ว ยอดไม่เปลี่ยน' : stage ? '' : ' — ไม่มี substock ขึ้นหน้างานทันที' }), by: me, ts: used ? at : at + 1,
         });
       }), netWaiting);
     } catch (e) {
@@ -4443,13 +4454,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (why === 'edit-gone' || why === 'edit-moved') { toast(why === 'edit-gone' ? 'รายการนี้ถูกแก้ไขจากเครื่องอื่นแล้ว' : 'ยอดเปลี่ยนไปเมื่อครู่ ของชุดนี้เหลือไม่พอให้ลด — ดูตัวเลขล่าสุดอีกครั้ง'); return 'changed'; }
       toastErr(e, 'แก้ไขไม่สำเร็จ ลองใหม่อีกครั้ง'); return;
     }
-    if (plan.qtyChanged) {
-      void correctReceiptOnRound(m.id, to.qty - was, came);
+    if (plan.rowChanged) {
+      void correctReceiptOnRound(m.id, (lender ? 0 : to.qty) - (lentBefore ? 0 : was), came); // a loan is no delivery of the warehouse
       if (tx.note?.includes('ใบคลัง')) movePricePoint(m.id, tx.id, id, to.qty).then(() => { medPricesCache.current = null; }, () => { /* no price was kept for it */ });
     } else void logAudit({ type: 'med_edited', note: (to.waiting ? 'แก้เป็นรอตรวจรับ ' : 'แก้เป็นผ่านตรวจรับแล้ว ') + tx.name + ' ' + nf(was) + u + ' (' + recvNoLabel(slip) + ') — ยอดไม่เปลี่ยน' });
     if (open || to.waiting) void refreshAdvances();
     hapticSuccess();
-    toast('แก้ไขแล้ว · ' + tx.name + (plan.qtyChanged ? ' ' + nf(was) + ' → ' + nf(to.qty) + u : '') + (plan.statusChanged ? ' · ' + (to.waiting ? 'รอตรวจรับ' : 'ผ่านตรวจรับแล้ว') : '') + (plan.by ? '' : ' · ยอดไม่เปลี่ยน'));
+    toast('แก้ไขแล้ว · ' + tx.name + (plan.qtyChanged ? ' ' + nf(was) + ' → ' + nf(to.qty) + u : '') + (plan.statusChanged ? ' · ' + (lender ? loanText(lender) : to.waiting ? 'รอตรวจรับ' : 'ผ่านตรวจรับแล้ว') : '') + (plan.by ? '' : ' · ยอดไม่เปลี่ยน'));
     return 'saved';
   }), [state.meds, state.role, sub, userName, toast, toastErr, guardOnce, confirmAsync, loadReceipt, runTx, netWaiting, correctReceiptOnRound, logAudit, refreshAdvances]);
 
@@ -8774,7 +8785,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    refreshAdvances, rowsSince, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, setRecvAdvance, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
+    refreshAdvances, rowsSince, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

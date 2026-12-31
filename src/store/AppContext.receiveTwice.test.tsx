@@ -14,7 +14,7 @@ function Harness() {
   const b = (name: string, f: () => void) => <button onClick={f}>{name}</button>;
   return (
     <div>
-      {b('pick', () => a.pickRecvMed(MED.id))}{b('qty', () => a.setRecvQty('200'))}{b('add', () => void a.addRecv())}{b('save', () => void a.commitReceive())}
+      {b('pick', () => a.pickRecvMed(MED.id))}{b('qty', () => a.setRecvQty('200'))}{b('add', () => { a.setRecvKind('ok'); void a.addRecv(); })}{b('save', () => void a.commitReceive())}
       {b('yes', () => a.respondConfirm(true))}{b('no', () => a.respondConfirm(false))}
       <div data-testid="cart">{state.recvItems.length}</div><div data-testid="screen">{state.screen}</div><div data-testid="confirm">{state.confirmDialog?.message ?? ''}</div>
     </div>

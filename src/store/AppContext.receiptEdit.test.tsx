@@ -39,11 +39,31 @@ async function boot(w: Partial<typeof world>, role = 'pharm') {
   publish(); seen = getAllTransactionLogs().length;
 }
 const facts = async (id = 'r1') => { let f: ReceiptFacts | null = null; await act(async () => { f = await app.loadReceipt(id); }); return f as unknown as ReceiptFacts; };
-const edit = async (to: { qty: number; waiting?: boolean; keep?: boolean }, id = 'r1', f?: ReceiptFacts) => { const s = f ?? await facts(id); let r: unknown; await act(async () => { r = await app.editReceipt(s, { waiting: !!s.waiting, keep: false, ...to }); }); return r; };
+const edit = async (to: { qty: number; waiting?: boolean; keep?: boolean; lender?: string }, id = 'r1', f?: ReceiptFacts) => { const s = f ?? await facts(id); let r: unknown; await act(async () => { r = await app.editReceipt(s, { waiting: !!s.waiting, keep: false, ...to }); }); return r; };
 const sum = (place: 'substock' | 'floor') => world.txs.reduce((n, t) => n + (t.type === 'receive_from_central' ? (t.to === place ? (t.qty as number) : 0) : t.type === 'count' && t.loc === place ? (t.qty as number) : 0), 0);
 const lots = () => Object.fromEntries(world.lots.map((l) => [l.id, l.qty]));
 
 beforeEach(() => { localStorage.clear(); });
+
+describe('ยืมจาก รพ.อื่น', () => {
+  const lender = 'รพ.สมมติ';
+  it('a receipt turned into a loan: the balance stays, the new row names the hospital, the waiting entry too', async () => {
+    await boot({}); expect(await edit({ qty: 1000, waiting: true, lender })).toBe('saved'); land();
+    expect(lots()).toEqual({ l1: 1000 }); expect(sum('substock')).toBe(1000);
+    const e = world.txs.find((t) => t.id === 'r1e')!; expect(e).toMatchObject({ qty: 1000, from: lender, reason: expect.stringContaining(' · ยืมจาก ' + lender), note: expect.stringMatching(/ · ยืมจาก รพ\.สมมติ · แก้จาก ผ่านตรวจรับแล้ว$/) });
+    expect(e.ts as number).toBeLessThan(world.txs.find((t) => t.id === 'r1x')!.ts as number); // the card never dips
+    expect(world.advances).toMatchObject([{ id: 'r1e', qty: 1000, open: true, lender }]);
+  });
+  it('and back again, or to another hospital: nothing of the old entry stays open', async () => {
+    await boot({}); await edit({ qty: 1000, waiting: true, lender }); land();
+    expect(await edit({ qty: 1000, waiting: true, lender: 'รพ.สอง' }, 'r1e')).toBe('saved'); land();
+    expect(world.advances.filter((a) => a.open)).toMatchObject([{ id: 'r1ee', lender: 'รพ.สอง' }]);
+    expect(await edit({ qty: 900, waiting: false }, 'r1ee')).toBe('saved'); land();
+    expect(world.advances.filter((a) => a.open)).toEqual([]); expect(lots()).toEqual({ l1: 900 }); expect(sum('substock')).toBe(900);
+    const last = world.txs.find((t) => t.id === 'r1eee')!; expect(last.from).toBe('คลังยาใหญ่'); expect(last.reason).not.toContain('ยืมจาก'); expect(last.note).not.toContain(' · ยืมจาก รพ.สอง · ยืม');
+    expect((await facts('r1eee')).waiting).toBeNull();
+  });
+});
 
 describe('แก้จำนวน', () => {
   it('a nought too many: the lot loses the difference, the old row is cancelled and the right one takes its place', async () => {

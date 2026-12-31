@@ -4,6 +4,7 @@ import type { Med } from '../types';
 import { boxBreakdownLabel } from '../store/selectors';
 import { nf, thShortDate } from '../utils/format';
 import { cardCellOf } from '../utils/cardAudit';
+import { lenderOf } from '../utils/loans';
 import { RETURN_LOAN, isLoanReturn } from '../utils/returnReasons';
 
 export interface LedgerRow { ts: number; type: string; qty: number; note: string; by: string; balance: number }
@@ -100,7 +101,7 @@ export function PaperLedger({ rows, med, hasSub, yearLabel, minLines = PAPER_MIN
           {rows.map((r, i) => {
             const label = labelFor(r.type, hasSub, r.note);
             const text = label + (r.note ? ' — ' + r.note : '');
-            const src = label.startsWith('ยกเลิก') ? 'ยกเลิก' : label === RETURN_LOAN ? 'คืนของยืม' : SOURCE_SHORT[r.type] ?? label;
+            const src = label.startsWith('ยกเลิก') ? 'ยกเลิก' : label === RETURN_LOAN ? 'คืนของยืม' : r.type === 'receive_from_central' && lenderOf(r) ? 'ยืม ' + lenderOf(r) : SOURCE_SHORT[r.type] ?? label;
             const cell = cardCellOf(r, hasSub);
             return (
               <Fragment key={i}>

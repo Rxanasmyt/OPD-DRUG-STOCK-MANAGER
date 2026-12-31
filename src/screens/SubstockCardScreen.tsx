@@ -6,7 +6,7 @@ import { ScreenIntro } from '../components/ScreenIntro';
 import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { subQty, wardOf, subTone, usesSubstock, hasSubToMove, toneFor, boxBreakdownLabel } from '../store/selectors';
-import { unacceptedQty } from '../utils/unaccepted';
+import { loansOnly, unacceptedQty, waitingOnly } from '../utils/unaccepted';
 import { nf, thDate, fiscalYear } from '../utils/format';
 import { totalsOf, auditCard, cardCellOf } from '../utils/cardAudit';
 import { printSubstockCardSheet } from '../utils/print';
@@ -430,7 +430,7 @@ export default function SubstockCardScreen() {
                   <div className="bar-fill" style={{ height: '100%', transform: 'scaleX(' + Math.max(3, Math.min(100, balancePct ?? 0)) / 100 + ')', background: balanceTone, borderRadius: 3 }} />
                 </div>
                 {hasSub === usesSubstock(med) && unacceptedQty(state.advances, med.id) > 0 && (
-                  <button type="button" className="una-chip" data-testid="card-waiting" onClick={() => { setRecvTab('wait'); go('receive'); }}>ในนี้ยังไม่ผ่านตรวจรับ {nf(unacceptedQty(state.advances, med.id))} {med.unit} →</button>
+                  <button type="button" className="una-chip" data-testid="card-waiting" onClick={() => { setRecvTab('wait'); go('receive'); }}>ในนี้ {[[unacceptedQty(waitingOnly(state.advances), med.id), 'ยังไม่ผ่านตรวจรับ '], [unacceptedQty(loansOnly(state.advances), med.id), 'ยืมมา ']].filter(([n]) => (n as number) > 0).map(([n, t]) => t + nf(n as number)).join(' · ')} {med.unit} →</button>
                 )}
               </div>
               <div style={{ flex: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>

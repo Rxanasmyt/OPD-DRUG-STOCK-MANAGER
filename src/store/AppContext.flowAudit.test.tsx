@@ -154,10 +154,10 @@ describe('saved, but the answer never came back', () => {
     await boot([med('a')]);
     await act(async () => { await app.addRecvMany([{ medId: asMedId('a'), qty: 30, lotNo: 'L1' }]); });
     failNextTransactionCommitWritingPathPrefix('lots/', 2);
-    await act(async () => { await app.commitReceive(); });
+    act(() => app.setRecvKind('ok')); await act(async () => { await app.commitReceive(); });
     expect(app.state.recvItems).toHaveLength(1);
     landed(); const before = getAllTransactionLogs().flatMap((t) => t.writes).length;
-    await act(async () => { await app.commitReceive(); });
+    act(() => app.setRecvKind('ok')); await act(async () => { await app.commitReceive(); });
     expect(getAllTransactionLogs().flatMap((t) => t.writes)).toHaveLength(before);
     expect(app.state.screen).toBe('done'); expect(app.state.recvItems).toEqual([]);
   });
@@ -224,11 +224,11 @@ describe('saved, but the answer never came back', () => {
     seedCollection('advances', [{ id: 'v1', ...adv }]); seedDoc('advances/v1', adv);
     await act(async () => { await app.addRecvMany([{ medId: asMedId('a'), qty: 0, settle: 20, no: '7099001' }]); });
     failNextTransactionCommitWritingPathPrefix('advances/', 2);
-    await act(async () => { await app.commitReceive(); });
+    act(() => app.setRecvKind('ok')); await act(async () => { await app.commitReceive(); });
     expect(app.state.recvItems).toHaveLength(1);
     for (const w of writes().filter((x) => x.path.startsWith('auditLog/'))) seedDoc(w.path, w.data);
     const n = writes().length;
-    await act(async () => { await app.commitReceive(); });
+    act(() => app.setRecvKind('ok')); await act(async () => { await app.commitReceive(); });
     expect(writes()).toHaveLength(n); expect(app.state.screen).toBe('done');
   });
   it('write-off: the shelf goes down once', async () => {
@@ -262,7 +262,7 @@ describe('saved, but the answer never came back', () => {
     await boot([med('a')]);
     await act(async () => { await app.addRecvMany([{ medId: asMedId('a'), qty: 30, lotNo: 'L1', no: '7099001' }]); });
     seedCollection('txs', [{ id: 'other', type: 'receive_from_central', medId: 'a', name: 'ยา a', qty: 30, by: 'อีกคน', ts: Date.now() - 86400000, note: 'ใบเบิก 7099001 · lot L1' }]);
-    act(() => { void app.commitReceive(); });
+    act(() => app.setRecvKind('ok')); act(() => { void app.commitReceive(); });
     expect((await screen.findByRole('alertdialog')).textContent).toContain('ใบเบิก 7099001 ถูกรับเข้าไปแล้ว');
     await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
     expect(writes()).toEqual([]); expect(app.state.recvItems).toHaveLength(1);

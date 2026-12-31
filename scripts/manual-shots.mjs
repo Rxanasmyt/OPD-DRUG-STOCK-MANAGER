@@ -240,6 +240,10 @@ await page.evaluate(() => { const D = window.__demo, by = 'ภก.ตัวอ�
   D.seedCollection('advances', [['m1', 500, 16, 'OOC-20990101-001'], ['m4', 300, 4, 'OOC-20990113-002'], ['m5', 200, 4, 'OOC-20990113-002']].map(([id, qty, days, slip], i) => ({ id: 'adv' + i, medId: id, name: pick(id).name, unit: pick(id).unit, qty, settled: 0, open: true, slip, lotNo: 'รอใบ ' + slip, txId: 't' + i, ts: d(days), by }))); });
 await nav('หน้าหลัก'); await nav('รับเข้า'); await page.click('[data-testid=recv-tab-wait]'); await page.waitForTimeout(800); await scrollMain(0);
 await page.locator('.una-row').first().click(); await page.waitForTimeout(500); await shot('08m-receive-wait');
+// ยืมจาก รพ.อื่น (invented hospitals)
+await page.evaluate(() => { const D = window.__demo, by = 'ภก.ตัวอย่าง', pick = (id) => D.dump('meds').find((m) => m.id === id);
+  D.seedCollection('advances', [['m1', 500, 0, 9, 'รพ.ตัวอย่างหนึ่ง'], ['m4', 300, 100, 9, 'รพ.ตัวอย่างหนึ่ง'], ['m5', 200, 0, 3, 'รพ.ตัวอย่างสอง']].map(([id, qty, settled, days, lender], i) => ({ id: 'loan' + i, medId: id, name: pick(id).name, unit: pick(id).unit, qty, settled, open: true, slip: '', lender, lotNo: 'ยืม ' + lender, txId: 'l' + i, ts: Date.now() - days * 864e5, by }))); });
+await nav('หน้าหลัก'); await nav('รับเข้า'); await page.click('[data-testid=recv-tab-wait]'); await page.waitForTimeout(800); await page.click('[data-testid=una-kind-loan]'); await page.getByRole('tab', { name: 'ตามโรงพยาบาล' }).click(); await page.waitForTimeout(500); await scrollMain(0); await shot('08v-receive-loan');
 await page.evaluate(() => window.__demo.seedCollection('advances', []));
 await nav('หน้าหลัก'); await nav('รับเข้า'); await page.click('[data-testid=recv-tab-wait]'); await page.waitForTimeout(500); await page.click('[data-testid=recv-tab-order]'); await page.waitForTimeout(500); // the screen reads the emptied list again
 // --- ค้างส่งจากคลัง: what was asked for and has not come
@@ -258,7 +262,7 @@ const qtyInputs = page.locator('[role=dialog] input, .bottom-sheet input, input[
 await page.locator('label:has-text("จำนวนที่รับ") input').first().fill('600');
 await page.waitForTimeout(400); await shot('08d-receive-filled');
 await page.locator('button:has-text("เพิ่มลงใบรับ")').click();
-await page.waitForTimeout(900); await page.locator('button:has-text("รับเข้า substock")').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(500); await shot('08e-receive-list');
+await page.waitForTimeout(900); await page.click('[data-testid=recv-kind-ok]'); await page.locator('button:has-text("รับเข้า substock")').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(500); await shot('08e-receive-list');
 await page.locator('button:has-text("รับเข้า substock")').last().click();
 await page.waitForTimeout(1200); await shot('08f-receive-done');
 await probe('receive-done');
