@@ -8,6 +8,7 @@ import { nf, thDate } from '../utils/format';
 import { isReversalReason } from '../utils/returnReasons';
 import { cancelledMoveIds, parseReceiveNote, parseTransferNote, slipNoOf } from '../utils/moveUndo';
 import { isCountedIn, receivedOf } from '../utils/countedGoods';
+import { lenderOf, loanText } from '../utils/loans';
 import { cameAt, editedFrom, replacedIds } from '../utils/receiptEdit';
 import ReceiptEdit from '../components/ReceiptEdit';
 import type { Tx } from '../types';
@@ -52,7 +53,7 @@ export default function RecentMoves({ kind }: { kind: 'transfer' | 'receive' }) 
     <div key={t.id} className="rt-row" data-cancelled={cancelled ? '1' : '0'}>
       <div className="rt-row-main">
         <div className="rt-row-name">{t.name}</div>
-        <div className="rt-row-sub">{whenOf(at)} · {label} {nf(Math.abs(receivedOf(t)))} {t.unit}{editedFrom(t.note) ? ' · แก้จาก ' + editedFrom(t.note) : ''}{isCountedIn(t) ? ' · นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : ''}{!cancelled && waiting.has(t.id) ? <b className="rt-wait"> · รอตรวจรับ</b> : ''}{!readable && !cancelled ? ' · รายการเก่า ยกเลิกอัตโนมัติไม่ได้ (ใช้ปรับยอด)' : ''}</div>
+        <div className="rt-row-sub">{whenOf(at)} · {label} {nf(Math.abs(receivedOf(t)))} {t.unit}{editedFrom(t.note) ? ' · แก้จาก ' + editedFrom(t.note) : ''}{isCountedIn(t) ? ' · นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : ''}{!cancelled && waiting.has(t.id) ? <b className="rt-wait"> · {lenderOf(t) ? loanText(lenderOf(t)) : 'รอตรวจรับ'}</b> : ''}{!readable && !cancelled ? ' · รายการเก่า ยกเลิกอัตโนมัติไม่ได้ (ใช้ปรับยอด)' : ''}</div>
       </div>
       {cancelled
         ? <span className="rt-pill rt-pill--off">ยกเลิกแล้ว</span>

@@ -43,7 +43,7 @@ describe('หน้าแก้ไขรายการรับเข้า', (
     type('1200'); expect(result()).toContain('1,000 → 1,200 เม็ด (เพิ่ม 200)');
     type('0'); expect(result()).toContain('ให้กด “ยกเลิก” แทน'); expect(save()).toBeDisabled();
     type('1000'); expect(save()).toBeDisabled();
-    fireEvent.click(s.getByRole('button', { name: 'รอตรวจรับ' })); expect(result()).toBe('ยอดใน substock ไม่เปลี่ยน'); expect(save()).toBeEnabled();
+    fireEvent.click(s.getByRole('button', { name: 'ยังไม่ผ่านตรวจรับ' })); expect(result()).toBe('ยอดใน substock ไม่เปลี่ยน'); expect(save()).toBeEnabled();
     const n = getAllTransactionLogs().length; await act(async () => { fireEvent.click(save()); });
     await waitFor(() => expect(screen.queryByTestId('receipt-edit')).toBeNull());
     expect(getAllTransactionLogs().slice(n).flatMap((l) => l.writes).filter((w) => w.path.startsWith('txs/'))).toEqual([]);
@@ -96,10 +96,10 @@ describe('รายการที่ปุ่มอยู่', () => {
     await boot(<RecentMoves kind="transfer" />, { txs: [{ id: 't', type: 'transfer_to_floor', medId: 'a', name: 'ยา a', unit: 'เม็ด', qty: 10, ts: T, by: 'ทดสอบ', note: 'FEFO: ' + 'L1 ×10' }] });
     fireEvent.click(await screen.findByRole('button', { name: /เติมหน้างานล่าสุดของฉัน/ })); expect(screen.queryByRole('button', { name: /^แก้ไข/ })).toBeNull(); expect(screen.getByRole('button', { name: /เติมหน้างานล่าสุดของฉัน/ })).toHaveTextContent('ลงผิด กด “ยกเลิก” ได้ที่นี่');
   });
-  it('goods that wait for their slip: "แก้จำนวน" opens the same sheet, not once part of them is settled', async () => {
+  it('goods that wait for their slip: "แก้ไข" opens the same sheet, not once part of them is settled', async () => {
     await boot(<UnacceptedTab onAttach={() => {}} />, { advances: [waits(), waits({ id: 'w2', txId: 'r2', medId: 'b', name: 'ยา b', settled: 10 })], txs: [receipt(), receipt({ id: 'r2', medId: 'b', name: 'ยา b' })] });
     fireEvent.click(await screen.findByRole('tab', { name: 'ตามใบ' })); expect(within(await screen.findByTestId('una-slip')).getAllByRole('button', { name: /ตรวจรับแล้ว/ })).toHaveLength(2);
-    const b = await screen.findAllByRole('button', { name: /แก้จำนวน/ }); expect(b).toHaveLength(1); fireEvent.click(b[0]!);
-    const s = within(await screen.findByTestId('receipt-edit')); expect(s.getByText('ยา a')).toBeInTheDocument(); expect(s.getByRole('button', { name: 'รอตรวจรับ' })).toHaveAttribute('aria-pressed', 'true');
+    const b = await screen.findAllByRole('button', { name: /^แก้ไข / }); expect(b).toHaveLength(1); fireEvent.click(b[0]!);
+    const s = within(await screen.findByTestId('receipt-edit')); expect(s.getByText('ยา a')).toBeInTheDocument(); expect(s.getByRole('button', { name: 'ยังไม่ผ่านตรวจรับ' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

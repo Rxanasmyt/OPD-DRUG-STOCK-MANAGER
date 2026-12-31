@@ -619,7 +619,8 @@ service cloud.firestore {
     match /advances/{id} {
       allow read: if isActive();
       allow create: if isActive()
-                    && request.resource.data.keys().hasOnly(['medId', 'name', 'unit', 'qty', 'settled', 'open', 'slip', 'lotNo', 'txId', 'ts', 'by'])
+                    && request.resource.data.keys().hasOnly(['medId', 'name', 'unit', 'qty', 'settled', 'open', 'slip', 'lotNo', 'txId', 'ts', 'by', 'lender'])
+                    && (!('lender' in request.resource.data) || (request.resource.data.lender is string && request.resource.data.lender.size() > 0 && request.resource.data.lender.size() <= 80))
                     && request.resource.data.medId is string
                     && request.resource.data.name is string
                     && request.resource.data.unit is string

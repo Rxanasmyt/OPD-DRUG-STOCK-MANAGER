@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { binDisplayAll, floorMinOf, shelfParOf, subMinOf, usesSubstock, whOutstanding, isAwaitingRequest, isOnStockHold } from '../store/selectors';
 import { nf } from '../utils/format';
-import { unacceptedQty } from '../utils/unaccepted';
+import { loansOnly, unacceptedQty, waitingOnly } from '../utils/unaccepted';
 import { boxBreakdown } from './Qty';
 import type { Med } from '../types';
 
@@ -34,9 +34,9 @@ function useCountTo(target: number, instant: boolean, ms = 520): number {
 
 /** One side of the picture (หน้างาน or substock). `from` is what is on the shelf now, `to` what it becomes after the quantity being typed
  * (equal when nothing is typed). The big number counts to `to`, a +/− chip says how much moved, and the bar shows the move as a striped segment. */
-function SnapTile({ testid, title, unit, from, to, tone, low, high, lines, verb, compact, highLabel = '', waiting = 0 }: {
+function SnapTile({ testid, title, unit, from, to, tone, low, high, lines, verb, compact, highLabel = '', waiting = 0, lent = 0 }: {
   testid: string; title: string; unit: string; from: number; to: number; tone: string; low: number; high: number; lines: (string | null)[]; verb: string; compact: boolean; highLabel?: string;
-  /** units among these that the warehouse has not accepted yet */ waiting?: number;
+  /** units among these that the warehouse has not accepted yet */ waiting?: number; /** and those lent by another hospital */ lent?: number;
 }) {
   // Only a typed quantity animates; a change of the real stock (first load, another user's edit, a commit) just shows the new number
   const prevFrom = useRef(from);
@@ -71,6 +71,7 @@ function SnapTile({ testid, title, unit, from, to, tone, low, high, lines, verb,
       )}
       {high > 0 && to > high && <div className="snap-over" data-testid={testid + '-over'}>เกิน{highLabel} {nf(to - high)} {unit.replace(/\s*\(.*\)\s*$/, '')}</div>}
       {waiting > 0 && <div className="una-chip" data-testid={testid + '-waiting'}>รอตรวจรับ {nf(waiting)}</div>}
+      {lent > 0 && <div className="una-chip" data-testid={testid + '-lent'}>ยืมมา {nf(lent)}</div>}
       {(compact ? lines.filter(Boolean).slice(0, 1) : lines.filter(Boolean)).map((l, i) => <div key={i} style={{ fontSize: 11.5, lineHeight: 1.45, color: i === 0 ? 'var(--ink)' : tone, fontWeight: i === 0 ? 500 : 700 }}>{l}</div>)}
       {delta !== 0 && !compact && <div style={{ fontSize: 11.5, marginTop: 3, fontWeight: 700 }}>หลัง{verb}: <span style={{ color: tone }}>{nf(from)} → {nf(to)}</span></div>}
     </div>
@@ -106,7 +107,7 @@ export function StockSnapshot({ med, mode, qty, compact = false, countLoc = 'flo
   const owed = whOutstanding(req);
   const awaiting = isAwaitingRequest(req, Date.now());
   const held = isOnStockHold(med);
-  const waiting = unacceptedQty(state.advances, med.id);
+  const waiting = unacceptedQty(waitingOnly(state.advances), med.id), lent = unacceptedQty(loansOnly(state.advances), med.id);
 
   const typed = typeof qty === 'number' && Number.isFinite(qty) ? Math.max(0, qty) : null;
   const q = typed ?? 0;
@@ -144,9 +145,9 @@ export function StockSnapshot({ med, mode, qty, compact = false, countLoc = 'flo
 
   return (
     <div data-testid="stock-snapshot" style={{ display: 'flex', gap: compact ? 6 : 8, marginBottom: compact ? 0 : 12 }}>
-      <SnapTile testid="snap-floor" waiting={stage ? 0 : waiting} title={'หน้างาน' + (binDisplayAll(med) ? ' · ชั้น ' + binDisplayAll(med) : '')} unit={med.unit} from={floor} to={floorAfter} tone={floorTone} low={min} high={max} lines={floorLines} verb={verb} compact={compact} highLabel=" Max" />
+      <SnapTile testid="snap-floor" waiting={stage ? 0 : waiting} lent={stage ? 0 : lent} title={'หน้างาน' + (binDisplayAll(med) ? ' · ชั้น ' + binDisplayAll(med) : '')} unit={med.unit} from={floor} to={floorAfter} tone={floorTone} low={min} high={max} lines={floorLines} verb={verb} compact={compact} highLabel=" Max" />
       {hasSub
-        ? <SnapTile testid="snap-sub" waiting={stage ? waiting : 0} title={'substock' + (med.binSub ? ' · หยิบ ' + med.binSub : '')} unit={med.unit} from={subNow} to={subAfter} tone={subTone} low={stage ? subMin : 0} high={stage ? par : 0} lines={subLines} verb={verb} compact={compact} highLabel=" par" />
+        ? <SnapTile testid="snap-sub" waiting={stage ? waiting : 0} lent={stage ? lent : 0} title={'substock' + (med.binSub ? ' · หยิบ ' + med.binSub : '')} unit={med.unit} from={subNow} to={subAfter} tone={subTone} low={stage ? subMin : 0} high={stage ? par : 0} lines={subLines} verb={verb} compact={compact} highLabel=" par" />
         : null}
     </div>
   );

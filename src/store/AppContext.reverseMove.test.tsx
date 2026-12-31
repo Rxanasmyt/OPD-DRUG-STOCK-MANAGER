@@ -62,7 +62,7 @@ describe('reverseMove — transfer', () => {
     await boot('rc1', [ADV], { floor: 100, subLotQty: 700 });
     seedCollection('advances', [{ id: 'a1', ...rec }]); seedDoc('advances/a1', { ...rec, settled: 200 });
     await user.click(screen.getByRole('button', { name: 'undo' })); await confirm(user);
-    await screen.findByText(/ถูกหักกับใบจริงแล้ว/);
+    await screen.findByText(/ถูกหักกับใบจริงหรือคืนไปแล้ว/);
     seedDoc('advances/a1', rec);
     await user.click(screen.getByRole('button', { name: 'undo' })); await confirm(user);
     await waitFor(() => expect(getLastTransactionWrites().find((x) => x.path === 'advances/a1')?.data).toMatchObject({ open: false }));

@@ -12,6 +12,7 @@ import { watchWhRounds } from '../store/repositories/whRequestRoundsRepo';
 import { slipNoOf } from '../utils/moveUndo';
 import { holdUpdate } from '../utils/autoUpdate';
 import { doneWithShared } from '../utils/sharedFiles';
+import { waitingOnly } from '../utils/unaccepted';
 import { advanceLot, likelyMed, matchSlipRow, packMeaning, readSlipFile, receivedPerLine, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import { countedBefore, countedFrom, undoneIn, type CountRow } from '../utils/countedGoods';
 import { baht, deliveriesOf, priceMove, unitPriceOf } from '../utils/medPrices';
@@ -190,7 +191,7 @@ export function WarehouseSlip() {
   const byId = new Map(state.meds.map((m) => [m.id as string, m]));
   // Drugs on this slip that were already received ahead of it. Asked, never assumed: the warehouse can send a separate lot of the same drug on the same day.
   const waiting = new Map<string, { left: number; slips: string[] }>();
-  if (!advance) for (const a of state.advances ?? []) { const w = waiting.get(a.medId) ?? { left: 0, slips: [] }; w.left += a.qty - a.settled; if (a.slip && !w.slips.includes(a.slip)) w.slips.push(a.slip); waiting.set(a.medId, w); }
+  if (!advance) for (const a of waitingOnly(state.advances)) { const w = waiting.get(a.medId) ?? { left: 0, slips: [] }; w.left += a.qty - a.settled; if (a.slip && !w.slips.includes(a.slip)) w.slips.push(a.slip); waiting.set(a.medId, w); }
   for (const it of state.recvItems) { const w = it.settle ? waiting.get(it.medId) : undefined; if (w) w.left -= it.settle!; }
   const overlap = [...new Set(sound.map((r) => r.med!.id))].flatMap((id) => { const w = waiting.get(id); return w && w.left > 0 ? [{ id, med: state.meds.find((m) => m.id === id)!, ...w, here: sound.reduce((a, r) => a + (r.med!.id === id ? r.qty : 0), 0) }] : []; });
   // Against what was asked for: whatever this receipt already holds is no longer owed.
@@ -301,7 +302,7 @@ export function WarehouseSlip() {
       {doubtful > 0 && <p className="ws-note" data-tone="amber" data-testid="slip-unsure"><Glyph e="⚠️" size={18} /> <span>ไฟล์นี้ไม่บอกชัดว่าช่องไหนคือ lot วันหมดอายุ หรือบริษัท {nf(doubtful)} บรรทัด — แตะ “ดูรายการ” แล้วเทียบกับใบ (จำนวนยาอ่านได้ถูกต้อง)</span></p>}
       {whole === null && <p className="ws-note"><Glyph e="ℹ️" size={18} /> <span>ไฟล์นี้ไม่มียอดรวมให้เทียบ — นับจำนวนรายการเทียบกับใบกระดาษด้วย</span></p>}
 
-      {advance && <p className="ws-note" data-tone="amber" data-testid="slip-advance"><Glyph e="⏳" size={18} /> <span><b>ใบนี้จ่ายก่อนตรวจรับ</b> — รับเข้าใช้ได้เลย แอปแยกไว้ที่แท็บ “รอตรวจรับ” พอแนบใบจริง แอปหักส่วนที่รับไปแล้วให้ ยอดไม่ซ้ำ</span></p>}
+      {advance && <p className="ws-note" data-tone="amber" data-testid="slip-advance"><Glyph e="⏳" size={18} /> <span><b>ใบนี้จ่ายก่อนตรวจรับ</b> — รับเข้าใช้ได้เลย แอปแยกไว้ที่แท็บ “รอตรวจรับ / ยืม” พอแนบใบจริง แอปหักส่วนที่รับไปแล้วให้ ยอดไม่ซ้ำ</span></p>}
       {!advance && state.advances === null && <p className="ws-note" data-tone="amber"><Glyph e="⚠️" size={18} /> <span>ยังตรวจไม่ได้ว่ามียาตัวไหนรับล่วงหน้าไว้แล้ว (เน็ตไม่ถึง) <button type="button" onClick={() => void refreshAdvances()}>ตรวจอีกครั้ง</button></span></p>}
 
       {left > 0 && <p className="ws-h" data-tone="red">ต้องตัดสินใจ {nf(left)} รายการ</p>}

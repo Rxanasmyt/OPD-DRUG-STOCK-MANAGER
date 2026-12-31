@@ -13,6 +13,7 @@ import { SearchInput } from '../../components/SearchInput';
 import { SkeletonList } from '../../components/Skeleton';
 import { Glyph } from '../../components/Glyph';
 import ReceiptEdit from '../../components/ReceiptEdit';
+import { loanText } from '../../utils/loans';
 import { EDIT_DAYS } from '../../utils/receiptEdit';
 import { PeriodPicker } from './PeriodPicker';
 import { ExecStat } from './shared';
@@ -86,7 +87,7 @@ export function GoodsInTab() {
     const all = await whole(); if (!all) return;
     await downloadCsv([
       ['วันที่', 'เวลา', 'เลขที่ใบเบิก', 'ชื่อยา', 'จำนวน', 'หน่วย', 'LotNo', 'วันหมดอายุ', 'เข้าที่', 'มูลค่าตามราคาขาย (บาท)', 'ผู้รับเข้า', 'หมายเหตุ'],
-      ...all.slice().reverse().flatMap((r) => r.lines.map((l) => [isoDate(l.ts), time(l.ts), r.no ?? '', l.name, l.qty, l.unit, l.lot ?? '', l.exp ?? '', l.toShelf ? 'หน้างาน' : 'substock', l.cancelled ? 0 : Math.round(l.value * 100) / 100, l.by ?? '', l.cancelled ? 'ยกเลิกแล้ว' : [l.was && 'แก้จาก ' + l.was, l.counted && 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน', waiting.has(l.id) && 'รอตรวจรับ'].filter(Boolean).join(' · ')])),
+      ...all.slice().reverse().flatMap((r) => r.lines.map((l) => [isoDate(l.ts), time(l.ts), r.no ?? '', l.name, l.qty, l.unit, l.lot ?? '', l.exp ?? '', l.toShelf ? 'หน้างาน' : 'substock', l.cancelled ? 0 : Math.round(l.value * 100) / 100, l.by ?? '', l.cancelled ? 'ยกเลิกแล้ว' : [l.was && 'แก้จาก ' + l.was, l.counted && 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน', l.lender ? loanText(l.lender) + (waiting.has(l.id) ? ' (ยังไม่คืน)' : '') : waiting.has(l.id) && 'รอตรวจรับ'].filter(Boolean).join(' · ')])),
     ], 'สมุดรับยา_' + from + '_ถึง_' + (to < today ? to : today) + '.csv');
   };
   const print = async () => {
@@ -146,7 +147,7 @@ export function GoodsInTab() {
                       </button>
                       {on && <div className="gi-lines" data-testid="goods-lines">{r.lines.map((l) => (
                         <div key={l.id} className="gi-line" data-off={l.cancelled ? '1' : undefined}>
-                          <span><b>{l.name}</b><small>{[l.lot ? 'lot ' + l.lot : 'ไม่ระบุ lot', l.exp ? 'หมดอายุ ' + l.exp : '', l.toShelf ? 'เข้าหน้างาน' : ''].filter(Boolean).join(' · ')}</small>{(l.cancelled || l.counted || l.was || waiting.has(l.id)) && <small className="gi-mark">{l.cancelled ? 'ยกเลิกแล้ว' : [waiting.has(l.id) && 'รอตรวจรับ', l.was && 'แก้จาก ' + l.was, l.counted && 'นับรวมไว้ก่อนแล้ว ยอดไม่เปลี่ยน'].filter(Boolean).join(' · ')}</small>}</span>
+                          <span><b>{l.name}</b><small>{[l.lot ? 'lot ' + l.lot : 'ไม่ระบุ lot', l.exp ? 'หมดอายุ ' + l.exp : '', l.toShelf ? 'เข้าหน้างาน' : ''].filter(Boolean).join(' · ')}</small>{(l.cancelled || l.counted || l.was || l.lender || waiting.has(l.id)) && <small className="gi-mark">{l.cancelled ? 'ยกเลิกแล้ว' : [l.lender ? loanText(l.lender) + (waiting.has(l.id) ? ' (ยังไม่คืน)' : '') : waiting.has(l.id) && 'รอตรวจรับ', l.was && 'แก้จาก ' + l.was, l.counted && 'นับรวมไว้ก่อนแล้ว ยอดไม่เปลี่ยน'].filter(Boolean).join(' · ')}</small>}</span>
                           <span><b>{nf(l.qty)} {l.unit}</b><small>{mayEdit(l) && <button type="button" className="gi-edit" aria-label={'แก้ไขรับเข้า ' + l.name} onClick={() => setEditing(l.id)}>แก้ไข</button>}{baht(l.value)}</small></span>
                         </div>
                       ))}</div>}

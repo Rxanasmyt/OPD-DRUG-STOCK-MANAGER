@@ -371,6 +371,10 @@ test('advances: opened by whoever receives, settled upwards only, closed under t
   await assertFails(setDoc(doc(as('tech1'), 'advances/a1'), { ...row, settled: 5 }));
   await assertFails(setDoc(doc(as('tech1'), 'advances/a1'), { ...row, extra: 1 }));
   await assertSucceeds(setDoc(doc(as('tech1'), 'advances/a1'), row));
+  await assertSucceeds(setDoc(doc(as('tech1'), 'advances/a2'), { ...row, slip: '', lender: 'รพ.สมมติ' })); // lent by another hospital
+  await assertFails(setDoc(doc(as('tech1'), 'advances/a3'), { ...row, lender: 5 }));
+  await assertFails(setDoc(doc(as('tech1'), 'advances/a3'), { ...row, lender: '' }));
+  await assertFails(updateDoc(doc(as('tech1'), 'advances/a2'), { lender: 'รพ.อื่น' }));
   await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { qty: 500 }));
   await assertFails(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 101 }));
   await assertSucceeds(updateDoc(doc(as('tech1'), 'advances/a1'), { settled: 40, open: true, real: ['7'] }));
@@ -550,6 +554,15 @@ test('a line sent again after a lost answer is booked once: the row is looked fo
   // without looking first it is refused, not booked twice
   await assertFails(runTransaction(d, async (t) => { t.update(doc(d, 'meds', ids[0]), { floor: increment(5) }); t.set(doc(d, 'txs', 'k' + ids[0]), row(ids[0])); }));
   assert.equal((await getDoc(doc(d, 'meds', ids[0]))).data().floor, 15);
+});
+test('twenty borrowed lines — lot, waiting entry with the lender, ledger row — fit one transaction', async () => {
+  const d = as('tech1'), me = (await getDoc(doc(d, 'users/tech1'))).data().name;
+  await assertSucceeds(runTransaction(d, async (t) => { for (let i = 0; i < 20; i++) {
+    const lot = 'ยืม รพ.สมมติ', id = 'lend' + i;
+    t.set(doc(d, 'lots', id), { code: 'c' + i, medId: 'm1', lotNo: lot, qty: 5, loc: 'ชั้น bulk' });
+    t.set(doc(d, 'advances', id), { medId: 'm1', name: 'x', unit: 'เม็ด', qty: 5, settled: 0, open: true, slip: '', lotNo: lot, txId: id, ts: 1, by: me, lender: 'รพ.สมมติ' });
+    t.set(doc(d, 'txs', id), { type: 'receive_from_central', name: 'x', medId: 'm1', qty: 5, unit: 'เม็ด', from: 'รพ.สมมติ', to: 'substock', reason: 'ยืมจาก รพ.สมมติ', note: 'ไม่ระบุเลขที่ · lot ' + lot + ' exp ไม่ระบุ · ยืมจาก รพ.สมมติ', by: me, ts: 1 });
+  } }));
 });
 test('two devices at the same moment: a day is deducted once, a return is cancelled once, borrowed goods are settled once', async () => {
   const d1 = as('tech1'), d2 = as('pharm1');

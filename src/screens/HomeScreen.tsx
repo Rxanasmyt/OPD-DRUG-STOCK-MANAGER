@@ -14,7 +14,7 @@ import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { shelfShortages, toneFor, daysUntil, usesSubstock, hasSubToMove, shelfMinOf, shelfMaxOf, isUrgentLow, assessEmergency, isDeliveryOverdue, reqCatsLeft, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour, bangkokWeekday, thRangeLabelIso } from '../utils/format';
-import { LATE_DAYS, unacceptedByMed, waitedDays } from '../utils/unaccepted';
+import { LATE_DAYS, loansOnly, unacceptedByMed, waitedDays, waitingOnly } from '../utils/unaccepted';
 import { MedDot } from '../components/MedDot';
 import { DeficitBadge, UsageRateBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
@@ -204,7 +204,7 @@ export default function HomeScreen() {
   const reqRound = requisitionRoundFor(todayIso);
   const reqLeft = Object.keys(state.whRounds).length ? reqCatsLeft(state.whRounds, todayIso).length : 0;
   const goOrder = () => { setRecvTab('order'); go('receive'); }, goArrive = () => { setRecvTab('in'); go('receive'); };
-  const waiting = unacceptedByMed(state.advances);
+  const waiting = unacceptedByMed(waitingOnly(state.advances)), loans = unacceptedByMed(loansOnly(state.advances));
   const waitingLate = waiting.filter((u) => waitedDays(u.since) >= LATE_DAYS).length;
   const plan: PlanStep[] = [
 {
@@ -300,7 +300,13 @@ export default function HomeScreen() {
           )}
           {waiting.length > 0 && (
             <ChecklistRow
-              icon="⏳" label={'ยืมมา / ยังไม่ผ่านตรวจรับ' + (waitingLate ? ' — เกิน ' + LATE_DAYS + ' วัน ' + nf(waitingLate) + ' ตัว' : '')} value={waiting.length + ' ตัว'}
+              icon="⏳" label={'ยังไม่ผ่านตรวจรับ' + (waitingLate ? ' — เกิน ' + LATE_DAYS + ' วัน ' + nf(waitingLate) + ' ตัว' : '')} value={waiting.length + ' ตัว'}
+              tone="var(--amber)" onClick={() => { setRecvTab('wait'); go('receive'); }}
+            />
+          )}
+          {loans.length > 0 && (
+            <ChecklistRow
+              icon="🏢" label={'ยืมจาก รพ.อื่น ยังไม่ได้คืน — นานสุด ' + nf(waitedDays(loans[0]!.since)) + ' วัน'} value={loans.length + ' ตัว'}
               tone="var(--amber)" onClick={() => { setRecvTab('wait'); go('receive'); }}
             />
           )}

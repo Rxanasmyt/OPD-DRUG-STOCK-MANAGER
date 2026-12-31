@@ -6,6 +6,7 @@ import type { Advance, Tx } from '../types';
 import { expLabel, hhmmBkk, isoDate, lotLabel, nf } from './format';
 import { parseReceiveNote } from './moveUndo';
 import { isReversalReason } from './returnReasons';
+import { lenderOf, loanText } from './loans';
 import { countedAfter, isCountedIn, receivedOf, undoneIn, type CountRow } from './countedGoods';
 
 /** "สมุดรับยาจากคลัง" reads this many days beyond its period for what was put right later. */
@@ -34,11 +35,11 @@ const FROM = 'แก้จาก ';
 /** What the line said before it was put right. */
 export const editedFrom = (note: string | undefined): string | null => / · แก้จาก (.+?)(?: · | — |$)/.exec(note ?? '')?.[1] ?? null;
 /** The note of the new row: the same slip, lot and source; the boxes, the status and what follows the dash belong to the new quantity. */
-export function editedNote(note: string, o: { from: string; boxesFrom?: string | undefined; boxesTo?: string | undefined; waiting: boolean; tail: string }): string {
-  const parts = note.split(' — ')[0]!.split(' · ').filter((p) => p !== WAITING_NOTE && !p.startsWith(FROM) && p !== o.boxesFrom);
+export function editedNote(note: string, o: { from: string; boxesFrom?: string | undefined; boxesTo?: string | undefined; waiting: boolean; lender?: string | undefined; tail: string }): string {
+  const parts = note.split(' — ')[0]!.split(' · ').filter((p) => p !== WAITING_NOTE && !p.startsWith(loanText('')) && !p.startsWith(FROM) && p !== o.boxesFrom);
   const lot = parts.findIndex((p) => p.startsWith('lot '));
   if (o.boxesTo) parts.splice(lot + 1, 0, o.boxesTo);
-  return [...parts, ...(o.waiting ? [WAITING_NOTE] : []), FROM + o.from].join(' · ') + o.tail;
+  return [...parts, ...(o.lender ? [loanText(o.lender)] : o.waiting ? [WAITING_NOTE] : []), FROM + o.from].join(' · ') + o.tail;
 }
 
 export interface LotQty { id: string; qty: number; lotNo?: string | undefined; exp?: number | undefined }
@@ -78,11 +79,11 @@ export function factsOf(tx: Tx, after: readonly CountRow[], advances: readonly A
 }
 
 /** What saving would do, for the sheet to show before anybody presses anything. */
-export interface EditPlan { qtyChanged: boolean; statusChanged: boolean; /** by how much the balance changes */ by: number; /** no balance changes, though the quantity does: why */ keep: 'counted-in' | 'counted' | 'asked' | null; /** why it cannot be saved */ stop: string | null; /** a count would settle it */ count?: boolean }
-export function planEdit(f: ReceiptFacts, to: number, waiting: boolean, keepAsked: boolean): EditPlan {
-  const from = receivedOf(f.tx), qtyChanged = to !== from, statusChanged = waiting !== !!f.waiting;
-  const keep = !qtyChanged ? null : isCountedIn(f.tx) ? 'counted-in' as const : f.countedTs != null ? 'counted' as const : keepAsked && f.adjusted.length ? 'asked' as const : null;
-  const by = qtyChanged && !keep ? to - from : 0, base = { qtyChanged, statusChanged, by, keep };
+export interface EditPlan { qtyChanged: boolean; /** a new row takes its place: the quantity, or who the goods came from */ rowChanged: boolean; statusChanged: boolean; /** by how much the balance changes */ by: number; /** no balance changes, though the quantity does: why */ keep: 'counted-in' | 'counted' | 'asked' | null; /** why it cannot be saved */ stop: string | null; /** a count would settle it */ count?: boolean }
+export function planEdit(f: ReceiptFacts, to: number, waiting: boolean, keepAsked: boolean, lender = ''): EditPlan {
+  const from = receivedOf(f.tx), qtyChanged = to !== from, lent = (waiting ? lender : '') !== lenderOf(f.tx), rowChanged = qtyChanged || lent, statusChanged = lent || waiting !== !!f.waiting;
+  const keep = !rowChanged ? null : isCountedIn(f.tx) ? 'counted-in' as const : f.countedTs != null ? 'counted' as const : qtyChanged && keepAsked && f.adjusted.length ? 'asked' as const : null;
+  const by = qtyChanged && !keep ? to - from : 0, base = { qtyChanged, rowChanged, statusChanged, by, keep };
   if (f.gone) return { ...base, stop: 'รายการนี้ถูกยกเลิกหรือแก้ไขไปแล้ว' };
   if (f.used > 0) return { ...base, stop: 'ของชุดนี้หักกับใบจริงหรือคืนไปแล้ว ' + nf(f.used) + ' ' + f.tx.unit + ' จึงแก้ที่นี่ไม่ได้ — ถ้ายอดไม่ตรง ให้นับสต็อก' };
   if (!(to > 0)) return { ...base, stop: 'ใส่จำนวนที่รับจริง — ถ้าไม่ได้รับยานี้เลย ให้กด “ยกเลิก” แทน' };

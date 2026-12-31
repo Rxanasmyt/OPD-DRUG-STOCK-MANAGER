@@ -918,14 +918,14 @@ export function printDeliveryChase(rows: ChaseRow[], meta: { printedBy: string }
   });
 }
 
-export interface UnacceptedRow { code?: string | undefined; name: string; unit: string; got: number; left: number; stock: number; slip: string; date: string; days: number }
-/** Drugs in use that have not passed the warehouse's acceptance, for the warehouse to work through: which slip, how many, how long. */
-export function printUnaccepted(rows: UnacceptedRow[], meta: { printedBy: string }): boolean {
-  const e = escapeHtml, drugs = new Set(rows.map((r) => r.name)).size;
+export interface UnacceptedRow { code?: string | undefined; name: string; unit: string; got: number; left: number; stock: number; slip: string; lender?: string | undefined; date: string; days: number }
+/** `loan`: what other hospitals lent and we still have to hand back. Otherwise: drugs in use that have not passed the warehouse's acceptance, for the warehouse to work through: which slip, how many, how long. */
+export function printUnaccepted(rows: UnacceptedRow[], meta: { printedBy: string; loan?: boolean }): boolean {
+  const loan = !!meta.loan, e = escapeHtml, drugs = new Set(rows.map((r) => r.name)).size;
   return printDoc({
-    title: 'รายการยารอตรวจรับ', sub: 'ยาที่รับเข้าคลังย่อยแล้วแต่ยังไม่ผ่านการตรวจรับ (ยืม หรือจ่ายก่อนตรวจรับ) — ขอให้คลังออกใบเบิก หรือแจ้งสถานะการตรวจรับ', printedBy: meta.printedBy, facts: [drugs + ' ตัว · ' + rows.length + ' รายการ', 'รอนานสุด ' + num(Math.max(0, ...rows.map((r) => r.days))) + ' วัน'],
-    body: `<table><thead><tr><th class="no">ที่</th><th style="width:16mm">รหัสยา</th><th>รายการยา</th><th style="width:33mm">เลขที่ใบ</th><th style="width:17mm">วันที่รับ</th><th style="width:9mm">รอ (วัน)</th><th style="width:26mm">ยังไม่ตรวจรับ</th><th style="width:27mm">คลังตอบ / เลขที่ใบจริง</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}</td><td class="c nw">${e(r.code ?? '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="c s${r.slip ? ' nw' : ''}">${e(r.slip || 'ยืม ไม่มีใบ')}</td><td class="c nw s">${e(r.date)}</td><td class="c">${num(r.days)}</td><td class="r nw"><b>${num(r.left)}</b> <span class="s">${unitOf(r.unit).replace(/\s*\(.*$/, '')}</span>${r.got > r.left ? `<div class="s">จากที่รับ ${num(r.got)}</div>` : ''}</td><td></td></tr>`).join('')}</tbody></table>`,
-    signers: [{ role: 'ผู้รับยา (ห้องยา)' }, { role: 'เจ้าหน้าที่คลังยา' }],
+    title: loan ? 'รายการยายืมจากโรงพยาบาลอื่น' : 'รายการยารอตรวจรับ', sub: loan ? 'ยาที่ยืมมาใช้และยังไม่ได้ส่งคืน' : 'ยาที่รับเข้าคลังย่อยแล้วแต่ยังไม่ผ่านการตรวจรับ (จ่ายก่อนตรวจรับ) — ขอให้คลังออกใบเบิก หรือแจ้งสถานะการตรวจรับ', printedBy: meta.printedBy, facts: [drugs + ' ตัว · ' + rows.length + ' รายการ', (loan ? 'ยืมนานสุด ' : 'รอนานสุด ') + num(Math.max(0, ...rows.map((r) => r.days))) + ' วัน'],
+    body: `<table><thead><tr><th class="no">ที่</th><th style="width:16mm">รหัสยา</th><th>รายการยา</th><th style="width:33mm">${loan ? 'ยืมจาก' : 'เลขที่ใบ'}</th><th style="width:17mm">${loan ? 'วันที่ยืม' : 'วันที่รับ'}</th><th style="width:9mm">${loan ? 'ยืม' : 'รอ'} (วัน)</th><th style="width:26mm">${loan ? 'ยังไม่คืน' : 'ยังไม่ตรวจรับ'}</th><th style="width:27mm">${loan ? 'วันที่คืน / ผู้รับคืน' : 'คลังตอบ / เลขที่ใบจริง'}</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td class="no">${i + 1}</td><td class="c nw">${e(r.code ?? '—')}</td><td class="nm">${drug(r.name, r.unit)}</td><td class="c s${r.slip && !loan ? ' nw' : ''}">${e(loan ? [r.lender, r.slip && 'ใบ ' + r.slip].filter(Boolean).join(' · ') : r.slip || 'ไม่มีเลขที่ใบ')}</td><td class="c nw s">${e(r.date)}</td><td class="c">${num(r.days)}</td><td class="r nw"><b>${num(r.left)}</b> <span class="s">${unitOf(r.unit).replace(/\s*\(.*$/, '')}</span>${r.got > r.left ? `<div class="s">จากที่รับ ${num(r.got)}</div>` : ''}</td><td></td></tr>`).join('')}</tbody></table>`,
+    signers: [{ role: loan ? 'ผู้จัดทำ (ห้องยา)' : 'ผู้รับยา (ห้องยา)' }, { role: loan ? 'หัวหน้ากลุ่มงานเภสัชกรรม' : 'เจ้าหน้าที่คลังยา' }],
   });
 }
 
