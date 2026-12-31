@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { digitsOnly, hhmmBkk, nf, thDate } from '../utils/format';
+import { hhmmBkk, nf, thDate } from '../utils/format';
 import { parseReceiveNote, slipNoOf } from '../utils/moveUndo';
 import { receivedOf } from '../utils/countedGoods';
 import { EDIT_DAYS, planEdit, receivedTs, type ReceiptFacts } from '../utils/receiptEdit';
 import { asMedId, type RecvKind } from '../types';
 import { BottomSheet } from './BottomSheet';
-import { NumberStepper } from './NumberStepper';
-import { PackSizeBadge } from './Qty';
+import { BoxQty } from './BoxQty';
+import { qtyWords } from '../utils/boxQty';
+import { bulkOf } from '../store/selectors';
 import { NetWait } from './NetWait';
 import { LenderField } from './RecvKindPick';
 import { cleanLender, lenderOf } from '../utils/loans';
@@ -40,11 +41,11 @@ export default function ReceiptEdit({ id, onClose }: { id: string | null; onClos
         <b className="re-name">{tx.name}</b>
         <small className="re-sub">รับเข้า {thDate(came)} {hhmmBkk(came)} น. · {no ? 'ใบเบิก ' + no : 'ไม่มีเลขที่ใบ'}{lot ? ' · lot ' + lot : ''} · โดย {tx.by}</small>
         {!locked && <>
-          <label className="re-field">
-            <span className="re-label">จำนวนที่รับจริง ({tx.unit}) <PackSizeBadge packSize={m.packSize} unit={tx.unit} /></span>
-            <NumberStepper value={typed} onChange={(v) => setQty(digitsOnly(v))} unit={tx.unit} packSize={m.packSize} />
-            <small>ลงไว้ {nf(was)} {tx.unit}</small>
-          </label>
+          <div className="re-field">
+            <span className="re-label">จำนวนที่รับจริง</span>
+            <BoxQty value={typed} onChange={setQty} unit={tx.unit} packSize={bulkOf(m) ? undefined : m.packSize} usual={Math.max(stage ? m.parSub : m.parFloor, was)} />
+            <small>ลงไว้ {qtyWords(was, bulkOf(m) ? undefined : m.packSize, tx.unit)}</small>
+          </div>
           <div className="re-field" role="group" aria-label="ประเภทการรับเข้า">
             <span className="re-label">ประเภทการรับเข้า</span>
             <div className="re-pick re-pick--3">

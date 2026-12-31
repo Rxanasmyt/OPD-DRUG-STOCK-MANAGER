@@ -56,7 +56,8 @@ describe('assessTransfer / assessReceive', () => {
   });
   it('flags a receive that doubles par, and a non-whole-box receive', () => {
     expect(assessReceive({ ...base, qty: 3000, sub: 500, parSub: 1500 })[0]?.code).toBe('over_par');
-    expect(assessReceive({ ...base, qty: 130, sub: 0, parSub: 1500, packSize: 100 })[0]?.code).toBe('pack_multiple');
+    expect(assessReceive({ ...base, qty: 5, sub: 0, parSub: 1500, packSize: 100 })[0]).toMatchObject({ code: 'pack_multiple', message: expect.stringContaining('ถ้าหมายถึง 5 กล่อง') });
+    expect(assessReceive({ ...base, qty: 130, sub: 0, parSub: 1500, packSize: 100 })).toEqual([]); // a box and 30 loose: typed in two fields, so meant
     expect(assessReceive({ ...base, qty: 200, sub: 0, parSub: 1500, packSize: 100 })).toEqual([]);
   });
   it('describeFindings reads the numbers back and is firmer for "stop"', () => {

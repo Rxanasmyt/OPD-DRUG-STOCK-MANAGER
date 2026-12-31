@@ -213,11 +213,12 @@ await page.evaluate(() => { const d = document.querySelector('[data-testid=print
 await page.click('[data-testid=req-tab] .rd-fix'); await page.waitForSelector('[data-testid=req-edit]'); await page.waitForTimeout(700); await shot('08s-req-edit');
 await page.keyboard.press('Escape'); await page.waitForTimeout(600); await page.click('[data-testid=recv-tab-in]'); await scrollMain(0);
 // --- แนบไฟล์ใบเบิกจากคลัง: an invented slip, one line whose code points at another strength
-await page.evaluate(() => { const code = { m1: '9100001', m2: '9100002', m4: '9100004', m5: '9100005', m6: '9100006' }; window.__demo.fireCollection('meds', window.__demo.dump('meds').map((m) => (code[m.id] ? { ...m, whCode: code[m.id] } : m))); });
+await page.evaluate(() => { const code = { m1: '9100001', m2: '9100002', m4: '9100004', m5: '9100005', m6: '9100006' }; window.__demo.fireCollection('meds', window.__demo.dump('meds').map((m) => (code[m.id] ? { ...m, whCode: code[m.id], packSize: { m2: 500, m6: 500 }[m.id] ?? 100 } : m))); });
 await page.setInputFiles('[data-testid=slip-file]', { name: 'slip.csv', mimeType: 'text/csv', buffer: Buffer.from(['ใบเบิกเวชภัณฑ์/พัสดุ จากคลัง,,เลขที่ใบเบิก,7099001', 'วันที่ใบเบิก,5 มกราคม 2570', '9100001,Amlodipine 10mg tab 10mg,20 X 100,32.00,640.00,15/7/2572,ABC001,A72071,160', '9100002,Paracetamol 500mg tab 500mg,4 X 500,95.00,380.00,24/3/2573,ABC002,P73032,12', '9100004,Simvastatin 40mg tab 40mg,6 X 100,71.00,426.00,15/8/2573,ABC003,S73081,20', '9100005,Omeprazole 20mg tab 20mg,10 X 100,50.00,500.00,1/6/2571,ABC001,O71061,0', ',,5 X 100,50.00,250.00,26/10/2571,ABC001,O71102,74', '9100006,Amoxycillin 500mg tab 500mg,2 X 500,535.00,"1,070.00",29/5/2572,ABC004,X72051,3', 'รายการรวม,6,รายการ,มูลค่ารวม,"3,266.00"'].join('\n')) });
 // two of its drugs were already received in this round: the question first, then the slip with that answered
 await page.waitForSelector('[data-testid=slip-twice]'); await page.waitForTimeout(1200); await shot('08q-receive-twice');
 await page.click('[data-testid=slip-twice-all]'); await page.waitForTimeout(700); await shot('08h-receive-slip');
+await page.click('[data-testid=slip-ready]'); await page.waitForTimeout(400); await page.locator('.ws-qty').first().click(); await page.waitForTimeout(500); await page.evaluate(() => document.querySelector('[data-testid=slip-ready]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(400); await shot('08w-slip-qty'); await page.getByRole('button', { name: 'เสร็จ' }).click();
 // --- แนบใบหลังจากนับไปแล้ว: a slip of four days ago, two of its drugs counted since then
 await page.locator('[data-testid=wh-slip] button:has-text("เอาไฟล์ออก")').click();
 const slipDay = await page.evaluate(() => { const D = window.__demo, had = D.dump('txs'), d = new Date(Date.now() - 4 * 864e5 + 7 * 36e5); window.__hadTxs = had;
@@ -249,6 +250,7 @@ await nav('หน้าหลัก'); await nav('รับเข้า'); await
 // --- ค้างส่งจากคลัง: what was asked for and has not come
 await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(500);
 await page.evaluate(() => document.querySelector('[data-testid=requisition-tracker]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(700); await shot('08g-receive-tracker');
+await page.click('[data-testid=rq-typing]'); await page.waitForTimeout(400); await page.locator('.rq-in input').first().fill('2'); await page.waitForTimeout(300); await page.evaluate(() => document.querySelector('.rq-hint')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(400); await shot('08x-receive-paper'); await page.locator('.rq-in input').first().fill(''); await page.click('[data-testid=rq-typing]'); await page.waitForTimeout(300);
 await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(400); await page.click('[data-testid=recv-tab-in]');
 await page.fill('input[placeholder*="ค้นหา / สแกนชื่อยา"]', 'AMLODIPINE'); await page.waitForTimeout(700);
 await page.evaluate(() => document.querySelector('input[placeholder*="สแกนชื่อยา"]').scrollIntoView({ block: 'start' }));
@@ -259,7 +261,7 @@ await page.fill('input[placeholder="เช่น A2609"]', 'A2609');
 await page.getByLabel('เดือนหมดอายุ', { exact: true }).selectOption('12'); await page.getByLabel('ปีหมดอายุ', { exact: true }).selectOption('2027');
 const qtyInputs = page.locator('[role=dialog] input, .bottom-sheet input, input[inputmode]');
 // the quantity box by its own label — "the last <input> on the page" stopped being it once other screens kept inputs mounted
-await page.locator('label:has-text("จำนวนที่รับ") input').first().fill('600');
+await page.locator('.rs-qty input').first().fill('6'); // boxes
 await page.waitForTimeout(400); await shot('08d-receive-filled');
 await page.locator('button:has-text("เพิ่มลงใบรับ")').click();
 await page.waitForTimeout(900); await page.click('[data-testid=recv-kind-ok]'); await page.locator('button:has-text("รับเข้า substock")').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(500); await shot('08e-receive-list');
@@ -274,7 +276,7 @@ await page.locator('button:has-text("ทำรายการต่อ")').click
 await page.evaluate(() => document.querySelector('[data-testid=recent-moves-receive]').scrollIntoView({ block: 'center' })); await shot('08t-receive-undo');
 // "แก้ไข" on one line of it: the sheet looks for the lot the goods went into
 await page.evaluate(() => { const D = window.__demo; window.__hadLots = D.dump('lots'); D.fireCollection('lots', [...window.__hadLots, { id: 'slipLot', medId: 'm1', lotNo: 'A0', exp: Date.UTC(2029, 11, 31), qty: 500 }]); });
-await page.getByRole('button', { name: /^แก้ไขรับเข้า/ }).first().click(); await page.getByTestId('receipt-edit').waitFor(); await page.getByTestId('receipt-edit').locator('input').first().fill('300'); await page.waitForTimeout(700); await shot('08u-receive-edit');
+await page.getByRole('button', { name: /^แก้ไขรับเข้า/ }).first().click(); await page.getByTestId('receipt-edit').waitFor(); await page.getByTestId('receipt-edit').locator('.bq input').first().fill('3'); await page.waitForTimeout(700); await shot('08u-receive-edit');
 await page.keyboard.press('Escape'); await page.getByTestId('receipt-edit').waitFor({ state: 'detached' }); await page.evaluate(() => window.__demo.fireCollection('lots', window.__hadLots));
 await page.evaluate(() => window.__demo.fireCollection('txs', window.__hadTxs));
 // --- ปรับยอด/คืนยา
@@ -439,13 +441,13 @@ await page.evaluate(() => document.querySelector('[data-testid=dash-meds]')?.scr
 // --- นับสต็อก: เตือนเลขผิดที่ (เลขเป็นของ substock แต่นับหน้างาน)
 await more('นับสต็อกหน้างาน และ substock');
 await page.locator('main .chip:text-is("ทั้งหมด")').first().click(); await page.waitForTimeout(500); // the screen opens on what should be counted first
-await page.getByLabel('จำนวนที่นับได้ AMLODIPINE 10 mg เม็ด').first().fill('1300');
+await page.getByLabel('จำนวนกล่องที่นับได้ AMLODIPINE 10 mg เม็ด').first().fill('13');
 await page.waitForTimeout(400);
 await page.evaluate(() => document.querySelector('[data-testid=entry-warn]')?.scrollIntoView({ block: 'center' }));
 await shot('12b-count-warn');
 // --- นับ substock: the same screen in the substock colour, one row typed (pending badge + floating save bar)
 await page.click('[data-testid=loc-sub]'); await page.waitForTimeout(600);
-await page.getByLabel(/^จำนวน(กล่อง)?ที่นับได้ AMLODIPINE 10 mg เม็ด/).first().fill('1290');
+await page.getByLabel(/^จำนวน(กล่อง)?ที่นับได้ AMLODIPINE 10 mg เม็ด/).first().fill('12'); await page.getByLabel('จำนวนที่เหลือนอกกล่องที่นับได้ AMLODIPINE 10 mg เม็ด').first().fill('90');
 await page.waitForTimeout(500); await scrollMain(0); await shot('12c-count-sub');
 await page.click('[data-testid=loc-floor]'); await page.waitForTimeout(500); await page.getByLabel(/^จำนวน(กล่อง)?ที่นับได้ AMLODIPINE 10 mg เม็ด/).first().fill(''); await page.click('[data-testid=first-chip]'); await page.waitForTimeout(700);
 await page.evaluate(() => document.querySelector('[data-testid=filter-row]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(400); await shot('12d-count-first');
