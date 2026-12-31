@@ -90,3 +90,5 @@ export function planEdit(f: ReceiptFacts, to: number, waiting: boolean, keepAske
   if (by < 0 && -by > f.left) return { ...base, count: true, stop: 'ของชุดนี้เหลือใน' + (f.place === 'floor' ? 'หน้างาน ' : ' substock ') + nf(f.left) + ' ' + f.tx.unit + ' ที่เหลือถูกเติมหรือใช้ไปแล้ว จึงแก้ต่ำกว่า ' + nf(from - f.left) + ' ไม่ได้ — นับสต็อกยานี้ก่อน แล้วกลับมาแก้ได้' };
   return { ...base, stop: null };
 }
+/** The person who entered it, or an admin, within the days a receipt can still be put right. */
+export const mayEditReceipt = (l: { by?: string | undefined; cancelled: boolean; booked: number }, me: string, admin: boolean, now: number): boolean => !l.cancelled && l.by !== undefined && (l.by === me || admin) && now - l.booked <= EDIT_DAYS * 86400000;

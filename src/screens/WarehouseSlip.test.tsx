@@ -477,7 +477,7 @@ describe('รับล่วงหน้า รอใบจริง', () => {
     fireEvent.click(screen.getByRole('button', { name: /^(ยืนยัน|ตกลง)/ }));
     await waitFor(() => expect(writes().find((w) => w.path === 'advances/a1')?.data).toMatchObject({ settled: 60, open: false }));
     expect(writes().find((w) => w.path === 'lots/L0')!.data.qty).toBe(0); expect(writes().find((w) => w.path === 'lots/L1')!.data.qty).toBe(30);
-    expect(writes().find((w) => w.data.type === 'count')!.data).toMatchObject({ qty: -60, loc: 'substock', reason: '↩ ยกเลิกรายการคืน · คืนของที่ยืม (ยังไม่ผ่านตรวจรับ)', note: 'คืนของที่ยืม · ไม่มีเลขที่ใบ' });
+    expect(writes().find((w) => w.data.type === 'count')!.data).toMatchObject({ qty: -60, loc: 'substock', reason: '↩ ยกเลิกรายการคืน · คืนของที่ยืม (ยังไม่ผ่านตรวจรับ)', note: expect.stringMatching(/^คืนของที่ยืม · ไม่มีเลขที่ใบ · รับเมื่อ \d{4}-\d\d-\d\d \d\d:\d\d$/) });
   });
 
   it('typed goods: borrowed ones need the name of the hospital, and are written down under it', async () => {

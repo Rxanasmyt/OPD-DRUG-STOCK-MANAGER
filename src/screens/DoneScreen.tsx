@@ -8,7 +8,7 @@ import { StockSnapshot } from '../components/StockSnapshot';
 import { MedMiniCard } from '../components/MedMiniCard';
 
 export default function DoneScreen() {
-  const { state, sub, go, doneAgain, goSubstockCardFor } = useApp();
+  const { state, sub, go, doneAgain, goSubstockCardFor, goReceiveTracker } = useApp();
   const medById = (id?: string) => (id ? state.meds.find((m) => m.id === id) : undefined);
   const isTransferDone = state.doneKind === 'transfer';
   const title = state.doneKind === 'receive' ? 'รับเข้า substock สำเร็จ' : state.doneKind === 'recvPending' ? 'ส่งให้เภสัชกรอนุมัติแล้ว' : 'เติมหน้างานสำเร็จ';
@@ -51,6 +51,7 @@ export default function DoneScreen() {
       <button onClick={doneAgain} className="btn-primary" style={{ flex: 1, padding: 14, borderRadius: 12, fontSize: 14.5, minHeight: 50 }}>ทำรายการต่อ</button>
     </div>
   );
+  const asked = state.doneKind === 'receive' && state.doneRows.some((d) => d.medId && state.whRequested[d.medId]);
 
   return (
     <div style={{ animation: 'fade .24s var(--ease-out)' }}>
@@ -76,6 +77,7 @@ export default function DoneScreen() {
         </div>
       )}
       <CountWalk ids={walk} shortages={shortages} onClose={() => setWalk(null)} onMore={null} />
+      {asked && <button type="button" className="btn-outline rq-more" data-testid="done-owed" onClick={() => goReceiveTracker('cat:all')}>ดูยาที่ขอไว้แล้วยังได้ไม่ครบ</button>}
       {long && buttons}
 
       {showSubstock && (

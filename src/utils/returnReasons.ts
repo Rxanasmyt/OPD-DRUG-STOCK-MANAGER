@@ -28,6 +28,13 @@ export const isReversalReason = (reason: string | undefined): boolean => !!reaso
 /** Borrowed goods handed back (RETURN_LOAN). Stored as a count-type row like every undo, WITH the undo marker, so nothing that looks at counts — recount lists,
  * "counted just now", discrepancy totals, the substock outflow behind par — takes it for somebody having counted the drug. Its note never starts with "#": it cancels no row. */
 export const RETURN_LOAN = 'คืนของที่ยืม';
+/** Goods of the warehouse itself handed back: its note ends with the minute they had come, as that decides which requisition they had been counted for. */
+export const cameNote = (ts: number): string => ' · รับเมื่อ ' + new Date(ts + 7 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+/** When they had come (the end of that minute), null for any other row. */
+export function handedBackCame(t: { type?: string | undefined; note?: string | undefined }): number | null {
+  const m = isLoanReturn(t) ? / · รับเมื่อ (\d{4}-\d\d-\d\d) (\d\d:\d\d)$/.exec(t.note!) : null;
+  return m ? Date.parse(m[1] + 'T' + m[2] + ':59.999+07:00') : null;
+}
 export const RETURN_LOAN_REASON = REVERSAL_PREFIX + RETURN_LOAN + ' (ยังไม่ผ่านตรวจรับ)';
 export const isLoanReturn = (t: { type?: string | undefined; note?: string | undefined }): boolean => t.type === 'count' && !!t.note?.startsWith(RETURN_LOAN);
 /** "… 2026-12-28 09:51", as a corrected receipt keeps the day the goods came (utils/receiptEdit), the Thai way. */

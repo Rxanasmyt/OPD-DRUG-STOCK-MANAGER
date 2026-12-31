@@ -248,9 +248,16 @@ await nav('หน้าหลัก'); await nav('รับเข้า'); await
 await page.evaluate(() => window.__demo.seedCollection('advances', []));
 await nav('หน้าหลัก'); await nav('รับเข้า'); await page.click('[data-testid=recv-tab-wait]'); await page.waitForTimeout(500); await page.click('[data-testid=recv-tab-order]'); await page.waitForTimeout(500); // the screen reads the emptied list again
 // --- ค้างส่งจากคลัง: what was asked for and has not come
-await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(500);
+// the receipts behind what the invented requisitions say has come
+await page.evaluate(() => { const D = window.__demo, had = D.dump('txs'), by = 'ภก.ตัวอย่าง ใจดี', at = Date.now() - 4.8 * 864e5; window.__noDeliveries = had;
+  const rows = [['m1', 900, 0, '7099001', 'A2611'], ['m2', 1000, 0, '7099001', 'P2612'], ['m2', 1000, 2, '7099002', 'P2701'], ['m5', 1000, 0, '7099001', 'O2612'], ['m9', 30, 1, '7099003', 'H2611']].map(([id, qty, later, no, lot], i) => { const m = D.dump('meds').find((x) => x.id === id);
+    return { id: 'del' + i, type: 'receive_from_central', name: m.name, medId: id, qty, unit: m.unit, from: 'คลังยาใหญ่', to: 'substock', by, ts: at + later * 864e5, note: 'ใบเบิก ' + no + ' · lot ' + lot + ' exp 1 ม.ค. 71' }; });
+  D.seedCollection('txs', [...rows, ...had]); D.fireCollection('txs', [...rows, ...had]); });
+await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(700);
 await page.evaluate(() => document.querySelector('[data-testid=requisition-tracker]')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(700); await shot('08g-receive-tracker');
+await page.click('.rq-seg [data-k=part]'); await page.waitForTimeout(300); await page.locator('.rq-open').first().click(); await page.waitForTimeout(700); await page.evaluate(() => document.querySelector('.rq-seg')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(400); await shot('08y-receive-lines');
 await page.click('[data-testid=rq-typing]'); await page.waitForTimeout(400); await page.locator('.rq-in input').first().fill('2'); await page.waitForTimeout(300); await page.evaluate(() => document.querySelector('.rq-hint')?.scrollIntoView({ block: 'start' })); await page.waitForTimeout(400); await shot('08x-receive-paper'); await page.locator('.rq-in input').first().fill(''); await page.click('[data-testid=rq-typing]'); await page.waitForTimeout(300);
+await page.evaluate(() => { const D = window.__demo; D.seedCollection('txs', window.__noDeliveries); D.fireCollection('txs', window.__noDeliveries); });
 await page.click('[data-testid=requisition-tracker] .rq-head'); await page.waitForTimeout(400); await page.click('[data-testid=recv-tab-in]');
 await page.fill('input[placeholder*="ค้นหา / สแกนชื่อยา"]', 'AMLODIPINE'); await page.waitForTimeout(700);
 await page.evaluate(() => document.querySelector('input[placeholder*="สแกนชื่อยา"]').scrollIntoView({ block: 'start' }));
@@ -421,7 +428,10 @@ await page.evaluate(() => { const D = window.__demo, days = [];
   D.seedCollection('txs', D.dump('txs').filter((t) => !(t.type === 'receive_from_central' && t.medId === 'm5')).map((t) => { if (t.type !== 'receive_from_central') return t;
     const day = Math.floor(t.ts / 864e5); if (!days.includes(day)) days.push(day); const i = days.indexOf(day), k = Number(t.medId.slice(1));
     return { ...t, qty: 900 + k * 150, ts: t.ts - (t.ts % 864e5) + 3.2 * 36e5, to: 'substock', by: i % 2 ? 'จพ.ตัวอย่าง' : 'ภก.ตัวอย่าง', note: 'ใบเบิก ' + (7099050 - i * 13) + ' · lot T' + (70000 + i * 31 + k) + ' exp 31 ' + (k % 2 ? 'ส.ค.' : 'ธ.ค.') + ' 72 · ' + (2 + k) + ' กล่อง' }; })); });
-await page.getByRole('button', { name: '📥 สมุดรับยาจากคลัง' }).click(); await page.waitForSelector('[data-testid=dash-kind-quarter]'); await page.click('[data-testid=dash-kind-quarter]'); await page.waitForSelector('[data-testid=goods-receipt]'); await page.waitForTimeout(1500);
+await page.getByRole('button', { name: '📥 สมุดรับยาจากคลัง' }).click(); await page.waitForSelector('[data-testid=dash-kind-quarter]'); await page.click('[data-testid=dash-kind-quarter]');
+// in the first days of a quarter nothing has come in it yet: the one before
+await page.waitForSelector('[data-testid=goods-receipt]', { timeout: 4000 }).catch(() => page.locator('[data-testid=dash-period]').evaluate((el) => el.options[1].value).then((v) => page.selectOption('[data-testid=dash-period]', v)));
+await page.waitForSelector('[data-testid=goods-receipt]'); await page.waitForTimeout(1500);
 await page.locator('[data-testid=goods-receipt]').first().click(); await page.waitForTimeout(500); await scrollMain(0); await shot('15m-goods-in');
 // --- 🧪 ทดสอบ Min/Max ย้อนหลัง: how well the Max did, week by week
 await more('รายงานและ Export');

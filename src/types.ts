@@ -969,7 +969,10 @@ export interface WhRoundInfo {
   sentOn?: string | undefined; sentBy?: string | undefined; editedAt?: number | undefined; editedBy?: string | undefined;
   /** drugs asked for, delivered in full, delivered in part */
   asked: number; full: number; part: number;
+  /** receipts from this moment on are the ones counted for it */ countsFrom: number;
 }
+/** How the list of what the warehouse owes is opened: the late ones, typing from paper, or one category of the requisition. */
+export type TrackerStart = 'overdue' | 'paper' | `cat:${string}`;
 
 export interface AppState {
   meds: Med[];
@@ -1180,7 +1183,7 @@ export interface AppState {
   countFocusId: MedId | null;
   /** which list หน้านับสต็อก opens on when reached from a summary row on หน้าหลัก; cleared on arrival */
   countStartScope: 'first' | 'zero' | null;
-  recvTrackerStart: 'overdue' | 'paper' | null;
+  recvTrackerStart: TrackerStart | null;
   /** รับเข้า holds two jobs: goods coming in, and asking the central warehouse for more */
   recvTab: 'in' | 'wait' | 'order';
   /** which tab goCountFor() opens: the shelf (floor) or the substock room */

@@ -23,7 +23,7 @@ const pill = (r: Pick<WhRoundInfo, 'sentOn'>): [string, string] => (r.sentOn ===
  * requisition; the sheet is issued once and can be printed again as it was. The month and round it belongs to, the day it was printed and the day it was handed
  * over are three separate things and are shown as such. */
 export function RequisitionDesk() {
-  const { state, printRequisitionCheck, reprintRequisition, editRequisitions } = useApp();
+  const { state, printRequisitionCheck, reprintRequisition, editRequisitions, goReceiveTracker } = useApp();
   const [walk, setWalk] = useState<{ cat: ReqCategory; ids: string[] } | null>(null);
   const [issue, setIssue] = useState<ReqCategory | null>(null);
   const [edit, setEdit] = useState<SheetInfo | null>(null);
@@ -51,6 +51,7 @@ export function RequisitionDesk() {
       <div className="rd" data-testid="requisition-desk">
         {cats.map((c) => {
           const sheet = sheetOf(c.id), done = !!sheet && sheet.period >= key;
+          const round = state.whRounds[c.id], short = round ? round.asked - round.full : 0;
           const n = c.meds.length, ok = n - c.todo.length, [tone, badge] = done ? pill(sheet) : ['none', 'ยังไม่พิมพ์'];
           const fix = (what: string) => <button type="button" className="rd-fix" aria-label={'แก้' + what + ' ใบ' + plain(c.label)} onClick={() => setEdit(sheet)}>แก้</button>;
           return (
@@ -61,10 +62,12 @@ export function RequisitionDesk() {
                 <div><dt>พิมพ์</dt><dd>{done ? thDate(sheet.printedAt) + ' ' + thTime(sheet.printedAt) + (sheet.printedBy ? ' · ' + sheet.printedBy : '') : '—'}</dd></div>
                 {done && <div><dt>ส่งคลัง</dt><dd>{sentLabel(sheet.sentOn)}{fix('วันส่งคลัง')}</dd></div>}
                 {!done && sheet && <div><dt>ใบก่อน</dt><dd>{roundLabel(sheet.period)} · {sheet.sentOn && sheet.sentOn !== SENT_UNKNOWN ? 'ส่ง ' + sentLabel(sheet.sentOn) : sheet.sentOn ? 'ไม่ทราบวันส่ง' : 'ยังไม่บันทึกวันส่ง'}{fix('ใบก่อน')}</dd></div>}
+                {round && round.asked > 0 && <div data-testid={'req-got-' + c.id}><dt>{done ? 'ได้รับ' : 'ใบก่อนได้รับ'}</dt><dd>ครบ {nf(round.full)}/{nf(round.asked)} ตัว{short > 0 ? <button type="button" className="rd-fix" aria-label={'ดูยาที่ยังไม่ครบ ใบ' + plain(c.label)} onClick={() => goReceiveTracker(`cat:${c.id}`)}>ดูที่ไม่ครบ {nf(short)}</button> : <span className="rd-ok"><Glyph e="ok" size={16} /></span>}</dd></div>}
               </dl>
+              {done && round && round.asked > 0 && <div className="rd-got" role="img" aria-label={'ครบ ' + round.full + ' บางส่วน ' + round.part + ' ยังไม่มา ' + (short - round.part)}><i data-k="full" style={{ flexGrow: round.full }} /><i data-k="part" style={{ flexGrow: round.part }} /><i style={{ flexGrow: short - round.part }} /></div>}
               {(!done || early) && <>
                 <div className="rd-bar" role="img" aria-label={'นับยืนยันแล้ว ' + ok + ' จาก ' + n}><i style={{ width: n ? (ok / n) * 100 + '%' : 0 }} /></div>
-                <small>{n === 0 ? 'ยังไม่มียาในหมวดนี้' : ok === n ? 'นับยืนยันครบ ' + nf(n) + ' ตัวใน 3 วันนี้' : 'นับยืนยันแล้ว ' + nf(ok) + '/' + nf(n) + ' ตัวใน 3 วันนี้'}</small>
+                <small>{n === 0 ? 'ยังไม่มียาในหมวดนี้' : done ? 'นับเพื่อรอบถัดไปแล้ว ' + nf(ok) + '/' + nf(n) + ' ตัว' : ok === n ? 'นับยืนยันครบ ' + nf(n) + ' ตัวใน 3 วันนี้' : 'นับยืนยันแล้ว ' + nf(ok) + '/' + nf(n) + ' ตัวใน 3 วันนี้'}</small>
               </>}
               {done ? (
                 <div className="rd-act">

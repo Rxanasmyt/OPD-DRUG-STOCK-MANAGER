@@ -14,7 +14,7 @@ import { SkeletonList } from '../../components/Skeleton';
 import { Glyph } from '../../components/Glyph';
 import ReceiptEdit from '../../components/ReceiptEdit';
 import { loanText } from '../../utils/loans';
-import { EDIT_DAYS } from '../../utils/receiptEdit';
+import { mayEditReceipt } from '../../utils/receiptEdit';
 import { PeriodPicker } from './PeriodPicker';
 import { ExecStat } from './shared';
 
@@ -101,7 +101,7 @@ export function GoodsInTab() {
     if (!ok) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
   };
   const waiting = useMemo(() => new Set((state.advances ?? []).map((a) => a.txId)), [state.advances]);
-  const mayEdit = (l: { by?: string | undefined; cancelled: boolean; booked: number }) => !l.cancelled && l.by !== undefined && (l.by === userName() || state.role === 'admin') && Date.now() - l.booked <= EDIT_DAYS * 86400000;
+  const mayEdit = (l: { by?: string | undefined; cancelled: boolean; booked: number }) => mayEditReceipt(l, userName(), state.role === 'admin', Date.now());
   const receive = () => { setRecvTab('in'); go('receive'); };
 
   return (

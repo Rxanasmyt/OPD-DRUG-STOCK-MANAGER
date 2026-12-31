@@ -117,6 +117,8 @@ describe('แก้จำนวน', () => {
     round({ receivedQty: 100 }); vi.mocked(updateDoc).mockClear(); await edit({ qty: 400 }, 'r1e'); land(); await waitFor(() => expect(calls()).toEqual([{ 'lines.a.receivedQty': 300 }]));
     // a new requisition was printed after the goods had come: they were never counted toward it
     seedDoc('whRequestRounds/tab', { printedAt: Date.now() - HOUR / 2, lines: { a: { qty: 1500, receivedQty: 0 } } }); vi.mocked(updateDoc).mockClear(); await edit({ qty: 500 }, 'r1ee'); await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); expect(calls()).toEqual([]);
+    // printed before, but its count of what came began with a later delivery
+    land(); seedDoc('whRequestRounds/tab', { printedAt: Date.now() - 5 * 86400000, firstReceivedAt: Date.now(), lines: { a: { qty: 1500, receivedQty: 600 } } }); vi.mocked(updateDoc).mockClear(); await edit({ qty: 200 }, 'r1eee'); await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); expect(calls()).toEqual([]);
   });
   it('the price paid stays, under the row that stands', async () => {
     await boot({}); seedDoc('medPrices/a', { name: 'ยา a', unit: 'เม็ด', points: [{ t: 'r1', d: '2026-12-28', p: 90, k: 100, q: 1000 }, { t: 'old', d: '2026-11-01', p: 80, k: 100, q: 5 }] }); vi.mocked(updateDoc).mockClear();

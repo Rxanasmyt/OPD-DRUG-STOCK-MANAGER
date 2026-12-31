@@ -2,11 +2,13 @@
 // is kept here and nowhere in the app; after every single step the lots, the ledger and the lists of what is still open must agree with it.
 import { expect, it, vi } from 'vitest';
 import { act, waitFor } from '@testing-library/react';
+import { updateDoc } from 'firebase/firestore';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 import { editedId, type ReceiptFacts } from '../utils/receiptEdit';
 import { lenderOf } from '../utils/loans';
+import { compareLines, deliveredByMed } from '../utils/deliveries';
 import { subQty } from './selectors';
 
 type Row = Record<string, unknown> & { id: string };
@@ -18,6 +20,10 @@ type Name = keyof typeof world;
 let seen = 0;
 const publish = () => act(() => { for (const k of Object.keys(world) as Name[]) { seedCollection(k, world[k]); if (k !== 'advances' && hasListener(k)) fireCollection(k, k === 'lots' ? world.lots.filter((l) => (l.qty as number) > 0) : world[k]); for (const r of world[k]) { const { id, ...d } = r; seedDoc(k + '/' + id, d); } } });
 let auto = 0;
+/** What the requisition says has come. Written apart from the stock, as a difference each time. */
+let received = 0; const sheetAt = Date.now() - 86400000;
+const sheet = () => { for (const [ref, d] of vi.mocked(updateDoc).mock.calls.splice(0)) if ((ref as { path?: string }).path === 'whRequestRounds/tab') received += (d as unknown as Record<string, number>)['lines.a.receivedQty'] ?? 0;
+  seedDoc('whRequestRounds/tab', { printedAt: sheetAt, printedBy: 'x', lines: { a: { qty: 5000, curBalanceAtPrint: 0, receivedQty: received } } }); };
 /** `adds`: saving a receipt adds to a lot that is there (the double hands increment(n) on as n); everything else writes the new number. */
 const land = (adds: boolean) => {
   const names = new Map<string, string>();
@@ -35,7 +41,7 @@ const refresh = async () => { seedCollection('advances', world.advances.filter((
 async function press(run: () => unknown, typed?: string, adds = false) {
   let done = false; await act(async () => { void Promise.resolve(run()).then(() => { done = true; }); });
   for (let n = 0; n < 60 && !done; n++) await act(async () => { if (app.state.confirmDialog) app.respondConfirm(true); else if (app.state.promptDialog) app.respondPrompt(typed ?? ''); await new Promise((ok) => setTimeout(ok, 1)); });
-  expect(done).toBe(true); land(adds); await tick(); await refresh();
+  expect(done).toBe(true); land(adds); await tick(); await tick(); sheet(); await refresh();
 }
 
 it('substock, the ledger and what is still open agree with what really happened, after every step', async () => {
@@ -46,7 +52,7 @@ it('substock, the ledger and what is still open agree with what really happened,
   await waitFor(() => expect(hasListener('txs')).toBe(true));
   const done: Record<string, number> = {};
   for (let run = 0; run < 12; run++) {
-    Object.assign(world, { lots: [], txs: [], advances: [] }); publish(); await refresh();
+    Object.assign(world, { lots: [], txs: [], advances: [] }); received = 0; vi.mocked(updateDoc).mock.calls.splice(0); sheet(); publish(); await refresh();
     let there = 0, steps = ''; const owed = new Map<string, number>(); // by the id of the waiting entry: what the person still has to give back or get a slip for
     const bal = () => world.lots.reduce((n, l) => n + (l.qty as number), 0), open = () => world.advances.filter((a) => a.open);
     const standing = () => world.txs.filter((t) => t.type === 'receive_from_central' && !world.txs.some((x) => x.id === t.id + 'x'));
@@ -88,6 +94,7 @@ it('substock, the ledger and what is still open agree with what really happened,
       }
       const ledger = world.txs.reduce((n, t) => n + (t.type === 'transfer_to_floor' ? -1 : 1) * (t.qty as number), 0);
       expect(bal(), 'lots: ' + steps).toBe(there); expect(ledger, 'ledger: ' + steps).toBe(there); expect(subQty(app.state, 'a' as never), 'shown: ' + steps).toBe(there);
+      const said = compareLines([{ medId: 'a', received }], deliveredByMed(world.txs as never, world.meds as never, () => sheetAt, Date.now() + 1)).get('a'); expect(said, 'requisition ' + received + ': ' + steps).toMatchObject({ before: 0, off: null });
       expect(world.lots.every((l) => (l.qty as number) >= 0), steps).toBe(true);
       expect(Object.fromEntries(open().map((a) => [a.id, (a.qty as number) - (a.settled as number)])), 'open: ' + steps).toEqual(Object.fromEntries([...owed].filter(([, n]) => n > 0)));
     }
