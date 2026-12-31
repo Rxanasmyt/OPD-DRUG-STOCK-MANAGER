@@ -89,7 +89,7 @@ describe('a requisition says which round it is for, when it was printed and when
   it('nobody knows when it was sent: the goods stay owed, but are not called late', async () => {
     await open('2026-12-27', { liquid: DEC2 }); // printed 15 Dec: overdue by the print date
     const box = await screen.findByTestId('requisition-tracker');
-    expect(box).toHaveTextContent('ค้างส่งจากคลัง 2 ตัวเกินกำหนด 2');
+    expect(box).toHaveTextContent('ค้างส่งจากคลัง 2 ตัวได้ครบ 0/2เกินกำหนด 2');
     fireEvent.click(within(box).getByRole('button', { name: /ค้างส่งจากคลัง/ })); expect(screen.getByTestId('rq-byprint')).toHaveTextContent('น้ำ: ยังไม่บันทึกวันส่งคลัง ตอนนี้นับกำหนดจากวันพิมพ์');
     fireEvent.click(within(card()).getByRole('button', { name: 'แก้วันส่งคลัง ใบน้ำ' }));
     fireEvent.click(await screen.findByRole('button', { name: 'ไม่ทราบวันส่ง' })); fireEvent.click(screen.getByTestId('req-edit-save'));

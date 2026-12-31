@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { countsFrom } from '../utils/deliveries';
 import {
   onAuthStateChanged, updatePassword, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut,
   setPersistence, browserLocalPersistence, browserSessionPersistence,
@@ -28,7 +29,7 @@ import { EDIT_DAYS, WAITING_NOTE, changeLots, editedId, editedNote, editedReason
 import { offDayWeights, refillIntervalShares, weekdayAverages, workingDayShares, type FileUse } from '../utils/refillIntervals';
 import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 import { handlePop, setScreenDepth } from '../utils/backStack';
-import { REVERSAL_PREFIX, RETURN_LOAN, RETURN_LOAN_REASON, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
+import { REVERSAL_PREFIX, cameNote, RETURN_LOAN, RETURN_LOAN_REASON, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
 import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef } from './repositories/pendingReceivesRepo';
 import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
 import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMedId } from './repositories/floorLotsRepo';
@@ -648,13 +649,14 @@ export interface AppCtx {
   /** Reloads which drugs are on the latest printed requisitions (≤ once / 10 min unless forced) — see AppState.whRequested. */
   refreshWhRequested: (force?: boolean) => Promise<void>;
   setLotExpiry: (lotId: LotId, v: { exp: number; qty: number; lotNo?: string | undefined }) => Promise<boolean | undefined>;
-  goReceiveTracker: (which: 'overdue' | 'paper' | null) => void;
+  goReceiveTracker: (which: import('../types').TrackerStart | null) => void;
   setRecvTab: (tab: AppState['recvTab']) => void;
   addRecvMany: (lines: readonly RecvLine[], title?: string) => Promise<boolean>;
   /** `mine`: rows of the receipt on this screen, which do not count as "before" */
   slipReceipts: (recvNo: string, mine?: ReadonlySet<string>) => Promise<{ rows: Tx[]; settled: Advance[]; ever: Tx[] }>;
   rowsSince: (since: number) => Promise<readonly CountRow[]>;
   fetchFullRows: (ids: readonly string[]) => Promise<Tx[]>;
+  setRoundReceived: (medId: string, seen: number, to: number) => Promise<void | undefined>;
   receiveSlip: (lines: readonly RecvLine[], opts?: { stay?: boolean; sent?: () => void }) => Promise<boolean>;
   refreshAdvances: () => Promise<void>;
   loadMedPrices: () => Promise<MedPrices[]>;
@@ -2639,7 +2641,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const r = sn.data() as WhRequestRound;
         if (Array.isArray(r.leadHistory)) leadSamples.push(...r.leadHistory);
         if (r.voidedAt) continue;
-        if (typeof r.printedAt === 'number') rounds[REQ_CATEGORIES[ci]!.id] = { printedAt: r.printedAt, printedBy: r.printedBy ?? '', period: periodOf(r), sheetId: r.sheetId, sentOn: r.sentOn, sentBy: r.sentBy, editedAt: r.editedAt, editedBy: r.editedBy, ...roundTally(r) };
+        if (typeof r.printedAt === 'number') rounds[REQ_CATEGORIES[ci]!.id] = { printedAt: r.printedAt, printedBy: r.printedBy ?? '', period: periodOf(r), sheetId: r.sheetId, sentOn: r.sentOn, sentBy: r.sentBy, editedAt: r.editedAt, editedBy: r.editedBy, countsFrom: countsFrom(r), ...roundTally(r) };
         if (typeof r.printedAt === 'number' && (newestPrint == null || r.printedAt > newestPrint)) newestPrint = r.printedAt;
         const lead = roundLeadDays(r); if (lead !== null) leadSamples.push(lead);
         for (const [medId, line] of Object.entries(r.lines || {})) {
@@ -2852,7 +2854,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastErr(e, 'ออกใบขอเบิกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false;
     }
     const asked = body.rows.filter((x) => x.qty > 0).length;
-    patch((st) => ({ whRoundPrintedAt: now, whRounds: { ...st.whRounds, [category]: { printedAt: now, printedBy: by, period, sheetId, asked, full: 0, part: 0 } } }));
+    patch((st) => ({ whRoundPrintedAt: now, whRounds: { ...st.whRounds, [category]: { printedAt: now, printedBy: by, period, sheetId, asked, full: 0, part: 0, countsFrom: now } } }));
     void logAudit({ type: 'med_edited', note: 'ออก' + body.heading + ' ' + roundLabel(period) + ' · ขอ ' + nf(asked) + ' รายการ' });
     void refreshWhRequested(true);
     toast(printRequisitionBody(datedBody(body, period, now), by) ? 'ออกใบแล้ว — เปิดหน้าต่างพิมพ์ให้' : 'ออกใบและบันทึกแล้ว แต่เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — กด “พิมพ์ซ้ำ” ของหมวดนี้');
@@ -3458,6 +3460,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [state.advances, promptAsync, userName, logAudit, patch, toast, toastErr, guardOnce, runTx, netWaiting, refreshAdvances]);
 
   /** Borrowed goods went back: they leave substock (their provisional lot first, then whatever expires first) and stop being owed. */
+  const correctOnRound = useRef<(medId: string, by: number, ts: number) => Promise<unknown>>(async () => undefined); // defined further down
   const returnAdvance = useCallback(guardOnce('closeAdvance', async (id: string) => {
     const a = state.advances?.find((x) => x.id === id); const m = a && state.meds.find((x) => x.id === a.medId); if (!a || !m) return;
     const stage = usesSubstock(m), place = stage ? 'substock' : 'ชั้นหน้างาน', have = stage ? sub(m.id) : m.floor, left = a.qty - a.settled, whose = a.lender || a.slip || 'ไม่มีเลขที่ใบ';
@@ -3483,8 +3486,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         for (const t of takes) trx.update(lotRef(t.id), { qty: t.to });
         const to = cur.settled + want;
         trx.update(advanceRef(id), { settled: to, open: to < cur.qty, ...(to >= cur.qty ? { closedBy: userName(), closedTs: Date.now(), closedNote: a.lender ? 'คืนครบแล้ว' : 'คืนของแล้ว ' + nf(want) } : {}) });
-        trx.set(row(0), { type: 'count', name: m.name, medId: m.id, qty: -want, unit: m.unit, reason: RETURN_LOAN_REASON, note: RETURN_LOAN + ' · ' + whose, loc: stage ? 'substock' : 'floor', by: userName(), ts: Date.now() } satisfies Omit<import('../types').Tx, 'id'>);
+        trx.set(row(0), { type: 'count', name: m.name, medId: m.id, qty: -want, unit: m.unit, reason: RETURN_LOAN_REASON, note: RETURN_LOAN + ' · ' + whose + (a.lender ? '' : cameNote(a.ts)), loc: stage ? 'substock' : 'floor', by: userName(), ts: Date.now() } satisfies Omit<import('../types').Tx, 'id'>);
       }, () => undefined);
+      if (!a.lender) void correctOnRound.current(m.id, -want, a.ts); // not with us any more: still to come, as far as the requisition goes
       toast('คืนของแล้ว · ' + a.name + ' ' + nf(want) + ' ' + a.unit + (want < left ? ' · ยังค้างคืน ' + nf(left - want) : ''));
       void refreshAdvances();
     } catch (e) {
@@ -4156,7 +4160,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!snap.exists()) return;
         const r = snap.data() as WhRequestRound;
         const back = new Map<string, number>();
-        for (const x of list) if (typeof r.printedAt === 'number' && x.ts >= r.printedAt && (r.lines?.[x.medId]?.qty ?? 0) > 0) back.set(x.medId, Math.min((back.get(x.medId) ?? 0) + x.qty, Math.max(0, r.lines[x.medId]!.receivedQty ?? 0)));
+        for (const x of list) if (typeof r.printedAt === 'number' && x.ts >= countsFrom(r) && (r.lines?.[x.medId]?.qty ?? 0) > 0) back.set(x.medId, Math.min((back.get(x.medId) ?? 0) + x.qty, Math.max(0, r.lines[x.medId]!.receivedQty ?? 0)));
         const cut = [...back].filter(([, q]) => q > 0);
         if (!cut.length) return;
         const remaining = Object.values(r.lines).reduce((a, l) => a + Math.max(0, l?.receivedQty ?? 0), 0) - cut.reduce((a, [, q]) => a + q, 0);
@@ -4175,12 +4179,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const snap = await withTimeout(getDoc(whRequestRoundRef(cat)));
       const r = snap.exists() ? snap.data() as WhRequestRound : null, line = r?.lines?.[medId];
-      if (!r || !line || !(line.qty > 0) || typeof r.printedAt !== 'number' || ts < r.printedAt) return;
+      if (!r || !line || !(line.qty > 0) || typeof r.printedAt !== 'number' || ts < countsFrom(r)) return;
       const n = Math.max(by, -Math.max(0, line.receivedQty ?? 0));
       if (n) await withTimeout(updateDoc(whRequestRoundRef(cat), { ['lines.' + medId + '.receivedQty']: increment(n) }));
       patch({ whRequestedFetchedAt: null });
     } catch { /* non-critical, as when receiving */ }
   }), [state.meds, patch, inTurn]);
+  correctOnRound.current = correctReceiptOnRound;
+
+  /** "Received so far" of one requisition line, put to what its receipts add up to. `seen`: the number the person was shown; another one by now is left alone. */
+  const setRoundReceived = useCallback(guardOnce('roundFix', async (medId: string, seen: number, to: number): Promise<void> => {
+    const m = state.meds.find((x) => x.id === medId), cat = m ? reqCategoryOf(m) : undefined;
+    if (!m || !cat || !(to >= 0) || !/^[A-Za-z0-9]+$/.test(medId)) return;
+    try {
+      let moved = false;
+      await sendOnce(() => runTx(async (trx) => {
+        const r = (await trx.get(whRequestRoundRef(cat))).data() as WhRequestRound | undefined, now = Math.max(0, r?.lines?.[medId]?.receivedQty ?? 0);
+        moved = !r?.lines?.[medId] || (now !== seen && now !== to);
+        if (moved || now === to) return;
+        trx.update(whRequestRoundRef(cat), { ['lines.' + medId + '.receivedQty']: to });
+      }), netWaiting);
+      await refreshWhRequested(true);
+      if (moved) { toast('ยอดได้แล้วเปลี่ยนไปเมื่อครู่ — ดูตัวเลขล่าสุดก่อน'); return; }
+      void logAudit({ type: 'med_edited', note: 'แก้ยอดได้แล้วในใบขอเบิก ' + m.name + ' ' + nf(seen) + ' → ' + nf(to) + ' ' + m.unit + ' ตามรายการรับเข้า — สต็อกไม่เปลี่ยน' });
+      toast('แก้ยอดได้แล้วเป็น ' + nf(to) + ' ' + m.unit + ' · ' + m.name);
+    } catch (e) { toastErr(e, 'แก้ไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+  }), [state.meds, guardOnce, runTx, netWaiting, refreshWhRequested, logAudit, toast, toastErr]);
 
   // ---------- undo เติมหน้างาน / รับเข้า ----------
   // Appends reversal rows (txs are append-only) and puts the quantities back into the SAME lots, found from the lot
@@ -6927,9 +6951,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState((st) => ({ ...st, screen: 'count', navStack: pushNav(st.navStack, st.screen), countStartScope: scope }));
   }, [patch]);
   /** Opens รับเข้า with the requisition tracker unfolded on what is overdue, or ready to be typed from a paper slip; null clears the request once honoured. */
-  const goReceiveTracker = useCallback((which: 'overdue' | 'paper' | null) => {
+  const goReceiveTracker = useCallback((which: import('../types').TrackerStart | null) => {
     if (!which) { patch({ recvTrackerStart: null }); return; }
-    setState((st) => ({ ...st, screen: 'receive', navStack: pushNav(st.navStack, st.screen), recvTrackerStart: which, recvTab: 'order' }));
+    setState((st) => ({ ...st, screen: 'receive', navStack: st.screen === 'receive' ? st.navStack : pushNav(st.navStack, st.screen), recvTrackerStart: which, recvTab: 'order' }));
   }, [patch]);
   const setRecvTab = useCallback((tab: AppState['recvTab']) => patch({ recvTab: tab }), [patch]);
   const setSubstockFocusId = useCallback((id: MedId | null) => patch({ substockFocusId: id }), [patch]);
@@ -8786,7 +8810,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    refreshAdvances, rowsSince, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
+    refreshAdvances, rowsSince, setRoundReceived, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
