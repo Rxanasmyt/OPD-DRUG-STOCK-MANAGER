@@ -452,7 +452,7 @@ describe('รับล่วงหน้า รอใบจริง', () => {
     waiting({ settled: 40 }); seedDoc('advances/a1', record({ settled: 40 })); await open();
     const tab = screen.getByTestId('recv-tab-wait');
     await waitFor(() => expect(tab).toHaveTextContent('รอตรวจรับ / ยืม1'));
-    fireEvent.click(tab);
+    fireEvent.click(tab); fireEvent.click(await screen.findByRole('tab', { name: 'ตามยา' }));
     const row = await screen.findByTestId('una-med');
     expect(row).toHaveTextContent('Testazole 400 mg'); expect(row).toHaveTextContent('100 เม็ด'); expect(row).toHaveTextContent('OOC-20990101-001');
     fireEvent.click(within(row).getByRole('button', { expanded: false }));
@@ -505,6 +505,29 @@ describe('รับล่วงหน้า รอใบจริง', () => {
     await open(); act(() => { fireCollection('lots', [{ id: 'L0', medId: '1', lotNo: 'ยืม รพ.สมมติ', qty: 90 }]); });
     fireEvent.click(screen.getByTestId('recv-tab-wait')); fireEvent.click(await screen.findByRole('tab', { name: 'ตามโรงพยาบาล' }));
   };
+  it('a slip with every line accepted closes in one press, stock untouched; a line closed elsewhere stays as it was', async () => {
+    const rows = [['a1', 'Testazole 400 mg', {}], ['a2', 'Demopril 10 mg', { medId: '2' }], ['a3', 'Demopril 10 mg', { medId: '2', slip: 'OOC-20990101-009' }]] as const;
+    waiting(); seedCollection('advances', rows.map(([id, name, o]) => ({ id, ...record({ name, ...o }) })));
+    seedDoc('advances/a2', record({ name: 'Demopril 10 mg', medId: '2' })); seedDoc('advances/a3', record({ name: 'Demopril 10 mg', medId: '2', slip: 'OOC-20990101-009' }));
+    await open(); clear(); fireEvent.click(screen.getByTestId('recv-tab-wait'));
+    expect(await screen.findAllByTestId('una-slip')).toHaveLength(2); // by slip from the start; a slip of one line needs no such button
+    fireEvent.click(screen.getByTestId('una-all'));
+    expect(await screen.findByText(/ผ่านตรวจรับครบทั้ง 2 รายการเท่านั้น/)).toHaveTextContent('• Demopril 10 mg 140 เม็ด');
+    seedDoc('advances/a2', record({ name: 'Demopril 10 mg', medId: '2', open: false, closedBy: 'x', closedTs: 5 }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '7099002' } }); fireEvent.click(screen.getByRole('button', { name: /^(ยืนยัน|ตกลง)/ }));
+    await waitFor(() => expect(writes().map((w) => w.path)).toEqual(['advances/a1']));
+    expect(writes()[0]!.data).toMatchObject({ open: false, real: ['7099002'], closedNote: 'ใบเบิก 7099002' });
+  });
+
+  it('a loan gets the day it goes back, for everything from that hospital; a day in the past is refused', async () => {
+    await loanTab(); clear();
+    fireEvent.click(screen.getByTestId('loan-due')); const box = screen.getByLabelText('วันที่ต้องคืน'), day = (n: number) => new Date(Date.now() + 7 * 36e5 + n * 864e5).toISOString().slice(0, 10);
+    fireEvent.change(box, { target: { value: day(-1) } }); expect(screen.getByTestId('loan-due-save')).toBeDisabled();
+    fireEvent.change(box, { target: { value: day(2) } }); fireEvent.click(screen.getByTestId('loan-due-save'));
+    expect(await screen.findByText(/อีก 2 วันครบกำหนดคืน/)).toBeInTheDocument();
+    expect(writes().map((w) => [w.path, w.data])).toEqual([['advances/a1', { due: day(2) }]]);
+  });
+
   it('borrowed goods stand apart, under the hospital, and go back in parts', async () => {
     await loanTab(); clear();
     expect(screen.getByTestId('una-kind-wait')).toHaveTextContent('ยังไม่ผ่านตรวจรับ 0'); expect(screen.getByTestId('una-kind-loan')).toHaveTextContent('ยืมจาก รพ.อื่น 1');

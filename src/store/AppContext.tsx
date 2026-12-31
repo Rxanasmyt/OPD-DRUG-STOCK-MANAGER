@@ -36,7 +36,7 @@ import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMed
 import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './repositories/usersRepo';
 import { QUIET_MS, SaveWatch } from '../utils/quiet';
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
-import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchAdvancesByTxs, fetchOpenAdvances } from './repositories/advancesRepo';
+import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchAdvancesByTxs, fetchOpenAdvances, watchOpenAdvances } from './repositories/advancesRepo';
 import { ADVANCE_LOT } from '../utils/whSlip';
 import { boxSum } from '../utils/boxQty';
 import { asKind, cleanLender, isTyped, lenderOf, loanText } from '../utils/loans';
@@ -663,6 +663,8 @@ export interface AppCtx {
   closeAdvance: (id: string) => void;
   /** borrowed goods went back to where they came from: out of substock, no longer owed */
   returnAdvance: (id: string) => void;
+  /** the warehouse accepted all of these: one question, one save */ acceptAdvances: (ids: readonly string[], title: string) => void;
+  /** the day goods on loan were promised back ('' = none) */ setLoanDue: (ids: readonly string[], due: string) => Promise<boolean>;
   /** Marks the whole receipt as goods received before their real slip, or takes the mark off. */
   setRecvKind: (kind: RecvKind) => void;
   setRecvLender: (name: string) => void;
@@ -1784,6 +1786,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [patch, toast]);
 
   // ---------- live data: only once approved ----------
+  // A live list the server ends with an error (a passing refusal, a fault in the local copy) is dead for good: the SDK never opens it again, and the screen went on
+  // showing old figures until somebody reloaded the page. All of them are opened again after 5 s, then 15 s, 1 min and every 5 min.
+  const [syncTry, setSyncTry] = useState(0), syncFails = useRef({ n: 0, at: 0, timer: 0 });
+  const listenerFailed = useCallback((label: string, e: unknown) => {
+    console.error(`onSnapshot(${label}) failed:`, e);
+    const f = syncFails.current; if (f.timer) return; // one attempt serves every list that fell with it
+    if (Date.now() - f.at > 30 * 60000) f.n = 0;
+    f.at = Date.now(); f.timer = window.setTimeout(() => { f.timer = 0; setSyncTry((n) => n + 1); }, [5000, 15000, 60000][f.n] ?? 300000); f.n++;
+    if (f.n <= 1) toast('การเชื่อมข้อมูลบางส่วนหลุด — แอปกำลังต่อใหม่ให้เอง');
+    else if (f.n === 4) toast('เชื่อมต่อข้อมูลบางส่วนไม่สำเร็จ — ลองโหลดหน้าใหม่ ถ้ายังไม่หายให้แจ้งผู้ดูแลระบบ');
+  }, [toast]);
+  useEffect(() => { const f = syncFails.current; return () => window.clearTimeout(f.timer); }, []);
   useEffect(() => {
     // Real-world request: "ลดการอ่านข้อมูลตอนที่ยังไม่ได้ใช้งานแอพ" — state.dataSyncPaused (see its
     // own doc comment, types.ts, and the dedicated pause/resume effect below) tears every listener
@@ -1802,11 +1816,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // instead of an infinite spinner, where the "ยังไม่มีข้อมูลยาในระบบ"/reload path can recover.
     let toasted = false;
     const onErr = (label: string) => (e: unknown) => {
-      console.error(`onSnapshot(${label}) failed:`, e);
-      if (!toasted) {
-        toasted = true;
-        toast('เชื่อมต่อข้อมูลบางส่วนไม่สำเร็จ — ลองโหลดหน้าใหม่ ถ้ายังไม่หายให้แจ้งผู้ดูแลระบบ');
-      }
+      toasted = true;
+      listenerFailed(label, e);
       if (label === 'meds') patch({ dbReady: true });
     };
     // Bug fix (real report): the onErr() safety net above only fires for a snapshot that
@@ -1946,7 +1957,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }, onErr('users')));
     }
     return () => { window.clearTimeout(stallTimer); redraw.stop(); unsubs.forEach((u) => u()); };
-  }, [state.authStatus, state.dataSyncPaused, myProfile?.role, patch, toast]);
+  }, [state.authStatus, state.dataSyncPaused, myProfile?.role, patch, toast, listenerFailed, syncTry]);
 
   // Audit log — screen-scoped live listener (see the "Bug fix (Firestore quota incident)" comment
   // just above where this used to live, in the always-on bundle). state.authLog is read in
@@ -1967,11 +1978,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }) as AppState['authLog'];
       patch({ authLog });
     }, (e) => {
-      console.error('onSnapshot(auditLog) failed:', e);
-      toast('เชื่อมต่อข้อมูลบางส่วนไม่สำเร็จ — ลองโหลดหน้าใหม่ ถ้ายังไม่หายให้แจ้งผู้ดูแลระบบ');
+      listenerFailed('auditLog', e);
     });
     return unsub;
-  }, [state.authStatus, state.dataSyncPaused, state.screen, patch, toast]);
+  }, [state.authStatus, state.dataSyncPaused, state.screen, patch, listenerFailed, syncTry]);
 
   // Checks real lot data for anything near/past expiry and, if the person opted in and granted
   // OS permission, shows a local notification — at most once a day (see maybeNotifyExpiring's
@@ -3394,7 +3404,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [patch]);
 
   // Known from the start (a handful of lines at most): every place that shows a drug's stock also says how much of it has not been accepted yet.
-  useEffect(() => { if (state.authStatus === 'signedIn' && state.dbReady && !state.dataSyncPaused) void refreshAdvances(); }, [state.authStatus, state.dbReady, state.dataSyncPaused, refreshAdvances]);
+  useEffect(() => {
+    if (state.authStatus !== 'signedIn' || !state.dbReady || state.dataSyncPaused) return;
+    void refreshAdvances();
+    return watchOpenAdvances((advances) => patch({ advances }), (e) => listenerFailed('advances', e));
+  }, [state.authStatus, state.dbReady, state.dataSyncPaused, refreshAdvances, patch, listenerFailed, syncTry]);
 
   /** The real slip has come for units already in stock: takes `n` off the drug's open advances, oldest first, and moves what is left of the provisional lot into
    * the real one. Stock never changes. Throws when somebody else settled them meanwhile. */
@@ -3458,6 +3472,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toast((lent ? 'ปิดรายการยืมแล้ว · ' : 'บันทึกว่าตรวจรับแล้ว · ') + a.name);
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
   }), [state.advances, promptAsync, userName, logAudit, patch, toast, toastErr, guardOnce, runTx, netWaiting, refreshAdvances]);
+
+  /** The same for a whole slip: the paper with every line accepted. Lines somebody else has closed meanwhile are left as they are. */
+  const acceptAdvances = useCallback(guardOnce('closeAdvance', async (ids: readonly string[], title: string) => {
+    const lines = (state.advances ?? []).filter((x) => ids.includes(x.id) && !x.lender && x.qty > x.settled); if (!lines.length) return;
+    const typed = await promptAsync('ตรวจรับแล้วทั้งใบ: ' + title + '\n' + lines.map((a) => '• ' + a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit).join('\n') + '\nกดตกลงเมื่อผ่านตรวจรับครบทั้ง ' + nf(lines.length) + ' รายการเท่านั้น ถ้าบางตัวไม่ผ่าน ให้ยกเลิกแล้วกดทีละตัว\nยอดใน substock ไม่เปลี่ยน · ใส่เลขที่ใบจริง (ไม่มีให้เว้นว่าง แล้วกดตกลง)');
+    if (typed === null) return;
+    const no = typed.trim();
+    try {
+      const at = Date.now(), done = new Set<string>();
+      for (let i = 0; i < lines.length; i += 100) {
+        const part = lines.slice(i, i + 100); let ok: string[] = [];
+        await sendOnce(() => runTx(async (trx) => {
+          ok = [];
+          const curs = await Promise.all(part.map(async (a) => ({ a, cur: (await trx.get(advanceRef(a.id))).data() as Advance | undefined })));
+          for (const { a, cur } of curs) {
+            if (!cur?.open) { if (cur?.closedTs === at) ok.push(a.id); continue; } // closed at exactly `at` = by this very press, whose answer was lost
+            ok.push(a.id);
+            trx.update(advanceRef(a.id), { open: false, ...(no ? { real: [...new Set([...(cur.real ?? []), no])] } : {}), closedBy: userName(), closedTs: at, closedNote: no ? recvNoLabel(no) : 'ปิดเอง' });
+          }
+        }), netWaiting);
+        ok.forEach((id) => done.add(id));
+        patch((st) => ({ advances: (st.advances ?? []).filter((x) => !done.has(x.id)) }));
+      }
+      if (done.size) void logAudit({ type: 'med_edited', note: 'ตรวจรับแล้วทั้งใบ ' + title + (no ? ' → ใบ ' + no : '') + ' — ' + nf(done.size) + ' รายการ ยอดไม่เปลี่ยน: ' + lines.filter((a) => done.has(a.id)).map((a) => a.name).join(', ').slice(0, 1500) });
+      toast(done.size ? 'บันทึกว่าตรวจรับแล้ว ' + nf(done.size) + ' รายการ' + (done.size < lines.length ? ' · อีก ' + nf(lines.length - done.size) + ' รายการถูกบันทึกจากเครื่องอื่นแล้ว' : '') : 'รายการนี้ถูกบันทึกจากเครื่องอื่นแล้ว');
+      if (done.size < lines.length) void refreshAdvances();
+    } catch (e) { void refreshAdvances(); toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+  }), [state.advances, promptAsync, userName, logAudit, patch, toast, toastErr, guardOnce, runTx, netWaiting, refreshAdvances]);
+
+  /** When goods on loan go back. The day is a promise, not a movement: nothing in stock changes. */
+  const setLoanDue = useCallback(async (ids: readonly string[], due: string): Promise<boolean> => {
+    const lines = (state.advances ?? []).filter((x) => ids.includes(x.id) && x.lender); if (!lines.length || (due && !/^\d{4}-\d\d-\d\d$/.test(due))) return false;
+    try {
+      const set = new Set<string>();
+      await sendOnce(() => runTx(async (trx) => {
+        set.clear();
+        const curs = await Promise.all(lines.map(async (a) => ({ a, cur: (await trx.get(advanceRef(a.id))).data() as Advance | undefined })));
+        for (const { a, cur } of curs) if (cur?.open) { set.add(a.id); trx.update(advanceRef(a.id), { due }); }
+      }), netWaiting);
+      patch((st) => ({ advances: (st.advances ?? []).map((x) => (set.has(x.id) ? { ...x, due } : x)) }));
+      if (set.size < lines.length) void refreshAdvances();
+      toast(due ? 'กำหนดคืน ' + lines[0]!.lender + ' วันที่ ' + thDate(Date.parse(due)) : 'เอากำหนดคืนออกแล้ว'); return true;
+    } catch (e) { toastErr(e, 'บันทึกวันคืนไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
+  }, [state.advances, runTx, netWaiting, patch, toast, toastErr, refreshAdvances]);
 
   /** Borrowed goods went back: they leave substock (their provisional lot first, then whatever expires first) and stop being owed. */
   const correctOnRound = useRef<(medId: string, by: number, ts: number) => Promise<unknown>>(async () => undefined); // defined further down
@@ -4438,7 +4496,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const slip = open?.slip ?? slipNoOf(tx.note), named = parseReceiveNote(tx.note)!.lotLabel, lotNo = open?.lotNo ?? (named === lotLabel(undefined) ? '' : named);
     // a receipt that was waiting once before has used its own id up
     const fresh = !to.waiting ? null : plan.rowChanged ? id : open ? null : now.advances.length ? id + 'a' + now.advances.length : id;
-    const newWaiting = { medId: m.id, name: tx.name, unit: tx.unit, qty: to.qty, settled: 0, open: true, slip, lotNo, txId: id, ts: open?.ts ?? came, by: me, ...(lender ? { lender } : {}) };
+    const newWaiting = { medId: m.id, name: tx.name, unit: tx.unit, qty: to.qty, settled: 0, open: true, slip, lotNo, txId: id, ts: open?.ts ?? came, by: me, ...(lender ? { lender, ...(open?.due && open.lender === lender ? { due: open.due } : {}) } : {}) };
     try {
       await sendOnce(() => runTx(async (trx) => {
         const row = txRef(tx.id + 'x'), old = await trx.get(row);
@@ -8810,7 +8868,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    refreshAdvances, rowsSince, setRoundReceived, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
+    refreshAdvances, rowsSince, setRoundReceived, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, acceptAdvances, setLoanDue, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

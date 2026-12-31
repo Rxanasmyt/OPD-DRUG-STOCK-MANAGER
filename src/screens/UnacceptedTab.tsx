@@ -8,17 +8,37 @@ import ReceiptEdit from '../components/ReceiptEdit';
 import { downloadCsv } from '../utils/csv';
 import { printUnaccepted } from '../utils/print';
 import { isoDate, nf, thDate } from '../utils/format';
-import { LATE_DAYS, isLoan, leftOf, loansOnly, paperOf, unacceptedByMed, waitedDays, waitingOnly } from '../utils/unaccepted';
+import { DUE_SOON_DAYS, LATE_DAYS, daysToDue, dueOf, dueText, isLoan, leftOf, loansOnly, paperOf, unacceptedByMed, waitedDays, waitingOnly } from '../utils/unaccepted';
 import type { Advance, MedId } from '../types';
 import { asMedId } from '../types';
 
 const daysText = (d: number) => (d === 0 ? 'วันนี้' : nf(d) + ' วันแล้ว');
 
+/** The day a hospital's goods were promised back: shown, set and changed in one place for everything on loan from it. */
+function LoanDue({ lines, onSet }: { lines: Advance[]; onSet: (ids: readonly string[], due: string) => Promise<boolean> }) {
+  const due = dueOf(lines), [day, setDay] = useState<string | null>(null), [busy, setBusy] = useState(false), today = isoDate(Date.now());
+  const save = async (d: string) => { setBusy(true); const ok = await onSet(lines.map((a) => a.id), d); setBusy(false); if (ok) setDay(null); };
+  if (day === null) return (
+    <div className="una-due" data-late={due && daysToDue(due) <= DUE_SOON_DAYS ? '1' : undefined}>
+      <span>{due ? <><b>กำหนดคืน {thDate(Date.parse(due))}</b> · {dueText(due)}</> : 'ยังไม่ได้กำหนดวันคืน'}</span>
+      <button type="button" data-testid="loan-due" onClick={() => setDay(due ?? '')}>{due ? 'เปลี่ยนวัน' : 'กำหนดวันคืน'}</button>
+    </div>
+  );
+  return (
+    <div className="una-due">
+      <label><span>วันที่ต้องคืน</span><input type="date" min={today} value={day} onChange={(e) => setDay(e.target.value)} /></label>
+      <button type="button" data-testid="loan-due-save" disabled={busy || !(day >= today) || day > isoDate(Date.now() + 730 * 86400000)} onClick={() => void save(day)}>{busy ? 'กำลังบันทึก…' : 'บันทึก'}</button>
+      {due && <button type="button" disabled={busy} onClick={() => void save('')}>ไม่กำหนด</button>}
+      <button type="button" disabled={busy} onClick={() => setDay(null)}>ยกเลิก</button>
+    </div>
+  );
+}
+
 /** Drugs already in substock that still wait for something, in two lists: handed over before the warehouse's acceptance was signed (ends with the real slip), and lent
  * by another hospital (ends when they are handed back). Which drug, how many, since when, on which paper or from whom. */
 export function UnacceptedTab({ onAttach }: { onAttach: () => void }) {
-  const { state, sub, userName, refreshAdvances, closeAdvance, returnAdvance, goSubstockCardFor, toast } = useApp();
-  const [by, setBy] = useState<'med' | 'slip'>('med');
+  const { state, sub, userName, refreshAdvances, closeAdvance, returnAdvance, acceptAdvances, setLoanDue, goSubstockCardFor, toast } = useApp();
+  const [by, setBy] = useState<'med' | 'slip'>('slip');
   const [open, setOpen] = useState(''), [editing, setEditing] = useState<string | null>(null);
   const [closed, setClosed] = useState<Advance[] | 'loading' | null>(null);
   useEffect(() => { void refreshAdvances(); }, [refreshAdvances]);
@@ -75,7 +95,7 @@ export function UnacceptedTab({ onAttach }: { onAttach: () => void }) {
             <div className="una-tools"><button type="button" onClick={print}><Glyph e="🖨" size={16} /> พิมพ์รายการ</button><button type="button" onClick={csv}><Glyph e="⬇" size={16} /> CSV</button></div>
           </section>
           <div className="una-seg" role="tablist" aria-label="จัดกลุ่ม">
-            {([['med', 'ตามยา'], ['slip', loan ? 'ตามโรงพยาบาล' : 'ตามใบ']] as const).map(([k, t]) => <button key={k} type="button" role="tab" className="chip" aria-selected={by === k} aria-pressed={by === k} onClick={() => setBy(k)}>{t}</button>)}
+            {([['slip', loan ? 'ตามโรงพยาบาล' : 'ตามใบ'], ['med', 'ตามยา']] as const).map(([k, t]) => <button key={k} type="button" role="tab" className="chip" aria-selected={by === k} aria-pressed={by === k} onClick={() => setBy(k)}>{t}</button>)}
           </div>
           <div className="card una-list">
             {by === 'med' ? rows.map((u) => {
@@ -92,6 +112,8 @@ export function UnacceptedTab({ onAttach }: { onAttach: () => void }) {
             }) : slips.map(([k, ls]) => (
               <div key={k} data-testid="una-slip">
                 <div className="una-slip"><b>{ls[0]!.lender || (ls[0]!.slip.trim() ? 'ใบ ' + ls[0]!.slip.trim() : 'ไม่มีเลขที่ใบ')}</b><small>{loan ? 'ยืมครั้งแรก' : 'รับ'} {thDate(ls[0]!.ts)} · {nf(ls.length)} รายการ · {daysText(waitedDays(ls[0]!.ts))}</small></div>
+                {loan ? <LoanDue lines={ls} onSet={setLoanDue} />
+                  : ls.length > 1 && <button type="button" className="una-all" data-testid="una-all" disabled={!!state.busy['closeAdvance']} onClick={() => acceptAdvances(ls.map((a) => a.id), paperOf(ls[0]!))}><Glyph e="✅" size={17} /> ตรวจรับแล้วทั้งใบ ({nf(ls.length)} รายการ)</button>}
                 {ls.map((a) => line(a, true))}
               </div>
             ))}

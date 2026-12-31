@@ -99,7 +99,7 @@ describe('รายการที่ปุ่มอยู่', () => {
   });
   it('goods that wait for their slip: "แก้ไข" opens the same sheet, not once part of them is settled', async () => {
     await boot(<UnacceptedTab onAttach={() => {}} />, { advances: [waits(), waits({ id: 'w2', txId: 'r2', medId: 'b', name: 'ยา b', settled: 10 })], txs: [receipt(), receipt({ id: 'r2', medId: 'b', name: 'ยา b' })] });
-    fireEvent.click(await screen.findByRole('tab', { name: 'ตามใบ' })); expect(within(await screen.findByTestId('una-slip')).getAllByRole('button', { name: /ตรวจรับแล้ว/ })).toHaveLength(2);
+    fireEvent.click(await screen.findByRole('tab', { name: 'ตามใบ' })); expect(within(await screen.findByTestId('una-slip')).getAllByRole('button', { name: /^ตรวจรับแล้ว / })).toHaveLength(2);
     const b = await screen.findAllByRole('button', { name: /^แก้ไข / }); expect(b).toHaveLength(1); fireEvent.click(b[0]!);
     const s = within(await screen.findByTestId('receipt-edit')); expect(s.getByText('ยา a')).toBeInTheDocument(); expect(s.getByRole('button', { name: 'ยังไม่ผ่านตรวจรับ' })).toHaveAttribute('aria-pressed', 'true');
   });

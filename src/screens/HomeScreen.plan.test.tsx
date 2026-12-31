@@ -7,7 +7,7 @@ import TransferScreen from './TransferScreen';
 import { useApp } from '../store/AppContext';
 import { countTodoIds, refillSplit, shelfShortages } from '../store/selectors';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedCollection } from '../test-utils/firebaseTestDouble';
 import type { Med } from '../types';
 
 const DAY = 86400000;
@@ -55,6 +55,13 @@ describe('แผนวันนี้', () => {
     expect(note).toHaveTextContent('substock หมด 1 ตัว');
     expect(screen.getAllByText(/READY/).length).toBeGreaterThan(0);
     expect(screen.queryAllByText(/WRONG|NOSTOCK|FULL/)).toHaveLength(0);
+  });
+  it('reminds of a loan from two days before the promised day, not earlier', async () => {
+    const day = (n: number) => new Date(Date.now() + 7 * 36e5 + n * DAY).toISOString().slice(0, 10);
+    const loan = (id: string, medId: string, due: string) => ({ id, medId, name: 'x', unit: 'เม็ด', qty: 10, settled: 0, open: true, slip: '', lotNo: '', txId: id, ts: Date.now() - 5 * DAY, by: 'x', lender: 'รพ.สมมติ ' + id, due });
+    seedCollection('advances', [loan('ก', '1', day(-1)), loan('ข', '2', day(9))]);
+    await open(); const plan = await screen.findByTestId('today-plan');
+    await waitFor(() => expect(plan).toHaveTextContent('คืนยาที่ยืม รพ.สมมติ ก')); expect(plan).toHaveTextContent('เลยกำหนดคืน 1 วัน'); expect(plan).not.toHaveTextContent('รพ.สมมติ ข');
   });
   it('fills exactly the drugs on that list, keeps a quantity typed by hand, and stays on it', async () => {
     let cart: Record<string, number> = {}; let filter = '';

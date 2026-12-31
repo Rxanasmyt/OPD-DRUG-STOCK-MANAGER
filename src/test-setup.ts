@@ -3,7 +3,10 @@
 // without each one having to import it individually.
 import '@testing-library/jest-dom/vitest';
 import { afterEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
+
+// A screen loaded on demand can take over a second to arrive while three test runs share the machine; the default limit of 1 s then failed whichever test came first.
+configure({ asyncUtilTimeout: 4000 });
 
 // Registers the firebase/auth + firebase/firestore + ../firebase mocks for the whole test
 // run — see firebaseTestDouble.ts's own doc comment for why this is not optional: without it,

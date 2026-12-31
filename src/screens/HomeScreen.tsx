@@ -14,7 +14,7 @@ import { useApp } from '../store/AppContext';
 import type { MedId } from '../types';
 import { shelfShortages, toneFor, daysUntil, usesSubstock, hasSubToMove, shelfMinOf, shelfMaxOf, isUrgentLow, assessEmergency, isDeliveryOverdue, reqCatsLeft, whLeadDaysOf, needsPreGapTopUp, isPreGapDay, needsZeroFloorCheck, lastReconcileDateIso, suggestTransferQty, isOnStockHold } from '../store/selectors';
 import { nf, lotLabel, expLabel, isoDate, bangkokHour, bangkokWeekday, thRangeLabelIso } from '../utils/format';
-import { LATE_DAYS, loansOnly, unacceptedByMed, waitedDays, waitingOnly } from '../utils/unaccepted';
+import { DUE_SOON_DAYS, LATE_DAYS, daysToDue, dueOf, dueText, loansOnly, unacceptedByMed, waitedDays, waitingOnly } from '../utils/unaccepted';
 import { MedDot } from '../components/MedDot';
 import { DeficitBadge, UsageRateBadge } from '../components/Qty';
 import { HadTag } from '../components/Badge';
@@ -205,6 +205,7 @@ export default function HomeScreen() {
   const reqLeft = Object.keys(state.whRounds).length ? reqCatsLeft(state.whRounds, todayIso).length : 0;
   const goOrder = () => { setRecvTab('order'); go('receive'); }, goArrive = () => { setRecvTab('in'); go('receive'); };
   const waiting = unacceptedByMed(waitingOnly(state.advances)), loans = unacceptedByMed(loansOnly(state.advances));
+  const loanDue = dueOf(loansOnly(state.advances)), dueLines = loansOnly(state.advances).filter((a) => a.due && a.qty > a.settled && daysToDue(a.due) <= DUE_SOON_DAYS);
   const waitingLate = waiting.filter((u) => waitedDays(u.since) >= LATE_DAYS).length;
   const plan: PlanStep[] = [
 {
@@ -220,6 +221,7 @@ export default function HomeScreen() {
     ...(reqLeft > 0 ? [{ id: 'requisition', icon: '📝', title: 'ออกใบขอเบิก ' + roundLabel(roundKeyOf(reqRound.current)), left: reqLeft, unit: 'หมวด', done: false, note: 'นับให้ตรงก่อน แล้วออกใบส่งคลังใหญ่', cta: 'ออกใบ', onGo: () => { setRecvTab('order'); go('receive'); } } satisfies PlanStep] : []),
     ...(preGapCount > 0 ? [{ id: 'pregap', icon: '🗓', title: bangkokWeekday(Date.now()) === 5 ? 'เติมก่อนหยุดสุดสัปดาห์' : 'เติมก่อนวันหยุด', left: preGapCount, done: false, note: 'ชั้นต่ำกว่า 85% ของ Max', cta: 'เติม', onGo: () => { setFilter('pregap'); go('transfer'); } } satisfies PlanStep] : []),
     ...(myProfile?.role !== 'tech' && pendingApprovals > 0 ? [{ id: 'approve', icon: '📥', title: 'อนุมัติคำขอรับเข้า', left: pendingApprovals, unit: 'รายการ', done: false, note: 'ยอดจะเข้าเมื่ออนุมัติ', cta: 'อนุมัติ', onGo: () => goArrive() } satisfies PlanStep] : []),
+    ...(dueLines.length > 0 ? [{ id: 'loan', icon: '🏢', title: 'คืนยาที่ยืม ' + [...new Set(dueLines.map((a) => a.lender))].join(', '), left: new Set(dueLines.map((a) => a.medId)).size, done: false, note: dueText(loanDue!), cta: 'ดูรายการ', onGo: () => { setRecvTab('wait'); go('receive'); } } satisfies PlanStep] : []),
     ...(waitingLate > 0 ? [{ id: 'accept', icon: '⏳', title: 'ตามใบที่ยังไม่ผ่านตรวจรับ', left: waitingLate, done: false, note: 'รับมาเกิน ' + LATE_DAYS + ' วัน ใบจริงยังไม่มา', cta: 'ดูรายการ', onGo: () => { setRecvTab('wait'); go('receive'); } } satisfies PlanStep] : []),
     { id: 'warehouse', icon: '📭', title: 'ตามของจากคลังใหญ่', left: chase || urgentOrder, done: chase === 0 && urgentOrder === 0, note: chase || urgentOrder ? [chase ? 'ค้างส่งเกินกำหนด ' + nf(chase) : '', urgentOrder ? 'จะหมดก่อนของรอบปกติมา ' + nf(urgentOrder) + (urgentUnsure ? ' (นับชั้นยืนยันก่อน ' + nf(urgentUnsure) + ')' : '') : ''].filter(Boolean).join(' · ') : 'ไม่มีของค้างเกินกำหนด', cta: 'ตามของ', onGo: () => { if (chase) goReceiveTracker('overdue'); else { setRecvTab('order'); go('receive'); } } },
   ];
@@ -306,7 +308,7 @@ export default function HomeScreen() {
           )}
           {loans.length > 0 && (
             <ChecklistRow
-              icon="🏢" label={'ยืมจาก รพ.อื่น ยังไม่ได้คืน — นานสุด ' + nf(waitedDays(loans[0]!.since)) + ' วัน'} value={loans.length + ' ตัว'}
+              icon="🏢" label={'ยืมจาก รพ.อื่น ยังไม่ได้คืน — ' + (loanDue ? dueText(loanDue) : 'นานสุด ' + nf(waitedDays(loans[0]!.since)) + ' วัน')} value={loans.length + ' ตัว'}
               tone="var(--amber)" onClick={() => { setRecvTab('wait'); go('receive'); }}
             />
           )}
@@ -316,7 +318,7 @@ export default function HomeScreen() {
       <div className="grid-2 tablet-4 stagger home-tiles" style={{ marginBottom: 16 }}>
         <StatTile icon="🔻" label="ต่ำกว่าจุดต้องเติม (Min)" value={low.length} tone={low.length ? 'var(--red)' : 'var(--green)'} note={low.length ? 'เติมได้เลย ' + nf(refill.ready.length) + ' ตัว' : 'ครบแล้ว'} onClick={low.length ? () => go('transfer') : undefined} />
         <StatTile icon="⏳" label={`ใกล้หมดอายุ < ${W} วัน`} value={expLots.length} tone={expLots.length || unknownExp.slow ? 'var(--amber)' : 'var(--green)'} note={unknownExp.slow ? `ยาใช้ช้าไม่รู้วัน ${nf(unknownExp.slow)} lot` : `รวมที่หมดแล้ว ${expiredCount}`} onClick={expLots.length || unknownExp.slow ? () => expRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined} />
-        <StatTile icon="📋" label="ธุรกรรมวันนี้" value={txToday} note="audit trail ครบ" />
+        <StatTile icon="📋" label="ธุรกรรมวันนี้" value={txToday} note="มีประวัติทุกรายการ" />
         <StatTile icon="📦" label="ต่ำกว่า par substock" value={lowSub.length} tone={lowSub.length ? 'var(--red)' : 'var(--green)'} note="ควรเบิกจากคลังใหญ่" onClick={lowSub.length ? () => goOrder() : undefined} />
       </div>
       </div>
