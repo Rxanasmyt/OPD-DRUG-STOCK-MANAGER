@@ -22,7 +22,7 @@ import { subscribeRecentAuditLog, appendAuditLogEntry, auditRef, queryAllAuditLo
 import { usernameRef } from './repositories/usernamesRepo';
 import { fetchDailyMetricsByDateRange } from './repositories/dailyMetricsRepo';
 import { fetchParAdjustmentsSince, addParAdjustmentRecord, newParAdjustmentRef } from './repositories/parAdjustmentsRepo';
-import { fetchDrugReturnsByDateRange, drugReturnRef } from './repositories/returnsRepo';
+import { fetchDrugReturnsByDateRange, drugReturnRef, watchReturnsOf } from './repositories/returnsRepo';
 import { assessCount, assessTransfer, assessReceive, describeFindings, summarizeFlagged, type Finding } from '../utils/entryGuard';
 import { transferNote, parseTransferNote, parseReceiveNote, cancelledMoveIds, slipNoOf } from '../utils/moveUndo';
 import { EDIT_DAYS, WAITING_NOTE, changeLots, editedId, editedNote, editedReason, factsOf, planEdit, receivedTs, type LotQty, type ReceiptFacts } from '../utils/receiptEdit';
@@ -71,7 +71,7 @@ import { suggestRoute } from '../data/routeSuggest';
 import { categoryLabel } from '../data/categories';
 import type { RouteType } from '../data/routes';
 import { REQ_SIGNERS, type ReqSigners, type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
-import { fetchWhRequestSheet, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, periodOf, roundLeadDays, type WhRequestRound, type WhRequestRoundLine, type WhRequestSheet, type WhSheetBody } from './repositories/whRequestRoundsRepo';
+import { fetchWhRequestSheet, watchWhRounds, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, periodOf, roundLeadDays, type WhRequestRound, type WhRequestRoundLine, type WhRequestSheet, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { autoParRunOf } from '../utils/autoPar';
 import { parModelInfoOf } from '../utils/parModel';
@@ -689,6 +689,8 @@ export interface AppCtx {
   reverseReceipt: (rows: readonly Tx[], no: string) => Promise<void | undefined>;
   /** Loads today's `returns` rows into state.todayReturns (duplicate warning + cancel list). */
   refreshTodayReturns: () => Promise<void>;
+  /** Follows today's returns until the returned function is called. */
+  followTodayReturns: () => () => void;
   /** Cancels one return: appends a reversal row (txs + returns are append-only) and takes the qty back off the floor. */
   reverseReturn: (rec: import('../types').DrugReturnRecord) => Promise<void>;
   fetchDrugReturns: (fromDate: string, toDate: string) => Promise<import('../types').DrugReturnRecord[]>;
@@ -1024,6 +1026,8 @@ const kindAfter = (left: readonly RecvItem[]): Partial<Pick<AppState, 'recvKind'
 const SENT_ONCE = new Set(['transfer', 'refill', 'receive', 'reconcile', 'reconcile-undo', 'returnSingle', 'returnCart', 'returnReverse', 'adjust', 'count', 'countAll', 'subCount', 'subCountAll', 'countReverse', 'countMove', 'moveReverse', 'scrapLot', 'closeAdvance', 'approveReceive', 'issueReq']);
 const OFFLINE_OWN_MESSAGE = new Set(['signIn', 'signUp', 'exportAll']);
 
+/** How long the live figures must stand still before a reminder is made of them. */
+const SETTLED_MS = 8000;
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(freshState);
   const [myProfile, setMyProfile] = useState<User | null>(null);
@@ -1983,6 +1987,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, [state.authStatus, state.dataSyncPaused, state.screen, patch, listenerFailed, syncTry]);
 
+  // On opening, the figures kept on the device from last time come first and today's arrive a moment later. The one reminder of the day used to be spent on the old
+  // ones (a drug already refilled, or nothing at all), so it waits until nothing has changed for a while.
   // Checks real lot data for anything near/past expiry and, if the person opted in and granted
   // OS permission, shows a local notification — at most once a day (see maybeNotifyExpiring's
   // own throttle). Runs once meds/lots have actually loaded; re-running on later data changes
@@ -2003,7 +2009,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // every other expiry-risk calc (categoryStats, ReportScreen's aging buckets, etc).
     const expiredCount = activeLots.filter((l) => l.exp != null && daysUntil(l.exp) <= 0).length;
     const nearCount = activeLots.filter((l) => { if (l.exp == null) return false; const d = daysUntil(l.exp); return d > 0 && d < state.expiryWarnDays; }).length;
-    void maybeNotifyExpiring(nearCount, expiredCount);
+    const t = window.setTimeout(() => void maybeNotifyExpiring(nearCount, expiredCount), SETTLED_MS); return () => window.clearTimeout(t);
   }, [state.authStatus, state.dbReady, state.meds, state.lots, state.floorLots, state.expiryWarnDays, notifyEnabled]);
 
   // Same shape as the expiry check above, independent topic/opt-in (see utils/notify.ts) —
@@ -2016,7 +2022,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const floorMeds = state.meds.filter((m) => m.active && usesSubstock(m) && !isOnStockHold(m));
     const belowMinCount = floorMeds.filter((m) => m.floor < shelfMinOf(m)).length;
     const urgentCount = floorMeds.filter(isUrgentLow).length;
-    void maybeNotifyLowStock(belowMinCount, urgentCount);
+    const t = window.setTimeout(() => void maybeNotifyLowStock(belowMinCount, urgentCount), SETTLED_MS); return () => window.clearTimeout(t);
   }, [state.authStatus, state.dbReady, state.meds, lowStockNotifyEnabled]);
 
   // Bug fix: a form with real unsaved edits (currently just MedForm's add/edit — see
@@ -2662,6 +2668,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       patch({ whRequested: out, whRoundPrintedAt: newestPrint, whRounds: rounds, whLeadStats: whLeadStatsOf(leadSamples) });
     } catch { /* non-critical: without it the alert just shows 🚨 for a drug that may already be on order */ }
   }, [state.whRequestedFetchedAt, patch]);
+  // What is owed changes on another device (a sheet printed or sent, a delivery received or cancelled): read again at once, not after the ten minutes above.
+  const rereadRounds = useRef(refreshWhRequested);
+  useEffect(() => { rereadRounds.current = refreshWhRequested; }, [refreshWhRequested]);
+  useEffect(() => {
+    if (state.authStatus !== 'signedIn' || !state.dbReady || state.dataSyncPaused) return;
+    void rereadRounds.current(); // after a pause as well
+    return watchWhRounds(() => void rereadRounds.current(true), (e) => listenerFailed('whRequestRounds', e));
+  }, [state.authStatus, state.dbReady, state.dataSyncPaused, listenerFailed, syncTry]);
 
   // "ระบบเตือนเบิก Substock (2 Weeks Cycle)" — since central-warehouse pickup only happens
   // once every two weeks (not daily like the shelf fill), what's actually needed is a
@@ -4555,6 +4569,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       patch({ todayReturns: rows.slice().sort((a, b) => b.ts - a.ts) });
     } catch { /* offline / slow: keep whatever we had — the warning is a safety net, never a blocker */ }
   }, [patch]);
+
+  const followTodayReturns = useCallback(() => {
+    void refreshTodayReturns();
+    return watchReturnsOf(isoDate(Date.now()), (rows) => patch({ todayReturns: rows.sort((a, b) => b.ts - a.ts) }), (e) => console.error('onSnapshot(returns) failed:', e)); // what was read above still stands
+  }, [refreshTodayReturns, patch]);
 
   // "Has the daily HOSxP file been attached?" needs the last reconcile date. The live txs window (newest 300) normally holds one, but after
   // a busy stretch it can scroll out — then ONE cheap indexed read finds it (once per sign-in). See utils/selectors reconcileReminder().
@@ -8869,7 +8888,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
     refreshAdvances, rowsSince, setRoundReceived, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, acceptAdvances, setLoanDue, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
-    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
+    pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, followTodayReturns, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,
     applyOnePar, applyAllSuggested, setAllMinHalfOfMax, setAllMinSuggested, setParSub, setParFloor, setMedBin, setMedBinSub, setMedCategory, setMedRoute, setMedReqCategory, recomputeUsageStats, analyzeWeekdayUsage, updateGlobalSettings,

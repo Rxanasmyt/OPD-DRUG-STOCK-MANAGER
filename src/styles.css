@@ -2713,3 +2713,8 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .una-due > span { flex: 1 1 150px; min-width: 0; line-height: 1.5; } .una-due b { color: var(--ink); } .una-due[data-late] > span, .una-due[data-late] b { color: var(--red); font-weight: 700; }
 .una-due button { min-height: 40px; padding: 6px 13px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-card); color: var(--green); font-size: 13px; font-weight: 700; } .una-due button:disabled { opacity: .5; }
 .una-due label { flex: 1 1 100%; display: grid; gap: 4px; } .una-due input { width: 100%; min-height: 46px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: var(--ink); font-size: 16px; }
+
+/* ---------- 3.452: Thai has no spaces, so a short line that wraps used to leave half a word alone on the next one ("ของเมื่อ / วาน"). Short labels wrap in even halves, notes without a stray last word. ---------- */
+button, .plan-txt b, .una-due > span, .aq-bad b, .rpt-tile b { text-wrap: balance; }
+p, li, summary, .plan-txt small { text-wrap: pretty; }
+.nb { white-space: nowrap; }

@@ -90,8 +90,8 @@ export async function fetchWhRequestSheets(n = 24): Promise<WhRequestSheet[]> {
 }
 
 /** Says when any of the four requisitions changed on the server — not what they say, and nothing for how they stand now. Several changes at once are one call. */
-export function watchWhRounds(onChange: () => void): () => void {
+export function watchWhRounds(onChange: () => void, onError: (e: unknown) => void = () => {}): () => void {
   let t = 0;
-  const off = REQ_CATEGORIES.map((c) => { let first = true; return onSnapshot(whRequestRoundRef(c.id), () => { if (first) { first = false; return; } window.clearTimeout(t); t = window.setTimeout(onChange, 400); }, () => { /* no signal: what was read when the slip was attached still stands */ }); });
+  const off = REQ_CATEGORIES.map((c) => { let first = true; return onSnapshot(whRequestRoundRef(c.id), () => { if (first) { first = false; return; } window.clearTimeout(t); t = window.setTimeout(onChange, 400); }, onError); });
   return () => { window.clearTimeout(t); off.forEach((f) => f()); };
 }

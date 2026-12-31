@@ -112,7 +112,7 @@ describe('CountScreen — box-counting regression', () => {
 // gap: switch tabs, not notice, confidently save the wrong one. Named explicitly in the button
 // text itself, the one place that actually commits data.
 describe('CountScreen — commit-all button names the mode being saved', () => {
-  it('says "หน้างาน (floor)" while on the floor tab', async () => {
+  it('says "หน้างาน" while on the floor tab', async () => {
     const user = userEvent.setup();
     renderWithApp(<CountScreen />);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
@@ -121,7 +121,7 @@ describe('CountScreen — commit-all button names the mode being saved', () => {
     fireCollection('lots', []);
 
     await user.type(await screen.findByLabelText('จำนวนที่นับได้ ' + PLAIN_MED.name), '30');
-    expect(screen.getByRole('button', { name: /บันทึกยอดนับหน้างาน \(floor\) ที่กรอกไว้ทั้งหมด/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /บันทึกยอดนับหน้างาน ที่กรอกไว้ทั้งหมด/ })).toBeInTheDocument();
   });
 
   it('says "substock" while on the substock tab, for the same med and value', async () => {
@@ -135,6 +135,6 @@ describe('CountScreen — commit-all button names the mode being saved', () => {
     await user.click(screen.getByRole('button', { name: 'นับ substock' }));
     await user.type(await screen.findByLabelText('จำนวนที่นับได้ ' + PLAIN_MED.name), '30');
     expect(screen.getByRole('button', { name: /บันทึกยอดนับ substock ที่กรอกไว้ทั้งหมด/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /บันทึกยอดนับหน้างาน \(floor\)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /บันทึกยอดนับหน้างาน/ })).not.toBeInTheDocument();
   });
 });

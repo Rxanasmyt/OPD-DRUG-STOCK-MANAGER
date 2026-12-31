@@ -26,7 +26,7 @@ export function moreMenuGroups(role: Role | null | undefined, pendingUsers: numb
     {
       title: 'รายงานและเอกสาร',
       items: [
-        { icon: '📊', label: MENU.report, sub: 'stock aging · turnover · discrepancy', screen: 'report' },
+        { icon: '📊', label: MENU.report, sub: 'วันหมดอายุ · การใช้ยา · ส่วนต่างจากการนับ', screen: 'report' },
         { icon: '🗂️', tone: 'amber', label: MENU.substockcard, sub: 'รับ-จ่าย-คงเหลือ real-time แทนบัตรกระดาษ — ทุกยา รวมยาที่ไม่มี substock', screen: 'substockcard' },
         { icon: '▣', label: MENU.labels, sub: 'พิมพ์ฉลากตัวยา lot และชั้นวาง', screen: 'labels' },
       ],

@@ -10,7 +10,6 @@ import { AttachQueue, ReaderReload } from '../components/AttachQueue';
 import { daysUntil, digitsOnly, nf, parseIntSafe, thDate, thTime } from '../utils/format';
 import { bulkOf, reqCategoryOf, usesSubstock, whOutstanding } from '../store/selectors';
 import { fetchWhPairs, saveWhPairs } from '../store/repositories/metaRepo';
-import { watchWhRounds } from '../store/repositories/whRequestRoundsRepo';
 import { slipNoOf } from '../utils/moveUndo';
 import { holdUpdate } from '../utils/autoUpdate';
 import { doneWithShared } from '../utils/sharedFiles';
@@ -73,14 +72,13 @@ export function WarehouseSlip() {
     const t = window.setTimeout(() => void lookUp().then((n) => { if (live) setPast(n); }), slipDoc.recvNo ? 0 : 500); // a number being typed is looked up once it stands still
     return () => { live = false; window.clearTimeout(t); };
   }, [slipDoc, lookUp]);
-  // Another device may receive or cancel meanwhile. What the requisition says came is followed for as long as a slip is on screen, and read again on coming back to one.
+  // Another device may receive or cancel meanwhile. What the requisition says came is followed by the app itself, and read again on coming back to a slip.
   const reread = useRef(refreshWhRequested), leftOpen = useRef(!!slipDoc);
   useEffect(() => { reread.current = refreshWhRequested; }, [refreshWhRequested]);
   useEffect(() => {
     if (!slipDoc) return;
     if (leftOpen.current) void reread.current(true);
     leftOpen.current = false;
-    return watchWhRounds(() => void reread.current(true));
   }, [slipDoc]);
   // The same for what stands under this slip's number: looked up again once its rows have stopped coming in.
   const saving = !!state.busy['receive'];

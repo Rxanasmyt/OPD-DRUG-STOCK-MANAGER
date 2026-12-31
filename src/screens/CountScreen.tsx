@@ -132,7 +132,7 @@ export default function CountScreen() {
   // mode it was about to save — nothing stopped someone from switching tabs, not noticing, and
   // confidently tapping "save everything" while reading the wrong tab's banner. Named here so
   // the one moment that actually commits data says out loud what it's about to commit.
-  const locLabel = loc === 'floor' ? 'หน้างาน (floor)' : 'substock';
+  const locLabel = loc === 'floor' ? 'หน้างาน' : 'substock';
   // Real-world request: "ไล่ดูตามรหัสชั้นวาง" — the shelf-position sort/filter TransferScreen
   // already offers for เติมหน้างาน, brought here too so a physical cycle count (walking the
   // shelf/substock room in one pass) doesn't have to fight an alphabetical or staleness order.
@@ -271,7 +271,7 @@ export default function CountScreen() {
         {(['floor', 'sub'] as const).map((l) => {
           const st = placeStats[l];
           return (
-            <button key={l} type="button" className="loc-switch__btn" aria-pressed={loc === l} aria-label={l === 'floor' ? 'นับหน้างาน (floor)' : 'นับ substock'} onClick={() => { setLoc(l); if (l === 'sub' ? scope === 'zero' || scope === 'first' : scope === 'pair') setScope('all'); /* shelf-only lists: their chips are not on this side, so the filter must not stay on unseen */ }} data-testid={'loc-' + l}>
+            <button key={l} type="button" className="loc-switch__btn" aria-pressed={loc === l} aria-label={l === 'floor' ? 'นับหน้างาน' : 'นับ substock'} onClick={() => { setLoc(l); if (l === 'sub' ? scope === 'zero' || scope === 'first' : scope === 'pair') setScope('all'); /* shelf-only lists: their chips are not on this side, so the filter must not stay on unseen */ }} data-testid={'loc-' + l}>
               <span className="loc-switch__icon" aria-hidden="true"><Glyph e={l === 'floor' ? '🏥' : '📦'} size={20} /></span>
               <span className="loc-switch__text">
                 <b>{l === 'floor' ? 'หน้างาน' : 'Substock'}</b>
