@@ -1,6 +1,6 @@
 // Repository module for the `returns` Firestore collection — see auditLogRepo.ts/
 // usernamesRepo.ts for the first two rounds of this same collection-at-a-time pattern.
-import { collection, doc, orderBy, query, where, type DocumentReference } from 'firebase/firestore';
+import { collection, doc, onSnapshot, orderBy, query, where, type DocumentReference } from 'firebase/firestore';
 import { getDocs } from './serverRead';
 import { db } from '../../firebase';
 import type { DrugReturnRecord } from '../../types';
@@ -13,6 +13,14 @@ export async function fetchDrugReturnsByDateRange(fromDate: string, toDate: stri
     where('date', '>=', fromDate), where('date', '<=', toDate), orderBy('date', 'asc'),
   ));
   return snap.docs.map((d) => ({ ...(d.data() as DrugReturnRecord), id: d.id }));
+}
+
+/** One day's returns, kept current while somebody looks at them: a return entered or cancelled on another device counts at once (duplicate warning, today's total). */
+export function watchReturnsOf(date: string, onNext: (rows: DrugReturnRecord[]) => void, onError: (e: unknown) => void): () => void {
+  return onSnapshot(query(collection(db, 'returns'), where('date', '==', date)), (s) => {
+    if (s.docs.length === 0 && s.metadata?.fromCache) return; // nothing known yet is not "nothing returned"
+    onNext(s.docs.map((d) => ({ ...(d.data() as DrugReturnRecord), id: d.id })));
+  }, onError);
 }
 
 /** Every returns doc of one patient (HN) — a single-field equality query (no composite index); the caller filters the date window. Used by the

@@ -10,10 +10,10 @@ import { isReversalReason, reversedIds } from '../utils/returnReasons';
 const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น.';
 
 export default function TodayReturns() {
-  const { state, refreshTodayReturns, reverseReturn } = useApp();
+  const { state, followTodayReturns, reverseReturn } = useApp();
   const wide = useWide();
   const [open, setOpen] = useState(wide); // beside the form on a wide screen there is room to keep it open
-  useEffect(() => { void refreshTodayReturns(); }, [refreshTodayReturns]);
+  useEffect(() => followTodayReturns(), [followTodayReturns]);
 
   const { groups, totalValue, count, patients } = useMemo(() => {
     const cancelled = reversedIds(state.todayReturns);

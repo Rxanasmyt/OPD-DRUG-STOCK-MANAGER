@@ -13,6 +13,7 @@ import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
 import { nf, thDate, isoDate, thRangeLabelIso } from '../utils/format';
+import { isWorkingDay } from '../utils/thaiHolidays';
 import type { HosxpMatch, Med, MedId, ReconcileGapDay, ReconcileMonthDay } from '../types';
 import { asMedId } from '../types';
 import { Badge } from '../components/Badge';
@@ -76,6 +77,7 @@ export default function ReconcileScreen() {
   // and fetchReconcileGaps use (see their own doc comments, selectors.ts/AppContext.tsx).
   const lastCoveredTo = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), [state.txs, state.lastReconcileFetched]);
   const missingWeekdaysSoFar = useMemo(() => (lastCoveredTo ? missingReconcileDays(lastCoveredTo, Date.now()).length : 0), [lastCoveredTo]);
+  const behind = missingWeekdaysSoFar > 1 ? { tone: 'red', bg: 'var(--red-bg)', ink: 'var(--red)' } : isWorkingDay(isoDate(Date.now())) ? { tone: 'amber', bg: 'var(--amber-bg)', ink: 'var(--amber-ink)' } : { tone: 'green', bg: 'var(--green-tint)', ink: 'var(--green)' };
 
   // Bug fix: `before` used to read `med.floor` fresh off live app state for every row
   // independently — correct for the common case (one line per drug), but commitReconcile()
@@ -494,10 +496,11 @@ export default function ReconcileScreen() {
 
       {reconcileRows.length > 0 || state.reconcileResult ? null : lastCoveredTo ? (
         missingWeekdaysSoFar > 0 ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: 'var(--red-bg)', borderRadius: 10, marginBottom: 12 }}>
-            <span style={{ fontSize: 13 }}>{iconText('⚠')}</span>
-            <span style={{ fontSize: 12.5, color: 'var(--red)', fontWeight: 600, lineHeight: 1.5 }}>
-              ตัดยอด HOSxP ล่าสุดถึงวันที่ {thDate(new Date(lastCoveredTo + 'T00:00:00+07:00').getTime())} — ค้างอีก {missingWeekdaysSoFar} วันทำการ
+          // one day outstanding is the ordinary state of every morning: only two or more are late, as on the home screen
+          <div data-testid="covered-banner" data-tone={behind.tone} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: behind.bg, borderRadius: 10, marginBottom: 12 }}>
+            <span style={{ fontSize: 13 }}>{iconText(behind.tone === 'red' ? '⚠' : '📅')}</span>
+            <span style={{ fontSize: 12.5, color: behind.ink, fontWeight: 600, lineHeight: 1.5 }}>
+              ตัดยอด HOSxP ล่าสุดถึงวันที่ {thDate(new Date(lastCoveredTo + 'T00:00:00+07:00').getTime())} — {behind.tone === 'green' ? 'วันนี้วันหยุด แนบไฟล์ถัดไปวันทำการหน้าได้' : 'ค้างอีก ' + missingWeekdaysSoFar + ' วันทำการ'}
             </span>
           </div>
         ) : holes.length > 0 ? (

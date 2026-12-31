@@ -22,7 +22,7 @@ export function TodayPlan({ steps }: { steps: PlanStep[] }) {
             <button type="button" onClick={s.onGo} data-testid={'plan-' + s.id}>
               <span className="plan-dot" aria-hidden="true">{s.done ? <Glyph e="ok" size={22} /> : <Glyph e={s.icon} size={20} />}</span>
               <span className="plan-txt">
-                <b>{s.title}</b>
+                <b>{s.title.split('เมื่อวาน').flatMap((t, k) => (k ? [<span key={k} className="nb">เมื่อวาน</span>, t] : [t]))}</b>
                 <small>{s.note}</small>
                 {s.progress != null && !s.done && <span className="plan-bar" aria-hidden="true"><i style={{ width: Math.round(Math.min(1, s.progress) * 100) + '%' }} /></span>}
               </span>

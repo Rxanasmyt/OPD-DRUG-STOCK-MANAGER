@@ -34,11 +34,11 @@ describe('CountScreen — place colour, pending badge, Enter-to-next', () => {
     const user = await setup();
     const root = document.querySelector('.count-screen')!;
     expect(root).toHaveAttribute('data-loc', 'floor');
-    expect(screen.getByRole('button', { name: 'นับหน้างาน (floor)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'นับหน้างาน' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByRole('button', { name: 'นับ substock' }));
     expect(root).toHaveAttribute('data-loc', 'sub');
     expect(screen.getByRole('button', { name: 'นับ substock' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'นับหน้างาน (floor)' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'นับหน้างาน' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('count-scope')).toHaveTextContent('substock (คลังย่อย)');
   });
 

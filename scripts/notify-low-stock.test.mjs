@@ -31,7 +31,7 @@ const GENUINELY_LOW_MED = {
   parFloor: 60, floor: 5, parSub: 0,
 };
 
-function mockFirestoreWith(meds) {
+function mockFirestoreWith(meds, advances) {
   vi.doMock('firebase-admin/firestore', () => ({
     getFirestore: () => ({
       doc: (path) => ({ get: async () => ({ data: () => ({ expiryWarnDays: 30 }) }), set: async (d, o) => { globalThis.__stamps?.push([path, d, o]); } }),
@@ -39,6 +39,7 @@ function mockFirestoreWith(meds) {
         if (name === 'meds') return { get: async () => ({ docs: meds.map((m) => ({ id: m.id, data: () => m })) }) };
         if (name === 'lots') return { where: () => ({ get: async () => ({ docs: [] }) }) };
         if (name === 'floorLots') return { where: () => ({ get: async () => ({ docs: [] }) }) };
+        if (name === 'advances' && advances) return { where: () => ({ get: async () => ({ docs: advances.map((a) => ({ id: a.id, data: () => a })) }) }) };
         throw new Error('unexpected collection: ' + name);
       },
     }),
@@ -127,6 +128,16 @@ describe('notify-low-stock — MOPH Notify channel', () => {
     expect(body.messages[0].type).toBe('flex');
     expect(body.messages[0].altText).toContain('แจ้งเตือนสต็อกยา');
     expect(JSON.stringify(body.messages[0])).toContain(GENUINELY_LOW_MED.name);
+    vi.unstubAllGlobals();
+  });
+
+  it('a loan that must go back is sent even on a day with nothing low, as a card of its own', async () => {
+    mockFirestoreWith([{ ...GENUINELY_LOW_MED, floor: 60 }], [{ id: 'a', open: true, lender: 'รพ.สมมติ', medId: 'm2', qty: 10, settled: 0, due: new Date(Date.now() + 7 * 3600000 - 3 * 86400000).toISOString().slice(0, 10) }]);
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, text: async () => '{"message":"Success","message_code":200}' }));
+    vi.stubGlobal('fetch', fetchMock); vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { main } = await import('./notify-low-stock.mjs'); await main();
+    expect(fetchMock).toHaveBeenCalledTimes(1); const { messages } = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(messages).toHaveLength(1); expect(JSON.stringify(messages[0])).toContain('รพ.สมมติ — 1 รายการ · เลยกำหนด 3 วัน');
     vi.unstubAllGlobals();
   });
 
