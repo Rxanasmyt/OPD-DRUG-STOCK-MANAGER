@@ -37,7 +37,7 @@ describe('Receive — requisition vs receipt', () => {
     expect(panel).toHaveTextContent('ค้างส่งจากคลัง 1 ตัวเกินกำหนด 1');
     await user.click(within(panel).getByRole('button', { name: /ค้างส่งจากคลัง/ }));
     expect(panel).toHaveTextContent('ขอ 400 · ได้ 150 · ค้าง 250 เม็ด · คงเหลือ 100 · พิมพ์ใบ');
-    expect(within(panel).queryByLabelText(/จำนวนที่ได้รับ/)).toBeNull(); // reading only: goods are booked from the slip file
+    expect(within(panel).queryByLabelText(/จำนวน/)).toBeNull(); // reading only: goods are booked from the slip file
   });
   it('ค้างส่งจากคลัง: with paper only, books what arrived in one go — short amounts are said, "ครบ" fills what is owed', async () => {
     const user = userEvent.setup();
@@ -45,7 +45,7 @@ describe('Receive — requisition vs receipt', () => {
     const panel = await screen.findByTestId('requisition-tracker');
     await user.click(within(panel).getByRole('button', { name: /ค้างส่งจากคลัง/ }));
     await user.click(within(panel).getByTestId('rq-typing'));
-    const qty = within(panel).getByLabelText('จำนวนที่ได้รับ Amoxicillin 500mg') as HTMLInputElement;
+    const qty = within(panel).getByLabelText('จำนวน (เม็ด) Amoxicillin 500mg') as HTMLInputElement;
     await user.type(qty, '200');
     expect(panel).toHaveTextContent('ได้ไม่ครบ ขาดอีก 50 เม็ด');
     await user.click(within(panel).getByRole('button', { name: 'ได้ครบ Amoxicillin 500mg' }));
@@ -71,14 +71,14 @@ describe('Receive — requisition vs receipt', () => {
     await open(round(3, 400, 150)); // 250 still owed
     await screen.findAllByTestId('wh-request-status'); // the round has loaded
     await user.click((await screen.findAllByText(/Amoxicillin/))[0]!);
-    const hint = await screen.findByTestId('recv-request-hint');
+    const sheet = (await screen.findByTestId('recv-request-hint')).parentElement!, hint = { get el() { return sheet.querySelector('.rs-hint'); } };
     const qty = await screen.findByRole('textbox', { name: 'จำนวน (เม็ด)' });
     await user.clear(qty); await user.type(qty, '250');
-    await waitFor(() => expect(hint).toHaveTextContent('ตรงกับที่ค้างส่ง'));
+    await waitFor(() => expect(hint.el).toHaveTextContent('ตรงกับที่ค้างส่ง'));
     await user.clear(qty); await user.type(qty, '100');
-    await waitFor(() => expect(hint).toHaveTextContent('น้อยกว่าที่ค้างส่ง 150'));
+    await waitFor(() => expect(hint.el).toHaveTextContent('น้อยกว่าที่ค้างส่ง 150'));
     await user.clear(qty); await user.type(qty, '300');
-    await waitFor(() => expect(hint).toHaveTextContent('มากกว่าที่ค้างส่ง 50'));
+    await waitFor(() => expect(hint.el).toHaveTextContent('มากกว่าที่ค้างส่ง 50'));
   });
 
   it('shows the MEASURED delivery lead time, and the overdue window follows it (a slow warehouse is not "overdue" at 9 days)', async () => {

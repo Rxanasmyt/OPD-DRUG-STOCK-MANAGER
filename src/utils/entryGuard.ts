@@ -100,9 +100,10 @@ export function assessReceive(a: ReceiveInput): Finding[] {
       'รับเข้า ' + nf(a.qty) + ' ' + a.unit + ' แล้ว substock จะมี ' + nf(a.sub + a.qty) + ' มากกว่า 2 เท่าของ par (' + nf(a.parSub) + ')' });
   }
   const ps = a.packSize ?? 0;
-  if (ps > 1 && a.qty > ps && a.qty % ps !== 0) {
+  // Boxes and loose units are typed in fields of their own, so "2 boxes and 30" was meant. Less than one box is what a number of boxes typed as units looks like.
+  if (ps > 1 && a.qty > 0 && a.qty < ps) {
     out.push({ code: 'pack_multiple', severity: 'warn', message:
-      nf(a.qty) + ' ' + a.unit + ' ไม่ครบกล่องพอดี (1 กล่อง = ' + nf(ps) + ') — ได้รับเป็นกล่อง + เศษ ใช่ไหม?' });
+      'รับแค่ ' + nf(a.qty) + ' ' + a.unit + ' ยังไม่ถึง 1 กล่อง (กล่องละ ' + nf(ps) + ') — ถ้าหมายถึง ' + nf(a.qty) + ' กล่อง กด “ยกเลิก” แล้วใส่ในช่องกล่อง' });
   }
   return out;
 }

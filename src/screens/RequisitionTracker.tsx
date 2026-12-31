@@ -5,11 +5,13 @@ import { Glyph } from '../components/Glyph';
 import { NearSpelling } from '../components/SearchNotes';
 import { MedNameBar } from '../components/MedNameBar';
 import { REQ_CATEGORIES } from '../data/reqCategories';
+import { BoxQty } from '../components/BoxQty';
+import { boxSum } from '../utils/boxQty';
 import { ExpiryPicker } from '../components/ExpiryPicker';
-import { expiryMatters, isDeliveryOverdue, reqCategoryOf, requisitionCodeOf, sheetOrderOf, usesSubstock, whOutstanding, whSince } from '../store/selectors';
+import { bulkOf, expiryMatters, isDeliveryOverdue, reqCategoryOf, requisitionCodeOf, sheetOrderOf, usesSubstock, whOutstanding, whSince } from '../store/selectors';
 import type { WhRequestLine } from '../store/selectors';
 import type { Med } from '../types';
-import { digitsOnly, nf, parseIntSafe, thDate } from '../utils/format';
+import { nf, parseIntSafe, thDate } from '../utils/format';
 import { drugSearch } from '../utils/drugSearch';
 import { printDeliveryChase } from '../utils/print';
 import { SENT_UNKNOWN, roundLabel, sentLabel } from '../utils/requisitionRounds';
@@ -93,7 +95,7 @@ export function RequisitionTracker({ leadDays }: { leadDays: number }) {
           {byPrint.length > 0 && <p className="rq-hint" data-testid="rq-byprint"><b>{byPrint.map((c) => plain(c.label)).join(' ')}</b>: ยังไม่บันทึกวันส่งคลัง ตอนนี้นับกำหนดจากวันพิมพ์</p>}
           <NearSpelling show={search.fuzzy && list.length > 0} q={q} />
           {typing
-            ? <p className="rq-hint">เรียงตามใบเบิกกระดาษ — ใส่จำนวนที่<b>ได้รับจริง</b>ของแต่ละตัว แล้วกด “เพิ่มลงใบรับ” ครั้งเดียว ตัวที่ยังไม่มาเว้นว่างไว้</p>
+            ? <p className="rq-hint">เรียงตามใบเบิกกระดาษ — ใส่<b>จำนวนกล่อง</b>ที่ได้รับจริง (มีเศษใส่ช่องถัดไป) แล้วกด “เพิ่มลงใบรับ” ครั้งเดียว ตัวที่ยังไม่มาเว้นว่างไว้</p>
             : <p className="rq-hint">ขอ {nf(all.length)} ตัว ได้ครบแล้ว {nf(doneN)} — แนบไฟล์ใบเบิกด้านบน แอปหักยอดค้างให้เอง</p>}
           <div className="rq-list">
             {list.slice(0, max).map((r) => <Row key={r.m.id} r={r} typing={typing} left={usesSubstock(r.m) ? sub(r.m.id) : r.m.floor} cart={inCart.get(r.m.id) ?? 0} v={got[r.m.id]} set={set} />)}
@@ -125,8 +127,12 @@ function Row({ r, left, cart, v, set, typing }: {
     <div className="rq-row" data-on={typing && n > 0 ? '1' : undefined} data-late={r.overdue ? '1' : undefined}>
       <div className="rq-main">
         <MedNameBar name={m.name} code={m.code} />
-        <div className="rq-nums">ขอ {nf(line.qty)}{line.received > 0 && <> · ได้ {nf(line.received)}</>} · <b>ค้าง {nf(owed)}</b> {m.unit} · คงเหลือ {nf(left)}{!typing && ' · ' + (line.sentOn === undefined ? 'พิมพ์ใบ ' + thDate(line.printedAt) : line.sentOn === SENT_UNKNOWN ? 'ไม่ทราบวันส่งใบ' : 'ส่งใบ ' + sentLabel(line.sentOn))}</div>
+        <div className="rq-nums">ขอ {nf(line.qty)}{line.received > 0 && <> · ได้ {nf(line.received)}</>} · <b>ค้าง {nf(owed)}</b> {m.unit}{typing && !bulkOf(m) && boxSum(owed, m.packSize) ? ' (' + boxSum(owed, m.packSize) + ')' : ''} · คงเหลือ {nf(left)}{!typing && ' · ' + (line.sentOn === undefined ? 'พิมพ์ใบ ' + thDate(line.printedAt) : line.sentOn === SENT_UNKNOWN ? 'ไม่ทราบวันส่งใบ' : 'ส่งใบ ' + sentLabel(line.sentOn))}</div>
         {cart > 0 && <div className="rq-cart"><Glyph e="ok" size={14} /> อยู่ในใบรับแล้ว {nf(cart)}</div>}
+        {typing && <div className="rq-in">
+          <BoxQty compact value={v?.qty ?? ''} onChange={(qty) => set(m.id, { qty })} unit={m.unit} packSize={bulkOf(m) ? undefined : m.packSize} usual={Math.max(owed, line.qty)} name={label} total={n > 0} />
+          {n !== owed && <button type="button" onClick={() => set(m.id, { qty: String(owed) })} aria-label={'ได้ครบ ' + label}>ได้ครบ</button>}
+        </div>}
         {typing && n > 0 && n !== owed && <div className="rq-diff">{n < owed ? 'ได้ไม่ครบ ขาดอีก ' + nf(owed - n) : 'มากกว่าที่ค้าง ' + nf(n - owed)} {m.unit}</div>}
         {typing && n > 0 && (v?.more ? (
           <div className="rq-lot">
@@ -135,10 +141,6 @@ function Row({ r, left, cart, v, set, typing }: {
           </div>
         ) : <button type="button" className="rq-addlot" onClick={() => set(m.id, { more: true })}>+ Lot / วันหมดอายุ{expiryMatters(m, left + n) ? ' (ยาใช้ช้า แนะนำให้ใส่)' : ''}</button>)}
       </div>
-      {typing && <div className="rq-in">
-        <input inputMode="numeric" value={v?.qty ?? ''} onChange={(e) => set(m.id, { qty: digitsOnly(e.target.value) })} placeholder="ได้รับ" aria-label={'จำนวนที่ได้รับ ' + label} />
-        {n !== owed && <button type="button" onClick={() => set(m.id, { qty: String(owed) })} aria-label={'ได้ครบ ' + label}>ครบ</button>}
-      </div>}
     </div>
   );
 }

@@ -45,7 +45,9 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     fireEvent.click(within(todo).getByRole('button', { name: 'Demopril 10 mg' }));
     await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 3 รายการ'));
     fireEvent.click(screen.getByTestId('slip-ready'));
-    fireEvent.change(screen.getByLabelText('จำนวนรับ Testazole 400 mg lot T2'), { target: { value: '60' } });
+    fireEvent.click(screen.getByRole('button', { name: /^แก้จำนวน Testazole 400 mg lot T2/ }));
+    fireEvent.change(screen.getByLabelText('จำนวนกล่อง Testazole 400 mg lot T2'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('เศษ (เม็ด) Testazole 400 mg lot T2'), { target: { value: '60' } });
     fireEvent.click(screen.getByTestId('slip-add')); // one press: no second list to confirm
     await waitFor(() => expect(getAllTransactionLogs().flatMap((l) => l.writes).filter((w) => w.data.type === 'receive_from_central')).toHaveLength(3));
     expect(getAllTransactionLogs().filter((l) => l.writes.length)).toHaveLength(1); // the whole slip in one commit
@@ -142,15 +144,17 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
   it('clearing the box to type another number keeps the line where it is, and never leaves it out without a word', async () => {
     await open(); attach(CSV.split('\n').slice(0, 3).join('\n'));
     fireEvent.click(await screen.findByTestId('slip-ready'));
-    const box = () => screen.getByLabelText('จำนวนรับ Testazole 400 mg lot T1') as HTMLInputElement;
-    fireEvent.focus(box()); fireEvent.change(box(), { target: { value: '' } });
+    const row = () => screen.getByRole('button', { name: /^แก้จำนวน Testazole 400 mg lot T1/ }), box = () => screen.getByLabelText('จำนวนกล่อง Testazole 400 mg lot T1') as HTMLInputElement;
+    expect(row()).toHaveTextContent('350');
+    fireEvent.click(row()); expect(box().value).toBe('5'); // 5 X 70 on the slip: the box of the slip, whatever the app holds
+    fireEvent.change(box(), { target: { value: '' } });
     expect(box().value).toBe(''); expect(screen.getAllByTestId('slip-row')).toHaveLength(2);
     fireEvent.click(screen.getByTestId('slip-add')); // a phone that keeps the box in focus while the button is pressed
     expect(writes()).toEqual([]);
-    fireEvent.change(box(), { target: { value: '340' } }); expect(box().value).toBe('340');
-    fireEvent.change(box(), { target: { value: '' } }); fireEvent.blur(box()); expect(box().value).toBe('350'); // left empty: the slip's own number again
-    fireEvent.focus(box()); fireEvent.change(box(), { target: { value: '0' } }); fireEvent.blur(box()); // none came
-    expect(screen.queryByLabelText('จำนวนรับ Testazole 400 mg lot T1')).toBeNull();
+    fireEvent.change(box(), { target: { value: '4' } }); expect(row()).toHaveTextContent('280'); expect(screen.getByTestId('qty-sum')).toHaveTextContent('รวม280เม็ด4 กล่อง × 70');
+    fireEvent.change(box(), { target: { value: '' } }); fireEvent.click(screen.getByRole('button', { name: 'เสร็จ' })); expect(row()).toHaveTextContent('350'); // left empty: the slip's own number again
+    fireEvent.click(row()); fireEvent.change(box(), { target: { value: '0' } }); fireEvent.keyDown(box(), { key: 'Enter' }); // none came
+    expect(screen.queryByRole('button', { name: /^แก้จำนวน Testazole 400 mg lot T1/ })).toBeNull();
     expect(screen.getByText('ไม่รับ 1 รายการ')).toBeInTheDocument();
     expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 1 รายการ');
   });

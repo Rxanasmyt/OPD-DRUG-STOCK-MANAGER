@@ -29,7 +29,8 @@ async function boot(ui: JSX.Element, o: { txs?: Row[]; lots?: Row[]; advances?: 
 const openList = async () => { fireEvent.click(await screen.findByRole('button', { name: /รับเข้าล่าสุดของฉัน/ })); };
 const sheet = async (name = 'แก้ไขรับเข้า ยา a') => { fireEvent.click(await screen.findByRole('button', { name })); return within(await screen.findByTestId('receipt-edit')); };
 const result = () => screen.getByTestId('receipt-edit-result').textContent!.replace(/\s+/g, ' ');
-const type = (v: string) => { const box = screen.getByTestId('receipt-edit').querySelector('input')!; fireEvent.focus(box); fireEvent.change(box, { target: { value: v } }); };
+/** `v` units, typed as boxes of 100 and what is over */
+const type = (v: string) => { const [box, loose] = [...screen.getByTestId('receipt-edit').querySelectorAll('.bq input')] as HTMLInputElement[], n = Number(v); fireEvent.change(box!, { target: { value: String(Math.floor(n / 100)) } }); fireEvent.change(loose!, { target: { value: n % 100 ? String(n % 100) : '' } }); };
 const save = () => screen.getByRole('button', { name: 'บันทึกการแก้ไข' });
 
 beforeEach(() => { localStorage.clear(); });
@@ -37,7 +38,7 @@ beforeEach(() => { localStorage.clear(); });
 describe('หน้าแก้ไขรายการรับเข้า', () => {
   it('says which line it is and what saving will do, and only saves a change', async () => {
     await boot(<RecentMoves kind="receive" />); await openList(); const s = await sheet();
-    expect(s.getByText(/^รับเข้า/)).toHaveTextContent('ใบเบิก 7099001 · lot L1 · โดย ทดสอบ'); expect(s.getByText('ลงไว้ 1,000 เม็ด')).toBeInTheDocument();
+    expect(s.getByText(/^รับเข้า/)).toHaveTextContent('ใบเบิก 7099001 · lot L1 · โดย ทดสอบ'); expect(s.getByText('ลงไว้ 10 กล่อง × 100 = 1,000 เม็ด')).toBeInTheDocument();
     expect(save()).toBeDisabled(); expect(s.getByRole('button', { name: 'ผ่านตรวจรับแล้ว' })).toHaveAttribute('aria-pressed', 'true');
     type('100'); expect(result()).toBe('ยอดใน substock 1,000 → 100 เม็ด (ลด 900)ยอดค้างส่งในใบขอเบิกและสมุดรับยาแก้ตามให้เอง'); expect(save()).toBeEnabled();
     type('1200'); expect(result()).toContain('1,000 → 1,200 เม็ด (เพิ่ม 200)');

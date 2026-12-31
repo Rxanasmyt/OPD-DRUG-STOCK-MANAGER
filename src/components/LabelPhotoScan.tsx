@@ -48,14 +48,14 @@ export function LabelPhotoScan({ onLot, onExp, currentLot, currentExp }: {
   } as const);
 
   return (
-    <div style={{ marginBottom: 9 }}>
-      <button type="button" data-testid="live-scan-btn" disabled={!!busy} onClick={() => setLiveOpen(true)} style={{ width: '100%', marginBottom: 7, border: '1.5px solid var(--green)', background: 'var(--grad-brand)', color: '#fff', borderRadius: 12, padding: '13px 14px', fontSize: 15, fontWeight: 800, minHeight: 48 }}>
-        {iconText('📹 สแกนอัตโนมัติ — เปิดกล้องแล้วอ่านเอง ไม่ต้องกดถ่าย')}
+    <div className="ls">
+      <button type="button" data-testid="live-scan-btn" disabled={!!busy} onClick={() => setLiveOpen(true)} className="ls-btn">
+        {iconText('📹 อ่านจากกล้อง')}
       </button>
       {liveOpen && <LabelLiveScan onLot={onLot} onExp={onExp} currentLot={currentLot} currentExp={currentExp} onClose={() => setLiveOpen(false)} />}
       <input ref={inputRef} type="file" accept="image/*" capture="environment" hidden data-testid="label-photo-input" onChange={(e) => void onFile(e.target.files?.[0])} />
-      <button type="button" disabled={!!busy} onClick={() => inputRef.current?.click()} style={{ width: '100%', border: '1.5px dashed var(--green)', background: 'var(--green-tint)', color: 'var(--green)', borderRadius: 10, padding: '11px 12px', fontSize: 13.5, fontWeight: 700, minHeight: 46 }}>
-        {iconText(busy ? '⏳ ' + busy : '📷 ถ่ายรูปกล่องยา (ทางเลือกสำรอง) — อ่าน Lot และวันหมดอายุ')}
+      <button type="button" disabled={!!busy} onClick={() => inputRef.current?.click()} className="ls-btn" data-k="photo">
+        {iconText(busy ? '⏳ ' + busy : '📷 ถ่ายรูปกล่อง')}
       </button>
       {err && <div style={{ color: 'var(--red)', fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>{err}</div>}
       {res && (

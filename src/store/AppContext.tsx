@@ -37,6 +37,7 @@ import { QUIET_MS, SaveWatch } from '../utils/quiet';
 import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetchLotsByMedIds, fetchActiveLotsByMedId } from './repositories/lotsRepo';
 import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchAdvancesByTxs, fetchOpenAdvances } from './repositories/advancesRepo';
 import { ADVANCE_LOT } from '../utils/whSlip';
+import { boxSum } from '../utils/boxQty';
 import { asKind, cleanLender, isTyped, lenderOf, loanText } from '../utils/loans';
 import { latestOnly } from '../utils/latestOnly';
 import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsByNotePrefix, fetchTxsByIds, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchTxsCoveringSince, fetchCoveredSpans, fetchLatestReconcileRow } from './repositories/txsRepo';
@@ -3333,9 +3334,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // plausibility) sails into a committed lot otherwise, unlike the equivalent count flows.
     const par = usesSubstock(m) ? m.parSub : m.parFloor;
     if (q > Math.max(par, 20) * 8 && !(await confirmAsync(
-      'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(par) + ') ของ ' + m.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
+      'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + (boxSum(q, m.packSize) ? ' = ' + boxSum(q, m.packSize) : '') + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(par) + ') ของ ' + m.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
     ))) return;
-    const recvFindings = assessReceive({ name: m.name, unit: m.unit, qty: q, sub: subQty(state, m.id), parSub: m.parSub, packSize: m.packSize });
+    const recvFindings = assessReceive({ name: m.name, unit: m.unit, qty: q, sub: subQty(state, m.id), parSub: usesSubstock(m) ? m.parSub : 0, packSize: bulkOf(m) ? undefined : m.packSize });
     if (recvFindings.length && !(await confirmAsync(describeFindings('รับเข้า — ' + m.name, recvFindings)))) return;
     // Bug fix: the same drug and lot could be added twice (double tap, or typed again) with no question, and both lines were booked —
     // stock counted double. Two different lots of one drug are a normal delivery and are not asked about.
@@ -3372,7 +3373,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (exp != null && daysUntil(exp) > 3650) f.push({ code: 'exp_far', severity: 'stop', message: 'วันหมดอายุ ' + thDate(exp) + ' อีกเกิน 10 ปี' });
       if (l.qty > Math.max(par, 20) * 8) f.push({ code: 'huge', severity: 'stop', message: nf(l.qty) + ' ' + m.unit + ' มากผิดปกติเมื่อเทียบกับ par ' + nf(par) });
       if (state.recvItems.some((it) => it.medId === m.id && (it.lotNo ?? '') === (l.lotNo ?? '') && (it.exp ?? null) === (exp ?? null))) f.push({ code: 'dup', severity: 'warn', message: 'อยู่ในใบรับนี้แล้ว จะรวมเป็นสองบรรทัด' });
-      f.push(...assessReceive({ name: m.name, unit: m.unit, qty: l.qty, sub: subQty(state, m.id), parSub: usesSubstock(m) ? m.parSub : 0, ...(l.src ? {} : { packSize: m.packSize }) })); // a slip states its own pack size, so "not a full box" says nothing
+      f.push(...assessReceive({ name: m.name, unit: m.unit, qty: l.qty, sub: subQty(state, m.id), parSub: usesSubstock(m) ? m.parSub : 0, ...(l.src || bulkOf(m) ? {} : { packSize: m.packSize }) })); // a slip states its own pack size, so "not a full box" says nothing
       if (f.length) flagged.push({ name: m.name, f });
     }
     if (!items.length) { toast('ยังไม่ได้ใส่จำนวนที่ได้รับ'); return null; }
@@ -3985,7 +3986,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // (`after = Math.max(0, before - q)` below) with zero warning — worse than the typo flows
     // already guarded, since there's no "insufficient" rejection here to catch it by accident.
     if (q > Math.max(m.parFloor, 20) * 8 && !(await confirmAsync(
-      'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(m.parFloor) + ') ของ '
+      'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + (boxSum(q, m.packSize) ? ' = ' + boxSum(q, m.packSize) : '') + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(m.parFloor) + ') ของ '
       + m.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
     ))) return;
     // Data-entry safety: deducting MORE than the floor holds silently clamps to 0 — e.g. floor 40,
@@ -4400,7 +4401,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (to.qty > was) {
       const have = stage ? sub(m.id) : m.floor, up = planEdit(seen, to.qty, to.waiting, to.keep, to.lender).by, par = stage ? m.parSub : m.parFloor;
       const f: Finding[] = [...(to.qty > Math.max(par, 20) * 8 ? [{ code: 'huge' as const, severity: 'stop' as const, message: nf(to.qty) + ' ' + m.unit + ' มากผิดปกติเมื่อเทียบกับ par ' + nf(par) }] : []),
-        ...assessReceive({ name: m.name, unit: m.unit, qty: to.qty, sub: have + up - to.qty, parSub: stage && up ? m.parSub : 0, ...(tx.note?.includes('ใบคลัง') ? {} : { packSize: m.packSize }) })];
+        ...assessReceive({ name: m.name, unit: m.unit, qty: to.qty, sub: have + up - to.qty, parSub: stage && up ? m.parSub : 0, ...(tx.note?.includes('ใบคลัง') || bulkOf(m) ? {} : { packSize: m.packSize }) })];
       if (f.length && !(await confirmAsync(describeFindings(m.name, f)))) return;
     }
     let now: ReceiptFacts | null;
@@ -4573,7 +4574,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // arguably worse than commitAdjust's own gap, since there's no "insufficient" ceiling possible
     // on an increment at all.
     if (q > Math.max(m.parFloor, 20) * 8 && !(await confirmAsync(
-      'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(m.parFloor) + ') ของ '
+      'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + (boxSum(q, m.packSize) ? ' = ' + boxSum(q, m.packSize) : '') + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(m.parFloor) + ') ของ '
       + m.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
     ))) return;
     const dupToday = returnedTodayFor(state.adjHn.trim(), m.id);
@@ -4688,7 +4689,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Bug fix (typo safety net, found auditing "หน้างานจริง" use): same gap as addToReturnCart's
     // own fix right above — this direct single-item commit path never went through that check.
     if (q > Math.max(m.parFloor, 20) * 8 && !(await confirmAsync(
-      'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(m.parFloor) + ') ของ '
+      'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + (boxSum(q, m.packSize) ? ' = ' + boxSum(q, m.packSize) : '') + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(m.parFloor) + ') ของ '
       + m.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
     ))) return;
     const dupToday = returnedTodayFor(state.adjHn.trim(), m.id);
