@@ -51,7 +51,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, probeHands, keepPlace, takePlace, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, shelfRoomOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { whOutstanding,  HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, shelfRoomOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -609,6 +609,8 @@ export interface AppCtx {
   editRequisitions: (sheets: readonly ReqSheetRef[], change: { period?: RoundKey; sentOn?: string | null }) => Promise<boolean | undefined>;
   /** Calls off the current sheet of a category; the one it had replaced comes back into force. */
   voidRequisition: (sheet: ReqSheetRef) => Promise<boolean | undefined>;
+  /** what the sheet would say if it were issued now; nothing is recorded */
+  previewRequisition: (category: ReqCategory, coming?: readonly string[]) => WhSheetBody;
   reprintRequisition: (sheetId: string) => void;
   /** Names under the signature lines of the requisition (admin). */
   saveReqSigners: (names: ReqSigners) => Promise<boolean>;
@@ -2795,6 +2797,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // qty/boxes (today's shortfall already reflects reality — see PickListRow.carryOver's own doc
   // comment, print.ts), so it can never double-count a request.
   //
+  /** The requisition as it stands now. The sheet that is looked at before it is issued and the one that is issued come from here, so they cannot differ in how they are worked out. */
+  const requisitionBody = (category: ReqCategory, owedOf: (id: string) => number, comingIds: readonly string[], replaces: boolean, now: number) => {
+    const coming = new Map(comingIds.map((id) => [id, owedOf(id)] as const).filter(([, q]) => q > 0));
+    const { items, rows, heldRows } = buildWarehouseRequestRows(category, coming);
+    rows.forEach((row, i) => {
+      const bulk = bulkOf(items[i]!);
+      row.id = items[i]!.id;
+      Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: bulk?.unit ?? reqUnit(items[i]!.unit) }, bulk?.strength !== undefined ? { strength: bulk.strength } : {}); // name, strength and unit in columns of their own
+      delete row.route; // the four sheets keep the old sheet's own sequence, never regrouped by route
+      const no = sheetOrderOf(items[i]!), code = items[i]!.whCode;
+      if (no != null) row.order = no;
+      else if (code && code in WAREHOUSE_SHEET_ORDER) row.order = 1000 + WAREHOUSE_SHEET_ORDER[code]!;
+      const owed = bulk ? 0 : owedOf(items[i]!.id); if (owed > 0) row.carryOver = owed;
+    });
+    // Lines of the old sheet that no drug in the app matches: hand-fill rows, so nothing it asked for is silently dropped.
+    const asked = rows.slice();
+    for (const so of sheetHandRows(state.meds, category)) rows.push({ bin: '—', ...reqNameParts(so.name, so.unit), qty: 0, hand: true, unit: reqUnit(so.unit), par: so.max, whCode: so.whCode || undefined, order: so.sheetNo, note: (so.off ? 'ปิดใช้งานในแอป' : 'ไม่มียานี้ในแอป') + ' — ตรวจนับและกรอกเอง' });
+    const counted = items.filter((m) => reqCountFresh(m, now)).length;
+    const sheet: WhSheetBody = {
+      rows, held: heldRows, signers: signersFor(state.reqSigners), heading: 'ใบขอเบิกจากคลังใหญ่ — ยา' + reqCategoryLabel(category).replace(/^\S+\s/, ''),
+      dated: true, sub: 'นับยืนยันยอดแล้ว ' + nf(counted) + '/' + nf(items.length) + ' รายการ · 0 หมายถึงยังไม่ต้องเบิกเพิ่ม',
+      ...(replaces ? { banner: 'ใบนี้แทนใบขอเบิกรอบก่อนทั้งหมด — ยาที่ค้างรวมอยู่ในจำนวนที่ขอแล้ว ไม่ต้องส่งแยก' + (coming.size ? ' ยกเว้นรายการที่หมายเหตุว่า “ใบก่อนกำลังส่งมา”' : '') } : {}),
+    };
+    return { sheet, items, asked, coming };
+  };
+  const previewRequisition = (category: ReqCategory, coming: readonly string[] = []): WhSheetBody => {
+    const owed = (id: string) => whOutstanding(state.whRequested[id]);
+    return requisitionBody(category, owed, coming, state.meds.some((m) => reqCategoryOf(m) === category && owed(m.id) > 0), Date.now()).sheet;
+  };
+
   // Issued once per round and category, not once per print. The staff print a sheet to check against the shelves first (printRequisitionCheck: nothing is
   // recorded) and only the corrected one goes to the warehouse; when both prints counted as requisitions, the second showed the first one's whole request
   // as "still owed", and a reprint after the goods had begun to arrive wiped what was received. The round is replaced in one transaction together with the
@@ -2815,28 +2847,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (opts.seen !== undefined && (prev?.printedAt ?? null) !== opts.seen) throw new Error(prev?.printedBy === by && now - prev.printedAt < 15 * 60000 ? 'round-mine' : 'round-changed');
         if (prev && periodOf(prev) > period) throw new Error('round-older');
         const owedOf = (id: string) => { const l = prev?.lines?.[id]; return l ? Math.max(0, l.qty - (l.receivedQty ?? 0)) : 0; };
-        const coming = new Map((opts.coming ?? []).map((id) => [id, owedOf(id)] as const).filter(([, q]) => q > 0));
-        const { items, rows, heldRows } = buildWarehouseRequestRows(category, coming);
-        rows.forEach((row, i) => {
-          const bulk = bulkOf(items[i]!);
-          Object.assign(row, reqNameParts(items[i]!.name, items[i]!.unit), { unit: bulk?.unit ?? reqUnit(items[i]!.unit) }, bulk?.strength !== undefined ? { strength: bulk.strength } : {}); // name, strength and unit in columns of their own
-          delete row.route; // the four sheets keep the old sheet's own sequence, never regrouped by route
-          const no = sheetOrderOf(items[i]!), code = items[i]!.whCode;
-          if (no != null) row.order = no;
-          else if (code && code in WAREHOUSE_SHEET_ORDER) row.order = 1000 + WAREHOUSE_SHEET_ORDER[code]!;
-          const owed = bulk ? 0 : owedOf(items[i]!.id); if (owed > 0) row.carryOver = owed;
-        });
+        const { sheet: fresh, items, asked: want, coming } = requisitionBody(category, owedOf, opts.coming ?? [], Object.keys(prev?.lines ?? {}).some((id) => owedOf(id) > 0), now);
         const lines: Record<string, WhRequestRoundLine> = {};
-        items.forEach((m, i) => { if (rows[i]!.hand) return; const c = coming.get(m.id) ?? 0; lines[m.id] = { qty: rows[i]!.qty + c, curBalanceAtPrint: rows[i]!.curBalance ?? 0, ...(c > 0 ? { carried: c } : {}) }; });
-        // Lines of the old sheet that no drug in the app matches: hand-fill rows, so nothing it asked for is silently dropped.
-        for (const so of sheetHandRows(state.meds, category)) rows.push({ bin: '—', ...reqNameParts(so.name, so.unit), qty: 0, hand: true, unit: reqUnit(so.unit), par: so.max, whCode: so.whCode || undefined, order: so.sheetNo, note: (so.off ? 'ปิดใช้งานในแอป' : 'ไม่มียานี้ในแอป') + ' — ตรวจนับและกรอกเอง' });
-        const counted = items.filter((m) => reqCountFresh(m, now)).length;
-        const replaces = Object.keys(prev?.lines ?? {}).some((id) => owedOf(id) > 0);
-        const sheet: WhSheetBody = made = {
-          rows, held: heldRows, signers: signersFor(state.reqSigners), heading: 'ใบขอเบิกจากคลังใหญ่ — ยา' + reqCategoryLabel(category).replace(/^\S+\s/, ''),
-          dated: true, sub: 'นับยืนยันยอดแล้ว ' + nf(counted) + '/' + nf(items.length) + ' รายการ · 0 หมายถึงยังไม่ต้องเบิกเพิ่ม',
-          ...(replaces ? { banner: 'ใบนี้แทนใบขอเบิกรอบก่อนทั้งหมด — ยาที่ค้างรวมอยู่ในจำนวนที่ขอแล้ว ไม่ต้องส่งแยก' + (coming.size ? ' ยกเว้นรายการที่หมายเหตุว่า “ใบก่อนกำลังส่งมา”' : '') } : {}),
-        };
+        items.forEach((m, i) => { const row = want[i]!; if (row.hand) return; const c = coming.get(m.id) ?? 0; lines[m.id] = { qty: row.qty + c, curBalanceAtPrint: row.curBalance ?? 0, ...(c > 0 ? { carried: c } : {}) }; });
+        const sheet: WhSheetBody = made = fresh;
         const leadHistory = Array.isArray(last?.leadHistory) ? [...last.leadHistory] : [];
         const lead = prev ? roundLeadDays(prev) : null; if (lead !== null && lead <= 60) leadHistory.push(lead);
         if (prev && typeof prev.printedAt === 'number') {
@@ -2849,7 +2863,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return sheet;
       }), netWaiting);
     } catch (e) {
-      if ((e as Error)?.message === 'round-mine') { toast('หมวดนี้คุณออกใบไปแล้วเมื่อครู่ — กด “พิมพ์ซ้ำ” ได้เลย ไม่ต้องออกใบใหม่'); void refreshWhRequested(true); return false; }
+      if ((e as Error)?.message === 'round-mine') { toast('หมวดนี้คุณออกใบไปแล้วเมื่อครู่ — กด “ดูใบ / พิมพ์ซ้ำ” ได้เลย ไม่ต้องออกใบใหม่'); void refreshWhRequested(true); return false; }
       if ((e as Error)?.message === 'round-changed') { toast('มีคนออกใบหมวดนี้ไปก่อนแล้วเมื่อครู่ — เปิดดูใหม่ก่อนออกใบ'); void refreshWhRequested(true); return false; }
       if ((e as Error)?.message === 'round-older') { toast('หมวดนี้ออกใบของรอบหลังจากนี้ไปแล้ว — ออกใบย้อนเป็น ' + roundLabel(period) + ' ไม่ได้'); void refreshWhRequested(true); return false; }
       toastErr(e, 'ออกใบขอเบิกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false;
@@ -2858,7 +2872,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch((st) => ({ whRoundPrintedAt: now, whRounds: { ...st.whRounds, [category]: { printedAt: now, printedBy: by, period, sheetId, asked, full: 0, part: 0, countsFrom: now } } }));
     void logAudit({ type: 'med_edited', note: 'ออก' + body.heading + ' ' + roundLabel(period) + ' · ขอ ' + nf(asked) + ' รายการ' });
     void refreshWhRequested(true);
-    toast(printRequisitionBody(datedBody(body, period, now), by) ? 'ออกใบแล้ว — เปิดหน้าต่างพิมพ์ให้' : 'ออกใบและบันทึกแล้ว แต่เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — กด “พิมพ์ซ้ำ” ของหมวดนี้');
+    toast(printRequisitionBody(datedBody(body, period, now), by) ? 'ออกใบแล้ว — เปิดหน้าต่างพิมพ์ให้' : 'ออกใบและบันทึกแล้ว แต่เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — กด “ดูใบ / พิมพ์ซ้ำ” ของหมวดนี้');
     return true;
   }), [state, toast, toastErr, userName, runTx, patch, logAudit, guardOnce, refreshWhRequested, netWaiting]);
 
@@ -9035,7 +9049,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
     setSearch, setFilter, setWardFilter, bump, setCartQty, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer, refillOne, refillSheet, refillSheetNow,
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
-    printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
+    printWarehouseRequestByCategory, previewRequisition, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
     refreshAdvances, rowsSince, setRoundReceived, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, acceptAdvances, setLoanDue, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReqCount, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, followTodayReturns, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,

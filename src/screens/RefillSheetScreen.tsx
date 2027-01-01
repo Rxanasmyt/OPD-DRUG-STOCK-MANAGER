@@ -39,7 +39,7 @@ export default function RefillSheetScreen() {
   const [loaded, setLoaded] = useState(false), [pick, setPick] = useState<number | null>(null);
   const [all, setAll] = useState<Record<string, Written>>(() => readDraft<Record<string, Written>>('refill-written', uid) ?? {});
   const [own, setOwn] = useState<RefillSheet | null>(() => { const s = readDraft<RefillSheet>('refill-own', uid); return s && (all[String(s.at)] || Date.now() - s.at < 2 * 3600000) ? s : null; }); // nothing written in it and hours old: the balances have moved on
-  const [openId, openLine] = useState<string | null>(null), [counting, setCounting] = useState<CountPlace | null>(null), [hideDone, setHideDone] = useState(false);
+  const [openId, openLine] = useState<string | null>(null), [counting, setCounting] = useState<CountPlace | null>(null), [leftIds, setLeftIds] = useState<ReadonlySet<string> | null>(null);
   const [hot, setHot] = useState<string | null>(null), [lastId, setLastId] = useState<string | null>(null);
   const setOpenId = (id: string | null, count: CountPlace | null = null) => { openLine(id); setCounting(count); };
   const [mode, setMode] = useState<'fill' | CountPlace>('fill'); // one thing at a time: filling, or counting one of the two places
@@ -153,7 +153,7 @@ export default function RefillSheetScreen() {
     setFind('');
     if (counted.some((x) => x.m.id === m.id)) { setView('all'); setOpenId(m.id); return; }
     if (!usesSubstock(m) && !lines.some((x) => x.l.id === m.id)) { toast(m.name + ' ไม่มี substock — รับจากคลังใหญ่ขึ้นชั้นโดยตรง'); return; }
-    setHideDone(false);
+    setLeftIds(null);
     if (!lines.some((x) => x.l.id === m.id)) {
       const par = shelfParOf(m), extra: SheetLine = { id: m.id, q: suggestTransferQty(state, m), h: m.floor, f: sub(m.id), mn: par.min, mx: par.max, g: 'extra' };
       write((w) => ({ ...w, extra: [...(w.extra ?? []), extra] }));
@@ -199,7 +199,7 @@ export default function RefillSheetScreen() {
       <div>{xs.map(({ r, m }) => <p key={r.id}><b>{binDisplayAll(m) || '—'}</b><span><MedText m={m} /></span><i>{nf(r.h)} / {nf(r.mn)}</i></p>)}</div></section>); };
   const small = lines.flatMap((x) => { const d = smallShelfDays(x.m); return d === null ? [] : [{ m: x.m, d }]; });
   let group = '';
-  const many = order === 'sub' && new Set(lines.map((x) => x.l.g)).size > 1, listed = hideDone && open.length ? open : lines;
+  const many = order === 'sub' && new Set(lines.map((x) => x.l.g)).size > 1, listed = leftIds && open.length ? lines.filter((x) => leftIds.has(x.l.id) || !settled(x.l.id)) : lines; // a line saved since then keeps its place: on a slow network the rows would move up while the next one is being ticked
   const inOrder = order === 'shelf' ? alongShelves(listed, (x) => binDisplayAll(x.m)) : listed;
 
   return (
@@ -208,7 +208,7 @@ export default function RefillSheetScreen() {
       <div className="rs-pick" role="group" aria-label="เลือกใบ">
         {choices.map((s) => <button key={s.at} type="button" className="chip" aria-pressed={s.at === sheet.at} data-on={s.at === sheet.at ? '1' : undefined} onClick={() => { setPick(s.at); setOpenId(null); }}>{s.own ? 'ยอดเมื่อ ' : s.cart ? 'ใบจัดยา ' : 'ใบพิมพ์ '}{when(s.at)}{left1(s) > 0 && s.at !== sheet.at ? ' · ค้าง ' + nf(left1(s)) : ''}</button>)}
         <button type="button" className="chip" data-testid="sheet-now" onClick={() => makeOwn()}>＋ ใบใหม่จากยอดตอนนี้</button>
-        {mode === 'fill' && open.length < lines.length && open.length > 0 && <button type="button" className="chip" data-testid="hide-done" aria-pressed={hideDone} data-on={hideDone ? '1' : undefined} onClick={() => setHideDone(!hideDone)}>เหลือเท่านั้น ({nf(open.length)})</button>}
+        {mode === 'fill' && open.length < lines.length && open.length > 0 && <button type="button" className="chip" data-testid="hide-done" aria-pressed={!!leftIds} data-on={leftIds ? '1' : undefined} onClick={() => setLeftIds(leftIds ? null : new Set(open.map((x) => x.l.id)))}>เหลือเท่านั้น ({nf(open.length)})</button>}
       </div>
 
       <div className="rs-mode" role="group" aria-label="ทำอะไรกับใบนี้" data-testid="sheet-mode">

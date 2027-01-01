@@ -174,6 +174,12 @@ describe('ลงตามใบ', () => {
     await act(async () => { fireCollection('txs', ['1', '2', '3'].map((x) => moved(x)) as never); });
     expect(document.querySelectorAll('[data-line]')).toHaveLength(3);
   });
+  it('“เหลือเท่านั้น”: a line that is saved keeps its place, so nothing moves under the finger', async () => {
+    await open({ txs: [moved('2')] }); await waitFor(() => expect(screen.getByTestId('hide-done')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('hide-done')); expect(document.querySelectorAll('[data-line]')).toHaveLength(2);
+    await act(async () => { fireCollection('txs', ['1', '2'].map((x) => moved(x)) as never); });
+    expect(document.querySelectorAll('[data-line]')).toHaveLength(2);
+  });
   it('a new sheet takes along what was written in the one it replaces', async () => {
     await open({ sheets: [] }); await waitFor(() => expect(row(1)).toBeTruthy());
     const name = /Alphadol|Betadol|Gammadol/.exec(row(2).textContent!)![0];

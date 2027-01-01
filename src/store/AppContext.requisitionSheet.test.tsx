@@ -48,7 +48,7 @@ describe('printWarehouseRequestByCategory — replaces the Google Sheet', () => 
     fireCollection('meds', [ALLOPURINOL]); fireCollection('lots', []);
     seedDoc('whRequestRounds/tab', { printedAt: Date.now() - 60000, printedBy: 'ทดสอบ Admin', lines: {}, sheetId: 's' });
     await user.click(screen.getByRole('button', { name: 'late' }));
-    expect(await screen.findByText(/คุณออกใบไปแล้วเมื่อครู่ — กด “พิมพ์ซ้ำ”/)).toBeInTheDocument();
+    expect(await screen.findByText(/คุณออกใบไปแล้วเมื่อครู่ — กด “ดูใบ \/ พิมพ์ซ้ำ”/)).toBeInTheDocument();
     expect(getAllTransactionLogs().flatMap((x) => x.writes)).toEqual([]);
   });
   it('prints sheet-listed meds with no reqCategory, in sheet order, plus hand-fill rows for sheet lines that have no drug in the app', async () => {
