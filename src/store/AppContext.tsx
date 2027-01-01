@@ -4571,9 +4571,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [patch]);
 
   const followTodayReturns = useCallback(() => {
-    void refreshTodayReturns();
-    return watchReturnsOf(isoDate(Date.now()), (rows) => patch({ todayReturns: rows.sort((a, b) => b.ts - a.ts) }), (e) => console.error('onSnapshot(returns) failed:', e)); // what was read above still stands
-  }, [refreshTodayReturns, patch]);
+    let off = () => {}, next = 0;
+    const start = () => {
+      void refreshTodayReturns();
+      off = watchReturnsOf(isoDate(Date.now()), (rows) => patch({ todayReturns: rows.sort((a, b) => b.ts - a.ts) }), (e) => listenerFailed('returns', e));
+      next = window.setTimeout(() => { off(); start(); }, DAY - ((Date.now() + 7 * 3600000) % DAY) + 1000); // a night shift works past midnight: then "today" is another day
+    };
+    start();
+    return () => { off(); window.clearTimeout(next); };
+    // `syncTry`: a new function = the screen follows again after the list was lost
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshTodayReturns, patch, listenerFailed, syncTry]);
 
   // "Has the daily HOSxP file been attached?" needs the last reconcile date. The live txs window (newest 300) normally holds one, but after
   // a busy stretch it can scroll out — then ONE cheap indexed read finds it (once per sign-in). See utils/selectors reconcileReminder().
@@ -7335,41 +7343,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ---------- เติมหน้างาน (floor refill) — see ReportTab's own "replenish" tab, ReplenishTab.tsx ----------
   // Real-world request: "สร้าง dashboard สรุปผลการเติมยา" — same "plain one-shot fetch over a
   // caller-chosen date range, not a live listener" shape as fetchDrugReturns right above.
-  // Deliberately reads the live `txs` collection directly (same queryTxsByDateRange the exec
-  // tab's own fetchExecTxsThisMonth and fetchReconcileGaps already use) rather than
-  // dailyMetrics.floorRefillCounts — that map only ever carries a same-day EVENT COUNT per med,
-  // never a real qty/value, and frequentFloorRefills() (selectors.ts) already owns that narrower
-  // "too-frequent" signal off a fixed 30-day window. This fetch bounds the QUERY itself to the
-  // caller's own [fromDate, toDate] (inclusive, end-of-day) the same way fetchStockAsOf's own
-  // single-date bound does, then filters to transfer_to_floor client-side — queryTxsByDateRange
-  // has no type filter built in (a composite index tradeoff every other caller of it already
-  // accepts; see its own doc comment, txsRepo.ts).
+  // Both readers below take the packed history (utils/txArchive.ts: a few documents instead of one read per row) up to NOW, not only to the last day asked for:
+  // a refill cancelled after that day is not a refill either, and its cancellation row lies outside the range.
   const fetchTxsBetween = useCallback(async (fromDate: string, toDate: string): Promise<Tx[]> => {
-    const snap = await withTimeout(getDocs(queryTxsByDateRange(new Date(fromDate + 'T00:00:00+07:00').getTime(), new Date(toDate + 'T23:59:59.999+07:00').getTime())));
-    return snap.docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }));
+    const to = new Date(toDate + 'T23:59:59.999+07:00').getTime(), all = await withTimeout(loadTxRows(new Date(fromDate + 'T00:00:00+07:00').getTime()), 45000);
+    const cancelled = undoneIn(all);
+    return all.filter((r) => r.ts <= to && !cancelled.has(r.id)) as unknown as Tx[];
   }, []);
-  const fetchFloorRefills = useCallback(async (fromDate: string, toDate: string): Promise<import('../types').Tx[]> => {
-    const fromMs = new Date(fromDate + 'T00:00:00+07:00').getTime();
-    const toMs = new Date(toDate + 'T23:59:59.999+07:00').getTime();
-    const snap = await withTimeout(getDocs(queryTxsByDateRange(fromMs, toMs)));
-    const rows: import('../types').Tx[] = [];
-    const all: { type: string; reason?: string; note?: string }[] = [];
-    snap.docs.forEach((d) => {
-      const x = d.data() as Omit<import('../types').Tx, 'id'>;
-      all.push(x);
-      if (x.type === 'transfer_to_floor') rows.push({ id: d.id, ...x });
-    });
-    // A refill the user cancelled (reverseMove) is not a refill — keep it out of the replenishment report.
-    const cancelled = cancelledMoveIds(all, isReversalReason);
-    return rows.filter((r) => !cancelled.has(r.id));
-  }, []);
+  const fetchFloorRefills = useCallback(async (fromDate: string, toDate: string): Promise<Tx[]> => (await fetchTxsBetween(fromDate, toDate)).filter((r) => r.type === 'transfer_to_floor'), [fetchTxsBetween]);
 
-  const exportFloorRefillsCsv = useCallback(async (records: import('../types').Tx[]) => {
+  const exportFloorRefillsCsv = useCallback(async (found: import('../types').Tx[]) => {
+    let records: Tx[]; // who, unit and lot are not in the packed history
+    try { records = await fetchFullRows(found.map((r) => r.id)); } catch (e) { toastErr(e, 'โหลดรายละเอียดเพื่อทำไฟล์ไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
     const header = ['วันที่', 'เวลา', 'ชื่อยา', 'จำนวนที่เติม', 'หน่วย', 'จากที่', 'ไปที่', 'ผู้บันทึก'];
     const sorted = records.slice().sort((a, b) => a.ts - b.ts);
     const body = sorted.map((r) => [isoDate(r.ts), thDate(r.ts), r.name, Math.abs(r.qty), r.unit, r.from || '—', r.to || '—', r.by]);
     await downloadCsv([header, ...body], 'เติมหน้างาน_' + (sorted[0] ? isoDate(sorted[0].ts) : '') + '_ถึง_' + (sorted[sorted.length - 1] ? isoDate(sorted[sorted.length - 1].ts) : '') + '.csv');
-  }, []);
+  }, [fetchFullRows, toastErr]);
 
   // ---------- count ----------
   const setCountInput = useCallback((medId: MedId, v: string) => patch((st) => ({ countInputs: { ...st.countInputs, [medId]: digitsOnly(v) } })), [patch]);
