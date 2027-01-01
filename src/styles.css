@@ -2823,7 +2823,31 @@ p, li, summary, .plan-txt small { text-wrap: pretty; }
   .rs-q { width: 108px; } .rs-t td.rs-r { width: 96px; } .rs-t th.rs-no { width: 30px; } .rs-t td.rs-w { white-space: nowrap; } .rs-nil > div { columns: 2; column-gap: 22px; } .rs-nil p { break-inside: avoid; }
 }
 @media (prefers-reduced-motion: reduce) { .rs-ink b, .rs-tick b { animation: none !important; } }
-.ready-sheet { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 8px; padding: 6px 13px; border-radius: 14px; text-align: left; } .ready-sheet small, .ready-sheet i { color: inherit; } .ready-sheet span { flex: 1; } .ready-sheet b { display: block; font-size: 14.5px; } .ready-sheet small { display: block; font-size: 11.5px; line-height: 1.4; color: var(--muted); font-weight: 400; } .ready-sheet i { font-style: normal; font-size: 20px; color: var(--muted); }
+@container (min-width: 700px) { .rs-ct .rs-q { width: 148px; } .rs-ct .rs-q b { white-space: nowrap; } }
+/* a drug name is not cut inside a word: on a narrow phone the other columns and the letters give way first */
+@media (max-width: 385px) {
+  .rs-t .rs-nm { font-size: 12.5px; } .rs-t th, .rs-t td { padding-inline: 3px; } .rs-t:not(.rqp-t) .rs-q { width: 66px; } .rs-t:not(.rqp-t) td.rs-r { width: 58px; } .rs-t:not(.rqp-t) td.rs-k { width: 42px; }
+  .rs-t.rs-ct td.rs-r { width: 46px; } .rs-t.rs-ct td.rs-k { width: 38px; } .rs-ct .rs-cp { width: 36px; } .rs-t.rs-ct .rs-nm { font-size: 12px; }
+  .rqp-t .rqp-n { width: 42px; } .rqp-t .rs-q { width: 62px; } .rqp-t td { font-size: 12.5px; } .rqp-t .rqp-c { font-size: 13px; padding-inline: 3px; }
+}
+/* letters set to very large: the words of the bar above its buttons, not in a column of one word a line beside them */
+@media (max-width: 330px) {
+  .rs-bar { flex-wrap: wrap; gap: 6px 8px; padding: 9px 11px; } .rs-bar > span { flex: 1 0 100%; } .rs-bar button { flex: 1; min-height: 46px; padding: 0 10px; }
+  .rs-nb > svg { display: none; } .rs-nb .frow-scan { flex: none; } .rs-nb small { display: inline; margin-left: 6px; }
+  /* a drug name is never cut inside a word here: the number of the line gives up its place, and the letters give way a little */
+  .rs-paper { margin-inline: 2px; padding-inline: 4px; } .rs-t th, .rs-t td { padding-inline: 3px; } .rs-t:not(.rqp-t) .rs-no { display: none; } .rs-t:not(.rqp-t) .rs-q { width: 56px; } .rs-t:not(.rqp-t) .rs-q b { font-size: 12.5px; }
+  .rs-t:not(.rqp-t) td.rs-r { width: 40px; } .rs-t:not(.rqp-t) td.rs-k { width: 32px; } .rs-t.rs-ct .rs-nm { font-size: 11px; } .rs-ct .rs-cp { width: 32px; } .rs-ct .rs-cp b { font-size: 13px; } .rs-cats button b { font-size: 12.5px; }
+  .rs-t.rqp-t .rs-nm { font-size: 11px; } .rqp-t .rs-no { display: none; } .rqp-t .rqp-n { width: 36px; } .rqp-t .rs-q { width: 50px; } .rqp-t td { font-size: 11.5px; }
+  .nav-tab-label { white-space: normal; text-align: center; line-height: 1.25; }
+  .plan li > button { flex-wrap: wrap; } .plan-txt { flex-basis: calc(100% - 64px); } .plan-n, .plan-go { margin-left: auto; }
+}
+/* a phone on its side: the sheet itself needs the height */
+@media (max-height: 500px) and (min-width: 560px) {
+  .rs-mode { position: static; } .rs-mode button { min-height: 44px; } .rs-mode button b, .rs-mode button small { display: inline; } .rs-mode button small { margin-left: 7px; }
+  .rs-bar { padding: 5px 8px 5px 13px; bottom: 4px; border-radius: 14px; } .rs-bar button { min-height: 44px; } .rs-bar small { display: inline; margin-left: 9px; } .rs-nb > svg { width: 34px; height: 34px; }
+  .rqp-foot { padding-top: 6px; } .rqp-foot button { min-height: 44px; }
+}
+.ready-sheet { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 8px; padding: 6px 13px; border-radius: 14px; text-align: left; } .ready-sheet span { flex: 1; } .ready-sheet b { display: block; font-size: 14.5px; } .ready-sheet small { display: block; font-size: 11.5px; line-height: 1.4; font-weight: 400; } .ready-sheet i { font-style: normal; font-size: 20px; } .ready-sheet :is(small, i) { color: inherit; }
 /* The requisition on the screen (RequisitionPaper.tsx). */
 .rqp .rs-paper { margin: 0 0 4px; } .rqp .rs-lh h2 small { display: block; font-size: 14px; font-weight: 700; } .rqp-banner { margin: 8px 0 0; padding: 6px 9px; border: 1.3px solid #111; font-size: 12.5px; font-weight: 700; line-height: 1.5; }
 .rqp-t .rs-nm b { font-weight: 700; } .rqp-t .rs-nm small { display: block; margin: 0; line-height: 1.35; } .rqp-n { width: 52px; text-align: right; white-space: nowrap; } .rqp-t .rs-q { width: 74px; } .rqp-t tr[data-zero] td { color: #666; } .rqp-t td[data-late] { color: #9a3d00; font-weight: 700; } .rqp-more { display: none !important; }
