@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LIVE_TXS, dayStartOf, mergeRows, withToday } from './liveWindow';
+import { LIVE_TXS, dayCut, dayStartOf, mergeRows, withToday } from './liveWindow';
 
 const NOW = Date.parse('2027-01-04T15:00:00+07:00'), T = dayStartOf(NOW);
 /** rows n … m-1 of the day, one a minute, newest first */
@@ -27,4 +27,12 @@ describe('everything of today stays at hand', () => {
     const had = [...rows(0, 10), { id: 'old', ts: T - 1 }];
     expect(withToday(rows(5, 305), had, NOW, true).rows.some((r) => r.id === 'old')).toBe(false);
   });
+});
+
+it('knows when an earlier day is only partly at hand', () => {
+  const y = T - 86400000;
+  expect(dayCut(rows(0, 300, y + 3600000), y, NOW)).toBe(true);
+  expect(dayCut([...rows(1, 300, y), { id: 'a', ts: y - 5 }], y, NOW)).toBe(false);
+  expect(dayCut(rows(0, 20, y + 3600000), y, NOW)).toBe(false); // everything there is
+  expect(dayCut(rows(0, 300), T, NOW)).toBe(false);
 });

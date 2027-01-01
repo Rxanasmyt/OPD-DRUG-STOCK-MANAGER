@@ -1,4 +1,4 @@
-// The live list holds the newest 300 rows. On a day with more (28 Dec 2026: 522 — a HOSxP file, then the count before a requisition) the morning's rows fell out
+// The live list holds the newest 300 rows. On a day with more (a HOSxP file, then the count before a requisition) the morning's rows fell out
 // of it by noon: the shelves HOSxP had found short lost their "count first" mark, a count could no longer be taken back on its sheet, and "today" stopped at 300.
 // Everything of today stays at hand: rows pushed out of the window are kept, and what this device never saw is read once.
 export const LIVE_TXS = 300;
@@ -18,3 +18,8 @@ export function withToday<T extends Row>(window: readonly T[], had: readonly T[]
 }
 /** Rows read afterwards put into the list, newest first. */
 export const mergeRows = <T extends Row>(rows: readonly T[], more: readonly T[]): T[] => { const ids = new Set(rows.map((r) => r.id)); return [...rows, ...more.filter((r) => !ids.has(r.id))].sort((a, b) => b.ts - a.ts); };
+/** Is part of the day starting at `day` out of the live list? Never for today, which is kept whole. */
+export function dayCut(rows: readonly Row[], day: number, now: number): boolean {
+  const oldest = rows[rows.length - 1];
+  return day < dayStartOf(now) && rows.length >= LIVE_TXS && !!oldest && oldest.ts > day;
+}
