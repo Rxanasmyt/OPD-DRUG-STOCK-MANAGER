@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { Glyph } from '../components/Glyph';
@@ -284,7 +285,7 @@ export function WarehouseSlip() {
   const find = (r: (typeof rows)[number]) => finding?.i === r.i && (
     <div className="ws-find">
       <input autoFocus value={finding.q} onChange={(e) => setFinding({ i: r.i, q: e.target.value })} placeholder="พิมพ์ชื่อยาในแอป" aria-label={'ค้นหายาสำหรับ ' + r.row.name} />
-      {finding.q.trim().length > 1 && (() => { const s = drugSearch(state.meds.filter((m) => m.active), finding.q.trim().toLowerCase()); return state.meds.filter((m) => m.active && s.has(m)).slice(0, 8).map((m) => <button key={m.id} type="button" onClick={() => choose(r.row, r.i, m)}>{m.name}</button>); })()}
+      {finding.q.trim().length > 1 && (() => { const s = drugSearch(state.meds.filter((m) => m.active), finding.q.trim().toLowerCase()); return state.meds.filter((m) => m.active && s.has(m)).slice(0, 8).map((m) => <button key={m.id} type="button" onClick={() => choose(r.row, r.i, m)}><MedText m={m} /></button>); })()}
     </div>
   );
 
@@ -313,7 +314,7 @@ export function WarehouseSlip() {
       {!quiet && undecided.length > 1 && <div className="ws-ideas"><button type="button" data-testid="slip-same-all" onClick={() => setSame(undecided.map((o) => o.id), true)}>ยาที่รับล่วงหน้าไว้ {nf(undecided.length)} ตัว เป็นของชุดเดิมทั้งหมด</button></div>}
       {!quiet && undecided.map((o) => { const cut = Math.min(o.left, o.here); return (
         <div key={'adv' + o.id} className="ws-todo" data-tone="amber" data-testid="slip-overlap">
-          <b>{o.med.name}</b>
+          <b><MedText m={o.med} /></b>
           <small>รับล่วงหน้าไว้ {nf(o.left)} {o.med.unit}{o.slips.length ? ' · ' + o.slips.join(', ') : ''} · ใบนี้ {nf(o.here)} {o.med.unit}</small>
           <p>ใบนี้คือใบจริงของชุดที่รับไปแล้วใช่ไหม</p>
           <div className="ws-ideas">
@@ -325,7 +326,7 @@ export function WarehouseSlip() {
       {!quiet && unsureTwice.length > 1 && <div className="ws-ideas"><button type="button" data-testid="slip-twice-all" onClick={() => setSame(unsureTwice.map((o) => o.id), true)}>ยาที่รับเข้าไปแล้ว {nf(unsureTwice.length)} ตัว เป็นของชุดเดียวกับใบนี้ทั้งหมด</button></div>}
       {!quiet && unsureTwice.map((o) => (
         <div key={'twice' + o.id} className="ws-todo" data-tone="amber" data-testid="slip-twice">
-          <b>{o.med.name}</b>
+          <b><MedText m={o.med} /></b>
           <small>{o.over ? 'ขอไว้ ' + nf(o.asked) + ' · รับเข้าไปแล้ว ' + nf(o.got) + (o.note > 0 ? ' (รวมที่พิมพ์ไว้ด้านล่าง ' + nf(o.note) + ' ยังไม่ได้กดรับ)' : '') : 'พิมพ์ไว้ด้านล่างแล้ว ' + nf(o.note) + ' ยังไม่ได้กดรับ'} · ใบนี้ {nf(o.here)} {o.med.unit}</small>
           <p>{o.over ? 'รวมกันแล้วเกินที่ขอ — ที่รับไปแล้วเป็นของชุดเดียวกับใบนี้ไหม' : 'ที่พิมพ์ไว้เป็นของชุดเดียวกับใบนี้ไหม'}</p>
           <div className="ws-ideas">
@@ -344,14 +345,14 @@ export function WarehouseSlip() {
             <button type="button" data-testid="slip-counted-yes" onClick={() => setCounted(ids, true)}>มีแล้ว — ไม่บวกซ้ำ{all}</button>
             <button type="button" data-testid="slip-counted-no" data-k="alt" onClick={() => setCounted(ids, false)}>ยังไม่มี ของมาหลังนับ — บวกเข้า{all}</button>
           </div>
-          {n > 1 && <details className="ws-each" open={n <= 3}><summary>แต่ละตัวไม่เหมือนกัน — ตอบทีละตัว</summary>{unsureCounted.map((o) => <p key={o.id} className="ws-pair"><span><b>{o.med.name}</b><br /><small>{one(o)}</small></span><button type="button" aria-label={o.med.name + ' นับรวมไว้แล้ว'} onClick={() => setCounted([o.id], true)}>มีแล้ว</button><button type="button" aria-label={o.med.name + ' ของมาหลังนับ'} onClick={() => setCounted([o.id], false)}>ยังไม่มี</button></p>)}</details>}
+          {n > 1 && <details className="ws-each" open={n <= 3}><summary>แต่ละตัวไม่เหมือนกัน — ตอบทีละตัว</summary>{unsureCounted.map((o) => <p key={o.id} className="ws-pair"><span><b><MedText m={o.med} /></b><br /><small>{one(o)}</small></span><button type="button" aria-label={o.med.name + ' นับรวมไว้แล้ว'} onClick={() => setCounted([o.id], true)}>มีแล้ว</button><button type="button" aria-label={o.med.name + ' ของมาหลังนับ'} onClick={() => setCounted([o.id], false)}>ยังไม่มี</button></p>)}</details>}
         </div>
       ); })()}
       {pairs.length > 0 && (
         <div className="ws-todo" data-tone="amber" data-testid="slip-pairs">
           <b>จับคู่ยา {nf(pairs.length)} ตัว — ดูว่าเป็นยาตัวเดียวกัน</b>
           <small>รหัสในใบไม่ตรงกับในแอป แต่ชื่อและความแรงตรงกัน · ตอบครั้งเดียว ครั้งหน้าไม่ถามอีก</small>
-          {pairs.map(({ r, m }) => <p key={r.i} className="ws-pair"><span><small>ในใบ</small> {r.row.name}<br /><small>ในแอป</small> <b>{m.name}</b></span><button type="button" aria-label={'เปลี่ยนยาที่จับคู่กับ ' + r.row.name} onClick={() => setFinding({ i: r.i, q: '' })}>ไม่ใช่</button></p>)}
+          {pairs.map(({ r, m }) => <p key={r.i} className="ws-pair"><span><small>ในใบ</small> {r.row.name}<br /><small>ในแอป</small> <b><MedText m={m} /></b></span><button type="button" aria-label={'เปลี่ยนยาที่จับคู่กับ ' + r.row.name} onClick={() => setFinding({ i: r.i, q: '' })}>ไม่ใช่</button></p>)}
           <div className="ws-ideas"><button type="button" data-testid="slip-pairs-ok" onClick={() => pairs.forEach(({ r, m }) => choose(r.row, r.i, m))}>ถูกต้องทั้ง {nf(pairs.length)} ตัว</button></div>
         </div>
       )}
@@ -363,8 +364,8 @@ export function WarehouseSlip() {
             <>
               <p>{r.auto.why}</p>
               <div className="ws-ideas">
-                {r.auto.state === 'check' && r.auto.med && <button type="button" onClick={() => choose(r.row, r.i, r.auto.med!)}>ใช่ — {r.auto.med.name}</button>}
-                {r.auto.ideas.map((m) => { const same = sameStrength(r.row.name, m.name); return <button key={m.id} type="button" data-k={same && (!best || best.id === m.id) ? undefined : 'alt'} onClick={() => choose(r.row, r.i, m)}>{m.name}{same ? '' : ' (คนละความแรง)'}</button>; })}
+                {r.auto.state === 'check' && r.auto.med && <button type="button" onClick={() => choose(r.row, r.i, r.auto.med!)}>ใช่ — <MedText m={r.auto.med} /></button>}
+                {r.auto.ideas.map((m) => { const same = sameStrength(r.row.name, m.name); return <button key={m.id} type="button" data-k={same && (!best || best.id === m.id) ? undefined : 'alt'} onClick={() => choose(r.row, r.i, m)}><MedText m={m} />{same ? '' : ' (คนละความแรง)'}</button>; })}
                 <button type="button" data-k="alt" onClick={() => setFinding(finding?.i === r.i ? null : { i: r.i, q: '' })}>ค้นหายาอื่น</button>
                 <button type="button" data-k="alt" onClick={() => setAll(r.row, r.i, { skip: true })}>ไม่รับรายการนี้</button>
               </div>
@@ -404,7 +405,7 @@ export function WarehouseSlip() {
           {openOk && <div className="ws-list">{shown.map((row) => { const r = isReady.get(row.i) ?? { ...row, settle: 0, had: 0, net: row.qty }; const hole = r.c.qty === ''; return (
             <div key={r.i} className="ws-row" data-testid="slip-row" data-seen={r.c.seen ? '1' : undefined} data-hole={hole ? '1' : undefined}>
               <input type="checkbox" className="ws-tick" checked={!!r.c.seen} aria-label={'นับของจริงแล้ว ' + r.med!.name + ' lot ' + r.row.lot} onChange={(e) => set(r.i, { seen: e.target.checked })} />
-              <div><b>{r.med!.name}</b><small>{rowLine(r)}</small>{(more || listed.length <= 8) && buyLine(r.row) && <small>{buyLine(r.row)}</small>}<span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[slipKey(r.row)]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>ในใบ: {r.row.name} · เปลี่ยนยา</button>}{r.qty !== r.full && !r.bulk && !hole && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}{r.had > 0 && <em data-tone="amber">รับเข้าไปแล้ว {nf(r.had)} · เข้าเพิ่ม {nf(r.net)}</em>}{repeat.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับซ้ำ</button>}{wasCounted(r.med!.id) && <em data-tone="amber">นับรวมไว้แล้ว · ยอดไม่เพิ่ม</em>}{countAsks.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setCounted([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องการนับ</button>}</span></div>
+              <div><b><MedText m={r.med!} /></b><small>{rowLine(r)}</small>{(more || listed.length <= 8) && buyLine(r.row) && <small>{buyLine(r.row)}</small>}<span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[slipKey(r.row)]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>ในใบ: {r.row.name} · เปลี่ยนยา</button>}{r.qty !== r.full && !r.bulk && !hole && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}{r.had > 0 && <em data-tone="amber">รับเข้าไปแล้ว {nf(r.had)} · เข้าเพิ่ม {nf(r.net)}</em>}{repeat.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับซ้ำ</button>}{wasCounted(r.med!.id) && <em data-tone="amber">นับรวมไว้แล้ว · ยอดไม่เพิ่ม</em>}{countAsks.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setCounted([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องการนับ</button>}</span></div>
               <button type="button" className="ws-qty" aria-expanded={editing === r.i} aria-label={'แก้จำนวน ' + r.med!.name + ' lot ' + r.row.lot + ' ตอนนี้ ' + (hole ? 'ยังไม่ใส่' : nf(r.qty)) + ' ' + r.med!.unit} onClick={() => (editing === r.i ? endEdit(r) : openEdit(r))}><b>{hole ? '—' : nf(r.qty)}</b><small className="clip1">{r.med!.unit}</small><i>แก้</i></button>
               <button type="button" aria-label={'ไม่รับ ' + r.med!.name + ' lot ' + r.row.lot} onClick={() => { if (editing === r.i) setEditing(null); set(r.i, { skip: true }); }}>✕</button>
               {editing === r.i && (

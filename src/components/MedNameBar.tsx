@@ -1,6 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { medColor } from '../utils/color';
+import { dropLeadingStrength, nameParts } from '../utils/sameName';
 import { RowName } from './RowName';
+import { FormMark, useSameName } from './SameName';
 
 /**
  * The drug name as a "bar": the generic/brand name big and bold, and the strength + form (everything from the first digit on)
@@ -36,17 +38,19 @@ export function MedNameBar({ name, code, variant = 'row', children, style, onOpe
   /** the name becomes the row's button (see RowName) */
   onOpen?: () => void; openTitle?: string;
 }) {
-  const { primary, dose } = splitMedName(name);
+  const twin = useSameName(code), med = twin && { ...twin.med, name }, parts = med && nameParts(med);
+  const plain = splitMedName(dropLeadingStrength(name)), primary = parts ? parts.name : plain.primary, dose = parts ? parts.strength : plain.dose;
   const text = (
     <>
-      {dose && <span className="mn-sr">{name}</span>}
-      <span className="mn-name" aria-hidden={dose ? true : undefined}>{primary}</span>
+      {primary !== name && <span className="mn-sr">{name}</span>}
+      <span className="mn-name" aria-hidden={primary !== name ? true : undefined}>{primary}</span>
     </>
   );
   return (
     <div className="mn-bar" data-variant={variant} style={{ ['--mc' as string]: medColor(code), ...style }}>
       {onOpen ? <RowName onOpen={onOpen} title={openTitle}>{text}</RowName> : text}
-      {dose && <span className="mn-dose" aria-hidden="true">{dose}</span>}
+      {dose && <span className={med ? 'mn-dose sn-dose' : 'mn-dose'} aria-hidden="true">{dose}</span>}
+      {med && <span aria-hidden="true" className="sn-marks"><FormMark med={med} /></span>}
       {children}
     </div>
   );

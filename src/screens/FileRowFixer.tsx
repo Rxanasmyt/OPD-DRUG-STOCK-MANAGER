@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { findDrugs } from '../utils/drugSearch';
 // A HOSxP-file row that matched no drug (or several) is NOT a dead end: this shows which app drugs it
 // could be and exactly which words/strength differ, and lets the pharmacist decide — map it (optionally
@@ -60,7 +61,7 @@ export function FileRowFixer({ idx, fileText, qty, skipped, onSkip }: {
       {sugg.length === 0 && inactive.length === 0 && <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5, marginBottom: 4 }}>ไม่มียาในแอพที่ชื่อคล้ายกับ "{fileText}" — อาจเป็นยาที่ยังไม่ได้ลงทะเบียนในแอพ (เพิ่มได้ที่หน้าจัดการรายการยา) หรือค้นหาด้วยตัวเองด้านล่าง</div>}
       {sugg.map(({ med, diff }) => (
         <div key={med.id} style={{ borderTop: '1px solid var(--border-soft)', paddingTop: 6, marginTop: 6 }}>
-          <div style={{ fontSize: 12, lineHeight: 1.5 }}><span className="muted">ในแอพ: </span><b>{med.name}</b> <span className="muted">(คล้าย {Math.round(diff.score * 100)}%)</span></div>
+          <div style={{ fontSize: 12, lineHeight: 1.5 }}><span className="muted">ในแอพ: </span><b><MedText m={med} /></b> <span className="muted">(คล้าย {Math.round(diff.score * 100)}%)</span></div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
             {diff.onlyInApp.length > 0 && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">แอพมีแต่: {diff.onlyInApp.join(', ')}</Badge>}
             {diff.onlyInFile.length > 0 && <Badge flexNone size={11} padding="2px 7px" color="var(--amber-ink)" bg="var(--amber-bg)">ไฟล์มีแต่: {diff.onlyInFile.join(', ')}</Badge>}
@@ -77,7 +78,7 @@ export function FileRowFixer({ idx, fileText, qty, skipped, onSkip }: {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหายาในแอพเอง เช่น amlodipine 10" aria-label="ค้นหายาเพื่อจับคู่" style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: '8px 10px', fontSize: 16, minHeight: 40 }} />
         {results.map((m) => (
           <button key={m.id} type="button" disabled={busy} onClick={() => void map(m, false)} style={{ display: 'block', width: '100%', textAlign: 'left', background: 'var(--bg-card)', border: '1px solid var(--border-soft)', borderRadius: 8, padding: '8px 10px', marginTop: 5, fontSize: 12.5, minHeight: 40 }}>
-            {m.name}
+            <MedText m={m} />
           </button>
         ))}
       </div>

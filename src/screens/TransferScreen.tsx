@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { countTodoIds, refillSplit, shelfShortages, suggestTransferQty } from '../store/selectors';
 import { useGrowing } from '../utils/useGrowing';
 import { drugSearch } from '../utils/drugSearch';
@@ -624,7 +625,7 @@ export default function TransferScreen() {
       {filled && filledMed && cartIds.length === 0 && (
         <div className="tf-bar tf-filled" data-testid="filled-bar" role="status" key={filled.id + filled.at} data-off={undone ? '1' : undefined}>
           <Glyph e={undone ? '↩️' : 'ok'} size={24} />
-          <span><b>{filledMed.name}</b><small>{undone ? 'ยกเลิกการเติมแล้ว' : 'เติม ' + amountOf(filledMed, filled.qty) + ' แล้ว'} {filledTx ? ' · บนชั้น ' + nf(filledMed.floor) + ' · substock ' + nf(sub(filledMed.id)) : ''}</small></span>
+          <span><b><MedText m={filledMed} /></b><small>{undone ? 'ยกเลิกการเติมแล้ว' : 'เติม ' + amountOf(filledMed, filled.qty) + ' แล้ว'} {filledTx ? ' · บนชั้น ' + nf(filledMed.floor) + ' · substock ' + nf(sub(filledMed.id)) : ''}</small></span>
           {filledTx && !undone && <button type="button" className="btn-outline" disabled={!!state.busy['moveReverse']} onClick={() => void reverseMove(filledTx)}>ยกเลิก</button>}
           {low1 && <div className="tf-below" data-testid="still-below"><span>ยอดในแอปยังต่ำกว่า Min ({nf(shelfMinOf(filledMed))}) — ชั้นยังไม่เต็ม เติมเพิ่มได้ · ชั้นเต็มแล้ว นับให้ตรงตอนนี้เลย</span><button type="button" className="btn-outline" onClick={() => countHere(filledMed.id)}>นับชั้นนี้</button></div>}
         </div>

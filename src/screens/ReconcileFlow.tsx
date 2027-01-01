@@ -1,6 +1,7 @@
 // Presentational pieces of the guided HOSxP flow: a 4-step stepper, one status card that says in a single
 // glance whether the file is ready to deduct, a progress bar for the (deliberately one-by-one) commit, and
 // a persistent result card with an undo button. No data logic lives here. Styles: `.rc-*` in styles.css.
+import { MedText } from '../components/SameName';
 import { useState, type ReactNode } from 'react';
 import type { HosxpLeftOut, ReconcileResult } from '../types';
 import { COUNT_GOAL } from '../store/selectors';
@@ -133,7 +134,7 @@ export function ShortfallList({ result, countedAt, onCount, onPrint, onWalk, pai
       {(all ? rows : rows.slice(0, 5)).map((r) => (
         <div key={r.medId} className="sf-row" data-done={r.done ? '1' : '0'}>
           <div>
-            <b>{r.name}</b>
+            <b><MedText m={{ id: r.medId, name: r.name }} /></b>
             <span className="sf-bar" aria-hidden="true"><i style={{ width: Math.round((r.deducted / r.reported) * 100) + '%' }} /></span>
             <small>จ่าย {nf(r.reported)} · ตัดได้ {nf(r.deducted)} · ขาด <b>{nf(r.reported - r.deducted)}</b> {r.unit}</small>
           </div>

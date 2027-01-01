@@ -1,3 +1,4 @@
+import { SameNameStrip } from './SameName';
 import { ExpiryPicker } from './ExpiryPicker';
 import { expiryMatters } from '../store/selectors';
 import { MedNameBar } from './MedNameBar';
@@ -25,7 +26,7 @@ import { LabelPhotoScan } from './LabelPhotoScan';
  * gives it the same "impossible to miss, nothing else on screen" treatment.
  */
 export default function ReceiveConfirmSheet() {
-  const { state, sub, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick } = useApp();
+  const { state, sub, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, pickRecvMed } = useApp();
   const recvMed = state.recvMed ? state.meds.find((m) => m.id === state.recvMed) : null;
   // The latest printed requisition for this drug vs what is typed now: catches a short or over delivery while entering it.
   const req = recvMed ? state.whRequested[recvMed.id] : undefined;
@@ -48,6 +49,7 @@ export default function ReceiveConfirmSheet() {
             <MedDot code={recvMed.code} /> <WardBadge med={recvMed} size="md" />
             {recvMed.whCode && <span className="muted">รหัสคลัง <b>{recvMed.whCode}</b></span>}
           </div>
+          <SameNameStrip med={recvMed} place="sub" onPick={pickRecvMed} />
           {/* The quantity comes first: it is the one thing that has to be typed, and it used to stand under everything else, off the screen of a phone. */}
           {req && (
             <div className="rs-req" data-testid="recv-request-hint">

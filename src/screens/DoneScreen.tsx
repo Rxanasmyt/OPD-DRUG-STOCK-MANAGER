@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { countBatch, shelfShortages, stillBelowMin, usesSubstock } from '../store/selectors';
@@ -100,7 +101,7 @@ export default function DoneScreen() {
           if (showRow && state.doneRows.length > 4) {
             return (
               <button key={i} type="button" className="done-row press-spring" data-testid="done-row" onClick={() => goSubstockCardFor(d.medId!)} aria-label={`ดูบัตรคุมยา ${d.name}`}>
-                <span className="dr-n"><b>{d.name}</b><small>{hasSub ? 'substock' : 'หน้างาน'} เหลือ <em>{nf(hasSub ? sub(d.medId!) : m!.floor)}</em></small></span>
+                <span className="dr-n"><b><MedText m={{ id: d.medId, name: d.name }} /></b><small>{hasSub ? 'substock' : 'หน้างาน'} เหลือ <em>{nf(hasSub ? sub(d.medId!) : m!.floor)}</em></small></span>
                 <span className="dr-q">{d.qty}</span>
                 <i aria-hidden="true">›</i>
               </button>

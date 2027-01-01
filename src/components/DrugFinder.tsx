@@ -1,3 +1,4 @@
+import { MedText } from './SameName';
 import { NearSpelling, hiddenDrugReason, isNearOnly } from './SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
 import { Glyph } from './Glyph';
@@ -38,7 +39,7 @@ export function DrugFinder() {
               >
                 <MedDot code={m.code} />
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: 'block', fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3 }}>{m.name}</span>
+                  <span style={{ display: 'block', fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3 }}><MedText m={m} /></span>
                   <span className="muted" style={{ fontSize: 11.5 }}>{m.bin ? 'ชั้น ' + m.bin : 'ไม่ระบุชั้น'}</span>
                 </span>
                 <span style={{ flex: 'none', textAlign: 'right', fontSize: 12, lineHeight: 1.45 }}>

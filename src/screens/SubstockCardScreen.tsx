@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { PickerNotes, isNearOnly } from '../components/SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
@@ -351,7 +352,7 @@ export default function SubstockCardScreen() {
             <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 280, overflowY: 'auto', marginTop: 9 }}>
               {options.map((m) => (
                 <button key={m.id} onClick={() => openCard(m.id)} style={{ width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 12px', minHeight: 44 }}>
-                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><MedDot code={m.code} /> {m.name} <WardBadge med={m} /></span>
+                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><MedDot code={m.code} /> <MedText m={m} /> <WardBadge med={m} /></span>
                   <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>
                     {usesSubstock(m) ? 'substock ปัจจุบัน ' + nf(subQty(state, m.id)) : 'หน้างานปัจจุบัน ' + nf(m.floor)} {m.unit}
                   </span>
@@ -405,7 +406,7 @@ export default function SubstockCardScreen() {
                 right below is the thing people open this screen for, so nothing bulky sits above it. */}
             <div data-testid="card-identity" style={{ background: 'var(--amber-bg)', padding: '11px 14px', borderBottom: '1px solid var(--amber-border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 15, fontWeight: 800 }}>
-                <MedDot code={med.code} size={9} />{med.name} <WardBadge med={med} size="md" /><UsageRateBadge m={med} />
+                <MedDot code={med.code} size={9} /><MedText m={med} /> <WardBadge med={med} size="md" /><UsageRateBadge m={med} />
               </div>
               <div className="muted" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 12, marginTop: 4 }}>
                 <span>{med.code}</span>

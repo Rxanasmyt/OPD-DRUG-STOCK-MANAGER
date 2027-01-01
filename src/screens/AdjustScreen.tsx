@@ -1,3 +1,4 @@
+import { MedText, SameNameStrip } from '../components/SameName';
 import { ExpiryFill } from '../components/ExpiryFill';
 import { PickerNotes, isNearOnly } from '../components/SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
@@ -205,7 +206,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             return (
               <div key={l.id} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 10, alignItems: 'center' }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><span className="exp-pill" data-past={d < 0 ? '1' : '0'}>{d < 0 ? 'หมดอายุแล้ว' : d === 0 ? 'หมดวันนี้' : 'อีก ' + d + ' วัน'}</span>{m.name} <WardBadge med={m} /></div>
+                  <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><span className="exp-pill" data-past={d < 0 ? '1' : '0'}>{d < 0 ? 'หมดอายุแล้ว' : d === 0 ? 'หมดวันนี้' : 'อีก ' + d + ' วัน'}</span><MedText m={m} /> <WardBadge med={m} /></div>
                   <div style={{ fontSize: 11.5, marginTop: 2, color: d < 0 ? 'var(--red)' : 'var(--amber)' }}>lot {lotLabel(l.lotNo)} · exp {expLabel(l.exp)} · {nf(l.qty)} {m.unit} · มูลค่า {nf(l.qty * m.price)} บาท</div>
                 </div>
                 <button onClick={() => scrapLot(l.id)} disabled={!!state.busy[`scrapLot:${l.id}`]} className="btn-danger" style={{ padding: '9px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, flex: 'none', minHeight: 44, opacity: state.busy[`scrapLot:${l.id}`] ? 0.7 : 1 }}>
@@ -230,7 +231,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
             return (
               <div key={l.id} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 10, alignItems: 'center' }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>{m.name} <WardBadge med={m} /></div>
+                  <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedText m={m} /> <WardBadge med={m} /></div>
                   <div style={{ fontSize: 11.5, marginTop: 2, color: d < 0 ? 'var(--red)' : 'var(--amber)' }}>lot {lotLabel(l.lotNo)} · exp {expLabel(l.exp)} · {nf(l.qty)} {m.unit}</div>
                 </div>
                 <button onClick={() => scrapFloorLot(l.id)} disabled={!!state.busy[`scrapFloorLot:${l.id}`]} className="btn-danger" style={{ padding: '9px 12px', borderRadius: 9, fontSize: 12.5, fontWeight: 600, flex: 'none', minHeight: 44, opacity: state.busy[`scrapFloorLot:${l.id}`] ? 0.7 : 1 }}>
@@ -385,7 +386,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
 
           <PickerNotes meds={state.meds} q={state.adjMed ? '' : state.adjSearch} found={options.length} />
           {options.length > 0 && (
-            <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 158, overflowY: 'auto', marginBottom: 9 }}>
+            <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 'min(46vh, 340px)', overflowY: 'auto', marginBottom: 9 }}>
               {options.map((m) => (
                 // Real-world request: same "ดูบัตรสต็อก" pattern ReceiveScreen's own search
                 // results already have — a plain <div role="button"> (not a real <button>) since
@@ -393,7 +394,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 // <button> can't contain the nested CardPeekButton <button>.
                 <div key={m.id} className="row-interactive" onClick={() => pick(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid var(--border-soft)', background: 'var(--bg-card)', padding: '10px 8px 10px 12px', minHeight: 44, cursor: 'pointer' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <span style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={m.code} /> <RowName onOpen={() => pick(m.id)}>{m.name}</RowName> <WardBadge med={m} /></span>
+                    <span style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={m.code} /> <RowName onOpen={() => pick(m.id)}><MedText m={m} /></RowName> <WardBadge med={m} /></span>
                     <span className="muted" style={{ display: 'block', fontSize: 11.5 }}>หน้างาน <Qty value={m.floor} tone={toneFor(m)} size={11.5} /> · substock <Qty value={subQty(state, m.id)} tone={subTone(subQty(state, m.id), m.parSub)} unit={m.unit} size={11.5} /></span>
                   </div>
                   <CardPeekButton medId={m.id} name={m.name} onOpen={goSubstockCardFor} />
@@ -405,9 +406,10 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
           {adjMed && (
             <>
               <div style={{ background: 'var(--green-tint)', borderRadius: 10, padding: '9px 11px', fontSize: 13.5, fontWeight: 600, marginBottom: 9 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={adjMed.code} /> {adjMed.name} <WardBadge med={adjMed} size="md" /></span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}><MedDot code={adjMed.code} /> <MedText m={adjMed} /> <WardBadge med={adjMed} size="md" /></span>
                 <span className="muted" style={{ display: 'block', fontSize: 11.5, fontWeight: 400 }}>หน้างาน <Qty value={adjMed.floor} tone={toneFor(adjMed)} size={11.5} /> · substock <Qty value={subQty(state, adjMed.id)} tone={subTone(subQty(state, adjMed.id), adjMed.parSub)} unit={adjMed.unit} size={11.5} /></span>
               </div>
+              <SameNameStrip med={adjMed} onPick={pick} />
               {viewType === 'damaged' && (
                 <div className="muted" data-testid="count-hint" style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 9 }}>
                   นับของแล้วยอดไม่ตรงกับระบบ? ใช้{' '}
