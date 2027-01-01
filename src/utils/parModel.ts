@@ -71,9 +71,9 @@ const Q_MIN: Record<ValueClass, number> = { A: 0.9, B: 0.9, C: 0.95 };
 const Q_MAX: Record<ValueClass, number> = { A: 0.95, B: 0.95, C: 0.98 };
 const NORMAL: Record<number, number> = { 0.9: 1.282, 0.95: 1.645, 0.98: 2.054 };
 const Q_CYCLE: Record<ValueClass, number> = { A: 0.9, B: 0.95, C: 0.98 };
-/** Buffer over a requisition cycle, in spreads; a shelf with nothing behind it gets DIRECT_EXTRA more (A and B). */
-export const Z_CYCLE: Record<ValueClass, number> = { A: 0.5, B: 1.5, C: 3 };
-export const DIRECT_EXTRA: Record<ValueClass, number> = { A: 0.5, B: 0.5, C: 0 };
+/** Buffer over a requisition cycle, in spreads; the same for a substock and for a shelf with nothing behind it. Until Jan 2027 a substock had half a spread less in A and B.
+ * The owner chose the wider one: replayed on the real history and three reshuffled ones, about 17 % fewer days short and 24 % fewer with an empty substock for about 7 % more stock. */
+export const Z_CYCLE: Record<ValueClass, number> = { A: 1, B: 2, C: 3 };
 /** The drug's own past cycles count from this many clean business days on, and at most this much. */
 const OWN_FROM = 40, OWN_FULL_DAYS = 80, OWN_MAX = 0.9;
 /** Memory for busy runs and spread: ~6 months. */
@@ -169,7 +169,7 @@ class Seen {
     for (const d of this.drugs) {
       const s = this.stat(d, end);
       if (!(s.mu > 0) || s.h.length < MIN_CLEAN_DAYS) continue;
-      const c = cls.get(d.id)!, kind = this.kind(d, end), z = Z_CYCLE[c] + (d.hasSubstock ? 0 : DIRECT_EXTRA[c]);
+      const c = cls.get(d.id)!, kind = this.kind(d, end), z = Z_CYCLE[c];
       const max: number[] = [];
       const run = (w: number, q: number) => Math.ceil(Math.min(CAP_SHELF * this.top(d, end, w), this.busy(d, end, w, q) * this.k(end, w, q, kind)) - 1e-9);
       for (let w = 1; w <= SHELF_WINDOWS; w++) max.push(Math.max(max[w - 2] ?? 0, run(w, Q_MAX[c])));
