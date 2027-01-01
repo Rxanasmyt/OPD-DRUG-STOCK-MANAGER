@@ -166,6 +166,35 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 2 รายการ');
     expect(vi.mocked(setDoc)).toHaveBeenCalledWith(expect.objectContaining({ path: 'meta/whPairs' }), { pairs: { 9100055: '2' } }, { merge: true });
   });
+  it('warns when the drug chosen has another form than the slip states, and does not remember that pair', async () => {
+    const two = [med('1', 'Demophine 10 mg เม็ด', '9100001'), { ...med('2', 'Demophine inj 10 mg', '9100002'), unit: 'Amp', dosageForm: 'INJECTION' }];
+    two.forEach((m) => seedDoc('meds/' + m.id, m));
+    renderWithApp(<Leave />); await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true)); fireCollection('meds', two); fireCollection('lots', []); fireCollection('pendingReceives', []);
+    vi.mocked(setDoc).mockClear();
+    attach(`ใบเบิก,เลขที่ใบเบิก,7099079\n9100077,Demophine tab 10mg เม็ด,2 X 500,100.00,200.00,29/5/2572,ANB001,D1,3`);
+    const todo = await screen.findByTestId('slip-todo'), wrong = within(todo).queryByRole('button', { name: /Demophine inj.*คนละ/ });
+    if (wrong) fireEvent.click(wrong);
+    else { fireEvent.click(within(todo).getByRole('button', { name: 'ค้นหายาอื่น' })); fireEvent.change(screen.getByLabelText(/^ค้นหายาสำหรับ/), { target: { value: 'demophine inj' } }); fireEvent.click(screen.getByRole('button', { name: /^Demophine inj/ })); }
+    await waitFor(() => expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 1 รายการ'));
+    expect(screen.getByTestId('slip-odd')).toHaveTextContent('ยาที่เลือกไม่ตรงกับในใบ 1 ตัว'); // in sight without opening the list
+    fireEvent.click(screen.getByTestId('slip-ready')); expect(screen.getByTestId('slip-row')).toHaveTextContent('ในใบเป็นเม็ด/แคปซูล');
+    expect(vi.mocked(setDoc).mock.calls.filter(([r]) => (r as unknown as { path: string }).path === 'meta/whPairs')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: /^เปลี่ยนยาที่เลือกให้/ })); expect(screen.getByTestId('slip-todo')).toBeInTheDocument(); expect(screen.queryByTestId('slip-odd')).toBeNull();
+  });
+  it('a wrong drug can be changed while its amount is being asked, and the answer given for it is not used for the next one', async () => {
+    await open(); attach(`ใบเบิก,เลขที่ใบเบิก,7099080\n9100088,Demozole 10mg tab 10mg,2 X 500,1.00,2.00,29/5/2572,ANB001,D1,3`);
+    const choose = (n: string) => { fireEvent.click(screen.getByRole('button', { name: 'ค้นหายาอื่น' })); fireEvent.change(screen.getByLabelText(/^ค้นหายาสำหรับ/), { target: { value: n } }); fireEvent.click(screen.getAllByRole('button', { name: n }).pop()!); };
+    await screen.findByTestId('slip-todo'); choose('Testazole 400 mg');
+    if (screen.queryByRole('button', { name: '2 เม็ด' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'เลือกยาผิด — เปลี่ยนยา' })); expect(screen.getByLabelText(/^ค้นหายาสำหรับ/)).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/^ค้นหายาสำหรับ/), { target: { value: 'Testazole 400 mg' } }); fireEvent.click(screen.getAllByRole('button', { name: 'Testazole 400 mg' }).pop()!);
+      fireEvent.click(screen.getByRole('button', { name: '2 เม็ด' }));
+    } else throw new Error('the amount was not asked');
+    fireEvent.click(within(await screen.findByTestId('slip-odd')).getByRole('button', { name: /^เปลี่ยนยาที่เลือกให้/ }));
+    fireEvent.change(screen.getByLabelText(/^ค้นหายาสำหรับ/), { target: { value: 'Demopril 10 mg' } }); fireEvent.click(screen.getAllByRole('button', { name: 'Demopril 10 mg' }).pop()!);
+    expect(screen.getByRole('button', { name: '1,000 เม็ด' })).toBeInTheDocument(); // asked again
+  });
   it('knows a pair that was confirmed on another device', async () => {
     seedDoc('meta/whPairs', { pairs: { 9100055: '2' } });
     await open(); attach(`ใบเบิก,เลขที่ใบเบิก,7099077\n9100055,Demopril 10mg tab 10mg,2 X 500,100.00,200.00,29/5/2572,ANB001,D1,3`);

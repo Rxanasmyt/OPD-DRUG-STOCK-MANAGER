@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { iconText } from '../components/Glyph';
 import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -91,7 +92,7 @@ export default function MaxCompare() {
               return (
                 <div key={r.med.id} data-testid="mc-row" data-verdict={r.cmp.verdict} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, padding: '8px 10px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.35 }}>{r.med.name}</div>
+                    <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.35 }}><MedText m={r.med} /></div>
                     <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: v.color, background: v.bg, borderRadius: 999, padding: '2px 8px' }}>{v.short}</span>
                   </div>
                   <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12.5, marginTop: 4 }}>

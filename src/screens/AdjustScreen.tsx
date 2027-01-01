@@ -336,7 +336,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   <div key={i} data-editing={state.returnCartEdit === i ? '1' : undefined} style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-soft)', display: 'flex', gap: 9, alignItems: 'flex-start', ...(state.returnCartEdit === i ? { background: 'var(--amber-bg)', boxShadow: 'inset 3px 0 0 var(--amber)' } : {}) }}>
                     <span style={{ marginTop: 5 }}><MedDot code={it.medCode} /></span>
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>{it.medName}</div>
+                      <div style={{ fontSize: 13.5, fontWeight: 600 }}><MedText m={{ id: it.medId, name: it.medName }} /></div>
                       <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>{nf(it.qty)} {it.unit} · {it.reason}</div>
                     </div>
                     {/* Same pill language DeficitBadge/UsageRateBadge (Qty.tsx) already use for a

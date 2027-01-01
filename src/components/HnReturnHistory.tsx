@@ -1,5 +1,6 @@
 // คืนยา screen: once an HN is typed, what this patient already returned in the last 30 days (real request: "ประวัติคืนของ HN เดียวกัน") —
 // helps the pharmacist talk to the patient / prescriber (e.g. the same chronic drug coming back every month). Read-only, one small query per HN.
+import { MedText } from './SameName';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchDrugReturnsByHn } from '../store/repositories/returnsRepo';
 import { isReversalReason, reversedIds } from '../utils/returnReasons';
@@ -39,7 +40,7 @@ export function HnReturnHistory({ hn }: { hn: string }) {
       </summary>
       <ul>
         {sum.live.slice(0, 8).map((r) => (
-          <li key={r.id ?? r.ts}><b>{r.medName}</b> {nf(r.qty)} {r.unit} · {thDate(r.ts)} · {r.reason}</li>
+          <li key={r.id ?? r.ts}><b><MedText m={{ id: r.medId, name: r.medName }} /></b> {nf(r.qty)} {r.unit} · {thDate(r.ts)} · {r.reason}</li>
         ))}
       </ul>
     </details>

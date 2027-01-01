@@ -10,12 +10,12 @@ import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTes
 
 const med = (id: string, name: string) => ({ id, code: 'C-' + id, name, unit: 'เม็ด', floor: 40, parFloor: 100, parSub: 0, active: true, bin: 'A1', price: 1 });
 function Harness() {
-  const { state, pickAdjMed, setAdjQty, pickRecvMed, setRecvQty } = useApp();
+  const { state, pickAdjMed, setAdjQty, pickRecvMed, setRecvQty, setAdjSearch } = useApp();
   return (
     <div>
       <span data-testid="n">{state.meds.length}</span><span data-testid="adj">{(state.adjMed ?? '') + ':' + state.adjQty}</span><span data-testid="recv">{(state.recvMed ?? '') + ':' + state.recvQty}</span>
       {state.meds[0] && <p data-testid="name"><MedText m={state.meds[0]} /></p>}
-      {['a', 'b'].map((x) => <button key={x} onClick={() => pickAdjMed(asMedId(x))}>{'adj-' + x}</button>)}<button onClick={() => setAdjQty('30')}>adj-30</button>
+      {['a', 'b'].map((x) => <button key={x} onClick={() => pickAdjMed(asMedId(x))}>{'adj-' + x}</button>)}<button onClick={() => setAdjQty('30')}>adj-30</button><button onClick={() => setAdjSearch('demo')}>type</button>
       {['a', 'b'].map((x) => <button key={x} onClick={() => pickRecvMed(asMedId(x))}>{'recv-' + x}</button>)}<button onClick={() => setRecvQty('30')}>recv-30</button>
     </div>
   );
@@ -33,6 +33,7 @@ describe('changing over to the other drug of the same name', () => {
       await press(k + '-b'); expect(screen.getByTestId(k).textContent).toBe('b:');
     }
     await press('adj-30'); await press('adj-b'); expect(screen.getByTestId('adj').textContent).toBe('b:30');
+    await press('type'); await press('adj-a'); expect(screen.getByTestId('adj').textContent).toBe('a:'); // the other way round: typing in the search box first
     expect(screen.getByTestId('name').querySelector('.sn-dose')!.textContent).toBe('40 mg'); // the provider feeds the marks
   });
 });

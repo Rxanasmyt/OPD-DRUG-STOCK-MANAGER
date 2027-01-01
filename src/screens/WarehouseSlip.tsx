@@ -15,7 +15,7 @@ import { slipNoOf } from '../utils/moveUndo';
 import { holdUpdate } from '../utils/autoUpdate';
 import { doneWithShared } from '../utils/sharedFiles';
 import { waitingOnly } from '../utils/unaccepted';
-import { advanceLot, likelyMed, matchSlipRow, packMeaning, readSlipFile, receivedPerLine, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
+import { advanceLot, likelyMed, matchSlipRow, otherForm, packMeaning, readSlipFile, receivedPerLine, sameStrength, slipKey, slipComplete, SlipError, type SlipDoc, type SlipRow } from '../utils/whSlip';
 import { countedBefore, countedFrom, undoneIn, type CountRow } from '../utils/countedGoods';
 import { baht, deliveriesOf, priceMove, unitPriceOf } from '../utils/medPrices';
 import type { Advance, Med, Tx } from '../types';
@@ -149,17 +149,20 @@ export function WarehouseSlip() {
   useEffect(() => { if (!queued || kept || reading) return; const f = takeSlipFile(); if (f) void load(f); }); // eslint-disable-line react-hooks/exhaustive-deps -- a no-op unless a slip is waiting
   useEffect(() => { warmReaders('slip'); }, []);
   const set = (i: number, p: Partial<Choice>) => setKept((k) => (k ? { ...k, choice: { ...k.choice, [i]: { ...(k.choice[i] ?? {}), ...p } } } : k));
-  /** The same drug can sit on several lines (one per lot): deciding once settles them all, and the pair is remembered on every device. */
+  /** The same drug can sit on several lines (one per lot): deciding once settles them all, and the pair is remembered on every device. What was answered about the
+   * amount was answered for the drug chosen before, so it goes with it. */
   const choose = (row: SlipRow, i: number, med: Med) => {
     setFinding(null);
-    setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if (j === i || sameItem(r, row)) choice[j] = { ...(choice[j] ?? {}), med: med.id, skip: false }; }); return { ...k, choice }; });
-    if ((row.code || row.name) && sameStrength(row.name, med.name)) { setKnown((k) => { const n = { ...k, [slipKey(row)]: med.id }; keepKnown(n); return n; }); saveWhPairs({ [slipKey(row)]: med.id }).catch(() => undefined); }
+    setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if (j === i || sameItem(r, row)) { const { as: _a, qty: _q, ...was } = choice[j] ?? {}; void _a; void _q; choice[j] = { ...(was.med === med.id ? choice[j] : was), med: med.id, skip: false }; } }); return { ...k, choice }; });
+    // Another form than the slip states (ampoule for tablet) is never remembered from a list or a search: one wrong tap would receive every later slip into that drug,
+    // on every device. It is remembered only as the answer to the app's own question about the very drug that carries the code.
+    if ((row.code || row.name) && sameStrength(row.name, med.name) && (!otherForm(row.name, med) || matchSlipRow(row, state.meds).med?.id === med.id)) { setKnown((k) => { const n = { ...k, [slipKey(row)]: med.id }; keepKnown(n); return n; }); saveWhPairs({ [slipKey(row)]: med.id }).catch(() => undefined); }
   };
   /** Every line of the same drug at once: a drug with three lots is one question, not three. */
   const setAll = (row: SlipRow, i: number, p: Partial<Choice>, like: (r: SlipRow) => boolean = () => true) => setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if (j === i || (sameItem(r, row) && like(r))) choice[j] = { ...(choice[j] ?? {}), ...p }; }); return { ...k, choice }; });
 
   const unchoose = (row: SlipRow, i: number) => {
-    setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if ((j === i || sameItem(r, row)) && choice[j]) { const { med: _m, ...rest } = choice[j]!; void _m; choice[j] = rest; } }); return { ...k, choice }; });
+    setKept((k) => { if (!k) return k; const choice = { ...k.choice }; k.doc.rows.forEach((r, j) => { if ((j === i || sameItem(r, row)) && choice[j]) { const { med: _m, as: _a, qty: _q, ...rest } = choice[j]!; void _m; void _a; void _q; choice[j] = rest; } }); return { ...k, choice }; });
     const { [slipKey(row)]: _gone, ...rest } = known; setKnown(rest); keepKnown(rest); if (_gone) saveWhPairs({ [slipKey(row)]: null }).catch(() => undefined);
     setFinding({ i, q: '' });
   };
@@ -338,7 +341,7 @@ export function WarehouseSlip() {
       {/* last: a line that finds its drug only now may bring one more that was counted, and the whole slip is one answer */}
       {!quiet && unsureCounted.length > 0 && left === 1 && (() => { const n = unsureCounted.length, ids = unsureCounted.map((o) => o.id), like = unsureCounted.filter((o) => o.c.likely).length, all = n > 1 ? ' ทั้ง ' + nf(n) + ' ตัว' : ''; const one = (o: (typeof unsureCounted)[number]) => 'นับเมื่อ ' + thDate(o.c.ts) + ' ' + thTime(o.c.ts) + ' ' + (o.c.found > 0 ? 'ได้เพิ่ม ' + nf(o.c.found) : 'ไม่พบของเกิน') + ' · ใบนี้ ' + nf(o.qty) + ' ' + o.med.unit; return (
         <div className="ws-todo" data-tone="amber" data-testid="slip-counted">
-          <b>{n > 1 ? 'ยา ' + nf(n) + ' ตัวในใบนี้ถูกนับไปแล้ว' : unsureCounted[0]!.med.name}</b>
+          <b>{n > 1 ? 'ยา ' + nf(n) + ' ตัวในใบนี้ถูกนับไปแล้ว' : <MedText m={unsureCounted[0]!.med} />}</b>
           <small>{n > 1 ? (doc.date ? 'นับตั้งแต่วันที่ในใบ (' + thDate(Date.parse(doc.date)) + ') เป็นต้นมา' : 'นับในสัปดาห์นี้') + (like > 0 ? ' · ' + nf(like) + ' ตัวนับได้เพิ่มใกล้เคียงจำนวนในใบ จึงน่าจะนับรวมไว้แล้ว' : '') : one(unsureCounted[0]!)}</small>
           <p>ตอนนับ มีของใบนี้อยู่ด้วยแล้วหรือยัง — ถ้ามีแล้ว แอปลงรับให้ครบ (lot ราคา ยอดค้างส่ง) แต่ไม่บวกยอดซ้ำ</p>
           <div className="ws-ideas">
@@ -365,7 +368,7 @@ export function WarehouseSlip() {
               <p>{r.auto.why}</p>
               <div className="ws-ideas">
                 {r.auto.state === 'check' && r.auto.med && <button type="button" onClick={() => choose(r.row, r.i, r.auto.med!)}>ใช่ — <MedText m={r.auto.med} /></button>}
-                {r.auto.ideas.map((m) => { const same = sameStrength(r.row.name, m.name); return <button key={m.id} type="button" data-k={same && (!best || best.id === m.id) ? undefined : 'alt'} onClick={() => choose(r.row, r.i, m)}><MedText m={m} />{same ? '' : ' (คนละความแรง)'}</button>; })}
+                {r.auto.ideas.map((m) => { const strength = sameStrength(r.row.name, m.name), same = strength && !otherForm(r.row.name, m); return <button key={m.id} type="button" data-k={same && (!best || best.id === m.id) ? undefined : 'alt'} onClick={() => choose(r.row, r.i, m)}><MedText m={m} />{same ? '' : strength ? ' (คนละรูปแบบ)' : ' (คนละความแรง)'}</button>; })}
                 <button type="button" data-k="alt" onClick={() => setFinding(finding?.i === r.i ? null : { i: r.i, q: '' })}>ค้นหายาอื่น</button>
                 <button type="button" data-k="alt" onClick={() => setAll(r.row, r.i, { skip: true })}>ไม่รับรายการนี้</button>
               </div>
@@ -373,7 +376,7 @@ export function WarehouseSlip() {
             </>
           ) : r.ask ? (
             <>
-              <p>{r.med.name} — “{nf(r.row.packs)} × {nf(r.row.pack)}” หมายถึงเท่าไร (ราคาในใบไม่เข้ากับหน่วยในแอป)</p>
+              <p><MedText m={r.med} /> — “{nf(r.row.packs)} × {nf(r.row.pack)}” หมายถึงเท่าไร (ราคาในใบไม่เข้ากับหน่วยในแอป)</p>
               <div className="ws-ideas">
                 <button type="button" onClick={() => setAll(r.row, r.i, { as: 'packs' }, (x) => x.pack === r.row.pack)}>{nf(r.row.packs)} {r.med.unit}</button>
                 <button type="button" onClick={() => setAll(r.row, r.i, { as: 'units' }, (x) => x.pack === r.row.pack)}>{nf(r.row.packs * r.row.pack)} {r.med.unit}</button>
@@ -381,7 +384,7 @@ export function WarehouseSlip() {
             </>
           ) : r.bulk ? (
             <form onSubmit={(e) => { e.preventDefault(); const v = parseIntSafe(digitsOnly(String(new FormData(e.currentTarget).get('n') ?? ''))); if (v > 0) set(r.i, { qty: String(v) }); }}>
-              <p>{r.med.name} — คลังจ่ายเป็น{r.bulk.unit} แบ่งเป็น{r.med.unit}ได้กี่ขวด</p>
+              <p><MedText m={r.med} /> — คลังจ่ายเป็น{r.bulk.unit} แบ่งเป็น{r.med.unit}ได้กี่ขวด</p>
               <div className="ws-ideas">
                 <input name="n" className="ws-num" inputMode="numeric" autoComplete="off" placeholder="จำนวนขวดที่แบ่งได้" aria-label={'จำนวนที่แบ่งได้ ' + r.med.name} />
                 <button type="submit">รับตามจำนวนนี้</button>
@@ -394,8 +397,17 @@ export function WarehouseSlip() {
               <div className="ws-ideas"><button type="button" onClick={() => set(r.i, { qty: String(r.full) })}>ถูกต้อง {nf(r.full)} {r.med.unit}</button><button type="button" data-k="alt" onClick={() => set(r.i, { skip: true })}>ไม่รับรายการนี้</button></div>
             </>
           )}
+          {r.med && (r.c.med || known[slipKey(r.row)]) && <div className="ws-ideas"><button type="button" data-k="alt" onClick={() => unchoose(r.row, r.i)}>เลือกยาผิด — เปลี่ยนยา</button></div>}
         </div>
       ); })}
+
+      {/* a choice that does not fit the paper stays in sight: the red mark on its line sits in the folded list below */}
+      {(() => { const odd = listed.filter((r, k) => r.c.med && (!sameStrength(r.row.name, r.med!.name) || otherForm(r.row.name, r.med!)) && listed.findIndex((x) => slipKey(x.row) === slipKey(r.row)) === k); return odd.length > 0 && (
+        <div className="ws-todo" data-tone="red" data-testid="slip-odd" role="alert">
+          <b>ยาที่เลือกไม่ตรงกับในใบ {nf(odd.length)} ตัว</b><small>ดูฉลากบนกล่องก่อนรับเข้า</small>
+          {odd.map((r) => <p key={r.i} className="ws-pair"><span><small>ในใบ</small> {r.row.name}<br /><small>ที่เลือก</small> <b><MedText m={r.med!} /></b></span><button type="button" aria-label={'เปลี่ยนยาที่เลือกให้ ' + r.row.name} onClick={() => unchoose(r.row, r.i)}>เปลี่ยน</button></p>)}
+        </div>
+      ); })()}
 
       {listed.length > 0 && (
         <>
@@ -405,7 +417,7 @@ export function WarehouseSlip() {
           {openOk && <div className="ws-list">{shown.map((row) => { const r = isReady.get(row.i) ?? { ...row, settle: 0, had: 0, net: row.qty }; const hole = r.c.qty === ''; return (
             <div key={r.i} className="ws-row" data-testid="slip-row" data-seen={r.c.seen ? '1' : undefined} data-hole={hole ? '1' : undefined}>
               <input type="checkbox" className="ws-tick" checked={!!r.c.seen} aria-label={'นับของจริงแล้ว ' + r.med!.name + ' lot ' + r.row.lot} onChange={(e) => set(r.i, { seen: e.target.checked })} />
-              <div><b><MedText m={r.med!} /></b><small>{rowLine(r)}</small>{(more || listed.length <= 8) && buyLine(r.row) && <small>{buyLine(r.row)}</small>}<span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{(r.c.med || known[slipKey(r.row)]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>ในใบ: {r.row.name} · เปลี่ยนยา</button>}{r.qty !== r.full && !r.bulk && !hole && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}{r.had > 0 && <em data-tone="amber">รับเข้าไปแล้ว {nf(r.had)} · เข้าเพิ่ม {nf(r.net)}</em>}{repeat.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับซ้ำ</button>}{wasCounted(r.med!.id) && <em data-tone="amber">นับรวมไว้แล้ว · ยอดไม่เพิ่ม</em>}{countAsks.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setCounted([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องการนับ</button>}</span></div>
+              <div><b><MedText m={r.med!} /></b><small>{rowLine(r)}</small>{(more || listed.length <= 8) && buyLine(r.row) && <small>{buyLine(r.row)}</small>}<span className="ws-chips">{chips(r)}{r.c.med && !sameStrength(r.row.name, r.med!.name) && <em data-tone="red">คนละความแรงกับในใบ</em>}{r.c.med && otherForm(r.row.name, r.med!) && <em data-tone="red">ในใบเป็น{otherForm(r.row.name, r.med!)}</em>}{(r.c.med || known[slipKey(r.row)]) && <button type="button" onClick={() => unchoose(r.row, r.i)}>ในใบ: {r.row.name} · เปลี่ยนยา</button>}{r.qty !== r.full && !r.bulk && !hole && <em data-tone="amber">แก้จาก {nf(r.full)}</em>}{r.settle > 0 && <em data-tone="amber">รับล่วงหน้าแล้ว {nf(r.settle)} · เข้าเพิ่ม {nf(r.net)}</em>}{overlap.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับล่วงหน้า</button>}{r.had > 0 && <em data-tone="amber">รับเข้าไปแล้ว {nf(r.had)} · เข้าเพิ่ม {nf(r.net)}</em>}{repeat.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setSame([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องรับซ้ำ</button>}{wasCounted(r.med!.id) && <em data-tone="amber">นับรวมไว้แล้ว · ยอดไม่เพิ่ม</em>}{countAsks.some((o) => o.id === r.med!.id) && <button type="button" onClick={() => setCounted([r.med!.id], undefined)}>เปลี่ยนคำตอบเรื่องการนับ</button>}</span></div>
               <button type="button" className="ws-qty" aria-expanded={editing === r.i} aria-label={'แก้จำนวน ' + r.med!.name + ' lot ' + r.row.lot + ' ตอนนี้ ' + (hole ? 'ยังไม่ใส่' : nf(r.qty)) + ' ' + r.med!.unit} onClick={() => (editing === r.i ? endEdit(r) : openEdit(r))}><b>{hole ? '—' : nf(r.qty)}</b><small className="clip1">{r.med!.unit}</small><i>แก้</i></button>
               <button type="button" aria-label={'ไม่รับ ' + r.med!.name + ' lot ' + r.row.lot} onClick={() => { if (editing === r.i) setEditing(null); set(r.i, { skip: true }); }}>✕</button>
               {editing === r.i && (
@@ -435,7 +447,7 @@ export function WarehouseSlip() {
             { t: 'ขอแล้วไม่อยู่ในใบนี้', tone: 'red', l: missing.map((id) => [id, 'ค้างส่ง ' + nf(owedOf(id))] as const) },
             { t: 'มาโดยไม่ได้ขอ', tone: 'amber', l: extra.map(([id, q]) => [id, 'ใบนี้ ' + nf(q)] as const) },
             { t: 'มาเกินที่ขอ', tone: 'amber', l: excess.map(([id, q]) => [id, 'ค้างส่ง ' + nf(owedOf(id)) + (gotOf(id) > 0 ? ' (รับแล้ว ' + nf(gotOf(id)) + ')' : '') + ' · ใบนี้ ' + nf(q)] as const) },
-          ].filter((g) => g.l.length > 0).map((g) => <section key={g.t}><b data-tone={g.tone}>{g.t} {nf(g.l.length)} ตัว</b>{g.l.map(([id, d]) => <p key={id}><span>{byId.get(id)!.name}</span><small>{d} {byId.get(id)!.unit}</small></p>)}</section>)}
+          ].filter((g) => g.l.length > 0).map((g) => <section key={g.t}><b data-tone={g.tone}>{g.t} {nf(g.l.length)} ตัว</b>{g.l.map(([id, d]) => <p key={id}><span><MedText m={byId.get(id)!} /></span><small>{d} {byId.get(id)!.unit}</small></p>)}</section>)}
           <p className="ws-sub">ส่วนที่ยังไม่มาอยู่ใน “ค้างส่งจากคลัง” ต่อไป</p>
         </details>
       )}

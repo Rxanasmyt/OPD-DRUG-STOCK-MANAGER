@@ -1008,7 +1008,7 @@ export default function ReconcileScreen() {
           <div className="card stagger" style={{ overflow: 'hidden' }}>
             {notDeductedLatestDay.missing.map((m) => (
               <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 13px', borderBottom: '1px solid var(--border-soft)' }}>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{m.name}<span className="muted" style={{ display: 'block', fontSize: 12, fontWeight: 400 }}>ปกติ {nf(m.used30)} {m.unit}/30 วัน</span></span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.4, overflowWrap: 'anywhere' }}><MedText m={m} /><span className="muted" style={{ display: 'block', fontSize: 12, fontWeight: 400 }}>ปกติ {nf(m.used30)} {m.unit}/30 วัน</span></span>
               </div>
             ))}
           </div>
