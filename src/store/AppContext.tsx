@@ -84,7 +84,7 @@ import { countLotsOf, keepCountLots } from '../utils/countLots';
 import { loadTxRows, fetchTxArchiveRefs } from './repositories/txArchiveRepo';
 import { COUNTED_IN_REASON, COUNT_LOT, countedAfter, countedBefore, countedFrom, isCountedIn, receivedOf, undoneIn, type CountRow } from '../utils/countedGoods';
 import { withCurrentNames } from '../utils/txArchive';
-import { substockOutflow, OUTFLOW_LOOKBACK_DAYS, type OutflowRow } from '../utils/substockOutflow';
+import { substockOutflow, outflowUpdate, type OutflowRow } from '../utils/substockOutflow';
 import { demandDayP90, demandP95ByWindow, demandP95Long, recentDailyMean, usableCalendar } from '../utils/demandWindows';
 import { SENT_UNKNOWN, roundKeyOn, roundLabel, roundLong, sentLabel, type RoundKey } from '../utils/requisitionRounds';
 import { withTimeout, TimeoutError } from '../utils/timeout';
@@ -6156,8 +6156,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? (JSON.stringify(long) !== JSON.stringify(m.demandP95Long ?? null) ? long : undefined)
           : (m.demandP95Long ? 'clear' : undefined);
         // what left the substock by any route: the app's own figure once there is one; until then the one from the requisition sheets stays while it is recent
-        const of = usesSubstock(m) ? outflows.get(m.id) : undefined;
-        const flowW = of ? (of.perDay !== m.outflow?.perDay ? of : undefined) : m.outflow && now - m.outflow.at > OUTFLOW_LOOKBACK_DAYS * DAY ? 'clear' as const : undefined;
+        const flowW = outflowUpdate(m.outflow, usesSubstock(m) ? outflows.get(m.id) : undefined, now);
         if (weekday || peak || histW || recW !== undefined || p90W !== undefined || longW || flowW) writes.push({ id: m.id, weekday, peak, hist: histW, rec: recW, p90: p90W, long: longW, flow: flowW });
       }
       if (!writes.length) {

@@ -110,3 +110,16 @@ describe('scripts/auto-par.mjs', () => {
     expect((gap.store.meta!.settings!.autoParLast as { changed: number }).changed).toBe(1);
   }, 30000);
 });
+
+describe('the substock outflow is worked out every night', () => {
+  it('writes the refill rate of a drug with a substock, nothing for a shelf-only one, nothing the second night', async () => {
+    const { db, store } = fakeDb({ a: { ...meds.a }, direct: { ...meds.a, noSubstock: true } }, settings);
+    const rows = ['a', 'direct'].flatMap((medId) => [40, 30, 20, 10].map((d) => ({ id: medId + d, type: 'transfer_to_floor', medId, qty: 100, ts: NOW - d * 86400000 })));
+    const { runOutflow } = (await import(/* @vite-ignore */ process.cwd() + '/scripts/par-model.mjs')) as { runOutflow: (...a: unknown[]) => Promise<string> };
+    const list = () => Object.entries(store.meds!).map(([id, d]) => ({ ...d, id }));
+    const line = await runOutflow(db, list(), rows, NOW, 'DELETED');
+    expect(store.meds!.a!.outflow).toEqual({ perDay: 10, at: NOW - 10 * 86400000 }); expect(store.meds!.direct!.outflow).toBeUndefined();
+    expect(line).toContain('1 written'); expect(line).not.toMatch(/[ก-๙]/);
+    expect(await runOutflow(db, list(), rows, NOW + 86400000, 'DELETED')).toContain('0 written');
+  }, 30000);
+});

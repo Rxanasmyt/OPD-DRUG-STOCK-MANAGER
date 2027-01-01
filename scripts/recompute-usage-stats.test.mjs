@@ -34,7 +34,7 @@ async function run(setup) {
   calls.autoPar = vi.fn(setup.autoPar ?? (async () => '')); // tested on its own: src/autoParScript.test.ts
   vi.doMock('./auto-par.mjs', () => ({ runAutoPar: calls.autoPar, loadAppModule: (entry) => (entry.includes('undoneCuts') ? import('../src/utils/undoneCuts') : import('../src/utils/refillIntervals')) })); // esbuild does not run under jsdom; src/autoParScript.test.ts bundles for real
   calls.parModel = vi.fn(setup.parModel ?? (async () => ''));
-  vi.doMock('./par-model.mjs', () => ({ runParModel: calls.parModel }));
+  vi.doMock('./par-model.mjs', () => ({ runOutflow: async () => '–', runParModel: calls.parModel }));
   vi.doMock('./tx-archive.mjs', () => ({ loadTxRows: async () => setup.txs })); // src/txArchiveScript.test.ts
   await import('./recompute-usage-stats.mjs');
   await vi.waitFor(() => expect(calls.settings).not.toBeNull(), { timeout: 3000 });

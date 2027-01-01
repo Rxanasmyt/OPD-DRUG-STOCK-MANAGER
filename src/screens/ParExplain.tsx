@@ -112,6 +112,13 @@ export function ParExplain({ med }: { med: Med }) {
           </>}
           {b.sheetMin != null && row((b.model ? (b.hasSubstock ? '6' : '5') : b.hasSubstock ? '8' : '7') + ') ขั้นต่ำจากชีตใบเบิก', `${nf(b.sheetMin)} ${med.unit}`,
             `จากการใช้จริงได้ ${nf(b.usageMax)} แต่ไม่ลดต่ำกว่าชีตใบเบิก (หรือค่าที่ตั้งอยู่ ถ้าตั้งไว้ต่ำกว่าชีต) — ถ้าทีมต้องการน้อยกว่านี้ แก้ Max เองได้ที่หน้ารายการยา`)}
+          <div data-testid="par-sources">
+            <div style={{ fontSize: 12, fontWeight: 700, margin: '10px 0 4px' }}>{b.hasSubstock ? 'Max substock' : 'Max ชั้น'} จากข้อมูล 3 แหล่ง</div>
+            {row('ตัดยอด HOSxP', `${nf(b.sources.hosxp)} ${med.unit}`, 'ตัวหลัก')}
+            {b.hasSubstock && row('เบิก substock เข้าชั้น', b.sources.refills ? `${nf(b.sources.refills)} ${med.unit}` : 'ข้อมูลยังไม่พอ', b.sources.refills ? 'ดันขึ้นได้อย่างเดียว' : 'ต้องมีบันทึกเติมชั้นอย่างน้อย 4 วัน ห่างกันรวม 4 สัปดาห์')}
+            {row('ชีตใบเบิกเดิม', b.sources.sheet ? `${nf(b.sources.sheet)} ${med.unit}` : 'ไม่มีในชีต', b.sources.sheet ? 'เป็นขั้นต่ำ ไม่ดันขึ้นเกินค่าที่ทีมตั้งไว้' : null)}
+            {row('ค่าที่ใช้', `${nf(b.hasSubstock ? b.sub : b.floor)} ${med.unit}`, b.sheetMin != null ? 'มาจากชีต' : b.outflowMax != null ? 'มาจากการเบิก substock' : 'มาจาก HOSxP')}
+          </div>
           <div style={{ fontSize: 12, fontWeight: 700, margin: '10px 0 4px' }}>เทียบกับที่ตั้งอยู่ตอนนี้</div>
           <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
             <thead><tr className="muted"><th style={{ textAlign: 'left' }}> </th><th>ตั้งอยู่</th><th>ค่าแนะนำ</th><th>ต่าง</th></tr></thead>

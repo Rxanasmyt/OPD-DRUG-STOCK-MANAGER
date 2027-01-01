@@ -41,6 +41,8 @@ describe('ParExplain', () => {
     fireCollection('lots', []);
     const box = await screen.findByTestId('par-explain');
     expect(box).toHaveTextContent('1) ยอดใช้');
+    const src = screen.getByTestId('par-sources');
+    expect(src).toHaveTextContent('ตัดยอด HOSxP'); expect(src).toHaveTextContent('ข้อมูลยังไม่พอ'); expect(src).toHaveTextContent('มาจาก HOSxP');
     expect(box).toHaveTextContent('เดือนล่าสุด 300');
     expect(box).toHaveTextContent('ถ่วง 70%'); // 300 then 100 → blend wins over the average
     expect(box).toHaveTextContent('2) อัตราใช้ต่อวัน');

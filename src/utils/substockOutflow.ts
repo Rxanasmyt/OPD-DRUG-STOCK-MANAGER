@@ -12,6 +12,9 @@ export const OUTFLOW_LOOKBACK_DAYS = 120;
 /** Between the first and the last substock count: three requisition cycles. */
 export const OUTFLOW_MIN_DAYS = 40;
 export const OUTFLOW_MIN_COUNTS = 3;
+/** Without enough counts: the refills to the shelf alone, from this many different days on, spread over at least four weeks. On the real history (99 such drugs, Jan 2027)
+ * they ran at 0.85 × what HOSxP dispensed (median), and would have raised one Max by more than 10 %: a check on HOSxP, and the only witness where it sees too little. */
+export const REFILL_MIN_DAYS = 4, REFILL_MIN_SPAN = 28;
 
 export interface OutflowRow { id: string; type: string; medId?: string; loc?: string; qty: number; ts: number; reason?: string; note?: string }
 
@@ -40,5 +43,26 @@ export function substockOutflow(rows: readonly OutflowRow[], now: number): Map<s
     const units = moved > 0 ? Math.min(moved, moved + missing) : missing;
     if (units > 0) out.set(medId, { perDay: Math.round((units / span) * 1000) / 1000, at: last });
   }
+  const dayOf = (r: OutflowRow) => Math.floor((r.ts + 7 * 3600000) / DAY), byDrug = new Map<string, OutflowRow[]>();
+  for (const r of rows) if (r.type === 'transfer_to_floor' && r.medId && r.ts > now - OUTFLOW_LOOKBACK_DAYS * DAY && r.ts <= now && r.qty > 0 && !cancelled.has(r.id) && !isReversalReason(r.reason)) push(byDrug, r);
+  for (const [medId, rs] of byDrug) {
+    if (out.has(medId) || new Set(rs.map(dayOf)).size < REFILL_MIN_DAYS) continue;
+    const last = Math.max(...rs.map((r) => r.ts)), span = (last - Math.min(...rs.map((r) => r.ts))) / DAY, lastDay = Math.floor((last + 7 * 3600000) / DAY);
+    if (span < REFILL_MIN_SPAN) continue;
+    const units = rs.reduce((s, r) => s + (dayOf(r) < lastDay ? r.qty : 0), 0); // the last refill is for the days after it
+    out.set(medId, { perDay: Math.round((units / span) * 1000) / 1000, at: last });
+  }
   return out;
+}
+
+/** The day the 14 figures worked out from the old requisition sheets were put in. */
+export const FROM_SHEETS_AT = 1797224400000;
+/** What to store on a drug: a new figure when it moved by 5 % or more (every write reaches every open device), 'clear' when the stored one is too old, undefined to leave it.
+ * A higher figure taken from the old requisition sheets stays while it is recent. */
+export function outflowUpdate(stored: { perDay: number; at: number } | undefined, found: { perDay: number; at: number } | undefined, now: number): { perDay: number; at: number } | 'clear' | undefined {
+  const old = !!stored && now - stored.at > OUTFLOW_LOOKBACK_DAYS * DAY;
+  if (!found) return old ? 'clear' : undefined;
+  if (!stored || old) return found;
+  if (stored.at === FROM_SHEETS_AT && found.perDay <= stored.perDay) return undefined;
+  return Math.abs(found.perDay - stored.perDay) >= 0.05 * stored.perDay ? found : undefined;
 }
