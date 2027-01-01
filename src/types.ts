@@ -708,7 +708,7 @@ export interface PendingReceive {
 }
 
 export type Screen =
-  | 'login' | 'home' | 'transfer' | 'refillsheet' | 'tconfirm' | 'done' | 'receive' | 'adjust' | 'returns'
+  | 'login' | 'home' | 'transfer' | 'refillsheet' | 'reqcount' | 'tconfirm' | 'done' | 'receive' | 'adjust' | 'returns'
   | 'report' | 'labels' | 'settings' | 'more' | 'count' | 'reconcile' | 'admin' | 'meds' | 'substockcard';
 
 export type AdjType = 'adjust' | 'return' | 'damaged' | 'expired';
@@ -1211,6 +1211,8 @@ export interface AppState {
   /** which list หน้านับสต็อก opens on when reached from a summary row on หน้าหลัก; cleared on arrival */
   countStartScope: 'first' | 'zero' | null;
   recvTrackerStart: TrackerStart | null;
+  /** "ใบตรวจนับก่อนเบิก": the category on the page */
+  reqCountCat: import('./data/reqCategories').ReqCategory;
   /** รับเข้า holds two jobs: goods coming in, and asking the central warehouse for more */
   recvTab: 'in' | 'wait' | 'order';
   /** which tab goCountFor() opens: the shelf (floor) or the substock room */

@@ -1,20 +1,16 @@
 import { MedText } from './SameName';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { binDisplayAll, boxOverMax, bulkOf, orderQty, subSupplyOf, reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
+import { boxOverMax, bulkOf, orderQty, subSupplyOf, reqCountFresh, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
 import { REQ_CATEGORIES, REQ_SIGNERS, type ReqCategory, type ReqSigners } from '../data/reqCategories';
-import type { Med, WhRoundInfo } from '../types';
-import { binCompare } from '../utils/binRange';
+import type { WhRoundInfo } from '../types';
 import { SENT_UNKNOWN, isRoundKey, requisitionRoundFor, roundKeyOf, roundLabel, sentLabel, shiftRound, type RoundKey } from '../utils/requisitionRounds';
 import { fetchWhRequestSheets, periodOf, type WhRequestSheet } from '../store/repositories/whRequestRoundsRepo';
 import { isoDate, nf, thDate, thTime } from '../utils/format';
 import { BottomSheet } from './BottomSheet';
-import { CountWalk } from './CountWalk';
 import { Glyph, iconText } from './Glyph';
 
 const plain = (label: string) => label.replace(/^\S+\s/, '');
-const shelfOf = (m: Med) => (reqCountPlace(m) === 'floor' ? binDisplayAll(m) : m.binSub ?? '');
-const NONE = new Map<string, never>();
 
 type SheetInfo = Pick<WhRoundInfo, 'printedAt' | 'printedBy' | 'period' | 'sheetId' | 'sentOn' | 'sentBy' | 'editedAt' | 'editedBy'> & { category: ReqCategory; /** drugs of it that have come; null for a sheet that has been replaced */ got: number | null };
 const nameOf = (cat: ReqCategory) => plain(REQ_CATEGORIES.find((c) => c.id === cat)!.label);
@@ -24,8 +20,7 @@ const pill = (r: Pick<WhRoundInfo, 'sentOn'>): [string, string] => (r.sentOn ===
  * requisition; the sheet is issued once and can be printed again as it was. The month and round it belongs to, the day it was printed and the day it was handed
  * over are three separate things and are shown as such. */
 export function RequisitionDesk() {
-  const { state, printRequisitionCheck, reprintRequisition, editRequisitions, goReceiveTracker } = useApp();
-  const [walk, setWalk] = useState<{ cat: ReqCategory; ids: string[] } | null>(null);
+  const { state, goReqCount, printRequisitionCheck, reprintRequisition, editRequisitions, goReceiveTracker } = useApp();
   const [issue, setIssue] = useState<ReqCategory | null>(null);
   const [edit, setEdit] = useState<SheetInfo | null>(null);
   const now = Date.now();
@@ -33,11 +28,6 @@ export function RequisitionDesk() {
   // A count stands for 3 days, so the next round can be counted from 3 days before it — while this round's sheet is still the one shown.
   const early = info.daysToNext <= 3 && !info.isDueToday;
   const cats = useMemo(() => REQ_CATEGORIES.map((c) => { const meds = requisitionMeds(state.meds, c.id); return { ...c, meds, todo: meds.filter((m) => !reqCountFresh(m, Date.now())) }; }), [state.meds]);
-  const startWalk = (cat: ReqCategory) => {
-    const c = cats.find((x) => x.id === cat)!;
-    const ids = (c.todo.length ? c.todo : c.meds).slice().sort((a, b) => Number(reqCountPlace(a) === 'floor') - Number(reqCountPlace(b) === 'floor') || binCompare(shelfOf(a), shelfOf(b)) || a.name.localeCompare(b.name, 'th')).map((m) => m.id as string); // the substock room first, then the shelves, each as it is walked (the paper check sheet has the same order)
-    setIssue(null); setWalk({ cat, ids });
-  };
   const sheetOf = (cat: ReqCategory): SheetInfo | null => { const r = state.whRounds[cat]; return r ? { ...r, category: cat, got: r.full + r.part } : null; };
   const unsent = REQ_CATEGORIES.map((c) => sheetOf(c.id)).filter((r): r is SheetInfo => !!r && r.period >= key && r.sentOn === undefined);
   const saving = !!state.busy['editReq'], sentToday = (rows: SheetInfo[]) => void editRequisitions(rows, { sentOn: isoDate(Date.now()) });
@@ -74,12 +64,12 @@ export function RequisitionDesk() {
                 <div className="rd-act">
                   {sheet.sentOn === undefined && <button type="button" className="btn-primary" data-testid={'req-sent-' + c.id} disabled={saving} onClick={() => sentToday([sheet])}>ส่งคลังแล้ววันนี้</button>}
                   {sheet.sheetId && <button type="button" className="btn-outline" onClick={() => reprintRequisition(sheet.sheetId!)}>พิมพ์ซ้ำใบเดิม</button>}
-                  {early && sheet.period === key && <button type="button" className="btn-outline" data-testid={'req-early-' + c.id} disabled={!n} onClick={() => startWalk(c.id)}>นับล่วงหน้ารอบ {thDate(Date.parse(info.next.iso + 'T12:00:00+07:00'))}</button>}
+                  {early && sheet.period === key && <button type="button" className="btn-outline" data-testid={'req-early-' + c.id} disabled={!n} onClick={() => goReqCount(c.id)}>นับล่วงหน้ารอบ {thDate(Date.parse(info.next.iso + 'T12:00:00+07:00'))}</button>}
                   {early && sheet.period === key && <button type="button" className="btn-outline" disabled={!n} onClick={() => printRequisitionCheck(c.id)}>พิมพ์ใบตรวจนับ</button>}
                 </div>
               ) : (
                 <div className="rd-act">
-                  <button type="button" className="btn-outline" data-testid={'req-count-' + c.id} disabled={!n} onClick={() => startWalk(c.id)}>1. นับในแอป</button>
+                  <button type="button" className="btn-outline" data-testid={'req-count-' + c.id} disabled={!n} onClick={() => goReqCount(c.id)}>1. นับในแอป</button>
                   <button type="button" className="btn-outline" disabled={!n} onClick={() => printRequisitionCheck(c.id)}>หรือพิมพ์ใบตรวจนับ</button>
                   <button type="button" className={n > 0 && ok === n ? 'btn-primary' : 'btn-outline'} data-testid={'req-issue-' + c.id} disabled={!n} onClick={() => setIssue(c.id)}>2. ออกใบขอเบิก</button>
                 </div>
@@ -90,8 +80,7 @@ export function RequisitionDesk() {
       </div>
       <Signers />
       <PastSheets onEdit={setEdit} />
-      <CountWalk ids={walk?.ids ?? null} shortages={NONE} forReq={walk ? nameOf(walk.cat) : ''} onClose={() => setWalk(null)} onMore={null} />
-      {issue && <IssueSheet key={issue} cat={issue} todo={cats.find((c) => c.id === issue)!.todo.length} onCount={() => startWalk(issue)} onClose={() => setIssue(null)} />}
+      {issue && <IssueSheet key={issue} cat={issue} todo={cats.find((c) => c.id === issue)!.todo.length} onCount={() => goReqCount(issue)} onClose={() => setIssue(null)} />}
       {edit && <EditSheet key={edit.category + edit.printedAt} sheet={edit} onReissue={() => { setEdit(null); setIssue(edit.category); }} onClose={() => setEdit(null)} />}
     </>
   );

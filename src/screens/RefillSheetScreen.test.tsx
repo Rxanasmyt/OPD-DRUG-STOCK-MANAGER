@@ -65,7 +65,7 @@ describe('ลงตามใบ', () => {
     await waitFor(() => expect(row(1)).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'หยิบจริง Betadol' }));
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'เพิ่มจำนวน Betadol' }));
-    fireEvent.click(screen.getByRole('button', { name: 'แก้ยอดชั้น' }));
+    fireEvent.click(screen.getByRole('button', { name: 'นับชั้นวางยา Betadol' }));
     const save = screen.getByTestId('sheet-count-save');
     fireEvent.change(screen.getByLabelText('นับได้กี่กล่อง Betadol'), { target: { value: '3' } }); fireEvent.change(screen.getByLabelText('นับได้กี่เม็ด Betadol'), { target: { value: '40' } });
     expect(save).toBeDisabled(); // before or after the refill: asked, not guessed
@@ -83,7 +83,7 @@ describe('ลงตามใบ', () => {
     await open();
     await waitFor(() => expect(row(1)).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'หยิบจริง Betadol' })); fireEvent.click(screen.getByRole('button', { name: 'เพิ่มจำนวน Betadol' }));
-    fireEvent.click(screen.getByRole('button', { name: 'แก้ยอดชั้น' }));
+    fireEvent.click(screen.getByRole('button', { name: 'นับชั้นวางยา Betadol' }));
     fireEvent.change(screen.getByLabelText('นับได้กี่เม็ด Betadol'), { target: { value: '40' } }); fireEvent.click(screen.getByRole('button', { name: /นับหลังเติม/ }));
     expect(screen.getByTestId('sheet-count-save')).toBeDisabled(); expect(screen.getByTestId('sheet-count')).toHaveTextContent('น้อยกว่าที่เพิ่งเติม');
   });
@@ -271,6 +271,37 @@ describe('ลงตามใบ', () => {
     expect(order()).toEqual(['3', '1', '2']); expect(row(1)).toHaveAttribute('data-state', 'put'); expect(row(1)).toHaveTextContent('A2 ← S2');
     expect(localStorage.getItem('opd-sheet-order')).toBe('shelf');
     fireEvent.click(screen.getByRole('button', { name: 'ชั้น substock' })); expect(order()).toEqual(['1', '2', '3']); expect(row(1)).toHaveTextContent('S2 → A2');
+  });
+  const mode = (name: RegExp) => fireEvent.click(within(screen.getByTestId('sheet-mode')).getByRole('button', { name }));
+  const crow = (id: string) => document.querySelector(`[data-count="${id}"]`) as HTMLElement, cids = () => [...document.querySelectorAll('[data-count]')].map((x) => x.getAttribute('data-count'));
+  const counts = () => getAllTransactionLogs().flatMap((l) => l.writes).filter((w) => w.path.startsWith('txs/') && w.data['type'] === 'count').map((w) => [w.data['medId'], w.data['loc'], w.data['qty']]);
+  it('counts the shelves and the substock apart: each along its own shelves, with its own balance', async () => {
+    await open({ meds: [...MEDS.map((m) => ({ ...m, binSub: 'S' + (4 - Number(m.id)) })), med('9', 'Deltadol', { floor: 20 })], sheets: [{ ...SHEET, none: [{ id: '9', h: 20, mn: 500 }] }] }); await waitFor(() => expect(row(1)).toBeTruthy());
+    mode(/^นับชั้นวางยา/); expect(cids()).toEqual(['1', '2', '3', '9']); expect(crow('2')).toHaveTextContent('A2'); expect(crow('2')).toHaveTextContent('1 กล่อง'); // 100 on the shelf
+    expect(screen.queryByTestId('sheet-order')).toBeNull(); expect(screen.getByTestId('sheet-done')).toHaveTextContent('0 / 4');
+    mode(/^นับ substock/); expect(cids()).toEqual(['3', '2', '1', '9']); expect(crow('2')).toHaveTextContent('50 กล่อง');
+  });
+  it('a balance that agrees is one tap and no question; several can be tapped in a row', async () => {
+    await open(); await waitFor(() => expect(row(1)).toBeTruthy()); mode(/^นับชั้นวางยา/);
+    fireEvent.click(within(crow('1')).getByRole('checkbox')); fireEvent.click(within(crow('2')).getByRole('checkbox'));
+    await waitFor(() => expect(counts().sort()).toEqual([['1', 'floor', 0], ['2', 'floor', 0]])); expect(screen.queryByTestId('save-review')).toBeNull();
+    await act(async () => { fireCollection('meds', MEDS.map((m) => (m.id === '3' ? m : { ...m, lastCountTs: Date.now() })) as never); });
+    expect(screen.getByTestId('sheet-done')).toHaveTextContent('2 / 3'); expect(crow('1')).toHaveAttribute('data-state', 'done');
+    mode(/^นับ substock/); expect(screen.getByTestId('sheet-done')).toHaveTextContent('0 / 3'); // the other place is its own count
+  });
+  it('one that differs: boxes and loose, read back, then the next drug opens by itself', async () => {
+    await open({ lots: [lot('1')] }); await waitFor(() => expect(row(1)).toBeTruthy()); mode(/^นับ substock/); // the double gives every seeded lot to every drug
+    fireEvent.click(screen.getByRole('button', { name: 'นับได้จริง Alphadol' }));
+    fireEvent.change(screen.getByLabelText('นับได้กี่กล่อง Alphadol'), { target: { value: '48' } }); fireEvent.click(screen.getByTestId('sheet-count-save'));
+    const q = await screen.findByTestId('save-review'); expect(q).toHaveTextContent('substock'); expect(q).toHaveTextContent('5,000'); await yes();
+    await waitFor(() => expect(counts()).toEqual([['1', 'substock', -200]]));
+    await waitFor(() => expect(crow('2')).toHaveAttribute('data-open', '1')); expect(screen.getByLabelText('นับได้กี่กล่อง Betadol')).toHaveValue('');
+  });
+  it('picked and not saved yet: a tap on ✓ asks before or after, it never guesses', async () => {
+    await open(); await waitFor(() => expect(row(1)).toBeTruthy()); tick(1); mode(/^นับชั้นวางยา/);
+    expect(crow('2')).toHaveTextContent('ยังไม่บันทึก'); expect(within(screen.getByTestId('sheet-mode')).getByRole('button', { name: /^เติมยา/ })).toHaveTextContent('ยังไม่บันทึก 1');
+    fireEvent.click(within(crow('2')).getByRole('checkbox')); expect(screen.getByTestId('sheet-count')).toHaveTextContent('นับหลังเติม'); expect(counts()).toEqual([]);
+    mode(/^เติมยา/); expect(row(1)).toHaveAttribute('data-state', 'put'); // still written
   });
   it('an error names the drug: no message of success covers it', async () => {
     await open(); await waitFor(() => expect(row(1)).toBeTruthy());
