@@ -503,11 +503,11 @@ function StatTile({ icon, label, value, tone, note, onClick }: { icon?: string |
             <Glyph e={icon} size={19} />
           </span>
         )}
-        {onClick && <span style={{ color: 'rgba(255,255,255,.85)', fontSize: 13 }}>→</span>}
+        {onClick && <span style={{ color: 'rgba(255,255,255,.95)', fontSize: 13 }}>→</span>}
       </div>
       <div style={{ fontSize: 25, fontWeight: 800, lineHeight: 1, color: '#fff', letterSpacing: '-.01em' }}>{value.toLocaleString('en-US')}</div>
-      <div className="clip1" style={{ fontSize: 11, marginTop: 'calc(6px - .34em)', lineHeight: 1.4, color: 'rgba(255,255,255,.88)' }}>{label}</div>
-      <div style={{ fontSize: 11, marginTop: 1, lineHeight: 1.4, color: 'rgba(255,255,255,.72)' }}>{note}</div>
+      <div className="clip1" style={{ fontSize: 11, marginTop: 'calc(6px - .34em)', lineHeight: 1.4, color: 'rgba(255,255,255,.95)' }}>{label}</div>
+      <div style={{ fontSize: 11, marginTop: 1, lineHeight: 1.4, color: 'rgba(255,255,255,.95)' }}>{note}</div>
     </Tag>
   );
 }

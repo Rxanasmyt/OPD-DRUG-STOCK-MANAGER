@@ -259,7 +259,7 @@ export default function CountScreen() {
   };
   const countedEver = useMemo(() => active.filter((m) => !!lastTsOf(m)).length, [active, loc]); // eslint-disable-line react-hooks/exhaustive-deps
   const countedRecently = useMemo(() => active.filter((m) => { const ts = lastTsOf(m); return ts && Date.now() - ts < 30 * DAY; }).length, [active, loc]); // eslint-disable-line react-hooks/exhaustive-deps
-  const chip = (on: boolean) => ({ border: on ? '1px solid var(--loc)' : '1px solid var(--border)', background: on ? 'var(--loc)' : 'var(--bg-card)', color: on ? '#fff' : 'var(--ink)', transition: 'background .2s, border-color .2s, color .2s' });
+  const chip = (on: boolean) => ({ border: on ? '1px solid var(--loc)' : '1px solid var(--border)', background: on ? 'var(--loc)' : 'var(--bg-card)', color: on ? 'var(--ink-soft)' : 'var(--ink)', transition: 'background .2s, border-color .2s, color .2s' });
   const pct = Math.round((countedRecently / Math.max(1, active.length)) * 100);
 
   return (
