@@ -18,12 +18,14 @@ const line = (id: string, q = 900) => ({ id, q, h: 100, f: 5000, mn: 500, mx: 10
 const SHEET = { at, by: 'ผู้พิมพ์', lines: [line('2'), line('3'), line('1')], none: [], direct: [], held: [] };
 let app: ReturnType<typeof useApp>;
 function Probe() { app = useApp(); return null; }
+/** As in the app: no page before somebody is signed in. */
+const Page = () => (useApp().state.myUid ? <RefillSheetScreen /> : null);
 async function open(o: { sheets?: unknown[]; meds?: unknown[]; lots?: unknown[]; txs?: unknown[] } = {}) {
   seedDoc('meta/refillSheets', { sheets: o.sheets ?? [SHEET] });
   const meds = (o.meds ?? MEDS) as { id: string }[], lots = (o.lots ?? MEDS.map((m) => lot(m.id))) as { id: string }[];
   for (const m of meds) seedDoc('meds/' + m.id, m as never); for (const l of lots) seedDoc('lots/' + l.id, l as never);
   seedCollection('lots', lots as never);
-  renderWithApp(<><Probe /><RefillSheetScreen /><ConfirmDialog /></>);
+  renderWithApp(<><Probe /><Page /><ConfirmDialog /></>);
   await signInAs('u1', { role: 'tech', name: 'ผู้ลง', username: 'u' });
   await waitFor(() => expect(hasListener('txs')).toBe(true));
   await act(async () => { fireCollection('meds', meds as never); fireCollection('lots', lots as never); fireCollection('txs', (o.txs ?? []) as never); });
@@ -119,14 +121,6 @@ describe('ลงตามใบ', () => {
     fireEvent.click(within(row(1)).getByRole('checkbox'));
     await waitFor(() => expect(localStorage.getItem('opd-refill-written-u1')).toContain('"2":900'));
   });
-  it('a high-alert drug goes to the page that asks for its label, never straight to the shelf', async () => {
-    await open({ meds: [MEDS[0], med('2', 'Betadol', { had: true }), MEDS[2]] });
-    await waitFor(() => expect(row(1)).toBeTruthy());
-    fireEvent.click(within(row(1)).getByRole('checkbox'));
-    fireEvent.click(screen.getByTestId('sheet-save'));
-    await waitFor(() => expect(app.state.screen).toBe('tconfirm'));
-    expect(app.state.cart).toEqual({ 2: 900 }); expect(writes()).toHaveLength(0);
-  });
   it('nothing printed today: the sheet of this moment; nothing below Min: says so', async () => {
     await open({ sheets: [] });
     await waitFor(() => expect(row(3)).toHaveTextContent('Gammadol')); expect(screen.getByTestId('refill-sheet')).toHaveTextContent('ยอดเมื่อ');
@@ -193,7 +187,8 @@ describe('ลงตามใบ', () => {
     const again = async () => { seedDoc('meta/refillSheets', { sheets: [{ ...SHEET, at: Date.now() }] }); await act(async () => { document.dispatchEvent(new Event('visibilitychange')); }); };
     tick(1); await again(); await waitFor(() => expect(screen.getAllByRole('button', { name: /ใบพิมพ์|พิมพ์/ }).length).toBeGreaterThan(0));
     expect(screen.getByTestId('refill-sheet')).toHaveTextContent('ยอดเมื่อ');
-    tick(1); await waitFor(() => expect(screen.getByTestId('refill-sheet')).toHaveTextContent('พิมพ์เมื่อ'));
+    tick(1); expect(screen.getByTestId('refill-sheet')).toHaveTextContent('ยอดเมื่อ'); // taken out again: the page does not change under the finger
+    fireEvent.click(screen.getByRole('button', { name: /^ใบพิมพ์/ })); expect(screen.getByTestId('refill-sheet')).toHaveTextContent('พิมพ์เมื่อ');
   });
   it('a line found to be saved elsewhere opens again when that one is cancelled', async () => {
     await open(); await waitFor(() => expect(row(1)).toBeTruthy());
@@ -208,12 +203,74 @@ describe('ลงตามใบ', () => {
     fireEvent.click(screen.getByTestId('sheet-now'));
     expect(app.state.toast).toContain('ไม่มีใบใหม่'); expect(row(1)).toBeTruthy();
   });
-  it('a full shelf of a high-alert drug is still remembered after the scan page', async () => {
+  it('a high-alert drug waits for its label while the rest is saved, and is then saved here, full shelf and all', async () => {
     await open({ meds: MEDS.map((m) => (m.id === '2' ? { ...m, had: true } : m)) }); await waitFor(() => expect(row(1)).toBeTruthy());
-    act(() => { app.addToCart({ '2': 300 }, ['2']); });
-    await act(async () => { await app.commitTransfer(); });
-    if (screen.queryByTestId('review-yes')) await yes();
-    await waitFor(() => expect(writes().map((w) => w.data)).toEqual([{ floor: 400, shelfCap: 400 }]));
+    fireEvent.click(screen.getByRole('button', { name: 'หยิบจริง Betadol' })); fireEvent.click(screen.getByRole('button', { name: 'เพิ่มจำนวน Betadol' })); fireEvent.click(screen.getByRole('button', { name: 'ชั้นเต็มแล้ว' }));
+    tick(2); expect(screen.getByTestId('sheet-save')).toHaveTextContent('1 รายการ');
+    fireEvent.click(screen.getByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(writes().map((w) => w.path)).toEqual(['meds/3']));
+    fireEvent.click(await screen.findByTestId('sheet-scan'));
+    act(() => { app.qrDecoded(JSON.stringify({ t: 'med', id: 'MED-2' })); });
+    fireEvent.click(await screen.findByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(writes().slice(-1)[0]).toMatchObject({ path: 'meds/2', data: { floor: 200, shelfCap: 200 } }));
+    await waitFor(() => expect(app.state.hadOk['2']).toBeUndefined()); // the next pick asks for the label again
+  });
+  it('scanning a label opens its line; a drug the sheet does not name gets one at the foot', async () => {
+    await open({ meds: [...MEDS, med('9', 'Deltadol', { floor: 900 })], lots: [...MEDS.map((m) => lot(m.id)), lot('9')] }); await waitFor(() => expect(row(1)).toBeTruthy());
+    const scan = (code: string) => { act(() => { app.openScanSearch('sheet'); }); act(() => { app.qrDecoded(JSON.stringify({ t: 'med', id: code })); }); };
+    scan('MED-3'); await waitFor(() => expect(row(2)).toHaveAttribute('data-open', '1')); expect(app.state.cart).toEqual({});
+    scan('MED-9'); await waitFor(() => expect(row(4)).toHaveAttribute('data-open', '1')); expect(row(4)).toHaveTextContent('หยิบเพิ่มนอกใบ');
+    fireEvent.click(screen.getByRole('button', { name: 'เพิ่มจำนวน Deltadol' })); fireEvent.click(screen.getByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(writes().map((w) => [w.path, w.data['floor']])).toEqual([['meds/9', 1000]]));
+    await waitFor(() => expect(row(4)).toHaveAttribute('data-state', 'done'));
+  });
+  it('a name typed finds the line or offers to add it; one added by mistake can be taken out', async () => {
+    await open({ meds: [...MEDS, med('9', 'Deltadol')], lots: [...MEDS.map((m) => lot(m.id)), lot('9')] }); await waitFor(() => expect(row(1)).toBeTruthy());
+    const box = screen.getByLabelText('หายาในใบ หรือเพิ่มยานอกใบ');
+    fireEvent.change(box, { target: { value: 'alpha' } }); expect(screen.getByTestId('sheet-hits')).toHaveTextContent('บรรทัดที่ 3');
+    fireEvent.change(box, { target: { value: 'delta' } }); fireEvent.click(within(screen.getByTestId('sheet-hits')).getByRole('button'));
+    await waitFor(() => expect(row(4)).toBeTruthy()); fireEvent.click(screen.getByRole('button', { name: 'เอาออกจากใบ' })); expect(row(4)).toBeNull();
+  });
+  it('a done line can take a second pick, booked as a row of its own', async () => {
+    const id = sheetKey(at) + 'c2'; await open({ txs: [moved('2', { id, qty: 300 })], meds: MEDS.map((m) => (m.id === '2' ? { ...m, floor: 400 } : m)) }); seedDoc('txs/' + id, moved('2', { id, qty: 300 }) as never);
+    await waitFor(() => expect(row(1)).toHaveAttribute('data-state', 'done'));
+    fireEvent.click(screen.getByRole('button', { name: 'ลงแล้ว Betadol' })); fireEvent.click(screen.getByRole('button', { name: 'หยิบเพิ่มอีก' }));
+    tick(1); expect(row(1)).toHaveTextContent('6 กล่อง'); // what was still missing of the 900
+    fireEvent.click(screen.getByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(txWrites().map((w) => [w.path, w.data['qty']])).toEqual([['txs/' + sheetKey(at, 1) + 'c2', 600]]));
+    await waitFor(() => expect(row(1)).toHaveAttribute('data-state', 'done')); expect(row(1)).toHaveTextContent('9 กล่อง');
+  });
+  it('a wrong line is cancelled on the sheet', async () => {
+    await open({ txs: [moved('2', { by: 'ผู้ลง', note: 'FEFO lot N2 exp ' + 'ธ.ค. 70' + ' (900)' })] }); await waitFor(() => expect(row(1)).toHaveAttribute('data-state', 'done'));
+    fireEvent.click(screen.getByRole('button', { name: 'ลงแล้ว Betadol' })); fireEvent.click(screen.getByRole('button', { name: /ลงผิด ยกเลิก/ }));
+    await waitFor(() => expect(app.state.confirmDialog?.message).toContain('ยกเลิกเติมหน้างานนี้?'));
+  });
+  it('one line with too little in the substock does not hold up the others', async () => {
+    await open({ lots: [lot('1'), lot('2', 100), lot('3')] }); await waitFor(() => expect(row(1)).toBeTruthy());
+    tick(1); tick(2); expect(screen.getByTestId('sheet-save')).toHaveTextContent('1 รายการ'); fireEvent.click(screen.getByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(writes().map((w) => w.path)).toEqual(['meds/3'])); expect(within(row(1)).getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+  });
+  it('a shelf that holds two drugs opens the one the sheet asks for', async () => {
+    await open({ meds: [med('9', 'Deltadol', { floor: 0, bin: 'Z-9' }), ...MEDS.map((m) => (m.id === '3' ? { ...m, bin: 'Z-9' } : m))], lots: [...MEDS.map((m) => lot(m.id)), lot('9')] }); await waitFor(() => expect(row(2)).toBeTruthy());
+    act(() => { app.openScanSearch('sheet'); }); act(() => { app.qrDecoded(JSON.stringify({ t: 'loc', id: 'LOC-Z-9' })); });
+    await waitFor(() => expect(row(2)).toHaveAttribute('data-open', '1')); expect(row(4)).toBeNull();
+  });
+  it('a sheet with amounts waiting is not pushed out by newer ones, and opens first', async () => {
+    const at0 = at - 3600000, old = { ...SHEET, at: at0 };
+    localStorage.setItem('opd-refill-written-u1', JSON.stringify({ ts: Date.now(), value: { [at0]: { qty: { 2: 100 }, full: [], sheet: old } } }));
+    await open(); await waitFor(() => expect(row(1)).toHaveAttribute('data-state', 'put'));
+    expect(screen.getByTestId('sheet-save')).toHaveTextContent('1 รายการ');
+    fireEvent.click(screen.getByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(row(1)).toHaveAttribute('data-state', 'done')); // still that sheet after saving
+  });
+  it('lines up along the substock or along the dispensing shelves, under the numbers of the paper, and remembers which', async () => {
+    await open(); await waitFor(() => expect(row(1)).toBeTruthy());
+    const order = () => [...document.querySelectorAll('[data-line]')].map((x) => x.getAttribute('data-line'));
+    expect(order()).toEqual(['1', '2', '3']); tick(1);
+    fireEvent.click(screen.getByRole('button', { name: 'ชั้นวางยา' })); // shelves A1, A2, A3 = lines 3, 1, 2
+    expect(order()).toEqual(['3', '1', '2']); expect(row(1)).toHaveAttribute('data-state', 'put'); expect(row(1)).toHaveTextContent('A2 ← S2');
+    expect(localStorage.getItem('opd-sheet-order')).toBe('shelf');
+    fireEvent.click(screen.getByRole('button', { name: 'ชั้น substock' })); expect(order()).toEqual(['1', '2', '3']); expect(row(1)).toHaveTextContent('S2 → A2');
   });
   it('an error names the drug: no message of success covers it', async () => {
     await open(); await waitFor(() => expect(row(1)).toBeTruthy());
