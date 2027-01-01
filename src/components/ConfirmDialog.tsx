@@ -127,6 +127,7 @@ export default function ConfirmDialog() {
         {shown.options?.map((o, i) => (
           <button key={o} type="button" onClick={() => respondConfirm(i)} className="btn-outline" style={{ width: '100%', padding: '10px 12px', marginBottom: 8, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}>{o}</button>
         ))}
+        {review?.also && <button type="button" data-testid="review-also" className="btn-outline" onClick={(e) => { if (e.detail > 1) return; review.also!.pick(); respondConfirm(true); }} style={{ width: '100%', padding: '10px 12px', marginBottom: 8, borderRadius: 13, fontSize: 14, fontWeight: 700, minHeight: 48, lineHeight: 1.35 }}>{review.also.label}</button>}
         <div style={{ display: 'flex', gap: 8 }}>
           <button
             ref={cancelRef}

@@ -288,6 +288,9 @@ export interface Med {
   parForecast?: ParForecast | undefined;
   /** Min/Max/par set by the team for a reason the usage figures cannot see (shelf space, a coming change): the weekly automatic update leaves this drug alone. */
   parLocked?: boolean | undefined;
+  /** The most the shelf place of this drug has been found to hold, in the drug's unit: what stood there when someone said "ชั้นเต็มแล้ว". Limits what is suggested
+   * and printed (shelfParFor in selectors.ts), never the stored Max; raised by itself when a refill puts more there. */
+  shelfCap?: number | undefined;
   /** What really left the substock per CALENDAR day, whatever the route: from the requisition sheets (Oct–Dec 2026) and, once the app's own counts reach
    * far enough, from utils/substockOutflow.ts. `at` = the count it was measured up to. Raises the suggested substock Max, never lowers it. */
   outflow?: { perDay: number; at: number } | undefined;
@@ -598,6 +601,8 @@ export interface SaveReview {
   warn?: string[]; stop?: boolean;
   /** the button that saves, naming what it does */
   yes: string;
+  /** a second way to save: the same entry, and something more that is true about it */
+  also?: { label: string; pick: () => void };
 }
 
 export interface RecvItem {
@@ -703,7 +708,7 @@ export interface PendingReceive {
 }
 
 export type Screen =
-  | 'login' | 'home' | 'transfer' | 'tconfirm' | 'done' | 'receive' | 'adjust' | 'returns'
+  | 'login' | 'home' | 'transfer' | 'refillsheet' | 'tconfirm' | 'done' | 'receive' | 'adjust' | 'returns'
   | 'report' | 'labels' | 'settings' | 'more' | 'count' | 'reconcile' | 'admin' | 'meds' | 'substockcard';
 
 export type AdjType = 'adjust' | 'return' | 'damaged' | 'expired';

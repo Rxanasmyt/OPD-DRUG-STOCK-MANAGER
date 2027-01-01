@@ -2436,7 +2436,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 
 .ready-acts { display: flex; gap: 8px; margin: 8px 0 2px; } .ready-print { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 13px; border-radius: 14px; background: var(--bg-card); font-size: 13px; font-weight: 700; white-space: nowrap; } .ready-print:only-child { flex: 1; }
 .ready-fill { flex: 1; min-width: 0; min-height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 800; }
-.ready-note > .ready-done { display: flex; align-items: center; gap: 6px; margin: 6px 0; color: var(--green); font-weight: 700; }
+.ready-print[data-wide] { flex: 1; }
 
 .kpi-acc { padding: 14px; margin-bottom: 16px; } .kpi-acc > div:first-child { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; } .kpi-acc b { font-family: var(--font-display); font-size: 30px; line-height: 1.1; } .kpi-acc span { font-size: 13px; color: var(--muted); } .kpi-acc p { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
 
@@ -2757,3 +2757,37 @@ p, li, summary, .plan-txt small { text-wrap: pretty; }
 .sn-strip button { min-height: 44px; } .sn-strip button:active { transform: scale(.97); }
 .sn-strip small { color: var(--muted); font-size: 11.5px; }
 .sn-other { border-style: dashed; }
+
+/* ลงตามใบ (RefillSheetScreen): the printed sheet on the screen. Paper stays white with black ink in the dark theme too; what is written into it is blue, as from a pen. */
+.rs { container-type: inline-size; }
+.rs-pick { display: flex; gap: 7px; overflow-x: auto; padding: 10px 10px 2px; } .rs-pick .chip { flex: none; min-height: 44px; border: 1px solid var(--border); background: var(--bg-card); color: var(--ink); } .rs-pick .chip[data-on] { background: var(--grad-brand); color: #fff; border-color: var(--green); }
+.rs-paper { --pen: #1746b3; margin: 8px 6px 12px; padding: 14px 8px 18px; background: #fff; color: #111; color-scheme: light; font-family: 'Sarabun', sans-serif; font-variant-numeric: tabular-nums; border-radius: 3px; box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 10px 26px -14px rgba(0,0,0,.45); }
+.rs-lh { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; padding-bottom: 7px; border-bottom: 1.6px solid #111; }
+.rs-org { display: flex; align-items: center; gap: 7px; } .rs-org img { height: 36px; } .rs-org b { display: block; font-size: 14px; line-height: 1.25; } .rs-org span { font-size: 11.5px; color: #333; }
+.rs-lh h2 { grid-column: 1 / -1; grid-row: 2; margin: 0; text-align: center; font-size: 18px; font-weight: 700; line-height: 1.35; } .rs-facts { text-align: right; font-size: 11.5px; line-height: 1.5; color: #222; }
+.rs-sub { margin: 7px 0 8px; text-align: center; font-size: 12.5px; line-height: 1.5; color: #333; }
+.rs-t { width: 100%; border-collapse: collapse; } .rs-t th, .rs-t td { border: 1px solid #777; padding: 3px 5px; vertical-align: middle; font-size: 14px; line-height: 1.3; }
+.rs-t th { background: #e9e9e9; border-color: #444; font-size: 12px; font-weight: 700; text-align: center; padding: 5px 3px; }
+.rs-t small { font-size: 11.5px; font-weight: 400; color: #333; } .rs-c { text-align: center; } .rs-n { text-align: right; }
+.rs-no { width: 26px; text-align: center; color: #444; font-size: 12.5px !important; padding: 3px 1px !important; } .rs-nm { font-weight: 600; overflow-wrap: anywhere; } .rs-nm small { display: block; line-height: 1.45; }
+.rs-q { width: 76px; text-align: right; } .rs-q b { display: block; line-height: 1.25; } .rs-q small { white-space: nowrap; } .rs-t td.rs-r { width: 78px; padding: 0; height: 52px; } .rs-t td.rs-k { width: 46px; padding: 0; }
+.rs-g td { background: #f3f3f3; font-weight: 700; font-size: 13px !important; border-color: #444; }
+.rs-ink { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 52px; padding: 2px; border: 0; background: transparent; color: var(--pen); font: inherit; line-height: 1.2; } .rs-ink b { font-size: 15.5px; font-weight: 700; transform: rotate(-2deg); animation: rs-write .26s var(--ease-out) both; } .rs-ink small { color: var(--pen); } .rs-ink i { font-style: normal; font-size: 12px; color: #767676; }
+.rs-tick { display: grid; place-items: center; width: 100%; min-height: 52px; padding: 0; border: 0; background: transparent; color: var(--pen); } .rs-tick:not([data-on])::before { content: ''; width: 20px; height: 20px; border: 1.6px solid #555; border-radius: 2px; } .rs-tick b { font-size: 25px; line-height: 1; transform: rotate(-4deg); } .rs-tick[data-on] b { animation: rs-write .26s var(--ease-out) both; }
+@keyframes rs-write { from { opacity: 0; transform: scale(1.5) rotate(-9deg); } }
+.rs-t tbody[data-state=put] tr:not(.rs-g):not(.rs-ed) td { background: #eef3ff; } .rs-t tbody[data-state=done] tr:not(.rs-g) td { background: #f5f8f5; color: #555; } .rs-t tbody[data-state=done] .rs-ink, .rs-t tbody[data-state=done] .rs-ink small, .rs-t tbody[data-state=done] .rs-tick { color: #1b6b3a; }
+.rs-t tbody[data-open] tr:not(.rs-g) td { border-top-color: var(--pen); border-bottom-color: var(--pen); }
+.rs-ed td { background: #f4f7ff; padding: 8px 6px !important; } .rs-ed div { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; } .rs-ed p { margin: 6px 0 0; text-align: right; font-size: 12px; line-height: 1.5; color: #333; } .rs-ed input { background: #fff !important; color: #111 !important; }
+.rs-pm { width: 52px; height: 48px; border: 1.4px solid #888; border-radius: 10px; background: #fff; color: #111; font-size: 23px; line-height: 1; } .rs-pm[data-plus] { border-color: var(--pen); color: var(--pen); } .rs-pm:disabled { opacity: .4; }
+.rs-full { min-height: 48px; padding: 0 13px; border: 1.4px solid var(--pen); border-radius: 10px; background: #fff; color: var(--pen); font: 700 14px 'Sarabun', sans-serif; } .rs-full[aria-pressed=true] { background: var(--pen); color: #fff; }
+.rs-red { color: #a01818 !important; font-weight: 700 !important; }
+.rs-nil { margin-top: 14px; } .rs-nil h3 { margin: 0 0 3px; font-size: 14px; font-weight: 700; } .rs-nil[data-red] h3 { color: #a01818; } .rs-nil h3 span { font-size: 11.5px; font-weight: 400; color: #333; } .rs-nil p { display: flex; gap: 8px; margin: 0; padding: 3px 0; border-bottom: 1px solid #ccc; font-size: 13px; line-height: 1.35; } .rs-nil p b { flex: none; min-width: 48px; } .rs-nil p span { flex: 1; font-weight: 600; } .rs-nil p i { flex: none; font-style: normal; color: #333; }
+.rs-sign { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 20px; margin-top: 18px; font-size: 13px; } .rs-sign u { text-decoration: none; border-bottom: 1.5px dotted #111; padding: 0 12px; color: var(--pen); }
+.rs-bar { display: flex; align-items: center; gap: 10px; } .rs-bar > span { flex: 1; font-size: 13.5px; line-height: 1.4; } .rs-bar small { display: block; font-size: 11.5px; } .rs-bar .rs-red { color: var(--red) !important; } .rs-bar button { min-height: 50px; padding: 0 16px; border-radius: 13px; font-size: 15px; font-weight: 700; }
+@container (max-width: 699px) { .rs-t .rs-w { display: none; } }
+@container (min-width: 700px) {
+  .rs-paper { max-width: 900px; margin: 12px auto 16px; padding: 26px 28px 30px; } .rs-way { display: none !important; } .rs-lh { grid-template-columns: 1fr auto 1fr; } .rs-lh h2 { grid-column: 2; grid-row: 1; font-size: 21px; } .rs-facts { grid-column: 3; }
+  .rs-q { width: 108px; } .rs-t td.rs-r { width: 96px; } .rs-t th.rs-no { width: 30px; } .rs-t td.rs-w { white-space: nowrap; } .rs-nil > div { columns: 2; column-gap: 22px; } .rs-nil p { break-inside: avoid; }
+}
+@media (prefers-reduced-motion: reduce) { .rs-ink b, .rs-tick b { animation: none !important; } }
+.ready-sheet { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 8px; padding: 6px 13px; border-radius: 14px; text-align: left; } .ready-sheet.btn-outline { background: var(--bg-card); } .ready-sheet.btn-primary small, .ready-sheet.btn-primary i { color: inherit; } .ready-sheet span { flex: 1; } .ready-sheet b { display: block; font-size: 14.5px; } .ready-sheet small { display: block; font-size: 11.5px; line-height: 1.4; color: var(--muted); font-weight: 400; } .ready-sheet i { font-style: normal; font-size: 20px; color: var(--muted); }

@@ -151,6 +151,8 @@ interface MedFormValues {
   subMin: string;
   /** the weekly automatic update leaves this drug's Min/Max/par alone — Med.parLocked */
   parLocked: boolean;
+  /** what the shelf place holds, in the drug's unit; blank = not known — Med.shelfCap */
+  shelfCap: string;
   ward: Ward;
   noSubstock: boolean;
   volatility: string;
@@ -185,14 +187,14 @@ function blankForm(): MedFormValues {
   // one-day-dose pulls straight off the OPD shelf), so a brand-new med should start there and
   // let someone opt OUT (untick "เลิกใช้ร่วมกัน") for the minority that genuinely need separate
   // stock, rather than opting in every single time.
-  return { name: '', dosageForm: '', unit: '', price: '', had: false, fridge: false, bin: '', parSub: '', parFloor: '', floorMin: '', subMin: '', parLocked: false, ward: 'opd', noSubstock: false, volatility: '1.10', shared: true, binIpd: '', binSub: '', category: '', packSize: '', route: '', hosxpAliases: '', whCode: '', reqCategory: '' };
+  return { name: '', dosageForm: '', unit: '', price: '', had: false, fridge: false, bin: '', parSub: '', parFloor: '', floorMin: '', subMin: '', parLocked: false, shelfCap: '', ward: 'opd', noSubstock: false, volatility: '1.10', shared: true, binIpd: '', binSub: '', category: '', packSize: '', route: '', hosxpAliases: '', whCode: '', reqCategory: '' };
 }
 
 function formFromMed(m: Med): MedFormValues {
   return {
     name: m.name, dosageForm: m.dosageForm, unit: m.unit, price: m.price ? String(m.price) : '',
     // Min: blank = still automatic (a pre-filled DEFAULT used to be saved as an explicit Min by any unrelated edit, then went stale when Max changed)
-    had: m.had, fridge: !!m.fridge, bin: m.bin, parSub: String(m.parSub), parFloor: String(m.parFloor), floorMin: typeof m.floorMin === 'number' && m.floorMin <= m.parFloor ? String(m.floorMin) : '', subMin: typeof m.subMin === 'number' ? String(m.subMin) : '', parLocked: !!m.parLocked,
+    had: m.had, fridge: !!m.fridge, bin: m.bin, parSub: String(m.parSub), parFloor: String(m.parFloor), floorMin: typeof m.floorMin === 'number' && m.floorMin <= m.parFloor ? String(m.floorMin) : '', subMin: typeof m.subMin === 'number' ? String(m.subMin) : '', parLocked: !!m.parLocked, shelfCap: m.shelfCap ? String(m.shelfCap) : '',
     ward: wardOf(m), noSubstock: !!m.noSubstock, volatility: m.volatility.toFixed(2),
     shared: isSharedMed(m), binIpd: m.binIpd || '', binSub: m.binSub || '', category: m.category || '',
     packSize: m.packSize ? String(m.packSize) : '', route: m.route || '',
@@ -856,7 +858,7 @@ export default function MedsScreen() {
                 // to close the sheet right after firing updateMedFull regardless of outcome, so
                 // a failure (network error, permission check) lost every edited field with only
                 // a toast to show for it. Now only closes once the save actually confirms success.
-                const ok = await updateMedFull(m.id, { name: v.name, dosageForm: v.dosageForm, unit: v.unit, price: parseFloat(v.price) || 0, had: v.had, fridge: v.fridge, bin: v.bin, binSub: v.binSub || undefined, parSub: parseInt(v.parSub, 10) || 0, parFloor: parseInt(v.parFloor, 10) || 0, floorMin: v.floorMin.trim() === '' ? undefined : parseInt(v.floorMin, 10) || 0, subMin: v.subMin.trim() === '' ? undefined : parseInt(v.subMin, 10) || 0, parLocked: v.parLocked, ward: v.shared ? 'opd' : v.ward, noSubstock: v.noSubstock, volatility: parseFloat(v.volatility) || 1.1, shared: v.shared, binIpd: v.shared ? v.binIpd : undefined, category: v.category || undefined, packSize: parseInt(v.packSize, 10) || undefined, route: v.route || undefined, hosxpAliases: parseHosxpAliases(v.hosxpAliases, v.name), whCode: v.whCode.trim() || undefined, reqCategory: v.reqCategory || undefined }, editBaselineRef.current);
+                const ok = await updateMedFull(m.id, { name: v.name, dosageForm: v.dosageForm, unit: v.unit, price: parseFloat(v.price) || 0, had: v.had, fridge: v.fridge, bin: v.bin, binSub: v.binSub || undefined, parSub: parseInt(v.parSub, 10) || 0, parFloor: parseInt(v.parFloor, 10) || 0, floorMin: v.floorMin.trim() === '' ? undefined : parseInt(v.floorMin, 10) || 0, subMin: v.subMin.trim() === '' ? undefined : parseInt(v.subMin, 10) || 0, shelfCap: parseInt(v.shelfCap, 10) || undefined, parLocked: v.parLocked, ward: v.shared ? 'opd' : v.ward, noSubstock: v.noSubstock, volatility: parseFloat(v.volatility) || 1.1, shared: v.shared, binIpd: v.shared ? v.binIpd : undefined, category: v.category || undefined, packSize: parseInt(v.packSize, 10) || undefined, route: v.route || undefined, hosxpAliases: parseHosxpAliases(v.hosxpAliases, v.name), whCode: v.whCode.trim() || undefined, reqCategory: v.reqCategory || undefined }, editBaselineRef.current);
                 if (ok) setEditingId(null);
               }}
               // ยาชื่อเดียวกันที่แยกรายการไว้คนละ ward (คนละ Firestore doc ตามหลักการออกแบบ
@@ -1261,6 +1263,13 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
           </div>
         )}
       </label>
+      {explainMed && !v.noSubstock && (
+        <label style={{ display: 'block', marginBottom: 9 }}>
+          <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4, fontWeight: 700 }}>ชั้นหน้างานจุได้ ({v.unit || 'หน่วย'})</span>
+          <input data-testid="shelf-cap" value={v.shelfCap} onChange={(e) => set('shelfCap', digitsOnly(e.target.value))} inputMode="numeric" placeholder="ว่างไว้ = ยังไม่รู้" style={inputStyle} />
+          <div className="muted" style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4 }}>แอปจำจากปุ่ม “ชั้นเต็มแล้ว” ตอนเติมยา และจะไม่แนะนำให้เติมเกินนี้ · ขยายที่วางแล้ว ให้ลบตัวเลขออก</div>
+        </label>
+      )}
       {explainMed && state.autoPar && (
         <label data-testid="par-lock" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 9, padding: '10px 12px', borderRadius: 11, background: v.parLocked ? 'var(--amber-bg)' : 'var(--bg-subtle)', cursor: 'pointer' }}>
           <input type="checkbox" checked={v.parLocked} onChange={(e) => set('parLocked', e.target.checked)} style={{ width: 20, height: 20, flex: 'none', marginTop: 1 }} />

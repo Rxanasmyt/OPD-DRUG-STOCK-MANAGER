@@ -140,6 +140,24 @@ test('meta/whPairs: anybody who receives may keep a pair, and only pairs', async
   await assertFails(setDoc(doc(as('tech1'), 'meta/other'), { pairs: {} }));
 });
 
+test('meta/refillSheets: anybody who prints may leave the last sheets, at most four, and nothing else', async () => {
+  const ref = (u) => doc(as(u), 'meta/refillSheets'), sheet = { at: 1, by: 'Tech', lines: [{ id: 'm1', q: 100, h: 1, f: 2, mn: 3, mx: 4, g: 'oral' }], none: [], direct: [], held: [] };
+  await assertSucceeds(setDoc(ref('tech1'), { sheets: [sheet] }));
+  await assertSucceeds(setDoc(ref('pharm1'), { sheets: [sheet, sheet, sheet, sheet] }));
+  await assertFails(setDoc(ref('tech1'), { sheets: [sheet, sheet, sheet, sheet, sheet] }));
+  await assertFails(setDoc(ref('tech1'), { sheets: [sheet], other: 1 }));
+  await assertFails(setDoc(ref('tech1'), { sheets: 'x' }));
+  await assertFails(deleteDoc(ref('tech1')));
+});
+
+test('meds.shelfCap: whoever refills the shelf says what it holds; a number only, and only an admin takes it away', async () => {
+  const set = (u, d) => updateDoc(doc(as(u), 'meds/m1'), d);
+  await assertSucceeds(set('tech1', { floor: 120, shelfCap: 120 }));
+  await assertFails(set('tech1', { shelfCap: -1 })); await assertFails(set('tech1', { shelfCap: 'x' })); await assertFails(set('tech1', { shelfCap: deleteField() }));
+  await assertFails(set('tech1', { shelfCap: 5, parFloor: 777 }));
+  await assertSucceeds(set('admin1', { shelfCap: 90 })); await assertSucceeds(set('admin1', { shelfCap: deleteField() }));
+});
+
 test('meta: admin writes; pharm may only stamp usageStatsRecomputedAt; tech nothing', async () => {
   await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'meta/stats'), { usageStatsRecomputedAt: 1, other: 1 }));
   await assertSucceeds(updateDoc(doc(as('admin1'), 'meta/stats'), { other: 2 }));
@@ -465,7 +483,7 @@ test('receiving a whole slip of shelf-only drugs: 100 lines in one batch, shelf 
 });
 
 test('meds: a drug that carries EVERY field can still be edited, counted, received and recomputed (the rules stay under Firestore\'s 1000-expression limit)', async () => {
-  const full = { ...MED, fridge: true, subMin: 2, shared: false, binIpd: 'I1', binSub: 'S1', category: 'c', packSize: 100, route: 'oral', outOfStockSince: 1, outOfStockReason: 'r', outOfStockExpectedReturn: 2, weekdayPeakFactor: 1, weekdayPeakDay: 1, weekdayPeakOccurrences: 1, weekdayPattern: [1], peakDayQty: 1, peakDayDate: 'd', peakDayP90Qty: 1, hosxpAliases: ['a'], dispenseDays30: 1, usageCv: 1, demandP95ByWindow: [1], recentDailyRate: 1, demandDayP90: 1, demandP95Long: [1], outflow: { perDay: 1, at: 1 }, parLocked: true, whCode: '1', reqCategory: 'tab', mergedInto: 'x', lastSubCountTs: 1 };
+  const full = { ...MED, fridge: true, subMin: 2, shared: false, binIpd: 'I1', binSub: 'S1', category: 'c', packSize: 100, route: 'oral', outOfStockSince: 1, outOfStockReason: 'r', outOfStockExpectedReturn: 2, weekdayPeakFactor: 1, weekdayPeakDay: 1, weekdayPeakOccurrences: 1, weekdayPattern: [1], peakDayQty: 1, peakDayDate: 'd', peakDayP90Qty: 1, hosxpAliases: ['a'], dispenseDays30: 1, usageCv: 1, demandP95ByWindow: [1], recentDailyRate: 1, demandDayP90: 1, demandP95Long: [1], outflow: { perDay: 1, at: 1 }, parLocked: true, shelfCap: 50, whCode: '1', reqCategory: 'tab', mergedInto: 'x', lastSubCountTs: 1 };
   await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'meds/full'), full));
   await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/full'), { parFloor: 9, parSub: 99, name: 'n', reqCategory: 'liquid', subMin: 3 }));
   await assertSucceeds(updateDoc(doc(as('admin1'), 'meds/full'), { floor: increment(5), lastCountTs: 9 }));

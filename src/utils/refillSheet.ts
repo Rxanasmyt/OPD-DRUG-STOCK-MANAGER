@@ -1,0 +1,38 @@
+// ใบเติมหน้างาน as data: the same lines, in the same order and under the same numbers, on paper (print.ts) and on the page "ลงตามใบ" (RefillSheetScreen.tsx).
+// Owner's report, Jan 2027: the sheet is carried to the substock, and then every drug has to be looked up again in the app to enter what was really picked.
+import { ROUTES, routeGroupLabel, type RouteType } from '../data/routes';
+import { binCompare } from './binRange';
+
+export const HELD_GROUP = 'ยาขาดชั่วคราว — substock ยังมีให้เติม';
+/** "💊 ยากิน" → "ยากิน": a form carries no pictures. */
+const plain = (s: string) => s.replace(/^[^A-Za-zก-๙]+/, '');
+export const groupLabel = (g: string): string => (g === 'held' ? HELD_GROUP : plain(routeGroupLabel(g as RouteType)));
+
+interface Row { name: string; bin: string; from: string; route: RouteType; held?: boolean }
+export const byShelf = (a: Row, b: Row): number => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th');
+/** The lines to pick, as they are numbered: by route, then along the SUBSTOCK shelves, because that is the walk the sheet is carried on (owner's question, Dec 2026). */
+export function pickGroups<T extends Row>(rows: readonly T[]): { key: string; rows: T[] }[] {
+  const byPick = (a: T, b: T) => binCompare(a.from, b.from) || byShelf(a, b);
+  return [...ROUTES.map((g) => ({ key: g.id as string, rows: rows.filter((r) => !r.held && r.route === g.id).sort(byPick) })), { key: 'held', rows: rows.filter((r) => r.held).sort(byPick) }].filter((g) => g.rows.length > 0);
+}
+
+/** One numbered line: `q` to pick, `h` on the shelf, `f` in the substock, `s` still missing afterwards, `g` its group. */
+export interface SheetLine { id: string; q: number; h: number; f: number; mn: number; mx: number; s?: number; g: string }
+export interface SheetNote { id: string; h: number; mn: number }
+/** `own`: made on the page from the balances of that moment, never printed. */
+export interface RefillSheet { at: number; by: string; cart?: boolean; own?: boolean; lines: SheetLine[]; /** substock empty */ none: SheetNote[]; /** comes straight from the warehouse */ direct: SheetNote[]; /** marked as short, nothing left */ held: string[] }
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const notes = (v: unknown): SheetNote[] => (Array.isArray(v) ? (v as SheetNote[]).filter((x) => typeof x?.id === 'string').map((x) => ({ id: x.id, h: num(x.h), mn: num(x.mn) })) : []);
+/** What was stored, read with care: one bad sheet must not take the page down. */
+export function readSheets(v: unknown): RefillSheet[] {
+  if (!Array.isArray(v)) return [];
+  return (v as RefillSheet[]).filter((s) => s && num(s.at) > 0 && Array.isArray(s.lines)).map((s) => ({
+    at: s.at, by: typeof s.by === 'string' ? s.by : '', ...(s.cart ? { cart: true } : {}), ...(s.own ? { own: true } : {}),
+    lines: s.lines.filter((l) => typeof l?.id === 'string' && num(l.q) > 0).map((l) => ({ id: l.id, q: l.q, h: num(l.h), f: num(l.f), mn: num(l.mn), mx: num(l.mx), ...(num(l.s) > 0 ? { s: l.s! } : {}), g: String(l.g ?? '') })),
+    none: notes(s.none), direct: notes(s.direct), held: Array.isArray(s.held) ? s.held.filter((x) => typeof x === 'string') : [],
+  })).sort((a, b) => b.at - a.at);
+}
+/** Kept: the last four, none older than two days — a sheet is of the morning it was printed. */
+export const keepSheets = (all: readonly RefillSheet[], now: number): RefillSheet[] =>
+  [...new Map(all.map((s) => [s.at, s])).values()].filter((s) => now - s.at < 2 * 86400000).sort((a, b) => b.at - a.at).slice(0, 4);

@@ -6,6 +6,7 @@
 // code).
 import { deleteField, doc, getDoc, onSnapshot, setDoc, type DocumentReference, type DocumentSnapshot, type FirestoreError, type Unsubscribe } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { keepSheets, readSheets, type RefillSheet } from '../../utils/refillSheet';
 import { readParHistory, type ParHistory } from '../../utils/parHistory';
 
 export function settingsRef(): DocumentReference {
@@ -33,6 +34,14 @@ export async function fetchWhPairs(): Promise<Record<string, string>> {
 /** null takes a pair away. */
 export const saveWhPairs = (pairs: Record<string, string | null>): Promise<void> =>
   setDoc(whPairsRef(), { pairs: Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k, v ?? deleteField()])) }, { merge: true });
+
+/** The last refill sheets as printed, for the page "ลงตามใบ" on any device (utils/refillSheet.ts). */
+const refillSheetsRef = () => doc(db, 'meta', 'refillSheets');
+export const fetchRefillSheets = async (): Promise<RefillSheet[]> => readSheets((await getDoc(refillSheetsRef())).data()?.sheets);
+export async function addRefillSheet(s: RefillSheet): Promise<void> {
+  const before = await fetchRefillSheets();
+  await setDoc(refillSheetsRef(), { sheets: keepSheets([s, ...before], Date.now()) });
+}
 
 /** One-off read of `meta/backupStatus` — written by the daily backup workflow AFTER a backup was verified and pushed
  * (scripts/mark-backup-status.mjs). Admin banner only; 1 read per sign-in. `null` = never written / unreadable. */

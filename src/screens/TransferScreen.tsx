@@ -1,5 +1,5 @@
 import { MedText } from '../components/SameName';
-import { countTodoIds, refillSplit, shelfShortages, suggestTransferQty } from '../store/selectors';
+import { countTodoIds, refillSplit, shelfShortages } from '../store/selectors';
 import { useGrowing } from '../utils/useGrowing';
 import { drugSearch } from '../utils/drugSearch';
 import { FilterNote, NearSpelling, hiddenDrugReason } from '../components/SearchNotes';
@@ -13,12 +13,13 @@ import { isReversalReason } from '../utils/returnReasons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import type { Med, MedId } from '../types';
-import { usesSubstock, hasSubToMove, shelfMinOf, shelfMaxOf, busyDayAhead, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, boxBreakdownLabel, needsZeroFloorCheck, stillBelowMin } from '../store/selectors';
-import { nf, lotLabel, expLabel, digitsOnly, isoDate, daysUntil, bangkokWeekday, thDateWithWeekday } from '../utils/format';
+import { usesSubstock, hasSubToMove, shelfMinOf, shelfMaxOf, busyDayAhead, isUrgentLow, needsPreGapTopUp, isPreGapDay, categoryOf, effectiveRouteOf, binDisplayAll, transferShortfalls, daysOfStockLeft, expTone, isOnStockHold, needsZeroFloorCheck, stillBelowMin } from '../store/selectors';
+import { nf, lotLabel, expLabel, isoDate, daysUntil, bangkokWeekday, thDateWithWeekday } from '../utils/format';
 import { binCompare } from '../utils/binRange';
 import { isWorkingDay, nextWorkingIso } from '../utils/thaiHolidays';
 import { medColor } from '../utils/color';
 import { boxBreakdown, DeficitBadge, PackSizeBadge, StockInfoLine, shortUnit } from '../components/Qty';
+import { CartQtyInput } from '../components/CartQtyInput';
 import { HadTag } from '../components/Badge';
 import { MedMiniCard } from '../components/MedMiniCard';
 import { EmptyState } from '../components/EmptyState';
@@ -68,45 +69,6 @@ function dismissToday(key: string) {
   try { sessionStorage.setItem(key, isoDate(Date.now())); } catch { /* ignore */ }
 }
 
-// Real-world request: "กด + แล้วยังขึ้นเป็นจำนวนเม็ด ไม่ใช่จำนวนกล่องที่เราคุยกันไว้" — the cart
-// qty field (between the −/+ buttons) always showed the raw tablet total, even for a box-only
-// med whose whole point was to think in boxes. Shows the compact "NxSIZE[+remainder]" form
-// (boxBreakdownLabel, compact mode — no spaces/unit word, fits this narrow field) while the field
-// ISN'T focused, so every tap of +/- immediately reads back as boxes; switches to the plain raw
-// number the moment someone taps in to type a value by hand (that compact string isn't itself
-// parseable back into a number), and back to the box label on blur. A non-boxed med (no
-// packSize) just shows the plain number always — nothing to translate into boxes for.
-function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | undefined; unit: string; name: string }; value: number; onChange: (v: string) => void }) {
-  const [focused, setFocused] = useState(false);
-  const boxed = !!med.packSize && med.packSize > 1;
-  const label = boxed && !focused ? boxBreakdownLabel(med, value, true) : undefined;
-  // While typing a raw number into a boxed med, say what it comes to in boxes ("= 3 กล่อง + 20 เม็ด") — a floating note, so nothing below it moves
-  const typedBoxes = boxed && focused && value > 0 ? boxBreakdown(value, med.packSize, med.unit) : null;
-  return (
-    <span style={{ position: 'relative', display: 'inline-flex' }}>
-      <input
-        value={label ?? (value || '')}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onChange={(e) => onChange(digitsOnly(e.target.value))}
-        inputMode="numeric"
-        aria-label={'จำนวน ' + med.name}
-        enterKeyHint="done"
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); /* closes the phone keypad, stays on the list */ }}
-        // Bug fix (mobile fit): under 16px, iOS Safari zooms the whole page in on focus — this is
-        // the highest-traffic numeric field on the busiest screen in the app (walking the shelf,
-        // bumping cart quantities item by item).
-        style={{ width: boxed ? 80 : 62, height: 44, textAlign: 'center', background: 'var(--bg-card)', color: 'var(--ink)', border: '1px solid var(--border)', borderRadius: 10, fontSize: boxed ? 14 : 16, fontWeight: 600 }}
-      />
-      {typedBoxes && (
-        <span data-testid="typed-boxes" role="status" style={{ position: 'absolute', top: '100%', right: 0, marginTop: 2, zIndex: 5, whiteSpace: 'nowrap', fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: '2px 8px', boxShadow: '0 4px 12px -6px rgba(0,0,0,.35)' }}>
-          = {typedBoxes}
-        </span>
-      )}
-    </span>
-  );
-}
-
 // Bug fix (performance audit): ROUTES.map() here never depended on anything component-specific
 // (ROUTES/routeGroupLabel are both module-level) — it was recomputed inline on every render for
 // no reason. Hoisted to module scope so it's computed exactly once, ever.
@@ -120,7 +82,7 @@ function longestWord(name: string): number {
 }
 
 export default function TransferScreen() {
-  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, refillOne, reverseMove, toast, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountList, setRecvTab } = useApp();
+  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, refillOne, reverseMove, toast, setCartQty, fillAll, fillUrgent, fillPreGap, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountList, setRecvTab } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // already had an indirect path (tap "ดูภาพรวม" to expand MedMiniCard, which has its own "ดู
   // บัตรสต็อกเต็ม →" link at the bottom), but that's an extra tap before the extra tap. Making
@@ -212,7 +174,6 @@ export default function TransferScreen() {
   // What can be refilled right now: below Min, substock has some, and the shelf number has not been proved wrong (see refillSplit).
   const split = useMemo(() => refillSplit(shown, new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs), sub)), sub), [shown, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const readyIds = useMemo(() => new Set<string>(split.ready.map((m) => m.id)), [split]);
-  const readyToFill = split.ready.filter((m) => !state.cart[m.id] && suggestTransferQty(state, m) > 0).map((m) => m.id);
   // Nobody has chosen a filter yet: open on what can be done now. The list used to open on every drug below Min, whose first rows had nothing in substock to take.
   const filter = state.filter === 'auto' ? (split.ready.length || heldLow ? 'ready' : 'low') : state.filter === 'held' && !heldStock.length ? 'ready' : state.filter;
   const usual = filter === 'ready' ? 'pick' : 'need', sort = sortBy ?? usual;
@@ -392,19 +353,18 @@ export default function TransferScreen() {
         )}
         {!q && (filter === 'ready' || filter === 'urgent' || filter === 'low' || filter === 'pregap') && (() => {
           // One panel says what this list is and holds the one thing to do with it.
-          const bulk = filter === 'ready' ? (readyToFill.length ? { text: 'ใส่จำนวนให้' + (readyToFill.length === split.ready.length ? 'ทั้ง ' : 'อีก ') + nf(readyToFill.length) + ' ตัว', run: () => fillThese(readyToFill), id: 'ready-fill', hint: undefined } : null)
+          const bulk = filter === 'ready' ? null // amounts are entered as picked, never filled in for the whole list (owner, Jan 2027)
             : filter === 'urgent' ? (urgent.length ? { text: 'เติมเฉพาะเร่งด่วนวันนี้', run: fillUrgent, id: 'urgent-fill', hint: 'เติมเฉพาะรายการที่ต่ำกว่าครึ่งหนึ่งของ Min — ที่เหลือรอได้' } : null)
               : filter === 'pregap' ? (preGapShown.length ? { text: 'เติมก่อนหยุดทั้งหมด', run: fillPreGap, id: 'pregap-fill', hint: 'ใส่จำนวนเติมให้ถึง Max ทุกรายการที่ชั้นต่ำกว่า 85% ของ Max' } : null)
                 : low.length ? { text: 'เติมตาม par ทั้งหมด', run: fillAll, id: 'low-fill', hint: 'ใส่จำนวนให้ทุกตัวที่ต่ำกว่า Min เท่าที่ substock มี' } : null;
           return (
             <div className="ready-note" role="status" data-testid="ready-note">
-              {filter === 'ready' && split.ready.length > 0 && readyToFill.length === 0
-                ? <span className="ready-done"><Glyph e="ok" size={17} /> ใส่จำนวนครบแล้ว กด “ตรวจสอบ” ด้านล่าง</span>
-                : <b>{filter === 'ready' ? (split.ready.length ? 'ต่ำกว่า Min และ substock มีให้เติม' : heldLow ? 'เหลือเฉพาะยาขาดชั่วคราวที่ substock ยังมี' : 'ไม่มีตัวที่เติมได้ตอนนี้') : filter === 'urgent' ? 'ต่ำกว่าครึ่งหนึ่งของ Min — เติมก่อน' : filter === 'pregap' ? 'ชั้นที่ต่ำกว่า 85% ของ Max — เติมให้พอถึงวันทำการหน้า' : 'ทุกตัวที่ต่ำกว่า Min (บางตัว substock ไม่มี)'}</b>}
+              <b>{filter === 'ready' ? (split.ready.length ? 'ต่ำกว่า Min และ substock มีให้เติม' : heldLow ? 'เหลือเฉพาะยาขาดชั่วคราวที่ substock ยังมี' : 'ไม่มีตัวที่เติมได้ตอนนี้') : filter === 'urgent' ? 'ต่ำกว่าครึ่งหนึ่งของ Min — เติมก่อน' : filter === 'pregap' ? 'ชั้นที่ต่ำกว่า 85% ของ Max — เติมให้พอถึงวันทำการหน้า' : 'ทุกตัวที่ต่ำกว่า Min (บางตัว substock ไม่มี)'}</b>
               <div className="ready-acts">
                 {bulk && <button type="button" className="btn-primary ready-fill" data-testid={bulk.id} title={bulk.hint} onClick={bulk.run}><Glyph e="🚚" size={18} /> {bulk.text}</button>}
-                <button type="button" className="btn-outline ready-print" onClick={printTodayReplenishList} disabled={low.length + heldLow === 0} aria-label="พิมพ์ใบเติมหน้างานวันนี้" title="พิมพ์รายการที่ต้องเติมวันนี้ — ไม่กระทบตะกร้า"><Glyph e="🖨" size={18} /> พิมพ์ใบเติม</button>
+                <button type="button" className="btn-outline ready-print" data-wide={bulk ? undefined : '1'} onClick={printTodayReplenishList} disabled={low.length + heldLow === 0} aria-label="พิมพ์ใบเติมหน้างานวันนี้" title="พิมพ์รายการที่ต้องเติมวันนี้ — ไม่กระทบตะกร้า"><Glyph e="🖨" size={18} /> พิมพ์ใบเติม</button>
               </div>
+              <button type="button" className={(bulk ? 'btn-outline' : 'btn-primary') + ' ready-sheet'} data-testid="open-sheet" onClick={() => go('refillsheet')}><Glyph e="list" size={19} /><span><b>ลงตามใบ</b><small>หน้าเหมือนใบที่พิมพ์ ใส่ที่หยิบจริง แล้วบันทึกครั้งเดียว</small></span><i aria-hidden="true">›</i></button>
               {filter === 'ready' && (split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <>{split.countFirst.length > 0 ? ' · ' : ' '}substock หมด <button type="button" onClick={() => { setRecvTab('order'); go('receive'); }}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
             </div>
           );
