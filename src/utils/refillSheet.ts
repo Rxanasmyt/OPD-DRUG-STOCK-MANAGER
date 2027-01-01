@@ -19,8 +19,8 @@ export function pickGroups<T extends Row>(rows: readonly T[]): { key: string; ro
 /** One numbered line: `q` to pick, `h` on the shelf, `f` in the substock, `s` still missing afterwards, `g` its group. */
 export interface SheetLine { id: string; q: number; h: number; f: number; mn: number; mx: number; s?: number; g: string }
 export interface SheetNote { id: string; h: number; mn: number }
-/** `own`: made on the page from the balances of that moment, never printed. */
-export interface RefillSheet { at: number; by: string; cart?: boolean; own?: boolean; lines: SheetLine[]; /** substock empty */ none: SheetNote[]; /** comes straight from the warehouse */ direct: SheetNote[]; /** marked as short, nothing left */ held: string[] }
+/** `own`: made on the page from the balances of that moment, never printed. `gap`: "เติมก่อนหยุด", every shelf under 85 % of Max. */
+export interface RefillSheet { at: number; by: string; cart?: boolean; own?: boolean; gap?: boolean; lines: SheetLine[]; /** substock empty */ none: SheetNote[]; /** comes straight from the warehouse */ direct: SheetNote[]; /** marked as short, nothing left */ held: string[] }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const notes = (v: unknown): SheetNote[] => (Array.isArray(v) ? (v as SheetNote[]).filter((x) => typeof x?.id === 'string').map((x) => ({ id: x.id, h: num(x.h), mn: num(x.mn) })) : []);
@@ -28,7 +28,7 @@ const notes = (v: unknown): SheetNote[] => (Array.isArray(v) ? (v as SheetNote[]
 export function readSheets(v: unknown): RefillSheet[] {
   if (!Array.isArray(v)) return [];
   return (v as RefillSheet[]).filter((s) => s && num(s.at) > 0 && Array.isArray(s.lines)).map((s) => ({
-    at: s.at, by: typeof s.by === 'string' ? s.by : '', ...(s.cart ? { cart: true } : {}), ...(s.own ? { own: true } : {}),
+    at: s.at, by: typeof s.by === 'string' ? s.by : '', ...(s.cart ? { cart: true } : {}), ...(s.own ? { own: true } : {}), ...(s.gap ? { gap: true } : {}),
     lines: s.lines.filter((l) => typeof l?.id === 'string' && num(l.q) > 0).map((l) => ({ id: l.id, q: l.q, h: num(l.h), f: num(l.f), mn: num(l.mn), mx: num(l.mx), ...(num(l.s) > 0 ? { s: l.s! } : {}), g: String(l.g ?? '') })),
     none: notes(s.none), direct: notes(s.direct), held: Array.isArray(s.held) ? s.held.filter((x) => typeof x === 'string') : [],
   })).sort((a, b) => b.at - a.at);

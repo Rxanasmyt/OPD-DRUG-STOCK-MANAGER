@@ -36,13 +36,14 @@ describe('TransferScreen — meds without substock', () => {
     expect(screen.queryByRole('button', { name: 'เพิ่มจำนวน ' + NOSUB.name })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'เพิ่มจำนวน ' + SUBMED.name })).toBeInTheDocument(); // normal med unchanged
   });
-  it('counts them under "ต่ำกว่า Min" but "เติมตาม par" never puts them in the cart', async () => {
+  it('counts them under "ต่ำกว่า Min" with no way to put them in the cart', async () => {
     const user = await boot();
     await user.click(await screen.findByRole('button', { name: /ต่ำกว่า Min \(2\)/ }));
     await screen.findByText(NOSUB.name);
-    await user.click(screen.getByRole('button', { name: /เติมตาม p/ }));
+    expect(screen.queryByRole('button', { name: /เติมตาม p/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'เพิ่มจำนวน ' + NOSUB.name })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'เพิ่มจำนวน ' + SUBMED.name }));
     await waitFor(() => expect(screen.getByTestId('cart').textContent).toContain('m1'));
-    expect(screen.getByTestId('cart').textContent).not.toContain('m2');
   });
   it('the รับเข้า button opens the receive screen for that med', async () => {
     const user = await boot();

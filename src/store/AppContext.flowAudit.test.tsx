@@ -26,13 +26,13 @@ async function boot(meds: object[], lots: object[] = [], txs: object[] = [], rol
   for (const m of meds as { id: string }[]) seedDoc('meds/' + m.id, m as never);
 }
 
-describe('filling the whole list', () => {
-  it('takes only the drugs the list shows: a switched-off one with a lot stays out; one without substock is in while something is left there', async () => {
-    await boot([med('a'), med('off', { active: false }), med('nosub', { noSubstock: true }), med('none', { noSubstock: true })], [lot('1', 'a', 500), lot('2', 'off', 500), lot('3', 'nosub', 500)]);
-    for (const fill of ['fillAll', 'fillUrgent', 'fillPreGap'] as const) {
-      act(() => { app[fill](); });
-      expect(Object.keys(app.state.cart), fill).toEqual(['a', 'nosub']);
-    }
+describe('the refill sheet', () => {
+  it('names only the drugs to pick: a switched-off one with a lot stays out; one without substock is in while something is left there', async () => {
+    await boot([med('a'), med('off', { active: false }), med('nosub', { noSubstock: true }), med('none', { noSubstock: true }), med('half', { floor: 70 })], [lot('1', 'a', 500), lot('2', 'off', 500), lot('3', 'nosub', 500), lot('4', 'half', 500)]);
+    const ids = (gap?: boolean) => app.refillSheetNow(gap)!.lines.map((l) => l.id).sort();
+    expect(ids()).toEqual(['a', 'nosub']);
+    expect(ids(true)).toEqual(['a', 'half', 'nosub']); // before days off: also the shelf that is only half full
+    expect(app.refillSheetNow(true)!.gap).toBe(true);
   });
 });
 

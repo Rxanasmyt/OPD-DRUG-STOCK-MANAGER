@@ -359,7 +359,7 @@ export function isPreGapDay(now: number): boolean {
  * TransferScreen, so a short-staffed team can knock out just the truly urgent subset on a busy
  * day instead of either doing everything below Min at once or guessing which ones matter most.
  * Same threshold DeficitBadge's `urgent` prop already used inline — pulled out here so the
- * chip filter, the fillUrgent() bulk action, and the badge all agree on one definition.
+ * chip filter and the badge agree on one definition.
  * Always one of the drugs below Min: an empty shelf with no Max set yet (Min 0) is not "urgent" — 8 such drugs stood in the list on 26 Dec 2026. */
 export function isUrgentLow(m: Med): boolean {
   const min = shelfMinOf(m);
