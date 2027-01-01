@@ -10,13 +10,15 @@ import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, seedCollection, seedDoc, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
 
 function Actions() {
-  const { toggleUserActive, rejectUser, respondPrompt, state } = useApp();
+  const { toggleUserActive, rejectUser, respondPrompt, respondConfirm, state } = useApp();
   return (
     <>
       <button onClick={() => toggleUserActive('u1')}>toggle-u1</button>
       <button onClick={() => void rejectUser('u1')}>reject-u1</button>
       <button onClick={() => respondPrompt('ไม่ใช่เจ้าหน้าที่ห้องยา')}>answer-prompt</button>
       <button onClick={() => respondPrompt(null)}>cancel-prompt</button>
+      <button onClick={() => respondConfirm(true)}>say-yes</button>
+      <span data-testid="ask">{state.confirmDialog?.message ?? 'none'}</span>
       <span data-testid="prompt">{state.promptDialog ? 'open' : 'none'}</span>
     </>
   );
@@ -48,6 +50,8 @@ describe('user lifecycle stamps', () => {
   it('disabling an active account stamps disabledAt', async () => {
     const user = await setup({ active: true, approvedAt: 10, lastLogin: 20 });
     await user.click(screen.getByRole('button', { name: 'toggle-u1' }));
+    await waitFor(() => expect(screen.getByTestId('ask').textContent).toMatch(/ผู้สมัคร/));
+    await user.click(screen.getByRole('button', { name: 'say-yes' }));
     await waitFor(() => expect(getLastTransactionWrites().some((w) => w.path === 'users/u1')).toBe(true));
     const w = getLastTransactionWrites().find((x) => x.path === 'users/u1')!;
     expect(w.data.active).toBe(false);

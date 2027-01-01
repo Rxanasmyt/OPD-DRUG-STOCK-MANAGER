@@ -95,6 +95,10 @@ describe('AdminScreen — taking away Admin from another account', () => {
     await setup([U('nasreen', { role: 'admin', name: 'นัสรีน' })]);
     const card = (await screen.findByText('นัสรีน')).closest('div')!.parentElement!.parentElement!.parentElement!;
     fireEvent.click(Array.from(card.querySelectorAll('button')).find((b) => /ปิดใช้งานบัญชี/.test(b.getAttribute('aria-label') ?? ''))!);
+    // it names who will be locked out, and does nothing until answered
+    expect((await screen.findByRole('alertdialog')).textContent).toMatch(/ปิดใช้งานบัญชีของ .*@nasreen/);
+    expect(getLastTransactionWrites().some((w) => w.path === 'users/nasreen')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยัน' }));
     await waitFor(() => expect(getLastTransactionWrites().some((w) => w.path === 'users/nasreen' && (w.data as { active?: boolean }).active === false)).toBe(true));
     await new Promise((r) => setTimeout(r, 200));
     expect(screen.queryByText(/เปลี่ยนบทบาทไม่สำเร็จ|เปลี่ยนสถานะไม่สำเร็จ|invalid-argument/)).toBeNull();

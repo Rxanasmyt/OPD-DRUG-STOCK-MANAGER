@@ -41,13 +41,14 @@ import { logPrivate } from './public-log.mjs';
 // disambiguating guards right next to them (same convention collect-daily-metrics.mjs/
 // notify-low-stock.mjs already follow — this script runs outside the TS/Vite build, so it can't
 // import those directly). If any of those change there, update here too.
-const FLOOR_LEDGER_TYPES = new Set(['receive_from_central', 'transfer_to_floor', 'reconcile_hosxp', 'adjust', 'return', 'damaged', 'ward_move_in', 'ward_move_out', 'count']);
+const FLOOR_LEDGER_TYPES = new Set(['receive_from_central', 'transfer_to_floor', 'reconcile_hosxp', 'adjust', 'return', 'damaged', 'ward_move_in', 'ward_move_out', 'count', 'expired']);
 const SUBSTOCK_LEDGER_TYPES = new Set(['receive_from_central', 'transfer_to_floor', 'expired', 'count']);
 
 function floorDeltaOf(x) {
   if (!FLOOR_LEDGER_TYPES.has(x.type)) return 0;
   if (x.type === 'receive_from_central' && x.to !== 'floor') return 0; // substock-bound receive, not floor
   if (x.type === 'count' && x.loc !== 'floor') return 0; // a substock count, not a floor one
+  if (x.type === 'expired' && x.loc !== 'floor') return 0; // a substock lot written off
   return x.qty || 0;
 }
 function subDeltaOf(x) {

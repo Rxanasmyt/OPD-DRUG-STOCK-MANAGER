@@ -433,9 +433,10 @@ function ScrapFloorLotHarness() {
   return <button onClick={() => scrapFloorLot(asFloorLotId('flKnown'))} disabled={!state.floorLots.length}>scrap-flKnown</button>;
 }
 
+// A shelf lot's question has answers of its own: the last one is "not on the shelf any more".
 function AutoConfirmYes() {
   const { state, respondConfirm } = useApp();
-  useEffect(() => { if (state.confirmDialog) respondConfirm(true); }, [state.confirmDialog, respondConfirm]);
+  useEffect(() => { const d = state.confirmDialog; if (d) respondConfirm(d.options ? d.options.length - 1 : true); }, [state.confirmDialog, respondConfirm]);
   return null;
 }
 
