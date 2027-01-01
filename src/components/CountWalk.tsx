@@ -1,3 +1,4 @@
+import { MedText, SameNameStrip } from './SameName';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { shelfRoomOf, binDisplayAll, reqCountPlace, subQty, subToPairCount, type PairCount, type ShelfShortage } from '../store/selectors';
@@ -133,6 +134,7 @@ export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMor
             <div key={m.id} className="cw-card">
               <div className="cw-bin"><small>ไปที่ชั้น</small><b>{binOf(m) || 'ไม่ได้ระบุชั้น'}</b></div>
               <MedNameBar variant="sheet" name={m.name} code={m.code} />
+              <SameNameStrip med={m} place={loc === 'sub' ? 'sub' : 'floor'} />
               <p className="cw-why">{forReq ? <>ในแอป <b className="cw-sys">{nf(sys)} {m.unit}</b>{pack > 0 && sys >= pack ? ' (' + nf(Math.floor(sys / pack)) + ' กล่อง' + (sys % pack ? ' + ' + nf(sys % pack) : '') + ')' : ''}</> : pair && !pair.taken ? <>แอปว่า substock หมด แต่บนชั้นมีเกินแอป <b>{nf(pair.over)}</b> — นับว่ายังเหลืออยู่เท่าไร</> : pair ? <>น่าจะหยิบไปขึ้นชั้นราว <b>{nf(pair.taken)}</b> โดยไม่ได้ลง — substock น่าจะเหลือราว {nf(Math.max(0, sys - pair.taken))} {m.unit}</> : sh ? <>HOSxP จ่ายเกินยอดในแอป <b>{nf(sh.days)} วัน</b> รวม {nf(sh.qty)} {m.unit}</> : m.floor === 0 ? 'ในแอปเป็น 0 ยังไม่มีใครนับยืนยัน' : 'นับยืนยันยอดบนชั้น'}</p>
             </div>
             <div className="cw-in" onPointerDownCapture={mine} onKeyDownCapture={mine} onInputCapture={mine}>
@@ -156,7 +158,7 @@ export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMor
               <button type="button" className="btn-primary" data-testid="walk-save" disabled={!has || busy} onPointerDown={keepKeyboard} onClick={save}>{busy ? 'กำลังบันทึก…' : place ? 'บันทึก' : next ? 'บันทึก แล้วไปตัวถัดไป' : 'บันทึกตัวสุดท้าย'}</button>
             </div>
             {last && !place && <p className="cw-last" role="status" key={'last-' + last.id}><Glyph e="ok" size={16} /> {open > 0 ? 'กำลังบันทึก ' + nf(open) + ' ตัว · ล่าสุด' : 'บันทึกแล้ว'}: {last.name} {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
-            {next && <p className="cw-next">ถัดไป: ชั้น <b>{binOf(byId.get(next)!) || '–'}</b> · {byId.get(next)!.name}</p>}
+            {next && <p className="cw-next">ถัดไป: ชั้น <b>{binOf(byId.get(next)!) || '–'}</b> · <MedText m={byId.get(next)!} /></p>}
           </>
         ) : ids && !place && (
           <div className="cw-end" data-testid="walk-end">

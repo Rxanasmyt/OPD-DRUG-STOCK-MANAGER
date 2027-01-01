@@ -1,3 +1,4 @@
+import { MedText } from './SameName';
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { hhmmBkk, nf, thDate } from '../utils/format';
@@ -38,7 +39,7 @@ export default function ReceiptEdit({ id, onClose }: { id: string | null; onClos
     const save = () => { void editReceipt(f, { qty: n, waiting: wait, keep: !!keep, ...(lender ? { lender } : {}) }).then((r) => { if (r === 'saved') onClose(); else if (r === 'changed') setAgain((k) => k + 1); }); };
     return (
       <div className="re-body" data-testid="receipt-edit">
-        <b className="re-name">{tx.name}</b>
+        <b className="re-name"><MedText m={{ id: tx.medId, name: tx.name }} /></b>
         <small className="re-sub">รับเข้า {thDate(came)} {hhmmBkk(came)} น. · {no ? 'ใบเบิก ' + no : 'ไม่มีเลขที่ใบ'}{lot ? ' · lot ' + lot : ''} · โดย {tx.by}</small>
         {!locked && <>
           <div className="re-field">

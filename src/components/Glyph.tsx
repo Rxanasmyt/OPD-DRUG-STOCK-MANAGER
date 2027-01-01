@@ -39,6 +39,7 @@ export const DRAWINGS = {
   count: { fill: p(BOARD + 'z'), line: <>{p(BOARD)}{p(CLIP)}{p('M8.6 13.4l2.3 2.3 4.6-4.8')}</> },
   list: { fill: p(BOARD + 'z'), line: <>{p(BOARD)}{p(CLIP)}{p('M8.8 11h6.4M8.8 15h4.2')}</> },
   pill: { fill: <rect x="3" y="7.9" width="18" height="8.2" rx="4.1" transform="rotate(45 12 12)" />, line: <><rect x="3" y="7.9" width="18" height="8.2" rx="4.1" transform="rotate(45 12 12)" />{p('M14.9 9.1 9.1 14.9')}</> },
+  tablet: { fill: <circle cx="12" cy="12" r="7.6" />, line: <><circle cx="12" cy="12" r="7.6" />{p('M6.8 12h10.4')}</> },
   coin: { fill: <circle cx="12" cy="12" r="8.4" />, line: <><circle cx="12" cy="12" r="8.4" />{p('M12 6.6v10.8M9.6 8.4h3.6a1.8 1.8 0 0 1 0 3.6H9.6zM9.6 12h4a1.8 1.8 0 0 1 0 3.6h-4z')}</> },
   trend: { line: <>{p('M4 17.2l5.4-5.4 3.6 3.6 6.8-7')}{p('M15 8.2h5v5')}</> },
   chart: { fill: <><rect x="4" y="12" width="4" height="8.4" rx="1.2" /><rect x="10" y="4" width="4" height="16.4" rx="1.2" /><rect x="16" y="8.6" width="4" height="11.8" rx="1.2" /></>, line: <><rect x="4" y="12" width="4" height="8.4" rx="1.2" /><rect x="10" y="4" width="4" height="16.4" rx="1.2" /><rect x="16" y="8.6" width="4" height="11.8" rx="1.2" /></> },

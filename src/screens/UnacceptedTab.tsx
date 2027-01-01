@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { usesSubstock, requisitionCodeOf } from '../store/selectors';
@@ -66,7 +67,7 @@ export function UnacceptedTab({ onAttach }: { onAttach: () => void }) {
     const d = waitedDays(a.ts);
     return (
       <div key={a.id} className="una-line" data-testid="advance-row">
-        <div>{showName && <b>{a.name}</b>}<small>{nf(leftOf(a))} {a.unit}{a.settled > 0 ? ' (จาก ' + nf(a.qty) + ')' : ''} {showName ? '' : ' · ' + paperOf(a) + ' · รับ ' + thDate(a.ts)} · โดย {a.by}{!isLoan(a) && d >= LATE_DAYS ? <em> · รอมา {nf(d)} วัน</em> : ''}</small></div>
+        <div>{showName && <b><MedText m={{ id: a.medId, name: a.name }} /></b>}<small>{nf(leftOf(a))} {a.unit}{a.settled > 0 ? ' (จาก ' + nf(a.qty) + ')' : ''} {showName ? '' : ' · ' + paperOf(a) + ' · รับ ' + thDate(a.ts)} · โดย {a.by}{!isLoan(a) && d >= LATE_DAYS ? <em> · รอมา {nf(d)} วัน</em> : ''}</small></div>
         <div className="una-act">
           {!isLoan(a) && <button type="button" aria-label={'ตรวจรับแล้ว ' + a.name} disabled={!!state.busy['closeAdvance']} onClick={() => closeAdvance(a.id)}>ตรวจรับแล้ว</button>}
           <button type="button" aria-label={'คืนของ ' + a.name} disabled={!!state.busy['closeAdvance']} onClick={() => returnAdvance(a.id)}>คืนของแล้ว</button>
@@ -103,7 +104,7 @@ export function UnacceptedTab({ onAttach }: { onAttach: () => void }) {
               return (
                 <div key={u.medId} data-testid="una-med">
                   <button type="button" className="una-row" aria-expanded={on} onClick={() => setOpen(on ? '' : u.medId)}>
-                    <span><b>{u.name}</b><small>{at ? at.place + ' ตอนนี้ ' + nf(at.n) + ' ' + u.unit + ' · ' : ''}{[...new Set(u.lines.map(paperOf))].join(', ')}</small></span>
+                    <span><b><MedText m={{ id: u.medId, name: u.name }} /></b><small>{at ? at.place + ' ตอนนี้ ' + nf(at.n) + ' ' + u.unit + ' · ' : ''}{[...new Set(u.lines.map(paperOf))].join(', ')}</small></span>
                     <span className="una-n" data-late={!loan && d >= LATE_DAYS ? '1' : undefined}><b>{nf(u.left)}</b> {u.unit}<small>{daysText(d)}</small></span>
                   </button>
                   {on && <div className="una-open">{u.lines.map((a) => line(a, false))}<button type="button" className="tf-quiet" onClick={() => goSubstockCardFor(asMedId(u.medId) as MedId)}>ดูบัตรคุมยา →</button></div>}

@@ -1,3 +1,4 @@
+import { SameNameStrip } from './SameName';
 import { MedNameBar } from './MedNameBar';
 import { useApp } from '../store/AppContext';
 import { BottomSheet } from './BottomSheet';
@@ -38,6 +39,7 @@ export default function ScanConfirmSheet() {
     <BottomSheet open={!!med} onClose={onClose} title={med ? med.name : undefined} header={med ? <MedNameBar variant="sheet" name={med.name} code={med.code} /> : undefined}>
       {med && (
         <div style={{ paddingBottom: 4 }}>
+          <SameNameStrip med={med} />
           <StockSnapshot med={med} mode="transfer" qty={state.cart[med.id] || 0} />
           {/* Bug fix (reported live): when substock is genuinely 0, the NumberStepper's +
               button is disabled (max=0) — but that was only explained by this line reading as

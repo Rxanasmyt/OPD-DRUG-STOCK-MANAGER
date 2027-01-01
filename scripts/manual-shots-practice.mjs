@@ -22,5 +22,10 @@ const press = (name, exact = true) => page.getByRole('button', { name, exact }).
 await page.goto('http://localhost/'); await page.getByRole('heading', { name: 'ฝึกใช้งานแอปห้องยา' }).waitFor(); await shot('20-practice');
 await press('เภสัชกร'); await page.getByRole('dialog', { name: 'บทฝึก' }).waitFor(); await shot('20b-practice-lessons');
 await press('แนบไฟล์ตัวอย่างให้เลย'); await page.getByText('รายละเอียดไฟล์').waitFor(); await page.waitForTimeout(2500); await shot('20c-practice-app');
+// Drugs that share a name: the practice data has Paracetamol as a tablet and as a syrup.
+await page.reload(); await page.locator('nav button').first().waitFor(); await page.waitForTimeout(900); await page.keyboard.press('Escape'); await page.waitForTimeout(500); // still signed in
+await page.locator('nav button').filter({ hasText: 'รับเข้า' }).first().click(); await page.waitForTimeout(700);
+await page.locator('main input[placeholder*="ค้นหา"]').first().fill('paracetamol'); await page.waitForTimeout(700); await shot('02g-same-name');
+await page.locator('main .row-interactive').filter({ hasText: 'SYRUP' }).first().click(); await page.locator('[data-testid=same-name]').waitFor(); await shot('02h-same-name-sheet');
 if (errors.length) { console.log('page errors:', errors.slice(0, 5)); process.exitCode = 1; }
 await browser.close();

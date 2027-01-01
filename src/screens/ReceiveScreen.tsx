@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { RequisitionTracker } from './RequisitionTracker';
 import { UnacceptedTab } from './UnacceptedTab';
 import { Fold } from '../components/Fold';
@@ -347,7 +348,7 @@ export default function ReceiveScreen() {
               return (
               <div key={r.id} className="row-interactive" {...rowToCard(asMedId(r.medId))} style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', cursor: 'pointer' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(r.medId))}>{r.name}</RowName> {rMed && <WardBadge med={rMed} />}</span>
+                  <span style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(r.medId))}><MedText m={{ id: r.medId, name: r.name }} /></RowName> {rMed && <WardBadge med={rMed} />}</span>
                   <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--green)', flex: 'none' }}>{nf(r.qty)} {r.unit}</span>
                 </div>
                 <div className="muted" style={{ fontSize: 11.5, marginTop: 3, lineHeight: 1.45 }}>
@@ -406,7 +407,7 @@ export default function ReceiveScreen() {
                 style={{ border: '1px solid var(--amber)', background: 'var(--amber-bg)', color: 'var(--amber-ink)', flex: 'none', fontSize: 14 }}
                 title={'เลือก ' + m.name}
               >
-                {m.name}
+                <MedText m={m} />
               </button>
             ))}
           </div>
@@ -414,7 +415,7 @@ export default function ReceiveScreen() {
 
         <PickerNotes meds={state.meds} q={state.recvMed ? '' : state.recvSearch} found={options.length} />
         {options.length > 0 && (
-          <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 172, overflowY: 'auto', marginBottom: 9 }}>
+          <div style={{ border: '1px solid var(--border-soft)', borderRadius: 10, maxHeight: 'min(46vh, 340px)', overflowY: 'auto', marginBottom: 9 }}>
             {options.map((m) => (
               // A plain <div role="button"> (not a real <button>) — picking this med to receive
               // is still this row's own primary action (onClick below), but a real <button>
@@ -484,7 +485,7 @@ export default function ReceiveScreen() {
               return (
                 <div key={i} className="row-interactive rcv-line" {...rowToCard(asMedId(it.medId))}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(it.medId))}>{it.name}</RowName> {itMed && <WardBadge med={itMed} />}</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(asMedId(it.medId))}><MedText m={{ id: it.medId, name: it.name }} /></RowName> {itMed && <WardBadge med={itMed} />}</div>
                     <div className="rcv-qty">{it.settle ? <>หักรับล่วงหน้า {nf(it.settle)} · เข้าเพิ่ม <b>{nf(it.qty)}</b> {it.unit}</> : <><b>{nf(it.qty)}</b> {it.unit}{itMed && !bulkOf(itMed) && boxSum(it.qty, itMed.packSize) && <small>{boxSum(it.qty, itMed.packSize)}</small>}</>}</div>
                     <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>lot {lotLabel(it.lotNo)} · exp {expLabel(it.exp)}{it.no ? ' · ใบ ' + it.no : ''}{it.advance !== undefined && <b className="adv-tag">{it.lender ? loanText(it.lender) : 'รอใบจริง'}</b>}{it.counted && <b className="adv-tag">นับรวมไว้แล้ว ยอดไม่เปลี่ยน</b>}</div>
                     {/* What the stock becomes once this med's lots in the list are received — shown once per med, on its first line, counting every lot of it. */}

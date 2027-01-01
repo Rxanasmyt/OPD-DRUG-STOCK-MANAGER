@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
 import { COUNT_GOAL, countTodoIds, effectiveLastCoveredTo, missingReconcileDays, reconcileHoles, refillSplit, unknownExpiry } from '../store/selectors';
@@ -442,7 +443,7 @@ export default function HomeScreen() {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                   <MedDot code={m.code} />
-                  <RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(m.id)}>{m.name}</RowName>
+                  <RowName title="ดูบัตรสต็อกยานี้" onOpen={() => goSubstockCardFor(m.id)}><MedText m={m} /></RowName>
                 </div>
                 <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>{l.shelf ? 'บนชั้น · ' : ''}lot {lotLabel(l.lotNo)} · exp {expLabel(l.exp)} · เหลือ {nf(l.qty)} {m.unit}</div>
               </div>

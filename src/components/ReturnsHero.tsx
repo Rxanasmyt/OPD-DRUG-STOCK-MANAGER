@@ -1,5 +1,6 @@
 // คืนยา screen chrome: the "today" hero with the 4-step guide, the "บันทึกคืนยาแล้ว" card, and today's most-returned drugs
 // as one-tap picks. All three read today's `returns` rows that TodayReturns already loads (state.todayReturns) — no extra reads.
+import { MedText } from './SameName';
 import { Glyph } from './Glyph';
 import { useEffect, useMemo } from 'react';
 import { useApp } from '../store/AppContext';
@@ -103,7 +104,7 @@ export function FrequentReturnPicks({ onPick }: { onPick: (id: MedId) => void })
       <div className="rt-picks-row">
         {picks.map(({ m, times }) => (
           <button key={m.id} type="button" className="rt-pick" onClick={() => onPick(m.id)}>
-            <span className="rt-pick-name">{m.name}</span>
+            <span className="rt-pick-name"><MedText m={m} /></span>
             <span className="rt-pick-n">×{nf(times)}</span>
           </button>
         ))}

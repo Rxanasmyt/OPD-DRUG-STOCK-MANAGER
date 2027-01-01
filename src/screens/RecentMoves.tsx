@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { iconText } from '../components/Glyph';
 // "เติมหน้างาน / รับเข้าล่าสุดของฉัน" — the caller's own moves from the last 24h, each cancellable (ลงผิดยา/ผิดจำนวน), and a receipt also as a whole.
 // A cancel puts the stock back into the same lots and appends reversal rows (see AppContext.reverseMove / reverseReceipt). A received line can be put right instead:
@@ -52,7 +53,7 @@ export default function RecentMoves({ kind }: { kind: 'transfer' | 'receive' }) 
   const line = ({ t, at, cancelled, readable }: (typeof rows)[number]) => (
     <div key={t.id} className="rt-row" data-cancelled={cancelled ? '1' : '0'}>
       <div className="rt-row-main">
-        <div className="rt-row-name">{t.name}</div>
+        <div className="rt-row-name"><MedText m={{ id: t.medId, name: t.name }} /></div>
         <div className="rt-row-sub">{whenOf(at)} · {label} {nf(Math.abs(receivedOf(t)))} {t.unit}{editedFrom(t.note) ? ' · แก้จาก ' + editedFrom(t.note) : ''}{isCountedIn(t) ? ' · นับรวมไว้แล้ว ยอดไม่เปลี่ยน' : ''}{!cancelled && waiting.has(t.id) ? <b className="rt-wait"> · {lenderOf(t) ? loanText(lenderOf(t)) : 'รอตรวจรับ'}</b> : ''}{!readable && !cancelled ? ' · รายการเก่า ยกเลิกอัตโนมัติไม่ได้ (ใช้ปรับยอด)' : ''}</div>
       </div>
       {cancelled

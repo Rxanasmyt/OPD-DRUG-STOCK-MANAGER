@@ -1,3 +1,4 @@
+import { MedText } from './SameName';
 import { NearSpelling, isNearOnly } from './SearchNotes';
 import { findDrugs } from '../utils/drugSearch';
 // "ค้นหาทั้งแอป" for wide screens: Ctrl/⌘+K (or the search button at the top of the side menu) opens one box that finds a drug or a page, driven
@@ -83,7 +84,7 @@ function Palette({ onClose, pages }: { onClose: () => void; pages: PalettePage[]
               ) : (
                 <>
                   <span className="pal-ico"><Glyph e="pill" size={20} /></span>
-                  <span className="pal-name">{it.med.name}<small>{it.med.bin ? 'ชั้น ' + it.med.bin : 'ไม่ระบุชั้น'}</small></span>
+                  <span className="pal-name"><MedText m={it.med} /><small>{it.med.bin ? 'ชั้น ' + it.med.bin : 'ไม่ระบุชั้น'}</small></span>
                   <span className="pal-qty" data-low={it.med.parFloor > 0 && it.med.floor < shelfMinOf(it.med) ? '1' : '0'}>
                     <b>หน้างาน {nf(it.med.floor)}</b>{hasSubToMove(it.med, subQty(state, it.med.id)) && <small>substock {nf(subQty(state, it.med.id))}</small>}
                   </span>

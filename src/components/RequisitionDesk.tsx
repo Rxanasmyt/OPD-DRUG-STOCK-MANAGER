@@ -1,3 +1,4 @@
+import { MedText } from './SameName';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { binDisplayAll, boxOverMax, bulkOf, orderQty, subSupplyOf, reqCountFresh, reqCountPlace, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
@@ -192,7 +193,7 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
         {big.length > 0 && (
           <details className="ws-skip" data-testid="issue-bigbox">
             <summary>1 กล่องใหญ่กว่า Max {nf(big.length)} ตัว — ดูว่าขนาดกล่องถูกไหม</summary>
-            {big.map(({ m, need, qty }) => <div key={m.id}><span>{m.name}</span><small>ขาด {nf(need)} · ขอ {nf(qty / m.packSize!)} กล่อง ({nf(qty)} {m.unit})</small></div>)}
+            {big.map(({ m, need, qty }) => <div key={m.id}><span><MedText m={m} /></span><small>ขาด {nf(need)} · ขอ {nf(qty / m.packSize!)} กล่อง ({nf(qty)} {m.unit})</small></div>)}
             <p className="ws-sub">ยาใช้น้อยเป็นแบบนี้ได้ตามปกติ ถ้าขนาดกล่องผิด ให้แก้ที่หน้าจัดการรายการยาก่อนออกใบ</p>
           </details>
         )}
@@ -203,7 +204,7 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
             <div className="rd-owed">
               {owed.map(({ m, o }) => (
                 <label key={m.id}><input type="checkbox" checked={coming.includes(m.id)} onChange={(e) => setComing((c) => (e.target.checked ? [...c, m.id as string] : c.filter((x) => x !== m.id)))} />
-                  <span><b>{m.name}</b><small>ค้าง {nf(o)} {m.unit} · คงเหลือ {nf(usesSubstock(m) ? subQty(state, m.id) : m.floor)}</small></span>{coming.includes(m.id) && <em>กำลังส่งมา</em>}</label>
+                  <span><b><MedText m={m} /></b><small>ค้าง {nf(o)} {m.unit} · คงเหลือ {nf(usesSubstock(m) ? subQty(state, m.id) : m.floor)}</small></span>{coming.includes(m.id) && <em>กำลังส่งมา</em>}</label>
               ))}
             </div>
           </>

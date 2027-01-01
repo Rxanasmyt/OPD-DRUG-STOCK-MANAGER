@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { isRealUnit } from '../utils/format';
 import { useGrowing } from '../utils/useGrowing';
 import { hosxpNameKey, TYPED_BUFFER_FROM } from '../store/selectors';
@@ -304,7 +305,7 @@ const MedRow = memo(function MedRow({ m, header, subQ, isEditing, parOneOnly, in
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 'var(--fs-med-name)', fontWeight: 700, lineHeight: 1.3, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
             <MedDot code={m.code} />
-            <span>{m.name}</span>
+            <span><MedText m={m} /></span>
             {m.had && <HadTag />}
             {m.fridge && <span title="ยาตู้เย็น — ต้องแช่เย็น" style={{ color: 'var(--fridge)', fontSize: 12 }}>{iconText('🧊')}</span>}
           </div>

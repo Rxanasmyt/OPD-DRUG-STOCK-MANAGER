@@ -1,3 +1,6 @@
+import { SameNameCtx } from '../components/SameName';
+import { sameNames } from '../utils/sameName';
+import { markForPrint } from '../utils/print';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { countsFrom } from '../utils/deliveries';
 import {
@@ -4031,7 +4034,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const pickAdjMed = useCallback((medId: MedId) => {
     const m = state.meds.find((x) => x.id === medId);
     if (!m) return;
-    patch({ adjMed: medId, adjSearch: m.name });
+    patch((st) => ({ adjMed: medId, adjSearch: m.name, ...(st.adjMed && st.adjMed !== medId ? { adjQty: '' } : {}) })); // the amount was typed for the other drug
   }, [patch, state.meds]);
   const setAdjQty = useCallback((v: string) => patch({ adjQty: digitsOnly(v) }), [patch]);
   const setAdjReason = useCallback((v: string) => patch({ adjReason: v }), [patch]);
@@ -8900,6 +8903,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // respondConfirm/respondPrompt are each already a stable useCallback (deps only on `patch`,
   // itself deps-free), so this object's identity only changes when one of the state fields
   // below actually does, not on every unrelated patch() elsewhere in the app.
+  // Worked out again only when a name, unit, form or place changes, not with every movement of stock.
+  const namesSig = state.meds.map((m) => [m.id, m.name, m.unit, m.dosageForm, m.active, m.bin, m.binSub].join('|')).join('\n');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const namesakes = useMemo(() => sameNames(state.meds), [namesSig]);
+  useEffect(() => markForPrint(namesakes), [namesakes]);
   const chromeValue = useMemo<ChromeCtxValue>(() => ({
     toast: state.toast, idleWarnVisible: state.idleWarnVisible, qrOpen: state.qrOpen, updateAvailable: state.updateAvailable,
     confirmDialog: state.confirmDialog, promptDialog: state.promptDialog,
@@ -8908,7 +8916,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <Ctx.Provider value={value}>
-      <ChromeCtx.Provider value={chromeValue}>{children}</ChromeCtx.Provider>
+      <ChromeCtx.Provider value={chromeValue}><SameNameCtx.Provider value={namesakes}>{children}</SameNameCtx.Provider></ChromeCtx.Provider>
     </Ctx.Provider>
   );
 }

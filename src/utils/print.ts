@@ -1,3 +1,4 @@
+import { FORM_LABEL, medForm, nameParts, type SameName } from './sameName';
 import { qrSvgMarkup } from './qr';
 import { fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle, MIN_CONDENSE } from './labelName';
 import { fiscalYear, thDate } from './format';
@@ -27,8 +28,17 @@ export interface PrintLabel {
   ward?: 'opd' | 'ipd';
 }
 
+/** Drugs that share a name with another one (utils/sameName.ts), by name: on paper their strength stands in a box, and anything but a tablet or capsule (the unit column says those) has its form beside it. Set by AppProvider. */
+let namesakes: ReadonlyMap<string, string> = new Map();
+export function markForPrint(all: ReadonlyMap<string, SameName>): void {
+  namesakes = new Map([...all.values()].map(({ med }) => { const k = medForm(med); return [med.name, k && k !== 'tab' && k !== 'cap' ? FORM_LABEL[k] : ''] as const; }));
+}
+const twinName = (name: string, unit: string, form: string): string => {
+  const p = nameParts({ name, unit });
+  return escapeHtml(p.name).replace(/\+(?=[A-Za-z])/g, '+<wbr>') + (p.strength ? ` <span style="border:0.3mm solid #000;border-radius:0.8mm;padding:0 0.8mm;font-weight:800;${p.strength.length < 16 ? 'white-space:nowrap' : ''}">${escapeHtml(p.strength)}</span>` : '') + (form ? ` <span style="font-weight:600;white-space:nowrap">${form}</span>` : '');
+};
 /** The name with its strength but without the unit, which has a place of its own on every form: "… 500 mg. เม็ด" left a lone "เม็ด" on a second line. */
-const drug = (name: string, unit: string): string => { const p = reqNameParts(name, unit); const dose = p.strength.length < 16 ? p.strength.replace(/ /g, '\u00a0') : p.strength; return escapeHtml(dose ? p.name + ' ' + dose : p.name).replace(/\+(?=[A-Za-z])/g, '+<wbr>'); };
+const drug = (name: string, unit: string): string => { const twin = namesakes.get(name); if (twin) return twinName(name, unit, twin); const p = reqNameParts(name, unit); const dose = p.strength.length < 16 ? p.strength.replace(/ /g, '\u00a0') : p.strength; return escapeHtml(dose ? p.name + ' ' + dose : p.name).replace(/\+(?=[A-Za-z])/g, '+<wbr>'); };
 const unitOf = (u: string): string => escapeHtml(reqUnit(u));
 /** "💊 ยากิน" → "ยากิน": a form carries no pictures. */
 const plainLabel = (s: string) => s.replace(/^[^A-Za-zก-๙]+/, '');

@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { iconText } from '../components/Glyph';
 // "การนับล่าสุดของฉัน" — the caller's own stock counts from the last 24h, each cancellable (ลงผิดที่/ผิดจำนวน แก้ไขได้ที่นี่).
 // A cancel appends a reversal row and puts the quantity back (see AppContext.reverseCount); the original stays in the log.
@@ -59,7 +60,7 @@ export default function RecentCounts() {
             return (
               <div key={t.id} className="rt-row" data-cancelled={cancelled ? '1' : '0'}>
                 <div className="rt-row-main">
-                  <div className="rt-row-name">{t.name}</div>
+                  <div className="rt-row-name"><MedText m={{ id: t.medId, name: t.name }} /></div>
                   <div className="rt-row-sub">{timeOf(t.ts)} · นับ{sub ? ' substock' : 'หน้างาน'} · ปรับยอด {t.qty > 0 ? '+' : ''}{nf(t.qty)} {t.unit}{lossy ? ' · ตัดจาก lot จริง ยกเลิกอัตโนมัติไม่ได้ (ให้นับใหม่)' : ''}</div>
                 </div>
                 {cancelled
