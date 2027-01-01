@@ -1762,6 +1762,7 @@ summary.disclosure:not([style*="flex"]) { display: flex; align-items: center; ga
   /* letterhead + two columns of plain ruled boxes, so that the sheet reads as a hospital document and a year fits on fewer pages */
   .dash-print-head { display: grid !important; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; border-bottom: 1.5px solid #000; padding-bottom: 6px; margin-bottom: 8px; color: #000; }
   .dash-body { columns: 2; column-gap: 12px; opacity: 1 !important; }
+  .dash-src { column-span: all; break-inside: avoid; } /* last in a column it was cut through the middle at the foot of the page */
   .dash-body > .grid-2:first-child { column-span: all; grid-template-columns: repeat(4, 1fr) !important; }
   .dash-body .card { background: none !important; border: 1px solid #999 !important; border-radius: 0 !important; }
   .dash-body > .grid-2:first-child .card { padding: 7px 9px !important; } .dash-body > .grid-2:first-child .card * { color: #000 !important; }

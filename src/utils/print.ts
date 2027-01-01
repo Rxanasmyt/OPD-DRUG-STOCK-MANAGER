@@ -36,7 +36,7 @@ export function markForPrint(all: ReadonlyMap<string, SameName>): void {
 }
 const twinName = (name: string, unit: string, form: string): string => {
   const p = nameParts({ name, unit });
-  return escapeHtml(p.name).replace(/\+(?=[A-Za-z])/g, '+<wbr>') + (p.strength ? ` <span style="border:0.3mm solid #000;border-radius:0.8mm;padding:0 0.8mm;font-weight:800;${p.strength.length < 16 ? 'white-space:nowrap' : ''}">${escapeHtml(p.strength)}</span>` : '') + (form ? ` <span style="font-weight:600;white-space:nowrap">${form}</span>` : '');
+  return escapeHtml(p.name).replace(/\+(?=[A-Za-z])/g, '+<wbr>') + (p.strength ? ` <span style="border:0.3mm solid #000;border-radius:0.8mm;padding:0 0.8mm;font-weight:800;display:inline-block;max-width:100%;line-height:1.3">${escapeHtml(p.strength)}</span>` : '') + (form ? ` <span style="font-weight:600;white-space:nowrap">${form}</span>` : '');
 };
 /** The name with its strength but without the unit, which has a place of its own on every form: "… 500 mg. เม็ด" left a lone "เม็ด" on a second line. */
 const drug = (name: string, unit: string): string => { const twin = namesakes.get(name); if (twin) return twinName(name, unit, twin); const p = reqNameParts(name, unit); const dose = p.strength.length < 16 ? p.strength.replace(/ /g, '\u00a0') : p.strength; return escapeHtml(dose ? p.name + ' ' + dose : p.name).replace(/\+(?=[A-Za-z])/g, '+<wbr>'); };

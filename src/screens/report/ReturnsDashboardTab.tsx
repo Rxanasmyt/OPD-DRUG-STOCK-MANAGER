@@ -325,7 +325,7 @@ export function ReturnsDashboardTab({ fetchRecords, fetchDispensed, fetchLosses,
               </div>
             </>
           )}
-          <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, marginBottom: 12 }}>
+          <div className="muted dash-src" style={{ fontSize: 11, lineHeight: 1.6, marginBottom: 12 }}>
             ที่มา: รายการ “คืนยา” ในแอป (ไม่รวมรายการที่ยกเลิก) · ปีงบประมาณไทย 1 ต.ค. – 30 ก.ย. · ไม่แสดงข้อมูลระบุตัวผู้ป่วย · อ่านข้อมูล {nf(records?.length ?? 0)} รายการ
           </div>
         </div>
