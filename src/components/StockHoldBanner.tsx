@@ -67,8 +67,8 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
                 <div style={{ fontSize: 11, color: 'var(--red)', lineHeight: 1.5 }}>
                   {holdLine(m)}
                 </div>
-                {/* a held drug is left out of the refill list on purpose, so what is still in the substock is said here */}
-                {sub(m.id) > 0 && <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.5 }}>substock ยังมี {nf(sub(m.id))} {m.unit} — ยกเลิกสถานะก่อนจึงเติมขึ้นชั้นได้</div>}
+                {/* the refill list has a group of its own for these */}
+                {sub(m.id) > 0 && <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.5 }}>substock ยังมี {nf(sub(m.id))} {m.unit} — เติมขึ้นชั้นได้ อยู่ในกลุ่ม “ยาขาด” ของหน้าเติมหน้างาน</div>}
               </div>
               {canResolve && (
                 <button
