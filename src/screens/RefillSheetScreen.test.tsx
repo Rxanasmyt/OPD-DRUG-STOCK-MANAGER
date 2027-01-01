@@ -5,6 +5,8 @@ import RefillSheetScreen from './RefillSheetScreen';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useApp } from '../store/AppContext';
 import { REVERSAL_PREFIX } from '../utils/returnReasons';
+import { LATE_REFILL_REASON } from '../store/selectors';
+import { sheetKey } from '../utils/refillSheet';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { fireCollection, getAllTransactionLogs, hasListener, seedCollection, seedDoc, signInAs } from '../test-utils/firebaseTestDouble';
 
@@ -132,5 +134,92 @@ describe('ลงตามใบ', () => {
   it('nothing below Min and nothing printed: says so', async () => {
     await open({ sheets: [], meds: MEDS.map((m) => ({ ...m, floor: 900 })) });
     expect(await screen.findByText('วันนี้ไม่มียาที่ต่ำกว่า Min')).toBeTruthy();
+  });
+
+  // ---- found in the audit of 3.460.0 ----
+  const tick = (n: number) => fireEvent.click(within(row(n)).getByRole('checkbox'));
+  const txWrites = () => getAllTransactionLogs().flatMap((l) => l.writes).filter((w) => w.path.startsWith('txs/'));
+  const moved = (medId: string, p = {}) => ({ id: 'x' + medId, type: 'transfer_to_floor', medId, name: 'n', qty: 900, unit: 'เม็ด', by: 'คนอื่น', ts: Date.now(), ...p });
+  it('a line another device saves while the question is open is left out, the rest is saved', async () => {
+    await open(); await waitFor(() => expect(row(1)).toBeTruthy());
+    tick(1); tick(2); fireEvent.click(screen.getByTestId('sheet-save')); await screen.findByTestId('save-review');
+    await act(async () => { fireCollection('txs', [moved('2')] as never); });
+    await yes();
+    await waitFor(() => expect(writes().map((w) => w.path)).toEqual(['meds/3']));
+    await waitFor(() => expect(app.state.toast).toContain('ไม่ลงซ้ำ'));
+  });
+  it('two devices that press at the same moment book a line once: the row has the same id on both', async () => {
+    await open(); await waitFor(() => expect(row(1)).toBeTruthy());
+    seedDoc('txs/' + sheetKey(at) + 'c2', moved('2', { id: undefined }) as never); // on the server, not yet in this device's list
+    tick(1); tick(2); fireEvent.click(screen.getByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(writes().map((w) => w.path)).toEqual(['meds/3']));
+    expect(txWrites().map((w) => w.path)).toEqual(['txs/' + sheetKey(at) + 'c3']);
+  });
+  it('a saved line that was cancelled can be saved again, under a new id', async () => {
+    const id = sheetKey(at) + 'c2';
+    await open({ txs: [moved('2', { id, ts: at - 5 * 60000 }), { id: 'z', type: 'count', medId: '2', name: 'n', qty: -900, unit: 'เม็ด', reason: REVERSAL_PREFIX + 'ผิด', note: '#' + id + ' · x', by: 'a', ts: Date.now() }] });
+    seedDoc('txs/' + id, moved('2') as never);
+    await waitFor(() => expect(within(row(1)).getByRole('checkbox')).toBeTruthy());
+    tick(1); fireEvent.click(screen.getByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(txWrites().map((w) => w.path)).toEqual(['txs/' + sheetKey(at, 1) + 'c2']));
+  });
+  it('is not taken for done by a refill booked late with a HOSxP file, but is by a row of this sheet saved by a device whose clock is behind', async () => {
+    await open({ txs: [moved('2', { reason: LATE_REFILL_REASON }), moved('3', { id: sheetKey(at) + 'c3', ts: at - 9 * 60000 })] });
+    await waitFor(() => expect(screen.getByTestId('sheet-done')).toHaveTextContent('1 / 3'));
+    expect(within(row(1)).getByRole('checkbox')).toBeTruthy(); expect(within(row(2)).queryByRole('checkbox')).toBeNull();
+  });
+  it('a batch past its expiry does not count as something to pick', async () => {
+    await open({ lots: [lot('1'), { ...lot('2', 5000), exp: Date.now() - DAY }, lot('3')] });
+    await waitFor(() => expect(row(1)).toHaveTextContent('lot หมดอายุ 5,000'));
+    tick(1); expect(screen.getByTestId('sheet-save')).toBeDisabled(); expect(row(1)).toHaveTextContent('ที่ยังไม่หมดอายุ ในแอปเหลือ 0');
+  });
+  it('“เหลือเท่านั้น” never leaves an empty page once the last line is done', async () => {
+    await open({ txs: [moved('2')] });
+    await waitFor(() => expect(screen.getByTestId('hide-done')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('hide-done')); expect(document.querySelectorAll('[data-line]')).toHaveLength(2);
+    await act(async () => { fireCollection('txs', ['1', '2', '3'].map((x) => moved(x)) as never); });
+    expect(document.querySelectorAll('[data-line]')).toHaveLength(3);
+  });
+  it('a new sheet takes along what was written in the one it replaces', async () => {
+    await open({ sheets: [] }); await waitFor(() => expect(row(1)).toBeTruthy());
+    const name = /Alphadol|Betadol|Gammadol/.exec(row(2).textContent!)![0];
+    tick(2); fireEvent.click(screen.getByTestId('sheet-now'));
+    await waitFor(() => expect(screen.getByTestId('sheet-bar')).toHaveTextContent('1'));
+    expect(screen.getByRole('checkbox', { name: new RegExp(name) })).toHaveAttribute('aria-checked', 'true');
+  });
+  it('a sheet printed meanwhile takes the place of one the page made itself, but not of one already written in', async () => {
+    await open({ sheets: [] }); await waitFor(() => expect(row(1)).toBeTruthy());
+    expect(screen.getByTestId('refill-sheet')).toHaveTextContent('ยอดเมื่อ');
+    const again = async () => { seedDoc('meta/refillSheets', { sheets: [{ ...SHEET, at: Date.now() }] }); await act(async () => { document.dispatchEvent(new Event('visibilitychange')); }); };
+    tick(1); await again(); await waitFor(() => expect(screen.getAllByRole('button', { name: /ใบพิมพ์|พิมพ์/ }).length).toBeGreaterThan(0));
+    expect(screen.getByTestId('refill-sheet')).toHaveTextContent('ยอดเมื่อ');
+    tick(1); await waitFor(() => expect(screen.getByTestId('refill-sheet')).toHaveTextContent('พิมพ์เมื่อ'));
+  });
+  it('a line found to be saved elsewhere opens again when that one is cancelled', async () => {
+    await open(); await waitFor(() => expect(row(1)).toBeTruthy());
+    tick(1); fireEvent.click(screen.getByTestId('sheet-save')); await screen.findByTestId('save-review');
+    const t = { ...moved('2'), id: 'other1' }; await act(async () => { fireCollection('txs', [t] as never); }); await yes();
+    await waitFor(() => expect(app.state.toast).toContain('ไม่ลงซ้ำ')); expect(writes()).toHaveLength(0);
+    await act(async () => { fireCollection('txs', [t, { id: 'z', type: 'count', medId: '2', name: 'n', qty: -900, unit: 'เม็ด', reason: REVERSAL_PREFIX + 'ผิด', note: '#other1 · x', by: 'a', ts: Date.now() }] as never); });
+    await waitFor(() => expect(within(row(1)).getByRole('checkbox')).toHaveAttribute('aria-checked', 'false'));
+  });
+  it('says so when a new sheet would be empty, and keeps the one on screen', async () => {
+    await open({ meds: MEDS.map((m) => ({ ...m, floor: 1000 })) }); await waitFor(() => expect(row(1)).toBeTruthy());
+    fireEvent.click(screen.getByTestId('sheet-now'));
+    expect(app.state.toast).toContain('ไม่มีใบใหม่'); expect(row(1)).toBeTruthy();
+  });
+  it('a full shelf of a high-alert drug is still remembered after the scan page', async () => {
+    await open({ meds: MEDS.map((m) => (m.id === '2' ? { ...m, had: true } : m)) }); await waitFor(() => expect(row(1)).toBeTruthy());
+    act(() => { app.addToCart({ '2': 300 }, ['2']); });
+    await act(async () => { await app.commitTransfer(); });
+    if (screen.queryByTestId('review-yes')) await yes();
+    await waitFor(() => expect(writes().map((w) => w.data)).toEqual([{ floor: 400, shelfCap: 400 }]));
+  });
+  it('an error names the drug: no message of success covers it', async () => {
+    await open(); await waitFor(() => expect(row(1)).toBeTruthy());
+    seedCollection('lots', [lot('2', 100)] as never); seedDoc('lots/lot2', lot('2', 100) as never); // taken by someone else, not seen here yet
+    tick(1); fireEvent.click(screen.getByTestId('sheet-save')); await yes();
+    await waitFor(() => expect(app.state.toast).toContain('Betadol')); expect(writes()).toHaveLength(0);
+    expect(within(row(1)).getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
   });
 });

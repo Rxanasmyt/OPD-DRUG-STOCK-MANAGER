@@ -63,7 +63,7 @@ import { isLost, newKey, sendOnce, slipRowId } from '../utils/sendOnce';
 import { inLanes } from '../utils/lanes';
 import { inParts } from '../utils/inParts';
 import { readDraft, writeDraft } from '../utils/draft';
-import { byShelf, keepSheets, pickGroups, type RefillSheet } from '../utils/refillSheet';
+import { byShelf, keepSheets, pickGroups, refilledSince, type RefillSheet } from '../utils/refillSheet';
 import { sortFiles, readerLost, READER_LOST_TEXT } from '../utils/attach';
 import { doneWithShared, isParked, leaveShared, sharedRead, takeSharedFiles } from '../utils/sharedFiles';
 import { isPlainText, HosxpFormatError, parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDaysFromFilename, type RawUsageRow } from '../utils/usageImport';
@@ -311,7 +311,7 @@ const CLEARED_WORK: Partial<AppState> = {
   search: '', filter: 'auto', wardFilter: 'all',
   recvSearch: '', recvMed: null, recvLot: '', recvExp: '', recvQty: '', recvItems: [], recvKind: null, recvLender: '',
   adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRounds: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
-  qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
+  qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, cartFull: {}, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, attachQueue: [], attachBusy: null, attachNotes: [], hosxpKey: null, netWait: 0, reconcileProgress: null, reconcileResult: null,
   labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in', doneKind: null, doneRows: [], doneNote: '', lastRefill: null, recvProgress: null,
 };
@@ -451,7 +451,7 @@ function freshState(): AppState {
 
     reportTab: 'aging', labelType: 'med', labelSelected: {}, locScope: 'floor', labelWardScope: 'all',
 
-    qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, hadOk: {},
+    qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, cartFull: {}, hadOk: {},
 
     doneKind: null, doneRows: [], doneNote: '', lastRefill: null, recvProgress: null, toast: null,
 
@@ -618,10 +618,10 @@ export interface AppCtx {
   /** Books one drug of the basket and leaves the rest and the page alone; true = on the shelf. */
   refillOne: (id: MedId, onSend?: () => void, /** read the entry back first */ ask?: boolean) => Promise<boolean | undefined>;
   /** What was picked along a printed sheet, in one save. `full`: drugs whose place holds no more. `left`: lines without an amount. → the drugs saved, null = not confirmed. */
-  refillSheet: (cart: Record<string, number>, full: readonly string[], left: number) => Promise<string[] | null | undefined>;
+  refillSheet: (cart: Record<string, number>, full: readonly string[], left: number, at: number, key: (medId: string) => string) => Promise<{ saved: string[]; /** on the shelf before: not booked again */ already: string[] } | null | undefined>;
   refillSheetNow: (gap?: boolean) => RefillSheet | null;
   /** Into the basket, for what has to be scanned first. */
-  addToCart: (cart: Record<string, number>) => void;
+  addToCart: (cart: Record<string, number>, full?: readonly string[]) => void;
 
   // receive
   setRecvNo: (v: string) => void;
@@ -2534,9 +2534,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const addToCart = useCallback((cart: Record<string, number>) => setState((st) => ({ ...st, cart: { ...st.cart, ...cart } })), []);
+  const addToCart = useCallback((cart: Record<string, number>, full: readonly string[] = []) => setState((st) => ({ ...st, cart: { ...st.cart, ...cart }, cartFull: { ...st.cartFull, ...Object.fromEntries(full.filter((id) => id in cart).map((id) => [id, cart[id]!])) } })), []);
   const removeFromCart = useCallback((id: MedId) => {
-    setState((st) => { const c = { ...st.cart }; delete c[id]; return { ...st, cart: c }; });
+    setState((st) => { const c = { ...st.cart }, f = { ...st.cartFull }; delete c[id]; delete f[id]; return { ...st, cart: c, cartFull: f }; });
   }, []);
 
   const clearCart = useCallback(async () => {
@@ -2544,7 +2544,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // quantities, and this throws all of it away with no undo (nothing is written to
     // Firestore until commitTransfer, so there is no history to restore it from).
     if (!(await confirmAsync('ล้างตะกร้าเติมหน้างานทั้งหมด? จำนวนที่ใส่ไว้ทุกรายการจะหายไป (ยังไม่ได้บันทึกลงระบบ กู้คืนไม่ได้)'))) return;
-    patch({ cart: {}, hadOk: {} });
+    patch({ cart: {}, cartFull: {}, hadOk: {} });
     toast('ล้างตะกร้าแล้ว');
   }, [patch, toast]);
   // "Auto Pick-List" — a printable, sorted-by-bin checklist of exactly what's in the current
@@ -2968,10 +2968,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    *  screen right before the deduction (one booking either way; `late.row`: the id of a drug's row, which follows from the days of the file, so that a repeated press
    *  and a colleague attaching the same file at the same moment both find it instead of booking it again). `one`: only that drug of the basket, from its own card;
    *  the page stays where it is (`onSend` = the questions are answered, it is on its way). True = on the shelf. */
-  const refill = useCallback(async (late?: { row: (medId: string) => string; cart: Record<string, number> }, one?: MedId, onSend?: () => void, ask = false, sheet?: { cart: Record<string, number>; full: ReadonlySet<string> }): Promise<boolean> => {
-    const full = new Set(sheet?.full); // drugs whose place is full now: what stands there is what it holds
+  const refill = useCallback(async (late?: { row: (medId: string) => string; cart: Record<string, number> }, one?: MedId, onSend?: () => void, ask = false, sheet?: { cart: Record<string, number>; full: ReadonlySet<string>; /** see sheetKey() */ key: (medId: string) => string; /** told of those found on the shelf already */ booked: (ids: string[]) => void }): Promise<boolean> => {
     const cart: Record<string, number> = one ? { [one]: state.cart[one] ?? 0 } : { ...(late ? late.cart : sheet ? sheet.cart : state.cart) }, from = screenNow.current;
     const ids = Object.keys(cart) as MedId[];
+    const full = new Set<string>(sheet?.full ?? (late ? [] : ids.filter((id) => state.cartFull[id] === cart[id]))); // drugs whose place is full now: what stands there is what it holds
     if (!ids.length || (one && !(cart[one]! > 0))) return false;
     // Entry guard: a refill that would push a shelf past its Max is usually a typed-quantity slip (or the wrong drug's row).
     const startedAt = Date.now();
@@ -3003,9 +3003,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const key = newKey(), open = new Map<string, OpenBooking>(), whole = bookings().get('transfer');
     if (whole) { Object.keys(JSON.parse(whole.sig) as object).forEach((id) => keepBooking('refill:' + id, whole)); keepBooking('transfer', null); } // sent by a version that kept the basket as one
     if (!late) for (const id of ids) { const b = bookings().get('refill:' + id); if (b) open.set(id, b); }
-    const rowId = (id: string) => txRef(late ? late.row(id) : (open.get(id)?.key ?? key) + 'c' + id.replace(/[^A-Za-z0-9]/g, ''));
+    const rowId = (id: string) => txRef(late ? late.row(id) : (open.get(id)?.key ?? sheet?.key(id) ?? key) + 'c' + id.replace(/[^A-Za-z0-9]/g, ''));
     const settle = (done: readonly string[]) => done.forEach((id, i) => keepBooking('refill:' + id, null, i < done.length - 1));
-    const inDoubt = new Set(open.keys());
+    const inDoubt = new Set<string>(sheet ? ids : open.keys()); // a line of a sheet may have been saved on another device a second ago
     /** Those on the shelf already, out of `which`. One booked with another number than is asked for now is not this refill: it is told apart. */
     const landed = async (which: readonly string[], read: (ref: DocumentReference) => Promise<{ exists: () => boolean; data: () => unknown }>) =>
       (await Promise.all(which.map(async (id) => { const r = await read(rowId(id)); return r.exists() ? { id, same: (r.data() as { qty?: number }).qty === cart[id] } : null; }))).filter((x): x is { id: string; same: boolean } => !!x);
@@ -3018,7 +3018,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (seen.length === ids.length && seen.every((x) => x.same)) { resultRows = ids.map((id) => { const m = meds.find((x) => x.id === id); return { name: m?.name ?? id, sub: 'บันทึกแล้วตั้งแต่ครั้งก่อน', qty: nf(cart[id]!) + ' ' + (m?.unit ?? ''), medId: id }; }); return; }
           if (seen.length) throw new Error('part-booked:' + seen.map((x) => x.id).join(','));
         }
-        if (!tries && !late) ids.forEach((id, i) => keepBooking('refill:' + id, { sig: String(cart[id]), key, at: Date.now() }, i < ids.length - 1));
+        if (!tries && !late) ids.forEach((id, i) => keepBooking('refill:' + id, { sig: String(cart[id]), key: sheet?.key(id) ?? key, at: Date.now() }, i < ids.length - 1));
         tries = true;
         await runTx(async (trx) => {
         if (late || inDoubt.size) { // looked up inside the commit: another device (or this drug's own first try) may be booking the same refill right now
@@ -3229,12 +3229,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       hapticSuccess();
       if (sheet) { setState((st) => ({ ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !(id in cart))) })); return true; }
       if (one) {
-        setState((st) => { const { [one]: _in, ...left } = st.cart, { [one]: _ok, ...had } = st.hadOk; void _in; void _ok; return { ...st, cart: left, hadOk: had, lastRefill: { id: one, qty: cart[one] ?? 0, at: startedAt } }; });
+        setState((st) => { const { [one]: _in, ...left } = st.cart, { [one]: _ok, ...had } = st.hadOk; void _in; void _ok; return { ...st, cart: left, cartFull: Object.fromEntries(Object.entries(st.cartFull).filter(([id]) => id !== one)), hadOk: had, lastRefill: { id: one, qty: cart[one] ?? 0, at: startedAt } }; });
         return true;
       }
       const moved = screenNow.current !== from;
       setState((st) => {
-        const next = { ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !(id in cart))), hadOk: {} }; // drugs added while this was being saved stay in the basket
+        const next = { ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !(id in cart))), cartFull: {}, hadOk: {} }; // drugs added while this was being saved stay in the basket
         return moved ? next : { ...next, screen: 'done', navStack: pushNav(st.navStack, st.screen), doneKind: 'transfer', doneRows: resultRows };
       });
       if (moved) toast('เติมหน้างานสำเร็จ · ' + nf(ids.length) + ' รายการ');
@@ -3248,7 +3248,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (msg.startsWith('part-booked:')) { // the cart was changed after a try whose answer was lost: those drugs are on the shelf already
         const done = msg.slice('part-booked:'.length).split(','); settle(done);
         setState((st) => ({ ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !done.includes(id))) }));
-        toast(sheet ? 'ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — ตรวจที่เหลือแล้วบันทึกอีกครั้ง' : one ? 'ครั้งก่อนบันทึกไปแล้ว — ไม่ได้ลงซ้ำให้ ถ้าเติมเพิ่มจริง ใส่จำนวนแล้วกดบันทึกอีกครั้ง' : 'ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — เอาออกจากตะกร้าให้แล้ว ตรวจที่เหลือแล้วยืนยันอีกครั้ง');
+        if (sheet) { sheet.booked(done); return false; }
+        toast(one ? 'ครั้งก่อนบันทึกไปแล้ว — ไม่ได้ลงซ้ำให้ ถ้าเติมเพิ่มจริง ใส่จำนวนแล้วกดบันทึกอีกครั้ง' : 'ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — เอาออกจากตะกร้าให้แล้ว ตรวจที่เหลือแล้วยืนยันอีกครั้ง');
         return false;
       }
       if (msg === 'missing-med') {
@@ -3276,14 +3277,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastErr(e, 'เติมหน้างานไม่สำเร็จ' + (cartNames ? ' (รายการ: ' + cartNames + ')' : '') + ' ลองใหม่อีกครั้ง');
       return false;
     }
-  }, [state.cart, state.meds, state.txs, userName, toast, toastErr, confirmAsync, runTx, netWaiting, bookings, keepBooking]);
+  }, [state.cart, state.cartFull, state.meds, state.txs, userName, toast, toastErr, confirmAsync, runTx, netWaiting, bookings, keepBooking]);
   const bookRefill = useCallback(guardOnce('transfer', (late?: Parameters<typeof refill>[0]) => refill(late)), [guardOnce, refill]);
   /** One drug of the basket, straight from its card or the scan sheet. Live data: 473 of 477 refills in a month held a single drug, and each took three pages. */
   const refillOne = useCallback(guardOnce('refill', (id: MedId, onSend?: () => void, ask?: boolean) => refill(undefined, id, onSend, ask === true)), [guardOnce, refill]);
   const commitTransfer = useCallback(async () => { await bookRefill(); }, [bookRefill]);
   /** What was picked along a sheet, asked about once and saved together. `left`: lines nobody touched, said in the question. Sent a dozen at a time, so that one drug
    * somebody else has just emptied does not hold back the rest. Returns the drugs saved, null when it was not confirmed. */
-  const refillSheet = useCallback(guardOnce('transfer', async (cart: Record<string, number>, full: readonly string[], left: number): Promise<string[] | null> => {
+  const refillSheet = useCallback(guardOnce('transfer', async (cart: Record<string, number>, full: readonly string[], left: number, at: number, key: (medId: string) => string): Promise<{ saved: string[]; already: string[] } | null> => {
     const undoneCounts = cancelledMoveIds(state.txs, isReversalReason);
     const lines = Object.keys(cart).flatMap((id) => { const m = state.meds.find((x) => x.id === id); return m && cart[id]! > 0 ? [{ m, q: cart[id]! }] : []; });
     if (!lines.length) return null;
@@ -3296,14 +3297,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       title: 'ลงการเติมตามใบ ถูกต้องไหม?', amount: nf(lines.length) + ' รายการ', eq: 'substock → ชั้นหน้างาน', items,
       ...(left > 0 ? { facts: [['ยังไม่ได้ใส่ในใบ', nf(left) + ' รายการ — ไม่บันทึก'] as [string, string]] } : {}), yes: 'ยืนยันเติม ' + nf(lines.length) + ' รายการ',
     }))) return null;
-    const saved: string[] = [], isFull = new Set(full);
-    for (let i = 0; i < lines.length; i += 12) {
-      const part = Object.fromEntries(lines.slice(i, i + 12).map(({ m, q }) => [m.id, q]));
-      if (!(await refill(undefined, undefined, undefined, false, { cart: part, full: isFull }))) break;
-      saved.push(...Object.keys(part));
+    // Another device may have saved some of these lines while the question stood open, or may be doing so this second: those are left out, never booked twice.
+    const there = refilledSince(stateForUpdateRef.current.txs, at).done, already = new Set(lines.filter(({ m }) => there.has(m.id)).map(({ m }) => m.id as string));
+    const saved: string[] = [], isFull = new Set(full), todo = lines.filter(({ m }) => !already.has(m.id));
+    let failed = false;
+    for (let i = 0; i < todo.length && !failed; i += 12) {
+      for (;;) {
+        const part = Object.fromEntries(todo.slice(i, i + 12).filter(({ m }) => !already.has(m.id)).map(({ m, q }) => [m.id, q])), before = already.size;
+        if (!Object.keys(part).length) break;
+        if (await refill(undefined, undefined, undefined, false, { cart: part, full: isFull, key, booked: (ids) => ids.forEach((id) => already.add(id)) })) { saved.push(...Object.keys(part)); break; }
+        if (already.size === before) { failed = true; break; } // what went wrong has been said, with the drug's name: nothing may cover it
+      }
     }
-    return saved;
-  }), [guardOnce, refill, askSave, state.meds, state.lots, state.txs]);
+    if (!failed) toast((saved.length ? 'ลงตามใบแล้ว ' + nf(saved.length) + ' รายการ' : '') + (already.size ? (saved.length ? ' · อีก ' : '') + nf(already.size) + ' รายการลงไปแล้วก่อนหน้านี้ — ไม่ลงซ้ำ' : ''));
+    return { saved, already: [...already] };
+  }), [guardOnce, refill, askSave, toast, state.meds, state.lots, state.txs]);
   // A refill whose answer was lost, now seen in the live list: it is on the shelf, so it leaves the basket. Left there it would read as work still to be saved.
   useEffect(() => {
     const open = [...bookings()].filter(([slot]) => slot.startsWith('refill:') && !busyKeys.current.has(slot) && !busyKeys.current.has('transfer'));

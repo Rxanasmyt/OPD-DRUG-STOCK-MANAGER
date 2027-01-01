@@ -10,15 +10,14 @@ import { SheetCount, type CountPlace } from '../components/SheetCount';
 import { EmptyState } from '../components/EmptyState';
 import { MedText } from '../components/SameName';
 import { HadTag } from '../components/Badge';
-import { fetchRefillSheets } from '../store/repositories/metaRepo';
+import { addRefillSheet, fetchRefillSheets } from '../store/repositories/metaRepo';
 import { fetchTxsAfter } from '../store/repositories/txsRepo';
 import { binDisplayAll, packStep, shelfCapOf, smallShelfDays, suggestTransferQty } from '../store/selectors';
 import { HOSPITAL_CREST_DATA_URI } from '../utils/crestImage';
 import { readDraft, writeDraft } from '../utils/draft';
 import { hhmmBkk, isoDate, nf, thDate } from '../utils/format';
-import { cancelledMoveIds } from '../utils/moveUndo';
 import { printFontCss } from '../utils/printFont';
-import { groupLabel, keepSheets, type RefillSheet, type SheetLine, type SheetNote } from '../utils/refillSheet';
+import { groupLabel, keepSheets, refilledSince, sheetKey, type RefillSheet, type SheetLine, type SheetNote } from '../utils/refillSheet';
 import { isReversalReason } from '../utils/returnReasons';
 import { entered } from '../utils/saveReview';
 import type { Med, Tx } from '../types';
@@ -32,32 +31,54 @@ export default function RefillSheetScreen() {
   const { state, sub, userName, refillSheet, refillSheetNow, addToCart, commitCount, commitSubCount, go, toast } = useApp();
   const uid = state.myUid;
   const [sheets, setSheets] = useState<RefillSheet[]>(() => keepSheets(readDraft<RefillSheet[]>('refill-sheets', uid) ?? [], Date.now()));
-  const [own, setOwn] = useState<RefillSheet | null>(() => readDraft<RefillSheet>('refill-own', uid));
   const [loaded, setLoaded] = useState(false), [pick, setPick] = useState<number | null>(null);
   const [all, setAll] = useState<Record<string, Written>>(() => readDraft<Record<string, Written>>('refill-written', uid) ?? {});
+  const [own, setOwn] = useState<RefillSheet | null>(() => { const s = readDraft<RefillSheet>('refill-own', uid); return s && (all[String(s.at)] || Date.now() - s.at < 2 * 3600000) ? s : null; }); // nothing written in it and hours old: the balances have moved on
   const [openId, openLine] = useState<string | null>(null), [counting, setCounting] = useState<CountPlace | null>(null), [hideDone, setHideDone] = useState(false);
   const setOpenId = (id: string | null, count: CountPlace | null = null) => { openLine(id); setCounting(count); };
   const [older, setOlder] = useState<Tx[]>([]), [justSaved, setJustSaved] = useState<{ at: number; by: Record<string, { q: number; ts: number }> }>({ at: 0, by: {} });
 
   useEffect(() => {
     let live = true;
-    void fetchRefillSheets().then((team) => { if (live) setSheets((mine) => keepSheets([...mine, ...team], Date.now())); }).catch(() => { /* offline: the sheets printed here are known */ }).finally(() => { if (live) setLoaded(true); });
-    return () => { live = false; };
-  }, []);
+    const load = () => fetchRefillSheets().then((team) => {
+      if (live) setSheets((mine) => keepSheets([...mine, ...team], Date.now()));
+      // Printed here while the network was away: handed to the others now.
+      const here = readDraft<RefillSheet[]>('refill-sheets', uid) ?? [], kept = keepSheets([...here, ...team], Date.now());
+      const missing = here.find((s) => kept.includes(s) && !team.some((t) => t.at === s.at));
+      if (missing) void addRefillSheet(missing).catch(() => { /* next time */ });
+    }).catch(() => { /* offline: the sheets printed here are known */ }).finally(() => { if (live) setLoaded(true); });
+    void load();
+    const again = () => { if (document.visibilityState === 'visible') void load(); }; // printed at the counter while this page lay open on the phone
+    document.addEventListener('visibilitychange', again);
+    return () => { live = false; document.removeEventListener('visibilitychange', again); };
+  }, [uid]);
   // The boxes to press open under the line: near the foot of a phone they would open behind the bar.
   useEffect(() => { if (openId) document.querySelector(counting ? '.rs-count' : '.rs-ed')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [openId, counting]);
   useEffect(() => { writeDraft('refill-written', uid, Object.keys(all).length ? all : null); }, [all, uid]);
 
+  const rows = useMemo(() => [...new Map([...older, ...state.txs].map((t) => [t.id, t])).values()], [older, state.txs]);
   // Today's printed sheet first; nothing printed today: the sheet of this moment, for whoever walks with a phone.
   const ready = state.meds.length > 0 && state.dbReady;
   // Opened from "เติมก่อนหยุด": that list, not the morning's sheet of what was below Min.
   const gap = state.filter === 'pregap', fits = (s: RefillSheet) => !gap || !!s.gap;
   const today = sheets.find((s) => isoDate(s.at) === isoDate(Date.now()) && fits(s)), ownFits = own && fits(own) ? own : null;
-  const makeOwn = () => { const s = refillSheetNow(gap); setOwn(s); writeDraft('refill-own', uid, s); setOpenId(null); setPick(s?.at ?? null); };
+  const makeOwn = (auto = false) => {
+    const fresh = refillSheetNow(gap);
+    if (!fresh) { if (!auto) toast(gap ? 'ทุกชั้นมีพอถึงวันทำการหน้า — ไม่มีใบใหม่' : 'ตอนนี้ไม่มียาที่ต่ำกว่า Min — ไม่มีใบใหม่'); return; }
+    // What was written in the sheet this one replaces, and not saved yet, comes along; a drug the new sheet no longer asks for keeps its line.
+    const old = own ? all[String(own.at)] : undefined, kept = own && old ? own.lines.filter((l) => (old.qty[l.id] ?? 0) > 0 && !refilledSince(rows, own.at).done.has(l.id)) : [];
+    const s = { ...fresh, lines: [...fresh.lines, ...kept.filter((l) => !fresh.lines.some((x) => x.id === l.id))] };
+    if (own) setAll((a) => {
+      const { [String(own.at)]: _old, ...rest } = a; void _old;
+      return kept.length ? { ...rest, [String(s.at)]: { qty: Object.fromEntries(kept.map((l) => [l.id, old!.qty[l.id]!])), full: old!.full.filter((id) => kept.some((l) => l.id === id)) } } : rest;
+    });
+    setOwn(s); writeDraft('refill-own', uid, s); setOpenId(null); if (!auto) setPick(s.at);
+  };
   const wantOwn = loaded && ready && !today && !ownFits && pick === null, made = useRef(false);
-  useEffect(() => { if (wantOwn && !made.current) { made.current = true; makeOwn(); } }); // once: with nothing below Min there is no sheet to make
+  useEffect(() => { if (wantOwn && !made.current) { made.current = true; makeOwn(true); } }); // once: with nothing below Min there is no sheet to make
   const choices = [...sheets, ...(own ? [own] : [])];
-  const sheet = choices.find((s) => s.at === pick) ?? today ?? ownFits ?? null;
+  const begun = ownFits && Object.keys(all[String(ownFits.at)]?.qty ?? {}).length > 0 ? ownFits : null; // a sheet printed meanwhile takes the place of one made here, never of one somebody is writing in
+  const sheet = choices.find((s) => s.at === pick) ?? begun ?? today ?? ownFits ?? null;
   const key = String(sheet?.at ?? ''), written = all[key] ?? BLANK;
   const write = (change: (w: Written) => Written) => setAll((a) => {
     const w = change(a[key] ?? BLANK), rest = Object.fromEntries(Object.entries(a).filter(([k]) => k !== key));
@@ -77,13 +98,12 @@ export default function RefillSheetScreen() {
     void fetchTxsAfter(from).then((s) => { if (live) setOlder(s.docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }) as Tx)); }).catch(() => { /* the live list is what there is */ });
     return () => { live = false; };
   }, [from, reach > from]); // eslint-disable-line react-hooks/exhaustive-deps
-  const done = useMemo(() => {
-    const rows = [...new Map([...older, ...state.txs].map((t) => [t.id, t])).values()], off = cancelledMoveIds(rows, isReversalReason), out = new Map<string, number>();
+  const { done, gen } = useMemo(() => {
+    const { done: out, gen } = refilledSince(rows, from);
     const mine = justSaved.at === from ? justSaved.by : {};
     for (const [id, x] of Object.entries(mine)) if (!rows.some((t) => t.type === 'transfer_to_floor' && t.medId === id && t.ts >= x.ts)) out.set(id, x.q); // saved here a moment ago, its row is still on its way
-    for (const t of rows) if (t.type === 'transfer_to_floor' && t.medId && t.ts >= from && t.qty > 0 && !off.has(t.id) && !isReversalReason(t.reason)) out.set(t.medId, (out.get(t.medId) ?? 0) + t.qty);
-    return out;
-  }, [state.txs, older, from, justSaved]);
+    return { done: out, gen };
+  }, [rows, from, justSaved]);
 
   // Counted since the sheet was made, here or elsewhere: what the shelf holds now, and what that asks for.
   const countedIds = useMemo(() => new Set(state.txs.flatMap((t) => (t.type === 'count' && t.loc !== 'substock' && t.medId && t.ts >= from && !isReversalReason(t.reason) ? [t.medId as string] : []))), [state.txs, from]);
@@ -96,23 +116,26 @@ export default function RefillSheetScreen() {
 
   const medOf = useMemo(() => new Map(state.meds.map((m) => [m.id as string, m])), [state.meds]);
   const lines = (sheet?.lines ?? []).map((l, i) => ({ l, n: i + 1, m: medOf.get(l.id) })).filter((x): x is { l: SheetLine; n: number; m: Med } => !!x.m);
+  // A batch past its expiry is in the balance, but it is never moved to the shelf: the save refuses it.
+  const expired = useMemo(() => { const o = new Map<string, number>(); for (const l of state.lots) if (l.qty > 0 && l.exp && l.exp <= Date.now()) o.set(l.medId, (o.get(l.medId) ?? 0) + l.qty); return o; }, [state.lots]);
+  const usable = (id: string) => sub(id as Med['id']) - (expired.get(id) ?? 0);
   const open = lines.filter((x) => !done.has(x.l.id)), put = open.filter((x) => (written.qty[x.l.id] ?? 0) > 0);
-  const over = put.filter((x) => written.qty[x.l.id]! > sub(x.m.id));
+  const over = put.filter((x) => written.qty[x.l.id]! > usable(x.l.id));
   const scan = put.filter((x) => x.m.had && state.requireHadScan);
   const saving = !!state.busy['transfer'];
   const save = async () => {
     const ts = Date.now(), go1 = put.filter((x) => !scan.includes(x)), cart = Object.fromEntries(go1.map((x) => [x.l.id, written.qty[x.l.id]!]));
     if (go1.length) {
-      const saved = await refillSheet(cart, written.full, open.length - put.length);
-      if (!saved) return;
+      const r = await refillSheet(cart, written.full, open.length - put.length, from, (id) => sheetKey(from, gen.get(id) ?? 0));
+      if (!r) return;
+      const { saved } = r, gone = [...saved, ...r.already];
       setJustSaved((j) => ({ at: from, by: { ...(j.at === from ? j.by : {}), ...Object.fromEntries(saved.map((id) => [id, { q: cart[id]!, ts }])) } }));
-      write((w) => ({ qty: Object.fromEntries(Object.entries(w.qty).filter(([id]) => !saved.includes(id))), full: w.full.filter((id) => !saved.includes(id)) }));
+      write((w) => ({ qty: Object.fromEntries(Object.entries(w.qty).filter(([id]) => !gone.includes(id))), full: w.full.filter((id) => !gone.includes(id)) }));
       setOpenId(null);
-      if (saved.length) toast('ลงตามใบแล้ว ' + nf(saved.length) + ' รายการ');
-      if (saved.length < go1.length) return;
+      if (gone.length < go1.length) return;
     }
     if (scan.length) { // ยา high alert is never saved without its label: on to the page that asks for it, with the amounts written here
-      addToCart(Object.fromEntries(scan.map((x) => [x.l.id, written.qty[x.l.id]!])));
+      addToCart(Object.fromEntries(scan.map((x) => [x.l.id, written.qty[x.l.id]!])), written.full);
       write((w) => ({ qty: Object.fromEntries(Object.entries(w.qty).filter(([id]) => !scan.some((x) => x.l.id === id))), full: w.full.filter((id) => !scan.some((x) => x.l.id === id)) }));
       go('tconfirm');
     }
@@ -136,7 +159,7 @@ export default function RefillSheetScreen() {
       <style>{printFontCss()}</style>
       <div className="rs-pick" role="group" aria-label="เลือกใบ">
         {choices.map((s) => <button key={s.at} type="button" className="chip" aria-pressed={s.at === sheet.at} data-on={s.at === sheet.at ? '1' : undefined} onClick={() => { setPick(s.at); setOpenId(null); }}>{s.own ? 'ยอดเมื่อ ' : s.cart ? 'ใบจัดยา ' : 'ใบพิมพ์ '}{when(s.at)}</button>)}
-        <button type="button" className="chip" data-testid="sheet-now" onClick={makeOwn}>＋ ใบใหม่จากยอดตอนนี้</button>
+        <button type="button" className="chip" data-testid="sheet-now" onClick={() => makeOwn()}>＋ ใบใหม่จากยอดตอนนี้</button>
         {open.length < lines.length && open.length > 0 && <button type="button" className="chip" data-testid="hide-done" aria-pressed={hideDone} data-on={hideDone ? '1' : undefined} onClick={() => setHideDone(!hideDone)}>เหลือเท่านั้น ({nf(open.length)})</button>}
       </div>
 
@@ -149,10 +172,10 @@ export default function RefillSheetScreen() {
         <p className="rs-sub">หยิบครบ แตะช่อง ✓ · หยิบไม่ครบ แตะช่อง “หยิบจริง” แล้วกด + ทีละกล่อง · ไม่ได้หยิบ เว้นไว้</p>
         {lines.length > 0 && <table className="rs-t">
           <thead><tr><th className="rs-no">ที่</th><th className="rs-w">หยิบจาก substock</th><th className="rs-w">เติมที่ชั้น</th><th>รายการยา</th><th className="rs-w">Min / Max</th><th className="rs-w">คงเหลือ</th><th className="rs-q">ต้องหยิบ</th><th className="rs-r">หยิบจริง</th><th className="rs-k">ครบ</th></tr></thead>
-          {(hideDone ? open : lines).map(({ l, n, m }) => {
+          {(hideDone && open.length ? open : lines).map(({ l, n, m }) => {
             const head = l.g !== group && (many || l.g === 'held'); group = l.g;
-            const was = done.get(l.id), q = was ?? written.qty[l.id] ?? 0, have = sub(m.id), want = entered(l.q, m), got = q ? entered(q, m) : null, all1 = q >= l.q, cap = shelfCapOf(m), isOpen = openId === l.id && was === undefined, isFull = written.full.includes(l.id);
-            const step = packStep(m), few = was === undefined && q > have;
+            const was = done.get(l.id), q = was ?? written.qty[l.id] ?? 0, have = sub(m.id), bad = expired.get(l.id) ?? 0, want = entered(l.q, m), got = q ? entered(q, m) : null, all1 = q >= l.q, cap = shelfCapOf(m), isOpen = openId === l.id && was === undefined, isFull = written.full.includes(l.id);
+            const step = packStep(m), few = was === undefined && q > have - bad;
             return (
               <tbody key={l.id} data-line={n} data-state={was !== undefined ? 'done' : q ? 'put' : undefined} data-open={isOpen ? '1' : undefined}>
                 {head && <tr className="rs-g"><td colSpan={9}>{groupLabel(l.g)} ({nf(lines.filter((x) => x.l.g === l.g).length)} รายการ)</td></tr>}
@@ -164,7 +187,8 @@ export default function RefillSheetScreen() {
                     <small className="rs-way">{m.binSub || '—'} → {binDisplayAll(m) || '—'} · เหลือ {nf(l.h)} · Min/Max {nf(l.mn)}/{nf(l.mx)}</small>
                     {(l.s ?? 0) > 0 && <small>ยังขาด {nf(l.s!)}</small>}{cap !== null && <small>ชั้นจุได้ {nf(cap)}</small>}
                     {was === undefined && countedIds.has(l.id) && m.floor !== l.h && <small className="rs-new">นับแล้ว {nf(m.floor)} · ควรหยิบ {entered(suggestTransferQty(state, m), m).amount}</small>}
-                    {few && <small className="rs-red" role="alert">substock ในแอปเหลือ {nf(have)} {m.unit} <button type="button" className="rs-fix" onClick={() => setOpenId(l.id, 'sub')}>ของจริงมีมากกว่า</button></small>}</td>
+                    {was === undefined && bad > 0 && <small className="rs-red">มี lot หมดอายุ {nf(bad)} {m.unit} — อย่าหยิบ</small>}
+                    {few && <small className="rs-red" role="alert">substock{bad > 0 ? ' ที่ยังไม่หมดอายุ' : ''} ในแอปเหลือ {nf(have - bad)} {m.unit} <button type="button" className="rs-fix" onClick={() => setOpenId(l.id, 'sub')}>ของจริงมีมากกว่า</button></small>}</td>
                   <td className="rs-w rs-c">{nf(l.mn)} / {nf(l.mx)}</td>
                   <td className="rs-w rs-n">{nf(l.h)}</td>
                   <td className="rs-q"><b>{want.amount}</b>{want.eq && <small>({nf(l.q)} {m.unit})</small>}</td>
