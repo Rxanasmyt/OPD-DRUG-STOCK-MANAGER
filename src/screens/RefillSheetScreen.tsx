@@ -6,12 +6,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import RecentMoves from './RecentMoves';
 import { CartQtyInput } from '../components/CartQtyInput';
+import { SheetCount, type CountPlace } from '../components/SheetCount';
 import { EmptyState } from '../components/EmptyState';
 import { MedText } from '../components/SameName';
 import { HadTag } from '../components/Badge';
 import { fetchRefillSheets } from '../store/repositories/metaRepo';
 import { fetchTxsAfter } from '../store/repositories/txsRepo';
-import { binDisplayAll, packStep, shelfCapOf, smallShelfDays } from '../store/selectors';
+import { binDisplayAll, packStep, shelfCapOf, smallShelfDays, suggestTransferQty } from '../store/selectors';
 import { HOSPITAL_CREST_DATA_URI } from '../utils/crestImage';
 import { readDraft, writeDraft } from '../utils/draft';
 import { hhmmBkk, isoDate, nf, thDate } from '../utils/format';
@@ -28,13 +29,14 @@ const when = (at: number) => (isoDate(at) === isoDate(Date.now()) ? '' : thDate(
 const titleOf = (s: RefillSheet) => (s.cart ? 'ใบจัดยาเติมชั้น' : s.gap ? 'ใบเติมหน้างานก่อนวันหยุด' : 'ใบเติมหน้างานประจำวัน');
 
 export default function RefillSheetScreen() {
-  const { state, sub, userName, refillSheet, refillSheetNow, addToCart, go, toast } = useApp();
+  const { state, sub, userName, refillSheet, refillSheetNow, addToCart, commitCount, commitSubCount, go, toast } = useApp();
   const uid = state.myUid;
   const [sheets, setSheets] = useState<RefillSheet[]>(() => keepSheets(readDraft<RefillSheet[]>('refill-sheets', uid) ?? [], Date.now()));
   const [own, setOwn] = useState<RefillSheet | null>(() => readDraft<RefillSheet>('refill-own', uid));
   const [loaded, setLoaded] = useState(false), [pick, setPick] = useState<number | null>(null);
   const [all, setAll] = useState<Record<string, Written>>(() => readDraft<Record<string, Written>>('refill-written', uid) ?? {});
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, openLine] = useState<string | null>(null), [counting, setCounting] = useState<CountPlace | null>(null), [hideDone, setHideDone] = useState(false);
+  const setOpenId = (id: string | null, count: CountPlace | null = null) => { openLine(id); setCounting(count); };
   const [older, setOlder] = useState<Tx[]>([]), [justSaved, setJustSaved] = useState<{ at: number; by: Record<string, { q: number; ts: number }> }>({ at: 0, by: {} });
 
   useEffect(() => {
@@ -43,7 +45,7 @@ export default function RefillSheetScreen() {
     return () => { live = false; };
   }, []);
   // The boxes to press open under the line: near the foot of a phone they would open behind the bar.
-  useEffect(() => { if (openId) document.querySelector('.rs-ed')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [openId]);
+  useEffect(() => { if (openId) document.querySelector(counting ? '.rs-count' : '.rs-ed')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [openId, counting]);
   useEffect(() => { writeDraft('refill-written', uid, Object.keys(all).length ? all : null); }, [all, uid]);
 
   // Today's printed sheet first; nothing printed today: the sheet of this moment, for whoever walks with a phone.
@@ -82,6 +84,15 @@ export default function RefillSheetScreen() {
     for (const t of rows) if (t.type === 'transfer_to_floor' && t.medId && t.ts >= from && t.qty > 0 && !off.has(t.id) && !isReversalReason(t.reason)) out.set(t.medId, (out.get(t.medId) ?? 0) + t.qty);
     return out;
   }, [state.txs, older, from, justSaved]);
+
+  // Counted since the sheet was made, here or elsewhere: what the shelf holds now, and what that asks for.
+  const countedIds = useMemo(() => new Set(state.txs.flatMap((t) => (t.type === 'count' && t.loc !== 'substock' && t.medId && t.ts >= from && !isReversalReason(t.reason) ? [t.medId as string] : []))), [state.txs, from]);
+  const saveCount = async (m: Med, place: CountPlace, before: number, how: string | undefined) => {
+    const was = place === 'sub' ? sub(m.id) : m.floor;
+    if (!(await (place === 'sub' ? commitSubCount : commitCount)(m.id, true, before, true, undefined, true, how))) return;
+    setCounting(null);
+    toast((place === 'sub' ? 'substock ' : 'ยอดชั้น ') + m.name + (was === before ? ' ตรงแล้ว ' + nf(before) : ' แก้แล้ว ' + nf(was) + ' → ' + nf(before)) + ' ' + m.unit);
+  };
 
   const medOf = useMemo(() => new Map(state.meds.map((m) => [m.id as string, m])), [state.meds]);
   const lines = (sheet?.lines ?? []).map((l, i) => ({ l, n: i + 1, m: medOf.get(l.id) })).filter((x): x is { l: SheetLine; n: number; m: Med } => !!x.m);
@@ -126,6 +137,7 @@ export default function RefillSheetScreen() {
       <div className="rs-pick" role="group" aria-label="เลือกใบ">
         {choices.map((s) => <button key={s.at} type="button" className="chip" aria-pressed={s.at === sheet.at} data-on={s.at === sheet.at ? '1' : undefined} onClick={() => { setPick(s.at); setOpenId(null); }}>{s.own ? 'ยอดเมื่อ ' : s.cart ? 'ใบจัดยา ' : 'ใบพิมพ์ '}{when(s.at)}</button>)}
         <button type="button" className="chip" data-testid="sheet-now" onClick={makeOwn}>＋ ใบใหม่จากยอดตอนนี้</button>
+        {open.length < lines.length && open.length > 0 && <button type="button" className="chip" data-testid="hide-done" aria-pressed={hideDone} data-on={hideDone ? '1' : undefined} onClick={() => setHideDone(!hideDone)}>เหลือเท่านั้น ({nf(open.length)})</button>}
       </div>
 
       <div className="rs-paper" data-testid="refill-sheet">
@@ -137,7 +149,7 @@ export default function RefillSheetScreen() {
         <p className="rs-sub">หยิบครบ แตะช่อง ✓ · หยิบไม่ครบ แตะช่อง “หยิบจริง” แล้วกด + ทีละกล่อง · ไม่ได้หยิบ เว้นไว้</p>
         {lines.length > 0 && <table className="rs-t">
           <thead><tr><th className="rs-no">ที่</th><th className="rs-w">หยิบจาก substock</th><th className="rs-w">เติมที่ชั้น</th><th>รายการยา</th><th className="rs-w">Min / Max</th><th className="rs-w">คงเหลือ</th><th className="rs-q">ต้องหยิบ</th><th className="rs-r">หยิบจริง</th><th className="rs-k">ครบ</th></tr></thead>
-          {lines.map(({ l, n, m }) => {
+          {(hideDone ? open : lines).map(({ l, n, m }) => {
             const head = l.g !== group && (many || l.g === 'held'); group = l.g;
             const was = done.get(l.id), q = was ?? written.qty[l.id] ?? 0, have = sub(m.id), want = entered(l.q, m), got = q ? entered(q, m) : null, all1 = q >= l.q, cap = shelfCapOf(m), isOpen = openId === l.id && was === undefined, isFull = written.full.includes(l.id);
             const step = packStep(m), few = was === undefined && q > have;
@@ -151,7 +163,8 @@ export default function RefillSheetScreen() {
                   <td className="rs-nm"><MedText m={m} />{m.had && <> <HadTag /></>}
                     <small className="rs-way">{m.binSub || '—'} → {binDisplayAll(m) || '—'} · เหลือ {nf(l.h)} · Min/Max {nf(l.mn)}/{nf(l.mx)}</small>
                     {(l.s ?? 0) > 0 && <small>ยังขาด {nf(l.s!)}</small>}{cap !== null && <small>ชั้นจุได้ {nf(cap)}</small>}
-                    {few && <small className="rs-red" role="alert">substock เหลือ {nf(have)} {m.unit} ไม่พอ</small>}</td>
+                    {was === undefined && countedIds.has(l.id) && m.floor !== l.h && <small className="rs-new">นับแล้ว {nf(m.floor)} · ควรหยิบ {entered(suggestTransferQty(state, m), m).amount}</small>}
+                    {few && <small className="rs-red" role="alert">substock ในแอปเหลือ {nf(have)} {m.unit} <button type="button" className="rs-fix" onClick={() => setOpenId(l.id, 'sub')}>ของจริงมีมากกว่า</button></small>}</td>
                   <td className="rs-w rs-c">{nf(l.mn)} / {nf(l.mx)}</td>
                   <td className="rs-w rs-n">{nf(l.h)}</td>
                   <td className="rs-q"><b>{want.amount}</b>{want.eq && <small>({nf(l.q)} {m.unit})</small>}</td>
@@ -164,11 +177,13 @@ export default function RefillSheetScreen() {
                 {isOpen && <tr className="rs-ed"><td colSpan={9}>
                   <div>
                     <button type="button" className="rs-pm" aria-label={'ลดจำนวน ' + m.name} disabled={!q} onClick={() => setQty(l.id, Math.max(0, q - step))}>−</button>
-                    <CartQtyInput med={m} value={q} onChange={(v) => { const x = Math.min(parseInt(v, 10) || 0, have); setQty(l.id, x, x < l.q && isFull); }} />
-                    <button type="button" className="rs-pm" data-plus aria-label={'เพิ่มจำนวน ' + m.name} disabled={q >= have} onClick={() => { const x = Math.min(have, q + step); setQty(l.id, x, x < l.q && isFull); }}>+</button>
+                    <CartQtyInput med={m} value={q} onChange={(v) => { const x = parseInt(v, 10) || 0; setQty(l.id, x, x < l.q && isFull); }} />
+                    <button type="button" className="rs-pm" data-plus aria-label={'เพิ่มจำนวน ' + m.name} onClick={() => { const x = q + step; setQty(l.id, x, x < l.q && isFull); }}>+</button>
                     {q > 0 && q < l.q && q < have && <button type="button" className="rs-full" aria-pressed={isFull} onClick={() => setQty(l.id, q, !isFull)}>{isFull ? '✓ ' : ''}ชั้นเต็มแล้ว</button>}
                   </div>
                   <p>{q > 0 && q < l.q && q < have ? (isFull ? 'แอปจะจำว่าชั้นนี้จุได้ ' + nf(m.floor + q) + ' ' + m.unit + ' และครั้งหน้าไม่แนะนำเกินนี้' : 'ใส่ได้เท่านี้เพราะชั้นเต็ม กด “ชั้นเต็มแล้ว” ครั้งหน้าแอปจะแนะนำให้พอดีชั้น') : m.packSize && m.packSize > 1 ? 'กด + ครั้งละ 1 กล่อง (' + nf(m.packSize) + ' ' + m.unit + ') · มีเศษ แตะตัวเลขแล้วพิมพ์เป็น' + m.unit : 'กด + ครั้งละ ' + nf(step) + ' ' + m.unit + ' หรือแตะตัวเลขแล้วพิมพ์'}</p>
+                  {counting ? <SheetCount key={counting} med={m} place={counting} picked={q} system={counting === 'sub' ? have : m.floor} busy={!!state.busy[counting === 'sub' ? 'subCount' : 'count']} onSave={(b, how) => void saveCount(m, counting, b, how)} onClose={() => setCounting(null)} />
+                    : <p className="rs-off">ยอดในแอปไม่ตรงของจริง? <button type="button" className="rs-fix" onClick={() => setCounting('floor')}>แก้ยอดชั้น</button> <button type="button" className="rs-fix" onClick={() => setCounting('sub')}>แก้ยอด substock</button></p>}
                 </td></tr>}
               </tbody>
             );
@@ -183,7 +198,7 @@ export default function RefillSheetScreen() {
 
       <div style={{ padding: '0 10px 96px' }}><RecentMoves kind="transfer" /></div>
       {put.length > 0 && <div className="tf-bar rs-bar" data-testid="sheet-bar">
-        <span>ใส่แล้ว <b>{nf(put.length)}</b> · เหลือ {nf(open.length - put.length)}{scan.length > 0 && <small>ยา high alert {nf(scan.length)} ตัว สแกน QR ในหน้าถัดไป</small>}{over.length > 0 && <small className="rs-red">substock ไม่พอ {nf(over.length)} ตัว แก้จำนวนก่อน</small>}</span>
+        <span>ใส่แล้ว <b>{nf(put.length)}</b> · เหลือ {nf(open.length - put.length)}{scan.length > 0 && <small>ยา high alert {nf(scan.length)} ตัว สแกน QR ในหน้าถัดไป</small>}{over.length > 0 && <small className="rs-red">substock ไม่พอ {nf(over.length)} ตัว แก้จำนวนหรือแก้ยอด substock ก่อน</small>}</span>
         <button type="button" className="btn-primary" data-testid="sheet-save" disabled={saving || over.length > 0} onClick={() => void save()}>{saving ? 'กำลังบันทึก…' : 'บันทึกตามใบ ' + nf(put.length) + ' รายการ'}</button>
       </div>}
     </div>

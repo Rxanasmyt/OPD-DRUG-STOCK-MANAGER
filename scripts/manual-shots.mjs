@@ -193,7 +193,8 @@ await plus.first().click(); await page.click('[data-testid=card-save]'); await p
 // the sheet on the screen: one line in full, one that filled its shelf; nothing is saved
 await scrollMain(0); await page.click('[data-testid=open-sheet]'); await page.waitForSelector('.rs-t'); await page.locator('.rs-tick:not([data-on])').nth(0).click();
 for (const b of await page.locator('button.rs-ink').all()) { await b.click(); await page.waitForTimeout(200); await page.click('.rs-pm[data-plus]'); await page.waitForTimeout(200); if (await page.locator('.rs-full').count()) { await page.click('.rs-full'); break; } }
-await page.waitForTimeout(700); await scrollMain(0); await page.waitForTimeout(300); await shot('03i-refill-sheet'); await nav('เติมหน้างาน');
+await page.waitForTimeout(700); await scrollMain(0); await page.waitForTimeout(300); await shot('03i-refill-sheet');
+await page.click('.rs-off .rs-fix'); await page.locator('.rs-cf input').last().fill('120'); await page.locator('.rs-cq button').last().click(); await page.waitForTimeout(600); await page.evaluate(() => document.querySelector('.rs-count').scrollIntoView({ block: 'center' })); await page.waitForTimeout(400); await shot('03j-sheet-count'); await nav('เติมหน้างาน');
 await page.click('[aria-label="สแกน QR เติมหน้างาน"]'); await page.locator('button:has-text("กรอกรหัสด้วยมือ")').first().click(); await page.waitForTimeout(400);
 await page.fill('input[placeholder="เช่น MED-0035"]', await page.evaluate(() => window.__demo.dump('meds').find((m) => /metformin/i.test(m.name)).code)); await page.click('button:has-text("ยืนยันรหัส")');
 await page.waitForSelector('[data-testid=scan-save-next]'); await page.waitForTimeout(3600); await shot('03g-transfer-scan');
