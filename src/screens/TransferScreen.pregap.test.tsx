@@ -1,8 +1,10 @@
 // "เติมก่อนหยุด": refilling only when below Min lets a half-full shelf run dry over the weekend (simulated: 3.9% of days for a steady drug);
-// the chip + bulk action top up every shelf under 85% of Max before the gap.
-import { describe, it, expect } from 'vitest';
+// the chip and its sheet top up every shelf under 85% of Max before the gap.
+import { describe, it, expect, vi } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import TransferScreen from './TransferScreen';
+import RefillSheetScreen from './RefillSheetScreen';
+import * as printModule from '../utils/print';
 import { useApp } from '../store/AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
@@ -28,12 +30,27 @@ describe('TransferScreen — เติมก่อนหยุด', () => {
     expect(await screen.findByTestId('pregap-chip')).toHaveTextContent('(2)');
   });
 
-  it('the bulk action queues exactly those shelves up to par (Max − floor), leaving the nearly-full one alone', async () => {
+  it('prints a sheet of exactly those shelves up to par (Max − floor), and no button fills in the amounts', async () => {
+    const print = vi.spyOn(printModule, 'printReplenishSheet').mockReturnValue(true);
     await open();
     fireEvent.click(await screen.findByTestId('pregap-chip'));
-    fireEvent.click(await screen.findByTestId('pregap-fill'));
-    await waitFor(() => expect(screen.getByTestId('cart')).toHaveTextContent('m1:80,m2:30'));
-    expect(screen.getByTestId('cart')).not.toHaveTextContent('m3');
+    expect(screen.queryByText(/เติมก่อนหยุดทั้งหมด|เติมตาม par ทั้งหมด|เติมเฉพาะเร่งด่วนวันนี้/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /พิมพ์ใบเติม/ }));
+    expect(print.mock.calls[0]![0].map((r) => r.id + ':' + r.qty).sort()).toEqual(['m1:80', 'm2:30']);
+    expect(print.mock.calls[0]![1].gap).toBe(true);
+    expect(screen.getByTestId('cart')).toHaveTextContent('');
+  });
+
+  it('“ลงตามใบ” opened from that list shows that list, not only what is below Min', async () => {
+    const Pages = () => (useApp().state.screen === 'refillsheet' ? <RefillSheetScreen /> : <TransferScreen />);
+    renderWithApp(<Pages />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [BELOW_MIN, HALF_FULL, FULLISH]); fireCollection('lots', lots);
+    fireEvent.click(await screen.findByTestId('pregap-chip'));
+    fireEvent.click(screen.getByTestId('open-sheet'));
+    const sheet = await screen.findByTestId('refill-sheet');
+    await waitFor(() => expect(sheet.querySelectorAll('[data-line]')).toHaveLength(2)); expect(sheet).toHaveTextContent('ใบเติมหน้างานก่อนวันหยุด');
   });
 
   it('the pre-gap filter lists only those drugs', async () => {

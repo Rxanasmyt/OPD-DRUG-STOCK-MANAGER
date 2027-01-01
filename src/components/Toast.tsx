@@ -82,7 +82,7 @@ export default function Toast() {
         // pure feedback text — but without this it still captured taps in its own screen region
         // like any other element would. On TransferScreen (the single most-used screen in the
         // app) that region overlaps the sticky "ตรวจสอบ →" confirm button, and several actions
-        // that lead straight into wanting to tap that button (fillAll/fillUrgent/clearCart) also
+        // that lead straight into wanting to tap that button (clearCart) also
         // fire a toast right beforehand — swallowing the very next tap for up to 2.6s with no
         // visible reason why. Letting taps pass through to whatever's underneath costs nothing
         // here since there's nothing in this toast to tap.

@@ -82,7 +82,7 @@ function longestWord(name: string): number {
 }
 
 export default function TransferScreen() {
-  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, refillOne, reverseMove, toast, setCartQty, fillAll, fillUrgent, fillPreGap, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountList, setRecvTab } = useApp();
+  const { state, sub, fefo, fefoFloor, setSearch, setFilter, bump, refillOne, reverseMove, toast, setCartQty, clearCart, printPickList, printTodayReplenishList, go, openScanSearch, goSubstockCardFor, goReceiveFor, goCountList, setRecvTab } = useApp();
   // Real-world request: "ให้ทุกหน้าที่แสดงชื่อยาจำนวนยา...ให้สามารถดูบัตรสต็อคได้" — this screen
   // already had an indirect path (tap "ดูภาพรวม" to expand MedMiniCard, which has its own "ดู
   // บัตรสต็อกเต็ม →" link at the bottom), but that's an extra tap before the extra tap. Making
@@ -165,10 +165,6 @@ export default function TransferScreen() {
   const preGapShown = useMemo(() => shown.filter(needsPreGapTopUp), [shown]);
   const preGapDay = isPreGapDay(Date.now());
   const low = useMemo(() => meds.filter((m) => m.floor < shelfMinOf(m)), [meds]);
-  // Subset of `low` already at/below half of Min — see isUrgentLow()'s doc comment
-  // (selectors.ts) for why this exists: a short-staffed day needs a way to do just the
-  // can't-wait items without either doing everything below Min or guessing which ones matter.
-  const urgent = useMemo(() => meds.filter(isUrgentLow), [meds]);
   const q = state.search.trim().toLowerCase();
   const search = useMemo(() => drugSearch(listed, q), [listed, q]);
   // What can be refilled right now: below Min, substock has some, and the shelf number has not been proved wrong (see refillSplit).
@@ -353,18 +349,14 @@ export default function TransferScreen() {
         )}
         {!q && (filter === 'ready' || filter === 'urgent' || filter === 'low' || filter === 'pregap') && (() => {
           // One panel says what this list is and holds the one thing to do with it.
-          const bulk = filter === 'ready' ? null // amounts are entered as picked, never filled in for the whole list (owner, Jan 2027)
-            : filter === 'urgent' ? (urgent.length ? { text: 'เติมเฉพาะเร่งด่วนวันนี้', run: fillUrgent, id: 'urgent-fill', hint: 'เติมเฉพาะรายการที่ต่ำกว่าครึ่งหนึ่งของ Min — ที่เหลือรอได้' } : null)
-              : filter === 'pregap' ? (preGapShown.length ? { text: 'เติมก่อนหยุดทั้งหมด', run: fillPreGap, id: 'pregap-fill', hint: 'ใส่จำนวนเติมให้ถึง Max ทุกรายการที่ชั้นต่ำกว่า 85% ของ Max' } : null)
-                : low.length ? { text: 'เติมตาม par ทั้งหมด', run: fillAll, id: 'low-fill', hint: 'ใส่จำนวนให้ทุกตัวที่ต่ำกว่า Min เท่าที่ substock มี' } : null;
+          // Amounts are entered as picked; no button fills them in for a whole list (owner, Jan 2027).
           return (
             <div className="ready-note" role="status" data-testid="ready-note">
               <b>{filter === 'ready' ? (split.ready.length ? 'ต่ำกว่า Min และ substock มีให้เติม' : heldLow ? 'เหลือเฉพาะยาขาดชั่วคราวที่ substock ยังมี' : 'ไม่มีตัวที่เติมได้ตอนนี้') : filter === 'urgent' ? 'ต่ำกว่าครึ่งหนึ่งของ Min — เติมก่อน' : filter === 'pregap' ? 'ชั้นที่ต่ำกว่า 85% ของ Max — เติมให้พอถึงวันทำการหน้า' : 'ทุกตัวที่ต่ำกว่า Min (บางตัว substock ไม่มี)'}</b>
               <div className="ready-acts">
-                {bulk && <button type="button" className="btn-primary ready-fill" data-testid={bulk.id} title={bulk.hint} onClick={bulk.run}><Glyph e="🚚" size={18} /> {bulk.text}</button>}
-                <button type="button" className="btn-outline ready-print" data-wide={bulk ? undefined : '1'} onClick={printTodayReplenishList} disabled={low.length + heldLow === 0} aria-label="พิมพ์ใบเติมหน้างานวันนี้" title="พิมพ์รายการที่ต้องเติมวันนี้ — ไม่กระทบตะกร้า"><Glyph e="🖨" size={18} /> พิมพ์ใบเติม</button>
+                <button type="button" className="btn-outline ready-print" onClick={() => printTodayReplenishList(filter === 'pregap')} disabled={low.length + heldLow + (filter === 'pregap' ? preGapShown.length : 0) === 0} aria-label="พิมพ์ใบเติมหน้างานวันนี้" title="พิมพ์รายการที่ต้องเติมวันนี้ — ไม่กระทบตะกร้า"><Glyph e="🖨" size={18} /> พิมพ์ใบเติม</button>
               </div>
-              <button type="button" className={(bulk ? 'btn-outline' : 'btn-primary') + ' ready-sheet'} data-testid="open-sheet" onClick={() => go('refillsheet')}><Glyph e="list" size={19} /><span><b>ลงตามใบ</b><small>หน้าเหมือนใบที่พิมพ์ ใส่ที่หยิบจริง แล้วบันทึกครั้งเดียว</small></span><i aria-hidden="true">›</i></button>
+              <button type="button" className="btn-primary ready-sheet" data-testid="open-sheet" onClick={() => go('refillsheet')}><Glyph e="list" size={19} /><span><b>ลงตามใบ</b><small>หน้าเหมือนใบที่พิมพ์ ใส่ที่หยิบจริง แล้วบันทึกครั้งเดียว</small></span><i aria-hidden="true">›</i></button>
               {filter === 'ready' && (split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <>{split.countFirst.length > 0 ? ' · ' : ' '}substock หมด <button type="button" onClick={() => { setRecvTab('order'); go('receive'); }}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
             </div>
           );

@@ -578,7 +578,7 @@ export function printPickListSheet(
 export interface ReplenishRow { id: string; bin: string; from: string; /** in substock before picking */ fromQty: number; name: string; unit: string; packSize?: number | undefined; min: number; max: number; have: number; qty: number; /** still missing on the shelf after this pick */ short: number; route: RouteType; /** marked as temporarily short: picked in a group of its own */ held?: boolean }
 /** ใบเติมหน้างานประจำวัน, and with `cart` the same table for the drugs chosen on screen (ใบจัดยาเติมชั้น). What can be picked now comes first, one line per drug;
  * drugs whose substock is empty and drugs that never have a substock follow as short lists — nothing to pick there, so they are not lines of 0 between the ones to carry. */
-export function printReplenishSheet(rows: ReplenishRow[], opts: { printedBy: string; cart?: boolean; /** no substock: below Min, comes from the warehouse */ direct?: ReplenishRow[]; held?: { name: string; reason: string }[] }): boolean {
+export function printReplenishSheet(rows: ReplenishRow[], opts: { printedBy: string; cart?: boolean; /** before days off */ gap?: boolean; /** no substock: below Min, comes from the warehouse */ direct?: ReplenishRow[]; held?: { name: string; reason: string }[] }): boolean {
   const e = escapeHtml, unit = (x: string) => unitOf(x).replace(/\s*\(.*$/, '');
   const pick = rows.filter((r) => r.qty > 0), none = rows.filter((r) => r.qty <= 0).sort(byShelf), direct = (opts.direct ?? []).slice().sort(byShelf), held = opts.held ?? [];
   const amount = (r: ReplenishRow) => {
@@ -596,7 +596,7 @@ export function printReplenishSheet(rows: ReplenishRow[], opts: { printedBy: str
   const sign = `<div class="sl">${['ผู้หยิบยา', 'ผู้เติมชั้น / ตรวจสอบ'].map((x) => `<span>${x} <i></i> วันที่ ....... / ....... / ...........</span>`).join('')}</div>`;
   const facts = opts.cart ? 'จำนวน ' + num(rows.length) + ' รายการ' : 'หยิบ ' + num(pick.length) + ' · ต้องรับจากคลัง ' + num(none.length + direct.length) + ' รายการ';
   return printDoc({
-    title: opts.cart ? 'ใบจัดยาเติมชั้น' : 'ใบเติมหน้างานประจำวัน', sub: (opts.cart ? 'ตามที่เลือกไว้ · เรียงตามชั้น substock' : 'ต่ำกว่า Min · เรียงตามชั้น substock') + ' · หยิบจริง: ครบ ✓ ไม่ครบ เขียนจำนวน ชั้นเต็ม เขียน “เต็ม” → ลงแอปที่ “ลงตามใบ”',
+    title: opts.cart ? 'ใบจัดยาเติมชั้น' : opts.gap ? 'ใบเติมหน้างานก่อนวันหยุด' : 'ใบเติมหน้างานประจำวัน', sub: (opts.cart ? 'ตามที่เลือกไว้ · เรียงตามชั้น substock' : opts.gap ? 'ต่ำกว่า 85% ของ Max · เรียงตามชั้น substock' : 'ต่ำกว่า Min · เรียงตามชั้น substock') + ' · หยิบจริง: ครบ ✓ ไม่ครบ เขียนจำนวน ชั้นเต็ม เขียน “เต็ม” → ลงแอปที่ “ลงตามใบ”',
     printedBy: opts.printedBy, facts: [facts],
     css: `
   .rp td { height: 5.8mm; padding: 0.2mm 1mm; line-height: 1.2; } .rp th { padding: 1mm 0.4mm; } .rp .nm { font-size: 10pt; line-height: 1.15; } .rp .long { font-size: 8.5pt; line-height: 1.05; padding-left: 0; padding-right: 0; }

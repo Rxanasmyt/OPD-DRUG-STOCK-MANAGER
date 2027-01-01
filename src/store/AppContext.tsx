@@ -51,7 +51,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, probeHands, keepPlace, takePlace, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, shelfRoomOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, matchesWard, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, shelfRoomOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -597,12 +597,8 @@ export interface AppCtx {
   /** `opts.step`: the first + on an empty cart adds exactly ONE box/step (the เติมหน้างาน list's own + button) instead of jumping to the suggested fill-to-Max amount (the home quick-add / QR-scan default). */
   bump: (id: MedId, d: number, opts?: { step?: boolean }) => void;
   setCartQty: (id: MedId, raw: string) => void;
-  fillAll: () => void;
-  fillUrgent: () => void;
-  /** "เติมก่อนหยุด": queue every shelf under the pre-gap level (85% of Max) up to par — see needsPreGapTopUp() in selectors.ts. */
-  fillPreGap: () => void;
   printPickList: () => void;
-  printTodayReplenishList: () => void;
+  printTodayReplenishList: (gap?: boolean) => void;
   printWarehouseRequestList: () => void;
   /** Issues a category's requisition: replaces the round, archives the sheet, prints it. `seen` = the round the person was looking at; `coming` = drugs of the old round already on their way. */
   printWarehouseRequestByCategory: (category: ReqCategory, opts?: { seen?: number | null; coming?: readonly string[]; period?: RoundKey }) => Promise<boolean | undefined>;
@@ -623,7 +619,7 @@ export interface AppCtx {
   refillOne: (id: MedId, onSend?: () => void, /** read the entry back first */ ask?: boolean) => Promise<boolean | undefined>;
   /** What was picked along a printed sheet, in one save. `full`: drugs whose place holds no more. `left`: lines without an amount. → the drugs saved, null = not confirmed. */
   refillSheet: (cart: Record<string, number>, full: readonly string[], left: number) => Promise<string[] | null | undefined>;
-  refillSheetNow: () => RefillSheet | null;
+  refillSheetNow: (gap?: boolean) => RefillSheet | null;
   /** Into the basket, for what has to be scanned first. */
   addToCart: (cart: Record<string, number>) => void;
 
@@ -2551,66 +2547,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     patch({ cart: {}, hadOk: {} });
     toast('ล้างตะกร้าแล้ว');
   }, [patch, toast]);
-  const fillAll = useCallback(() => {
-    setState((st) => {
-      const cart = { ...st.cart };
-      // Ward-scoped on purpose: OPD and IPD shelves are stocked by different people at
-      // different times with different drugs (this is the actual morning routine being
-      // digitized) — "เติมตาม par ทั้งหมด" while looking at the IPD tab should never quietly
-      // queue up OPD items too, or vice versa. Respects whatever ward tab is currently open;
-      // 'all' (no ward filter applied) fills everything, matching the old behavior.
-      st.meds.forEach((m) => {
-        if (!m.active || !hasSubToMove(m, subQty(st, m.id)) || !matchesWard(m, st.wardFilter)) return; // same drugs as the list on screen: a switched-off or no-substock drug with a leftover lot must not slip into the cart
-        // Bug fix (user-reported): a med flagged isOnStockHold() ("ยาขาดชั่วคราว") would still
-        // get silently queued into the cart here if it happened to have any leftover substock
-        // — same gap TransferScreen's own list had (see its `meds` filter's own comment).
-        if (isOnStockHold(m)) return;
-        // Real min-max: only pick items actually at/below their reorder point (Min), not
-        // anything a hair under capacity (Max) — that's the whole point of having the two be
-        // different numbers instead of one target chasing two jobs.
-        if (m.floor < shelfMinOf(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
-      });
-      return { ...st, cart, filter: 'low' };
-    });
-    toast('ใส่จำนวนตาม par ให้ทุกรายการที่ต่ำกว่าเกณฑ์แล้ว — ปรับได้ก่อนยืนยัน');
-  }, [toast]);
-  // "เติมเฉพาะเร่งด่วนวันนี้" — a deliberately SMALLER bulk-fill than fillAll(): only queues
-  // items already at/below half their Min (isUrgentLow(), selectors.ts), not everything under
-  // Min. The real problem this solves: with one person covering เติมหน้างาน on top of everything
-  // else some days, "เติมตาม par ทั้งหมด" can dump dozens of items into one cart at once — the
-  // exact "เติมทีละเยอะๆ" pileup that's hard to actually get through in a short shift. Doing
-  // just the genuinely urgent subset today, and letting the merely-below-Min rest ride until
-  // there's more time (still visible, still trackable, just not forced into today's cart), is
-  // what keeps daily replenishment sized to whoever's actually covering it that day.
-  const fillUrgent = useCallback(() => {
-    setState((st) => {
-      const cart = { ...st.cart };
-      st.meds.forEach((m) => {
-        if (!m.active || !hasSubToMove(m, subQty(st, m.id)) || !matchesWard(m, st.wardFilter)) return;
-        if (isOnStockHold(m)) return;
-        if (isUrgentLow(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
-      });
-      return { ...st, cart, filter: 'urgent' };
-    });
-    toast('ใส่จำนวนตาม par ให้เฉพาะรายการเร่งด่วน (ต่ำกว่าครึ่งหนึ่งของ Min) แล้ว — ที่เหลือยังรอได้');
-  }, [toast]);
-
-  const fillPreGap = useCallback(() => {
-    setState((st) => {
-      const cart = { ...st.cart };
-      st.meds.forEach((m) => {
-        if (!m.active || !matchesWard(m, st.wardFilter)) return;
-        if (needsPreGapTopUp(m)) { const q = suggestTransferQty(st, m); if (q > 0) cart[m.id] = q; }
-      });
-      return { ...st, cart, filter: 'pregap' };
-    });
-    toast('ใส่จำนวนเติมให้ถึง par ทุกรายการที่ชั้นวางต่ำกว่า 85% ของ Max แล้ว (เติมก่อนหยุด) — ปรับได้ก่อนยืนยัน');
-  }, [toast]);
-
   // "Auto Pick-List" — a printable, sorted-by-bin checklist of exactly what's in the current
   // fill cart, meant to be carried while walking the substock shelves so nobody has to
   // re-read the app screen-by-screen mid-walk (or worse, re-estimate by eye, the exact habit
-  // this whole cart/fillAll flow exists to replace).
+  // this whole cart flow exists to replace).
   /** One drug on a fill sheet: where to pick it, where it goes, how much. `short`: what the shelf still lacks after this pick because substock has no more — not
    * the few units left out by picking whole boxes, which used to be printed as "substock ไม่พอ" although there was plenty. */
   const replenishRow = (m: Med, qty: number): ReplenishRow => {
@@ -2619,7 +2559,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   /** What a fill sheet says, as data: the page "ลงตามใบ" shows it under the same numbers. */
-  const sheetOf = (rows: ReplenishRow[], direct: ReplenishRow[], held: string[], extra: { cart?: boolean; own?: boolean }): RefillSheet => {
+  const sheetOf = (rows: ReplenishRow[], direct: ReplenishRow[], held: string[], extra: { cart?: boolean; own?: boolean; gap?: boolean }): RefillSheet => {
     const note = (r: ReplenishRow) => ({ id: r.id, h: r.have, mn: r.min });
     return { at: Date.now(), by: userName(), ...extra, held, direct: [...direct].sort(byShelf).map(note), none: rows.filter((r) => r.qty <= 0).sort(byShelf).map(note),
       lines: pickGroups(rows.filter((r) => r.qty > 0)).flatMap((g) => g.rows.map((r) => ({ id: r.id, q: r.qty, h: r.have, f: r.fromQty, mn: r.min, mx: r.max, ...(r.short > 0 ? { s: r.short } : {}), g: g.key }))) };
@@ -2632,7 +2572,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const printPickList = useCallback(() => {
     const ids = Object.keys(state.cart);
-    if (!ids.length) { toast('ยังไม่มีรายการในตะกร้า — เติมจำนวนหรือกด "เติมตาม par ทั้งหมด" ก่อน'); return; }
+    if (!ids.length) { toast('ยังไม่มีรายการในตะกร้า — ใส่จำนวนในการ์ดยาก่อน'); return; }
     const rows = ids
       .map((id) => state.meds.find((m) => m.id === id))
       .filter((m): m is Med => !!m)
@@ -2644,16 +2584,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // The daily version of the above — "วันนี้ต้องเติมอะไรบ้าง" printed straight from current
   // floor-vs-Min numbers, with zero dependence on the cart. A จพ.เภสัช doing the morning walk
-  // shouldn't have to open the app, tap "เติมตาม par ทั้งหมด" to build a cart, then print,
+  // shouldn't have to open the app, build a cart, then print,
   // just to get a checklist to carry — this is that same suggested-qty logic (same target:
   // parFloor/"Max", same cap: what substock actually has), one tap, cart untouched. Same
   // Bug fix: state.wardFilter has been permanently stuck at 'all' since the OPD/IPD ward tab
   // UI was removed — the matchesWard()/labelWard reads this used to have acted as if it could
   // still be 'opd'/'ipd', which in practice meant "every med" here (harmless) but always
   // showed a shared med's OPD-side bin only, same gap as printPickList above.
-  const todayRows = () => {
+  const todayRows = (gap = false) => { // gap: "เติมก่อนหยุด" — also the shelves that would not last until the next working day
     // Marked as short: with something left in the substock it is picked from a group of its own, otherwise it is only named at the foot of the sheet.
-    const low = state.meds.filter((m) => m.active && m.floor < shelfMinOf(m));
+    const low = state.meds.filter((m) => m.active && (m.floor < shelfMinOf(m) || (gap && needsPreGapTopUp(m))));
     const items = low.filter((m) => (isOnStockHold(m) ? subQty(state, m.id) > 0 : hasSubToMove(m, subQty(state, m.id))));
     // Received straight onto the shelf: nothing to pick, but a low shelf all the same. They were left off, so the sheet looked complete when it was not.
     const direct = low.filter((m) => !hasSubToMove(m, subQty(state, m.id)) && !isOnStockHold(m));
@@ -2661,18 +2601,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { low, rows: items.map((m) => replenishRow(m, suggestTransferQty(state, m))), direct: direct.map((m) => replenishRow(m, 0)), heldMeds };
   };
   /** The sheet of this moment without printing it, for whoever walks with a phone. null = nothing below Min. */
-  const refillSheetNow = (): RefillSheet | null => { const t = todayRows(); return t.low.length ? sheetOf(t.rows, t.direct, t.heldMeds.map((m) => m.id), { own: true }) : null; };
-  const printTodayReplenishList = useCallback(() => {
-    const { low, rows, direct, heldMeds } = todayRows();
-    if (!low.length) { toast('วันนี้ไม่มีรายการที่ต่ำกว่าจุดต้องเติม (Min) — ยังไม่ต้องเติมหน้างาน'); return; }
+  const refillSheetNow = (gap = false): RefillSheet | null => { const t = todayRows(gap); return t.low.length ? sheetOf(t.rows, t.direct, t.heldMeds.map((m) => m.id), { own: true, ...(gap ? { gap } : {}) }) : null; };
+  const printTodayReplenishList = useCallback((gap = false) => {
+    const { low, rows, direct, heldMeds } = todayRows(gap);
+    if (!low.length) { toast(gap ? 'ทุกชั้นมีพอถึงวันทำการหน้า — ไม่ต้องเติมก่อนหยุด' : 'วันนี้ไม่มีรายการที่ต่ำกว่าจุดต้องเติม (Min) — ยังไม่ต้องเติมหน้างาน'); return; }
     // A drug whose substock is empty stays on the sheet with quantity 0 (real request: "ก็ให้ขึ้นในใบเติมหน้างาน … เพื่อที่จะแก้ไขปัญหาที่ยาขาด");
     // printReplenishSheet lists those apart from the ones to pick.
     const ok = printReplenishSheet(rows, {
       direct,
       held: heldMeds.map((m) => ({ name: m.name, reason: m.outOfStockReason || '—' })),
       printedBy: userName(),
+      gap,
     });
-    if (ok) rememberSheet(sheetOf(rows, direct, heldMeds.map((m) => m.id), {}));
+    if (ok) rememberSheet(sheetOf(rows, direct, heldMeds.map((m) => m.id), gap ? { gap } : {}));
     toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว — หยิบเสร็จแล้วลงที่ “ลงตามใบ”' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -9061,7 +9002,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify, go, back, setFormDirty, confirmLeaveIfDirty,
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
-    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer, refillOne, refillSheet, refillSheetNow, addToCart,
+    setSearch, setFilter, setWardFilter, bump, setCartQty, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer, refillOne, refillSheet, refillSheetNow, addToCart,
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,

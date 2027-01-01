@@ -25,7 +25,7 @@ import type { Med, Tx } from '../types';
 interface Written { qty: Record<string, number>; full: string[] }
 const BLANK: Written = { qty: {}, full: [] };
 const when = (at: number) => (isoDate(at) === isoDate(Date.now()) ? '' : thDate(at) + ' ') + hhmmBkk(at) + ' น.';
-const titleOf = (s: RefillSheet) => (s.cart ? 'ใบจัดยาเติมชั้น' : 'ใบเติมหน้างานประจำวัน');
+const titleOf = (s: RefillSheet) => (s.cart ? 'ใบจัดยาเติมชั้น' : s.gap ? 'ใบเติมหน้างานก่อนวันหยุด' : 'ใบเติมหน้างานประจำวัน');
 
 export default function RefillSheetScreen() {
   const { state, sub, userName, refillSheet, refillSheetNow, addToCart, go, toast } = useApp();
@@ -48,12 +48,14 @@ export default function RefillSheetScreen() {
 
   // Today's printed sheet first; nothing printed today: the sheet of this moment, for whoever walks with a phone.
   const ready = state.meds.length > 0 && state.dbReady;
-  const today = sheets.find((s) => isoDate(s.at) === isoDate(Date.now()));
-  const makeOwn = () => { const s = refillSheetNow(); setOwn(s); writeDraft('refill-own', uid, s); setOpenId(null); setPick(s?.at ?? null); };
-  const wantOwn = loaded && ready && !today && !own && pick === null, made = useRef(false);
+  // Opened from "เติมก่อนหยุด": that list, not the morning's sheet of what was below Min.
+  const gap = state.filter === 'pregap', fits = (s: RefillSheet) => !gap || !!s.gap;
+  const today = sheets.find((s) => isoDate(s.at) === isoDate(Date.now()) && fits(s)), ownFits = own && fits(own) ? own : null;
+  const makeOwn = () => { const s = refillSheetNow(gap); setOwn(s); writeDraft('refill-own', uid, s); setOpenId(null); setPick(s?.at ?? null); };
+  const wantOwn = loaded && ready && !today && !ownFits && pick === null, made = useRef(false);
   useEffect(() => { if (wantOwn && !made.current) { made.current = true; makeOwn(); } }); // once: with nothing below Min there is no sheet to make
   const choices = [...sheets, ...(own ? [own] : [])];
-  const sheet = choices.find((s) => s.at === pick) ?? today ?? own ?? null;
+  const sheet = choices.find((s) => s.at === pick) ?? today ?? ownFits ?? null;
   const key = String(sheet?.at ?? ''), written = all[key] ?? BLANK;
   const write = (change: (w: Written) => Written) => setAll((a) => {
     const w = change(a[key] ?? BLANK), rest = Object.fromEntries(Object.entries(a).filter(([k]) => k !== key));
@@ -107,7 +109,7 @@ export default function RefillSheetScreen() {
 
   if (!sheet) return (
     <div className="work-screen" style={{ padding: 14 }}>
-      {loaded && ready ? <EmptyState icon="✅" title="วันนี้ไม่มียาที่ต่ำกว่า Min" sub="ยังไม่ต้องเติมหน้างาน จึงยังไม่มีใบให้ลง" /> : <p className="muted" role="status" style={{ textAlign: 'center', padding: 30 }}>กำลังเปิดใบ…</p>}
+      {loaded && ready ? <EmptyState icon="✅" title={gap ? 'ทุกชั้นมีพอถึงวันทำการหน้า' : 'วันนี้ไม่มียาที่ต่ำกว่า Min'} sub="ยังไม่ต้องเติมหน้างาน จึงยังไม่มีใบให้ลง" /> : <p className="muted" role="status" style={{ textAlign: 'center', padding: 30 }}>กำลังเปิดใบ…</p>}
     </div>
   );
 

@@ -1,6 +1,6 @@
 // Regression test for a real, user-reported-pattern bug: a med flagged isOnStockHold()
 // ("ยาขาดชั่วคราว" — see MedsScreen's own action) is excluded from TransferScreen's med list,
-// HomeScreen's low-stock lists, and fillAll() (each with its own "Bug fix (user-reported)"
+// HomeScreen's low-stock lists, and the old "fill all" button (each with its own "Bug fix (user-reported)"
 // comment in AppContext.tsx), but scanning that med's shelf/med-label QR during a transfer
 // resolved it independently of those filtered lists and added it straight to the cart via
 // bump() with no isOnStockHold() check at all — silently bypassing the one rule every other

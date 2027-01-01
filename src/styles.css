@@ -2435,8 +2435,7 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 @media (max-width: 340px) { .loc-switch__text small { white-space: normal; } }
 
 .ready-acts { display: flex; gap: 8px; margin: 8px 0 2px; } .ready-print { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 13px; border-radius: 14px; background: var(--bg-card); font-size: 13px; font-weight: 700; white-space: nowrap; } .ready-print:only-child { flex: 1; }
-.ready-fill { flex: 1; min-width: 0; min-height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 800; }
-.ready-print[data-wide] { flex: 1; }
+.ready-print { flex: 1; }
 
 .kpi-acc { padding: 14px; margin-bottom: 16px; } .kpi-acc > div:first-child { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; } .kpi-acc b { font-family: var(--font-display); font-size: 30px; line-height: 1.1; } .kpi-acc span { font-size: 13px; color: var(--muted); } .kpi-acc p { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
 
@@ -2790,4 +2789,4 @@ p, li, summary, .plan-txt small { text-wrap: pretty; }
   .rs-q { width: 108px; } .rs-t td.rs-r { width: 96px; } .rs-t th.rs-no { width: 30px; } .rs-t td.rs-w { white-space: nowrap; } .rs-nil > div { columns: 2; column-gap: 22px; } .rs-nil p { break-inside: avoid; }
 }
 @media (prefers-reduced-motion: reduce) { .rs-ink b, .rs-tick b { animation: none !important; } }
-.ready-sheet { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 8px; padding: 6px 13px; border-radius: 14px; text-align: left; } .ready-sheet.btn-outline { background: var(--bg-card); } .ready-sheet.btn-primary small, .ready-sheet.btn-primary i { color: inherit; } .ready-sheet span { flex: 1; } .ready-sheet b { display: block; font-size: 14.5px; } .ready-sheet small { display: block; font-size: 11.5px; line-height: 1.4; color: var(--muted); font-weight: 400; } .ready-sheet i { font-style: normal; font-size: 20px; color: var(--muted); }
+.ready-sheet { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-top: 8px; padding: 6px 13px; border-radius: 14px; text-align: left; } .ready-sheet small, .ready-sheet i { color: inherit; } .ready-sheet span { flex: 1; } .ready-sheet b { display: block; font-size: 14.5px; } .ready-sheet small { display: block; font-size: 11.5px; line-height: 1.4; color: var(--muted); font-weight: 400; } .ready-sheet i { font-style: normal; font-size: 20px; color: var(--muted); }
