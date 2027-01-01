@@ -452,7 +452,7 @@ export function WarehouseSlip() {
         </details>
       )}
       <button type="button" className="btn-primary ws-go" data-testid="slip-add" data-stick={!left && (openOk || listed.length > 8) ? '1' : undefined} disabled={!ready.length || blocked || partial || saving} onClick={() => { if (left) { setEditing(null); toast('ยังเหลือ ' + nf(left) + ' รายการที่ต้องตัดสินใจก่อน'); if (!quiet) top.current?.querySelector('.ws-todo')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); } else void add(); }} data-wait={left ? '1' : undefined}>
-        {saving ? 'กำลังบันทึก…' : allIn ? 'ใบนี้เคยรับแล้ว' : blocked ? 'ใบนี้อยู่ในใบรับแล้ว' : partial ? 'เทียบกับใบกระดาษก่อน' : left ? 'ตัดสินใจอีก ' + nf(left) + ' รายการก่อน' : countedN > 0 && countedN === ready.length ? 'ลงรับ ' + nf(ready.length) + ' รายการ (ยอดไม่เพิ่ม)' : 'รับเข้า substock ' + nf(ready.length) + ' รายการ'}
+        {saving ? 'กำลังบันทึก…' : allIn ? 'ใบนี้เคยรับแล้ว' : blocked ? 'ใบนี้อยู่ในใบรับแล้ว' : partial ? 'เทียบกับใบกระดาษก่อน' : left ? 'ตัดสินใจอีก ' + nf(left) + ' รายการก่อน' : ready.length > 0 && ready.every((r) => r.net <= 0 || wasCounted(r.med!.id)) ? 'ลงรับ ' + nf(ready.length) + ' รายการ (ยอดไม่เพิ่ม)' : 'รับเข้า substock ' + nf(ready.length) + ' รายการ'}
       </button>
       {typed.size > 0 && ready.length > 0 && !saving && <p className="ws-sub" data-testid="slip-typed">ปุ่มนี้รับเฉพาะยาในใบ — ยาที่พิมพ์ไว้เอง {nf(typed.size)} ตัวด้านล่างกดรับแยกต่างหาก</p>}
     </section>

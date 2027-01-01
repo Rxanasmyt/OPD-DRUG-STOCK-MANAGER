@@ -12,7 +12,8 @@ export default function DoneScreen() {
   const { state, sub, go, doneAgain, goSubstockCardFor, goReceiveTracker } = useApp();
   const medById = (id?: string) => (id ? state.meds.find((m) => m.id === id) : undefined);
   const isTransferDone = state.doneKind === 'transfer';
-  const title = state.doneKind === 'receive' ? 'รับเข้า substock สำเร็จ' : state.doneKind === 'recvPending' ? 'ส่งให้เภสัชกรอนุมัติแล้ว' : 'เติมหน้างานสำเร็จ';
+  const still = state.doneKind === 'receive' && state.doneRows.length > 0 && state.doneRows.every((r) => r.still);
+  const title = still ? 'ลงรับเรียบร้อย' : state.doneKind === 'receive' ? 'รับเข้า substock สำเร็จ' : state.doneKind === 'recvPending' ? 'ส่งให้เภสัชกรอนุมัติแล้ว' : 'เติมหน้างานสำเร็จ';
   // Bug fix (misleading copy): the offline branch this used to have implied an "saved locally,
   // will sync later" queued-write guarantee this screen's own commit path doesn't provide —
   // commitTransfer/commitReceive both `await` a real Firestore transaction/batch commit, which
@@ -25,7 +26,7 @@ export default function DoneScreen() {
   // successful commit, before the browser's offline event re-renders).
   const subLine = state.doneKind === 'recvPending'
     ? 'ยอดจะเข้าสต็อกก็ต่อเมื่อเภสัชกร/แอดมินกดอนุมัติในหน้า "รับยาเข้า" — รายการอยู่ในสถานะรออนุมัติแล้ว'
-    : 'บันทึกเรียบร้อย ยอดเปลี่ยนทันทีทุกเครื่อง';
+    : still ? 'บันทึกเรียบร้อย ยอดคงเหลือไม่เพิ่ม เพราะยาชุดนี้อยู่ในยอดแล้ว' : 'บันทึกเรียบร้อย ยอดเปลี่ยนทันทีทุกเครื่อง';
   // Both "รับเข้า" (คลังใหญ่ → substock) and "เติมหน้างาน" (substock → ชั้นจ่ายยา) move the
   // substock number — this is exactly what the paper บัตรคุมสต็อกยา tracks, kept per
   // ปีงบประมาณ. Show it live right here instead of making someone go check a separate screen.

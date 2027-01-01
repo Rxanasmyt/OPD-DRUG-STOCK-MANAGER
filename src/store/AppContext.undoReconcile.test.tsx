@@ -123,3 +123,37 @@ describe('undoLastReconcile', () => {
     expect(getLastTransactionWrites().some((x) => x.kind === 'update' && x.path === 'meds/m1' && x.data.floor === 50)).toBe(false);
   });
 });
+
+describe('the lots on the shelf', () => {
+  const LOTS = [{ id: 'f1', medId: 'm1', lotNo: 'A', qty: 6, exp: Date.now() + 30 * 86400000 }, { id: 'f2', medId: 'm1', lotNo: 'B', qty: 34, exp: Date.now() + 900 * 86400000 }];
+  /** Deducts 10 (all of lot A, 4 of lot B), then undoes it with `after` on the server. */
+  async function undoWith(after: { floor: number; lastCountTs?: number; f1?: number; f2?: number }) {
+    const user = userEvent.setup();
+    renderWithApp(<><Harness /><Toast /><ConfirmDialog /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true)); fireCollection('meds', [MED]);
+    await waitFor(() => expect(hasListener('floorLots')).toBe(true)); fireCollection('floorLots', LOTS);
+    await waitFor(() => expect(hasListener('txs')).toBe(true)); fireCollection('txs', []);
+    seedDoc('meds/m1', { floor: 40 }); for (const { id, ...l } of LOTS) seedDoc('floorLots/' + id, l);
+    await user.click(screen.getByRole('button', { name: 'process' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'commit-reconcile' })).not.toBeDisabled());
+    await user.click(screen.getByRole('button', { name: 'commit-reconcile' }));
+    await waitFor(() => expect(screen.getByTestId('range').textContent).toContain('|'));
+    const [from, to] = screen.getByTestId('range').textContent!.split('|');
+    seedDoc('meds/m1', { floor: after.floor, ...(after.lastCountTs ? { lastCountTs: after.lastCountTs } : {}) });
+    seedDoc('floorLots/f1', { ...LOTS[0]!, qty: after.f1 ?? 0 }); seedDoc('floorLots/f2', { ...LOTS[1]!, qty: after.f2 ?? 30 });
+    seedCollection('txs', [{ type: 'reconcile_hosxp', medId: 'm1', name: MED.name, qty: -10, unit: 'เม็ด', by: 'u1', ts: Date.now(), coveredFrom: from, coveredTo: to }]);
+    await user.click(screen.getByRole('button', { name: 'undo' })); await confirmYes(user);
+    await screen.findByText(/ย้อนการตัดยอดครบ/);
+    return Object.fromEntries(getLastTransactionWrites().filter((w) => w.path.startsWith('floorLots/')).map((w) => [w.path.slice(10), w.data.qty]));
+  }
+  it('come back with the balance, so a lot near its expiry is warned about again', async () => {
+    expect(await undoWith({ floor: 40 })).toEqual({ f1: 6, f2: 34 });
+  });
+  it('never add up to more than stands on the shelf', async () => {
+    expect(await undoWith({ floor: 38 })).toEqual({ f1: 6, f2: 32 });
+  });
+  it('stay as they are when the shelf was counted since', async () => {
+    expect(await undoWith({ floor: 77, lastCountTs: Date.now() + 1000 })).toEqual({});
+  });
+});
