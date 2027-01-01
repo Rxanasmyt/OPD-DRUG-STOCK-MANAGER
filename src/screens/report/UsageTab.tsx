@@ -89,7 +89,7 @@ export function UsageTab() {
           {missingDays > 0 && (
             <div className="ud-miss" role="note" data-testid="usage-missing">
               <Glyph e="⚠️" size={18} />
-              <span>ยังไม่มีไฟล์ของ {cur.missing.slice(0, 4).map((m) => thRangeLabelIso(m.from, m.to)).join(' · ')}{cur.missing.length > 4 ? ' และอีก ' + nf(cur.missing.length - 4) + ' ช่วง' : ''} — ยอดรวมจึงต่ำกว่าจริง <button type="button" onClick={() => go('reconcile')}>ไปหน้านำเข้า HOSxP</button></span>
+              <span>ยังไม่มีไฟล์ของ {cur.missing.slice(0, 4).map((m) => thRangeLabelIso(m.from, m.to)).join(' · ')}{cur.missing.length > 4 ? ' และอีก ' + nf(cur.missing.length - 4) + ' ช่วง' : ''} — ยอดรวมจึงต่ำกว่าจริง <button type="button" style={{ minHeight: 40 }} onClick={() => go('reconcile')}>ไปหน้านำเข้า HOSxP</button></span>
             </div>
           )}
 
