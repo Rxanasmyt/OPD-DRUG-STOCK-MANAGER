@@ -1,6 +1,6 @@
 // The team's requisition day: check the room against the app, put it right, send one sheet; later compare what came with what was asked.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { updateDoc } from 'firebase/firestore';
 import ReceiveScreen from '../screens/ReceiveScreen';
 import ConfirmDialog from './ConfirmDialog';
@@ -72,6 +72,33 @@ describe('requisition day', () => {
     expect(within(document.querySelector('[data-req=qa]') as HTMLElement).getByLabelText('ได้ครบ')).toBeTruthy();
     fireEvent.click(screen.getByTestId('req-view-mark')); expect(document.querySelector('[data-req=qa]')).toBeNull(); expect(document.querySelector('[data-req=qb]')).toHaveTextContent('300');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'พิมพ์ซ้ำใบเดิม' })); await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1)); expect(writes()).toHaveLength(0);
+  });
+
+  it('a drug whose old goods are still on their way is complete only when those have come too', async () => {
+    const at = now - 3600000, rows = [{ id: 'qa', bin: 'S1', name: 'Aaazole', strength: '10 mg', unit: 'เม็ด', par: 1000, curBalance: 400, qty: 600 }, { id: 'qb', bin: 'S2', name: 'Bbbpril', strength: '5 mg', unit: 'เม็ด', par: 1000, curBalance: 600, qty: 0 }];
+    seedDoc('whRequests/liquid-1', { category: 'liquid', printedAt: at, printedBy: 'x', sheet: JSON.stringify({ rows, held: [], heading: 'ใบทดสอบ', sub: '', dated: true }) });
+    await open([A, B], { printedAt: at, printedBy: 'x', sheetId: 'liquid-1', lines: { qa: { qty: 1000, carried: 400, curBalanceAtPrint: 400, receivedQty: 600 }, qb: { qty: 400, carried: 400, curBalanceAtPrint: 600, receivedQty: 0 } } });
+    expect(await screen.findByTestId('req-got-liquid')).toHaveTextContent('ครบ 0/2');
+    fireEvent.click(screen.getByTestId('req-look-liquid')); await screen.findByText('ใบทดสอบ');
+    fireEvent.click(screen.getByTestId('req-view-mark')); expect(screen.getByTestId('req-view-mark')).toHaveTextContent('ยังไม่ครบ 2'); // the desk and the sheet say the same
+    expect(document.querySelector('[data-req=qa]')).toHaveTextContent('600'); expect(screen.queryByLabelText('ได้ครบ')).toBeNull();
+  });
+
+  it('another device issues the sheet while this one is reading the preview: it says so there', async () => {
+    await open([A, B], null);
+    fireEvent.click(screen.getByTestId('req-issue-liquid')); await waitFor(() => screen.getByTestId('issue-look')); fireEvent.click(screen.getByTestId('issue-look'));
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('แทนใบนั้น');
+    seedDoc('whRequestRounds/liquid', { printedAt: now - 1000, printedBy: 'อีกเครื่อง', lines: { qa: { qty: 600, curBalanceAtPrint: 0 } } });
+    await act(async () => { await app.refreshWhRequested(true); });
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('แทนใบนั้น'));
+  });
+
+  it('from the preview to the count of one drug and back: its line is open, and what was ticked is still ticked, once', async () => {
+    await open(); fireEvent.click(screen.getByTestId('req-issue-liquid')); await waitFor(() => screen.getByRole('checkbox', { name: /Bbbpril/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Bbbpril/ })); fireEvent.click(screen.getByTestId('issue-look')); fireEvent.click(screen.getByRole('button', { name: /^นับ Aaazole/ }));
+    expect(app.state.screen).toBe('reqcount'); expect(app.state.reqCountMed).toBe('qa');
+    const again = async () => { fireEvent.click(screen.getByRole('button', { name: 'ปิด' })); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()); fireEvent.click(screen.getByTestId('req-issue-liquid')); return screen.findByRole('checkbox', { name: /Bbbpril/ }); };
+    fireEvent.click(screen.getByRole('button', { name: 'กลับ' })); expect(await again()).toBeChecked(); expect(await again()).not.toBeChecked();
   });
 
   it('after a check print the issued sheet still says what the OLD sheet owes; the new one asks for the full shortage and replaces it', async () => {

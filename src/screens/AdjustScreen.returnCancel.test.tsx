@@ -100,7 +100,7 @@ describe('AdjustScreen — คืนยา cancel + duplicate warning', () => {
     const user = await setup([rec({})]);
     await user.type(await screen.findByPlaceholderText('เช่น 1234567'), '1234567');
     await user.type(await screen.findByPlaceholderText('ค้นหาชื่อยา'), 'Paracetamol');
-    await user.click(await screen.findByText(MED.name));
+    await user.click(await screen.findByRole('button', { name: MED.name }));
     const qtyLabel = screen.getByText(/จำนวนที่คืน/).closest('label') as HTMLElement;
     await user.type(within(qtyLabel).getByRole('textbox'), '5');
     await user.click(screen.getByRole('button', { name: 'ไม่ประสงค์รับยา' }));

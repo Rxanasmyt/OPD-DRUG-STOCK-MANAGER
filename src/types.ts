@@ -1213,6 +1213,7 @@ export interface AppState {
   recvTrackerStart: TrackerStart | null;
   /** "ใบตรวจนับก่อนเบิก": the category on the page */
   reqCountCat: import('./data/reqCategories').ReqCategory;
+  reqCountMed: MedId | null;
   /** รับเข้า holds two jobs: goods coming in, and asking the central warehouse for more */
   recvTab: 'in' | 'wait' | 'order';
   /** which tab goCountFor() opens: the shelf (floor) or the substock room */
