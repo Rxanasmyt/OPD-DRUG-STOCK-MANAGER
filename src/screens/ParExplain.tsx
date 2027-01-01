@@ -117,7 +117,7 @@ export function ParExplain({ med }: { med: Med }) {
             {row('ตัดยอด HOSxP', `${nf(b.sources.hosxp)} ${med.unit}`, 'ตัวหลัก')}
             {b.hasSubstock && row('เบิก substock เข้าชั้น', b.sources.refills ? `${nf(b.sources.refills)} ${med.unit}` : 'ข้อมูลยังไม่พอ', b.sources.refills ? 'ดันขึ้นได้อย่างเดียว' : 'ต้องมีบันทึกเติมชั้นอย่างน้อย 4 วัน ห่างกันรวม 4 สัปดาห์')}
             {row('ชีตใบเบิกเดิม', b.sources.sheet ? `${nf(b.sources.sheet)} ${med.unit}` : 'ไม่มีในชีต', b.sources.sheet ? 'เป็นขั้นต่ำ ไม่ดันขึ้นเกินค่าที่ทีมตั้งไว้' : null)}
-            {row('ค่าที่ใช้', `${nf(b.hasSubstock ? b.sub : b.floor)} ${med.unit}`, b.sheetMin != null ? 'มาจากชีต' : b.outflowMax != null ? 'มาจากการเบิก substock' : 'มาจาก HOSxP')}
+            {row('ค่าแนะนำ', `${nf(b.hasSubstock ? b.sub : b.floor)} ${med.unit}`, b.sheetMin != null ? 'มาจากชีต' : b.outflowMax != null ? 'มาจากการเบิก substock' : 'มาจาก HOSxP')}
           </div>
           <div style={{ fontSize: 12, fontWeight: 700, margin: '10px 0 4px' }}>เทียบกับที่ตั้งอยู่ตอนนี้</div>
           <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>

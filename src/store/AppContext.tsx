@@ -55,6 +55,7 @@ import { whOutstanding,  HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong,
 import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
+import { mergeRows, withToday } from '../utils/liveWindow';
 import { addPricePoints, fetchMedPrices, movePricePoint, voidPricePoint, voidPricePoints, type PriceLine } from './repositories/medPricesRepo';
 import { encodeQr, parseQr } from '../utils/qr';
 import { shortLabelName } from '../utils/labelName';
@@ -1870,6 +1871,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       patch({ dbReady: true, lotsReady: true });
     }, 20000);
     const redraw = latestOnly(REDRAW_MS);
+    const live: { rows: AppState['txs']; all: boolean; busy: boolean; off: boolean } = { rows: [], all: false, busy: false, off: false }; // today's rows beyond the newest 300 (utils/liveWindow)
+    const txRow = (d: { id: string; data: () => unknown }) => {
+      const raw = d.data() as Record<string, unknown>;
+      return withLegacyReported({ id: d.id, ...raw, qty: numOr(raw, 'qty', 0), ts: numOr(raw, 'ts', 0) } as { id: string; type?: string; qty: number; reportedQty?: number; note?: string }) as unknown as AppState['txs'][number];
+    };
     const unsubs = [
       subscribeMeds((snap) => { arrived('meds'); redraw.run('meds', () => {
         const meds = snap.docs.map((d) => {
@@ -1898,11 +1904,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         patch({ floorLots });
       }), onErr('floorLots')),
       subscribeRecentTxs((snap) => redraw.run('txs', () => {
-        const txs = snap.docs.map((d) => {
-          const raw = d.data() as Record<string, unknown>;
-          return withLegacyReported({ id: d.id, ...raw, qty: numOr(raw, 'qty', 0), ts: numOr(raw, 'ts', 0) } as { id: string; type?: string; qty: number; reportedQty?: number; note?: string });
-        }) as AppState['txs'];
-        patch({ txs });
+        const { rows, missing } = withToday(snap.docs.map(txRow), live.rows, Date.now(), live.all);
+        live.rows = rows; live.all = !missing;
+        patch({ txs: rows });
+        if (!missing || live.busy) return;
+        live.busy = true;
+        getDocs(queryTxsByDateRange(missing.from, missing.to)).then((s) => {
+          if (live.off) return;
+          live.rows = mergeRows(live.rows, s.docs.map(txRow)); live.all = true;
+          patch({ txs: live.rows });
+        }).catch(() => { /* the newest rows are there; the next change tries again */ }).finally(() => { live.busy = false; });
       }), onErr('txs')),
       // Bug fix (Firestore quota incident, same round as the lots/floorLots fix — see those
       // repos' own doc comments): the audit log used to live here too, syncing for EVERY
@@ -1988,7 +1999,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         patch({ users });
       }, onErr('users')));
     }
-    return () => { window.clearTimeout(stallTimer); redraw.stop(); unsubs.forEach((u) => u()); };
+    return () => { live.off = true; window.clearTimeout(stallTimer); redraw.stop(); unsubs.forEach((u) => u()); };
   }, [state.authStatus, state.dataSyncPaused, myProfile?.role, patch, toast, listenerFailed, syncTry]);
 
   // Audit log — screen-scoped live listener (see the "Bug fix (Firestore quota incident)" comment

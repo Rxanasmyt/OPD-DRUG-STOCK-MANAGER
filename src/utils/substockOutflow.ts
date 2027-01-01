@@ -47,10 +47,12 @@ export function substockOutflow(rows: readonly OutflowRow[], now: number): Map<s
   for (const r of rows) if (r.type === 'transfer_to_floor' && r.medId && r.ts > now - OUTFLOW_LOOKBACK_DAYS * DAY && r.ts <= now && r.qty > 0 && !cancelled.has(r.id) && !isReversalReason(r.reason)) push(byDrug, r);
   for (const [medId, rs] of byDrug) {
     if (out.has(medId) || new Set(rs.map(dayOf)).size < REFILL_MIN_DAYS) continue;
-    const last = Math.max(...rs.map((r) => r.ts)), span = (last - Math.min(...rs.map((r) => r.ts))) / DAY, lastDay = Math.floor((last + 7 * 3600000) / DAY);
+    const last = Math.max(...rs.map((r) => r.ts)), first = Math.min(...rs.map((r) => r.ts)), span = (last - first) / DAY, lastDay = Math.floor((last + 7 * 3600000) / DAY);
     if (span < REFILL_MIN_SPAN) continue;
     const units = rs.reduce((s, r) => s + (dayOf(r) < lastDay ? r.qty : 0), 0); // the last refill is for the days after it
-    out.set(medId, { perDay: Math.round((units / span) * 1000) / 1000, at: last });
+    // and when that one has lasted longer than the pace says, the drug has slowed down or stopped: everything refilled, over the days until now
+    const perDay = Math.min(units / span, rs.reduce((s, r) => s + r.qty, 0) / ((now - first) / DAY));
+    out.set(medId, { perDay: Math.round(perDay * 1000) / 1000, at: last });
   }
   return out;
 }
