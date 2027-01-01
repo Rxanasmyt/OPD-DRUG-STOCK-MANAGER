@@ -29,7 +29,7 @@ export function receiveReview(items: readonly RecvItem[], meds: readonly Med[], 
     if (one.exp) facts.push(['หมดอายุ', expLabel(one.exp)]);
     if (one.counted) facts.push(['ยอดคงเหลือ', 'นับรวมไว้แล้ว ไม่บวกซ้ำ']);
     return { title: 'รับยาเข้า' + (stage ? ' substock' : 'ชั้นหน้างาน') + ' ถูกต้องไหม?', drug: { id: m.id, name: m.name, code: m.code }, ...said, facts, yes: 'ยืนยันรับเข้า ' + said.amount,
-      moves: [{ place: stage ? 'substock' : 'ชั้นหน้างาน', from, to: one.counted ? from : from + one.qty, unit: m.unit }] };
+      moves: [{ place: stage ? 'substock' : 'ชั้นหน้างาน', from, to: one.counted ? from : from + one.qty, by: one.counted ? 0 : one.qty, unit: m.unit }] };
   }
   return { title: 'รับยาเข้า ' + nf(items.length) + ' รายการ ถูกต้องไหม?', facts, yes: 'ยืนยันรับเข้า ' + nf(items.length) + ' รายการ',
     items: items.map((it) => {

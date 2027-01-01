@@ -590,8 +590,10 @@ export interface SaveReview {
   drug?: { id: string; name: string; code: string };
   /** in the words it was entered in ("1 กล่อง"), and `eq` the same in the drug's own unit */
   amount?: string; eq?: string;
-  moves?: { place: 'substock' | 'ชั้นหน้างาน'; from: number; to: number; unit: string }[];
-  items?: { id?: string; name: string; text: string }[];
+  /** `by`: how far this entry moves the balance. Without it `to` is a counted number and stands whatever the balance does meanwhile (see SaveReviewBody). */
+  moves?: { place: 'substock' | 'ชั้นหน้างาน'; from: number; to: number; by?: number; unit: string }[];
+  /** `warn`: what looks wrong about this one line; such lines are listed first */
+  items?: { id?: string; name: string; text: string; warn?: string | undefined }[];
   facts?: [label: string, value: string][];
   warn?: string[]; stop?: boolean;
   /** the button that saves, naming what it does */

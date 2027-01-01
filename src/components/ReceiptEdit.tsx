@@ -38,7 +38,7 @@ export default function ReceiptEdit({ id, onClose }: { id: string | null; onClos
     const not = tx.by !== userName() && state.role !== 'admin' ? 'แก้ไขได้เฉพาะผู้ที่บันทึกรายการนี้ หรือ Admin' : Date.now() - tx.ts > EDIT_DAYS * 86400000 ? 'รายการนี้เก่ากว่า ' + EDIT_DAYS + ' วัน แก้ไขไม่ได้แล้ว' : null, locked = !!not || f.gone || f.used > 0;
     const save = async () => { const u = tx.unit;
       if (!(await askSave({ title: 'แก้รายการรับเข้า ถูกต้องไหม?', drug: { id: m.id, name: m.name, code: m.code }, amount: 'รับ ' + nf(n) + ' ' + u,
-        moves: [{ place: stage ? 'substock' : 'ชั้นหน้างาน', from: have, to: have + p.by, unit: u }], facts: [...(n !== was ? [['เดิมลงไว้', nf(was) + ' ' + u] as [string, string]] : []), ['ประเภท', kind === 'loan' ? 'ยืมจาก ' + lender : wait ? 'ยังไม่ผ่านตรวจรับ' : 'ผ่านตรวจรับแล้ว']], yes: 'ยืนยันการแก้ไข' }))) return;
+        moves: [{ place: stage ? 'substock' : 'ชั้นหน้างาน', from: have, to: have + p.by, by: p.by, unit: u }], facts: [...(n !== was ? [['เดิมลงไว้', nf(was) + ' ' + u] as [string, string]] : []), ['ประเภท', kind === 'loan' ? 'ยืมจาก ' + lender : wait ? 'ยังไม่ผ่านตรวจรับ' : 'ผ่านตรวจรับแล้ว']], yes: 'ยืนยันการแก้ไข' }))) return;
       void editReceipt(f, { qty: n, waiting: wait, keep: !!keep, ...(lender ? { lender } : {}) }).then((r) => { if (r === 'saved') onClose(); else if (r === 'changed') setAgain((k) => k + 1); }); };
     return (
       <div className="re-body" data-testid="receipt-edit">

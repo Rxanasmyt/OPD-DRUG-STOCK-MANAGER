@@ -376,7 +376,7 @@ export default function App() {
               <span className="nav-tab-ico">
                 <Glyph e={icon} size={24} />
                 {badge > 0 && (
-                  <span key={badge} style={{ position: 'absolute', top: -7, right: -11, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 9, background: 'var(--amber)', color: 'var(--bg-card)', fontSize: 11, fontWeight: 800, lineHeight: '18px', textAlign: 'center', boxShadow: '0 0 0 2px var(--bg-card)', animation: 'pop .35s var(--ease-spring) both' }}>{badge}</span>
+                  <span key={badge} style={{ position: 'absolute', top: -7, right: -14, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 9, background: 'var(--amber)', color: 'var(--bg-card)', fontSize: 11, fontWeight: 800, lineHeight: '18px', textAlign: 'center', boxShadow: '0 0 0 2px var(--bg-card)', animation: 'pop .35s var(--ease-spring) both' }}>{badge}</span>
                 )}
               </span>
               <span className="nav-tab-label">{label}</span>
