@@ -47,3 +47,8 @@ export function countedAfter(rows: readonly CountRow[], q: { medId: string; loc:
   const at = rows.flatMap((t) => (t.type === 'count' && t.medId === q.medId && t.ts > q.ts && (t.loc === 'substock' ? 'substock' : 'floor') === q.loc && !isReversalReason(t.reason) && !cancelled.has(t.id) ? [t.ts] : []));
   return at.length ? Math.max(...at) : null;
 }
+
+/** Ends the note of a cancelled refill or return whose place had been counted since: the balance stayed at what was counted. */
+export const KEPT_COUNT = ' · นับใหม่หลังจากนั้นแล้ว ยอดคงตามที่นับ';
+/** Did this row cancel something without changing the balance, because a count had put it right already? (A cancelled receipt and a cancelled deduction say it in their own words.) */
+export const keptCount = (t: { note?: string | undefined; qty: number }): boolean => t.qty === 0 && /นับใหม่หลัง|นับสต็อกหลังรับแล้ว/.test(t.note ?? '');

@@ -249,6 +249,14 @@ describe('saved, but the answer never came back', () => {
     expect(await screen.findByText('รายการนี้ถูกยกเลิกไปแล้ว')).toBeInTheDocument();
     expect(writes()).toEqual([]);
   });
+  it.each([[1000, 50, 0], [-1000, 43, -7]])('a cancelled return leaves a shelf alone that was counted after it (%i ms)', async (later, floor, qty) => {
+    const user = userEvent.setup(), ts = Date.now() - 60000;
+    await boot([med('a', { floor: 50, lastCountTs: ts + later })]);
+    act(() => { void app.reverseReturn({ id: 'R2', medId: 'a', medName: 'ยา a', medCode: 'MED-a', unit: 'เม็ด', category: 'x', hn: '1', qty: 7, unitPrice: 1, value: 7, reason: 'x', note: '—', date: isoDate(ts), ts, by: 'x' } as never); });
+    await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
+    await waitFor(() => expect(writes().find((w) => w.path === 'txs/R2x')?.data).toMatchObject({ type: 'return', qty }));
+    expect((writes().find((w) => w.path === 'meds/a')?.data as { floor?: number } | undefined)?.floor ?? 50).toBe(floor);
+  });
   it('counting a whole shelf goes several drugs at a time, one ledger row each', async () => {
     const all = Array.from({ length: 23 }, (_, i) => med('m' + i, { floor: 10 }));
     await boot(all);
