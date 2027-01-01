@@ -36,6 +36,23 @@ export async function runParModel(db, drugs, perDay, effectiveLeadTimeDays, now,
   return `✓ Min/Max model: ${forecasts.size} med(s) from ${info.days} business day(s), ${byWeekday} by weekday, ${writes.length} written; enough in the last weeks: shelf ${pct(info.check?.shelf)}, substock ${pct(info.check?.sub)}.`;
 }
 
+/** What really left each substock (src/utils/substockOutflow.ts), the third source behind the substock Max. Until Jan 2027 only a button in the settings worked it out,
+ * so the figures stood still. Returns the line to log — counts only, this log is public. */
+export async function runOutflow(db, meds, rows, now, remove) {
+  const O = await loadAppModule('src/utils/substockOutflow.ts');
+  const found = O.substockOutflow(rows, now), writes = [];
+  for (const m of meds) {
+    const w = O.outflowUpdate(m.outflow, m.noSubstock ? undefined : found.get(m.id), now);
+    if (w) writes.push([m.id, w === 'clear' ? remove : w]);
+  }
+  for (let i = 0; i < writes.length; i += 400) {
+    const batch = db.batch();
+    for (const [id, outflow] of writes.slice(i, i + 400)) batch.update(db.collection('meds').doc(id), { outflow });
+    await batch.commit();
+  }
+  return `✓ Substock outflow: ${found.size} med(s) measured, ${writes.length} written.`;
+}
+
 /** Firestore gives a map back with its keys in another order: put them in the model's order before comparing. A key the new forecast no longer has (`wd`) stays, so it counts as a change. */
 function orderedLike(f, stored) {
   if (!stored || typeof stored !== 'object') return null;

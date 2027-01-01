@@ -1912,6 +1912,8 @@ export interface ParBreakdown {
   historySub: number | null;
   /** Med.outflow (what really left the substock) × the substock cover days × OUTFLOW_BUFFER, when it raised the warehouse-facing Max — null otherwise */
   outflowMax: number | null;
+  /** the warehouse-facing Max each source asks for on its own: HOSxP, the refills out of the substock, the sheet as it stands — null where there is nothing to go by */
+  sources: { hosxp: number; refills: number | null; sheet: number | null };
   /** the warehouse sheet's Max when it raised the figure above what usage alone gives (sheetMinimumOf) — null when it changed nothing */
   sheetMin: number | null; usageMax: number;
   floorDrivenBy: 'average' | 'peak' | 'history' | 'p90' | 'outflow' | 'model'; subDrivenBy: 'average' | 'peak' | 'floor' | 'history' | 'outflow' | 'model';
@@ -2194,7 +2196,7 @@ export function parBreakdown(m: Med, floorCoverDays: number, subCoverDays: numbe
   const sheetMin = sheet != null && sheet > usageMax ? sheet : null;
   return {
     floor: usesSubstock(m) ? floor : sheetMin ?? usageMax, sub: Math.max(sub, sheetMin ?? 0, outflowMax ?? 0), min,
-    sheetMin, usageMax, outflowMax,
+    sheetMin, usageMax, outflowMax, sources: { hosxp: hosxpMax, refills: flow || null, sheet: bulkOf(m) ? null : SHEET_MAX[m.id]?.max || null },
     used30: m.used30, usedPrev30: m.usedPrev30 > 0 ? m.usedPrev30 : 0,
     monthlyRule: rawDaily > monthlyDailyRate(m) ? 'recent' : !(m.usedPrev30 > 0) ? 'single' : (m.used30 * 0.7 + m.usedPrev30 * 0.3) >= (m.used30 + m.usedPrev30) / 2 ? 'blend' : 'average',
     rawDaily, daily, cappedByP90: m.peakDayP90Qty != null && rawDaily > m.peakDayP90Qty, p90: m.peakDayP90Qty ?? null,

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { REVERSAL_PREFIX } from './returnReasons';
-import { substockOutflow, OUTFLOW_SINCE, type OutflowRow } from './substockOutflow';
+import { FROM_SHEETS_AT, outflowUpdate, substockOutflow, OUTFLOW_SINCE, type OutflowRow } from './substockOutflow';
 
 const DAY = 86400000, T0 = OUTFLOW_SINCE + 10 * 3600000, NOW = T0 + 60 * DAY;
 let n = 0;
@@ -29,5 +29,36 @@ describe('substockOutflow', () => {
     const base = [count(0, 0), count(20, 0), count(42, 0)];
     expect(per([...base, row('transfer_to_floor', 5, 42), wrong, undo])).toBe(1);
     expect(per(base)).toBeUndefined();
+  });
+});
+
+describe('refills alone, before the substock has been counted often enough', () => {
+  const fill = (day: number, qty = 100, o: Partial<OutflowRow> = {}) => row('transfer_to_floor', day, qty, o);
+  it('units per calendar day from the first refill to the last; the last one is for the days to come', () => {
+    expect(per([fill(0), fill(10), fill(20), fill(30, 900)])).toBe(10);
+  });
+  it('needs four different days over four weeks', () => {
+    expect(per([fill(0), fill(20), fill(20), fill(40)])).toBeUndefined();
+    expect(per([fill(0), fill(5), fill(10), fill(27)])).toBeUndefined();
+  });
+  it('a cancelled refill is no refill, and counts decide once there are enough', () => {
+    const wrong = fill(20, 4200), undo = count(20, 4200, { reason: REVERSAL_PREFIX + 'เติมหน้างาน', note: '#' + wrong.id + ' ยกเลิก' });
+    expect(per([fill(0), fill(10), fill(15), fill(30), wrong, undo])).toBe(10);
+    expect(per([fill(0.1), fill(10), fill(20), fill(30), count(0, 0), count(21, 0), count(42, 0)])).toBe(9.524); // 400 in 42 days
+  });
+});
+
+describe('what the night run writes', () => {
+  const f = (perDay: number, at = NOW) => ({ perDay, at });
+  it('a figure that moved, not one that only wobbles', () => {
+    expect(outflowUpdate(undefined, f(10), NOW)).toEqual(f(10));
+    expect(outflowUpdate(f(10), f(10.4), NOW)).toBeUndefined();
+    expect(outflowUpdate(f(10), f(9), NOW)).toEqual(f(9));
+  });
+  it('keeps a higher figure from the old requisition sheets while it is recent, and clears what is too old', () => {
+    expect(outflowUpdate(f(10, FROM_SHEETS_AT), f(8), NOW)).toBeUndefined();
+    expect(outflowUpdate(f(10, FROM_SHEETS_AT), f(12), NOW)).toEqual(f(12));
+    expect(outflowUpdate(f(10), undefined, NOW)).toBeUndefined();
+    expect(outflowUpdate(f(10), undefined, NOW + 121 * DAY)).toBe('clear');
   });
 });

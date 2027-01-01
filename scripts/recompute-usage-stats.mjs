@@ -33,7 +33,7 @@
 //   FIREBASE_SERVICE_ACCOUNT_KEY="$(cat serviceAccountKey.json)" node scripts/recompute-usage-stats.mjs
 
 import { loadAppModule, runAutoPar } from './auto-par.mjs';
-import { runParModel } from './par-model.mjs';
+import { runOutflow, runParModel } from './par-model.mjs';
 import { runParHistory } from './par-history.mjs';
 import { loadTxRows } from './tx-archive.mjs';
 import { stampRun } from './moph-notify.mjs';
@@ -561,6 +561,8 @@ async function main() {
   try {
     console.log(await runParModel(db, drugs, byKeyDay, effectiveLeadTimeDays, now, FieldValue.delete()));
   } catch (err) { console.error('Min/Max model FAILED (usage figures are saved, last night\'s model stays):', err); process.exitCode = 1; }
+  try { console.log(await runOutflow(db, targets, txRows, now, FieldValue.delete())); }
+  catch (err) { console.error('Substock outflow FAILED (the figures of the night before stay):', err); process.exitCode = 1; }
   try { console.log(await runAutoPar(db, calendar, effectiveLeadTimeDays, now)); }
   catch (err) { console.error('Automatic Min/Max FAILED (usage figures are saved):', err); process.exitCode = 1; }
   try { console.log(await runParHistory(db, drugs, byKeyDay, effectiveLeadTimeDays, now)); }
