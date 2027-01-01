@@ -76,7 +76,7 @@ import { suggestRoute } from '../data/routeSuggest';
 import { categoryLabel } from '../data/categories';
 import type { RouteType } from '../data/routes';
 import { REQ_SIGNERS, type ReqSigners, type ReqCategory, reqCategoryLabel, REQ_CATEGORIES } from '../data/reqCategories';
-import { fetchWhRequestSheet, watchWhRounds, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, periodOf, roundLeadDays, type WhRequestRound, type WhRequestRoundLine, type WhRequestSheet, type WhSheetBody } from './repositories/whRequestRoundsRepo';
+import { watchWhRounds, whRequestRoundRef, whRequestSheetId, whRequestSheetRef, periodOf, roundLeadDays, type WhRequestRound, type WhRequestRoundLine, type WhRequestSheet, type WhSheetBody } from './repositories/whRequestRoundsRepo';
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { autoParRunOf } from '../utils/autoPar';
 import { parModelInfoOf } from '../utils/parModel';
@@ -313,7 +313,7 @@ const CLEARED_WORK: Partial<AppState> = {
   adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRounds: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
   qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, sheetScan: null, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, attachQueue: [], attachBusy: null, attachNotes: [], hosxpKey: null, netWait: 0, reconcileProgress: null, reconcileResult: null,
-  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, reqCountCat: 'tab', recvTab: 'in', doneKind: null, doneRows: [], doneNote: '', lastRefill: null, recvProgress: null,
+  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, reqCountCat: 'tab', reqCountMed: null, recvTab: 'in', doneKind: null, doneRows: [], doneNote: '', lastRefill: null, recvProgress: null,
 };
 async function confirmLargeExport(
   confirmAsync: (message: string) => Promise<boolean>,
@@ -460,7 +460,7 @@ function freshState(): AppState {
 
     medsFocusId: null,
     substockFocusId: null,
-    countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, reqCountCat: 'tab', recvTab: 'in',
+    countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, reqCountCat: 'tab', reqCountMed: null, recvTab: 'in',
 
     adminTab: 'users', auditFilter: 'all',
     historyFrom: '', historyTo: '', historyResults: null, historyLoading: false, historyTruncated: false,
@@ -611,7 +611,7 @@ export interface AppCtx {
   voidRequisition: (sheet: ReqSheetRef) => Promise<boolean | undefined>;
   /** what the sheet would say if it were issued now; nothing is recorded */
   previewRequisition: (category: ReqCategory, coming?: readonly string[]) => WhSheetBody;
-  reprintRequisition: (sheetId: string) => void;
+  reprintRequisition: (sheet: WhRequestSheet) => void;
   /** Names under the signature lines of the requisition (admin). */
   saveReqSigners: (names: ReqSigners) => Promise<boolean>;
   printRequisitionCheck: (category: ReqCategory) => void;
@@ -660,7 +660,8 @@ export interface AppCtx {
   refreshWhRequested: (force?: boolean) => Promise<void>;
   setLotExpiry: (lotId: LotId, v: { exp: number; qty: number; lotNo?: string | undefined }) => Promise<boolean | undefined>;
   /** "ใบตรวจนับก่อนเบิก" of one category. */
-  goReqCount: (cat: ReqCategory) => void;
+  /** `med`: the drug whose line is open when the page comes up */
+  goReqCount: (cat: ReqCategory, med?: MedId) => void;
   goReceiveTracker: (which: import('../types').TrackerStart | null) => void;
   setRecvTab: (tab: AppState['recvTab']) => void;
   addRecvMany: (lines: readonly RecvLine[], title?: string) => Promise<boolean>;
@@ -2877,10 +2878,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [state, toast, toastErr, userName, runTx, patch, logAudit, guardOnce, refreshWhRequested, netWaiting]);
 
   /** The same sheet again, word for word. Nothing is recorded. */
-  const reprintRequisition = useCallback(async (sheetId: string) => {
+  const reprintRequisition = useCallback((s: WhRequestSheet) => { // already read by whoever shows it: a browser opens the print window only right after the press, not after a wait for the network
     try {
-      const s = await withTimeout(fetchWhRequestSheet(sheetId));
-      if (!s?.sheet) { toast('ใบนี้ออกก่อนแอปเริ่มเก็บสำเนา จึงพิมพ์ซ้ำไม่ได้'); return; }
       const body = JSON.parse(s.sheet) as WhSheetBody;
       if (!printRequisitionBody({ ...body, signers: body.signers ?? signersFor(state.reqSigners), ...(body.dated ? { series: roundLong(periodOf(s)) } : {}), sub: 'สำเนา ออกใบเมื่อ ' + thDate(s.printedAt) + ' ' + thTime(s.printedAt) + ' โดย ' + s.printedBy + ' · ' + body.sub }, userName())) toast('เบราว์เซอร์ไม่ให้เปิดหน้าพิมพ์ — อนุญาตป็อปอัปของเว็บนี้แล้วลองใหม่');
     } catch (e) { toastErr(e, 'เปิดใบเดิมไม่สำเร็จ ลองใหม่อีกครั้ง'); }
@@ -7158,7 +7157,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!which) { patch({ recvTrackerStart: null }); return; }
     setState((st) => ({ ...st, screen: 'receive', navStack: st.screen === 'receive' ? st.navStack : pushNav(st.navStack, st.screen), recvTrackerStart: which, recvTab: 'order' }));
   }, [patch]);
-  const goReqCount = useCallback((cat: ReqCategory) => setState((st) => ({ ...st, screen: 'reqcount', navStack: st.screen === 'reqcount' ? st.navStack : pushNav(st.navStack, st.screen), reqCountCat: cat })), []);
+  const goReqCount = useCallback((cat: ReqCategory, med?: MedId) => setState((st) => ({ ...st, screen: 'reqcount', navStack: st.screen === 'reqcount' ? st.navStack : pushNav(st.navStack, st.screen), reqCountCat: cat, reqCountMed: med ?? null })), []);
   const setRecvTab = useCallback((tab: AppState['recvTab']) => patch({ recvTab: tab }), [patch]);
   const setSubstockFocusId = useCallback((id: MedId | null) => patch({ substockFocusId: id }), [patch]);
 

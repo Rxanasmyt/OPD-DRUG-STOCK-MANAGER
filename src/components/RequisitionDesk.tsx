@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { boxOverMax, bulkOf, orderQty, subSupplyOf, reqCountFresh, requisitionMeds, subQty, whOutstanding, usesSubstock } from '../store/selectors';
 import { REQ_CATEGORIES, REQ_SIGNERS, type ReqCategory, type ReqSigners } from '../data/reqCategories';
-import type { WhRoundInfo } from '../types';
+import type { MedId, WhRoundInfo } from '../types';
 import { SENT_UNKNOWN, isRoundKey, requisitionRoundFor, roundKeyOf, roundLabel, sentLabel, shiftRound, type RoundKey } from '../utils/requisitionRounds';
 import { fetchWhRequestSheets, periodOf, type WhRequestSheet } from '../store/repositories/whRequestRoundsRepo';
 import { isoDate, nf, thDate, thTime } from '../utils/format';
@@ -81,7 +81,7 @@ export function RequisitionDesk() {
       </div>
       <Signers />
       <PastSheets onEdit={setEdit} onLook={setLook} />
-      {issue && <IssueSheet key={issue} cat={issue} todo={cats.find((c) => c.id === issue)!.todo.length} onCount={() => goReqCount(issue)} onClose={() => setIssue(null)} />}
+      {issue && <IssueSheet key={issue} cat={issue} todo={cats.find((c) => c.id === issue)!.todo.length} onCount={(med) => goReqCount(issue, med as MedId | undefined)} onClose={() => setIssue(null)} />}
       {look && <IssuedRequisition key={look} sheetId={look} onClose={() => setLook(null)} />}
       {edit && <EditSheet key={edit.category + edit.printedAt} sheet={edit} onReissue={() => { setEdit(null); setIssue(edit.category); }} onClose={() => setEdit(null)} />}
     </>
@@ -156,32 +156,39 @@ function EditSheet({ sheet, onReissue, onClose }: { sheet: SheetInfo; onReissue:
 }
 
 /** The last look before a sheet goes out: what was not counted, and which of the old sheet's drugs are already on their way. */
-function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: number; onCount: () => void; onClose: () => void }) {
+/** What was chosen on the issue sheet before going to count, for when the same sheet is opened again: a tick that is lost asks the warehouse twice for what is on its way. */
+let heldIssue: { cat: ReqCategory; at: number | null; coming: string[]; period: RoundKey } | null = null;
+
+function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: number; onCount: (med?: string) => void; onClose: () => void }) {
   const { state, printWarehouseRequestByCategory, refreshWhRequested } = useApp();
   useEffect(() => { void refreshWhRequested(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- what is owed must be as of now, not the ten-minute-old copy
-  const [coming, setComing] = useState<string[]>([]), [look, setLook] = useState(false);
+  const [held] = useState(() => (heldIssue?.cat === cat && heldIssue.at === (state.whRounds[cat]?.printedAt ?? null) ? heldIssue : null));
+  const [coming, setComing] = useState<string[]>(held?.coming ?? []), [look, setLook] = useState(false);
   const meds = requisitionMeds(state.meds, cat);
   const cur = state.whRounds[cat], at = cur?.printedAt ?? null;
   const key = roundKeyOf(requisitionRoundFor(isoDate(Date.now())).current);
-  const [period, setPeriod] = useState<RoundKey>(cur && cur.period > key ? cur.period : key);
+  const [period, setPeriod] = useState<RoundKey>(held?.period ?? (cur && cur.period > key ? cur.period : key));
   const owed = meds.filter((m) => !bulkOf(m)).flatMap((m) => { const l = state.whRequested[m.id]; const o = whOutstanding(l); return o > 0 ? [{ m, o }] : []; });
   // Whole boxes larger than Max: right for a slow mover, wrong when the box size was typed wrong. Only the person sending the sheet can tell.
   const big = meds.filter((m) => boxOverMax(m) && !bulkOf(m)).flatMap((m) => { const s = usesSubstock(m); const need = Math.max(0, (s ? m.parSub : m.parFloor) - (s ? subSupplyOf(m, subQty(state, m.id)) : m.floor)); return need > 0 ? [{ m, need, qty: orderQty(m, need) }] : []; });
   const label = plain(REQ_CATEGORIES.find((c) => c.id === cat)!.label);
   const reissue = !!cur && cur.period === period;
   const busy = !!state.busy['issueReq:' + cat];
+  const toCount = (med?: string) => { heldIssue = { cat, at, coming, period }; onCount(med); };
+  useEffect(() => { heldIssue = null; }, []);
   const go = async () => { if (await printWarehouseRequestByCategory(cat, { seen: at, coming, period })) onClose(); };
+  const warn = reissue && at && <p className="ws-note" data-tone="red"><Glyph e="⚠️" size={18} /> <span>{roundLabel(period).replace(' · ', ' ')} ออกใบ{label}ไปแล้วเมื่อ {thDate(at)} {thTime(at)} — ใบใหม่จะ<b>แทนใบนั้น</b> ต้องแจ้งคลังให้ทิ้งใบเดิม ถ้าแค่กระดาษหาย ใช้ “ดูใบ / พิมพ์ซ้ำ”</span></p>;
   const goButton = <button type="button" className="btn-primary ws-go" data-testid="issue-go" disabled={busy} onClick={() => void go()}>{busy ? 'กำลังบันทึก…' : todo > 0 ? 'ออกใบทั้งที่ยังนับไม่ครบ' : reissue ? 'ออกใบใหม่แทนใบเดิม' : 'ออกใบและพิมพ์'}</button>;
-  if (look) return <RequisitionPreview cat={cat} coming={coming} period={period} onBack={() => setLook(false)}><button type="button" className="btn-outline" onClick={() => setLook(false)}>กลับ</button>{goButton}</RequisitionPreview>;
+  if (look) return <RequisitionPreview cat={cat} coming={coming} period={period} warn={warn} onCount={toCount} onBack={() => setLook(false)}><button type="button" className="btn-outline" onClick={() => setLook(false)}>กลับ</button>{goButton}</RequisitionPreview>;
   return (
     <BottomSheet open onClose={onClose} title={'ออกใบขอเบิก — ' + label}>
       <div className="rd-issue" data-testid="issue-sheet">
         <RoundPick value={period} onChange={setPeriod} min={cur?.period} />
         <p className="rd-day"><span>วันที่พิมพ์</span><b>{thDate(Date.now())} {thTime(Date.now())} (บันทึกให้เอง)</b></p>
-        {reissue && at && <p className="ws-note" data-tone="red"><Glyph e="⚠️" size={18} /> <span>{roundLabel(period).replace(' · ', ' ')} ออกใบ{label}ไปแล้วเมื่อ {thDate(at)} {thTime(at)} — ใบใหม่จะ<b>แทนใบนั้น</b> ต้องแจ้งคลังให้ทิ้งใบเดิม ถ้าแค่กระดาษหาย ใช้ “ดูใบ / พิมพ์ซ้ำ”</span></p>}
+        {warn}
         {state.recvItems.length > 0 && <p className="ws-note" data-tone="amber"><Glyph e="📦" size={18} /> <span>ในใบรับมี {nf(state.recvItems.length)} รายการที่ยังไม่ได้กดรับเข้า — รับเข้าก่อน ไม่อย่างนั้นใบนี้จะขอเกิน</span></p>}
         {todo > 0
-          ? <p className="ws-note" data-tone="amber"><Glyph e="🔢" size={18} /> <span>ยังไม่ได้นับยืนยัน <b>{nf(todo)} จาก {nf(meds.length)} ตัว</b> — ยอดที่ผิดทำให้ขอผิด <button type="button" onClick={onCount}>นับตัวที่เหลือ</button></span></p>
+          ? <p className="ws-note" data-tone="amber"><Glyph e="🔢" size={18} /> <span>ยังไม่ได้นับยืนยัน <b>{nf(todo)} จาก {nf(meds.length)} ตัว</b> — ยอดที่ผิดทำให้ขอผิด <button type="button" onClick={() => toCount()}>นับตัวที่เหลือ</button></span></p>
           : <p className="ws-note" data-tone="ok"><Glyph e="ok" size={18} /> <span>นับยืนยันครบ {nf(meds.length)} ตัวแล้ว</span></p>}
         {big.length > 0 && (
           <details className="ws-skip" data-testid="issue-bigbox">

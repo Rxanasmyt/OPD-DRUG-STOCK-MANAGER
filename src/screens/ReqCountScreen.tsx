@@ -27,7 +27,7 @@ const NONE = new Map<string, never>();
 export default function ReqCountScreen() {
   const { state, commitCount, commitSubCount, goReqCount, openScanSearch, printRequisitionCheck, go, setRecvTab, toast, userName, reverseCount, setCountInput, setSubCountInput } = useApp();
   const cat = state.reqCountCat, meds = state.meds;
-  const [openId, setOpenId] = useState<string | null>(null), [hot, setHot] = useState<string | null>(null), [lastId, setLastId] = useState<string | null>(null), [find, setFind] = useState(''), [walk, setWalk] = useState<string[] | null>(null);
+  const [openId, setOpenId] = useState<string | null>(state.reqCountMed), [hot, setHot] = useState<string | null>(null), [lastId, setLastId] = useState<string | null>(null), [find, setFind] = useState(''), [walk, setWalk] = useState<string[] | null>(null);
   const now = Date.now();
   const cats = useMemo(() => REQ_CATEGORIES.map((c) => { const all = requisitionMeds(meds, c.id); return { id: c.id, label: plain(c.label), all, left: all.filter((m) => !reqCountFresh(m, Date.now())).length }; }), [meds]);
   const all = cats.find((c) => c.id === cat)!.all;
