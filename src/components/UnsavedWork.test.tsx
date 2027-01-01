@@ -31,6 +31,16 @@ describe('unsaved work on the first page', () => {
     await act(async () => { await app.addRecvMany([{ medId: asMedId('a'), qty: 30, lotNo: 'L1' }]); });
     expect(box).toHaveTextContent('ใบรับเข้า 1 รายการ');
   });
+  it('amounts written on the refill sheet count until they are saved', async () => {
+    const at = Date.now() - 3600000;
+    localStorage.setItem('opd-refill-written-u1', JSON.stringify({ ts: Date.now(), value: { [at]: { qty: { a: 100, b: 50 }, full: [] } } }));
+    await open();
+    expect(screen.getByTestId('unsaved-work')).toHaveTextContent('ลงตามใบ 2 ตัว');
+    act(() => { fireCollection('txs', [{ id: 't1', type: 'transfer_to_floor', medId: 'a', name: 'ยา a', qty: 100, unit: 'เม็ด', by: 'x', ts: Date.now() }]); }); // somebody else entered one of them
+    expect(screen.getByTestId('unsaved-work')).toHaveTextContent('ลงตามใบ 1 ตัว');
+    fireEvent.click(screen.getByRole('button', { name: /ลงตามใบ/ })); expect(app.state.screen).toBe('refillsheet');
+    localStorage.clear();
+  });
   it('a tap goes to the page where it is saved', async () => {
     await open();
     act(() => { app.setCartQty(asMedId('a'), '100'); });

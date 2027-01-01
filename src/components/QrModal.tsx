@@ -41,11 +41,13 @@ export default function QrModal() {
   if (!state.qrOpen) return null;
 
   const isReceive = state.qrPurpose === 'receive';
-  const isTransfer = state.qrPurpose === 'transfer';
+  const isSheet = state.qrPurpose === 'sheet', isTransfer = state.qrPurpose === 'transfer';
   const isViewMed = state.qrPurpose === 'viewMed';
-  const theme = MODE_THEME[isReceive ? 'receive' : isTransfer ? 'transfer' : 'other'];
-  const title = isReceive ? 'สแกน QR ยาที่ substock' : isTransfer ? 'สแกน QR ยาที่ชั้นจ่ายยา' : isViewMed ? 'สแกนดูข้อมูลยา' : 'ยืนยันยา high alert';
-  const desc = isReceive
+  const theme = MODE_THEME[isReceive ? 'receive' : isTransfer || isSheet ? 'transfer' : 'other'];
+  const title = isSheet ? 'สแกน QR หายาในใบ' : isReceive ? 'สแกน QR ยาที่ substock' : isTransfer ? 'สแกน QR ยาที่ชั้นจ่ายยา' : isViewMed ? 'สแกนดูข้อมูลยา' : 'ยืนยันยา high alert';
+  const desc = isSheet
+    ? 'สแกนฉลากที่ชั้นหรือที่ตัวยา แอปเปิดบรรทัดนั้นให้'
+    : isReceive
     ? 'สแกน QR ที่ติดหน้ายาในชั้น substock'
     : isTransfer
     ? 'สแกน QR ที่ติดชั้นจ่ายยา'

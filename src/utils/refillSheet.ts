@@ -10,7 +10,7 @@ import { isReversalReason } from './returnReasons';
 export const HELD_GROUP = 'ยาขาดชั่วคราว — substock ยังมีให้เติม';
 /** "💊 ยากิน" → "ยากิน": a form carries no pictures. */
 const plain = (s: string) => s.replace(/^[^A-Za-zก-๙]+/, '');
-export const groupLabel = (g: string): string => (g === 'held' ? HELD_GROUP : plain(routeGroupLabel(g as RouteType)));
+export const groupLabel = (g: string): string => (g === 'held' ? HELD_GROUP : g === 'extra' ? 'หยิบเพิ่มนอกใบ' : plain(routeGroupLabel(g as RouteType)));
 
 interface Row { name: string; bin: string; from: string; route: RouteType; held?: boolean }
 export const byShelf = (a: Row, b: Row): number => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th');
@@ -41,16 +41,37 @@ export function readSheets(v: unknown): RefillSheet[] {
 export const keepSheets = (all: readonly RefillSheet[], now: number): RefillSheet[] =>
   [...new Map(all.map((s) => [s.at, s])).values()].filter((s) => now - s.at < 2 * 86400000).sort((a, b) => b.at - a.at).slice(0, 4);
 
-/** The ids of the rows a sheet books: the same on every device, so that two people saving one line at the same moment book it once. `gen` goes up when such a row is cancelled. */
+/** What one person has written in a sheet and not saved yet, kept on the device. `again`: done already, and more is going up. `extra`: picked although the sheet does not name it.
+ * `sheet`: the sheet itself, which the team's list drops after four newer ones. */
+export interface Written { qty: Record<string, number>; full: string[]; again?: string[]; extra?: SheetLine[]; sheet?: RefillSheet }
+
+/** How the page lines the sheet up: along the substock shelves while picking (as printed), or along the dispensing shelves while filling or checking them. */
+export type SheetOrder = 'sub' | 'shelf';
+const ORDER_KEY = 'opd-sheet-order';
+export const readOrder = (): SheetOrder => { try { return localStorage.getItem(ORDER_KEY) === 'shelf' ? 'shelf' : 'sub'; } catch { return 'sub'; } };
+export const writeOrder = (o: SheetOrder): void => { try { localStorage.setItem(ORDER_KEY, o); } catch { /* storage blocked: good for this visit */ } };
+/** One walk along the dispensing shelves. What is marked as short, and what the sheet does not name, stay at the foot. */
+export const alongShelves = <T extends { l: SheetLine; n: number }>(lines: readonly T[], bin: (x: T) => string): T[] => {
+  const foot = (x: T) => (x.l.g === 'extra' ? 2 : x.l.g === 'held' ? 1 : 0);
+  return [...lines].sort((a, b) => foot(a) - foot(b) || binCompare(bin(a), bin(b)) || a.n - b.n);
+};
+
+/** The ids of the rows a sheet books: the same on every device, so that two people saving one line at the same moment book it once. `gen`: how many rows this
+ * sheet has booked for the drug before, so that a second pick, or one entered again after a cancellation, is a row of its own. */
 export const sheetKey = (at: number, gen = 0): string => 'rs' + at.toString(36) + 'g' + gen;
 /** What is on the shelf already for this sheet: refilled since it was made, on any device and from any page, and not cancelled. */
-export function refilledSince(rows: readonly Tx[], at: number): { done: Map<string, number>; gen: Map<string, number> } {
-  const off = cancelledMoveIds(rows as Tx[], isReversalReason), done = new Map<string, number>(), gen = new Map<string, number>(), own = sheetKey(at).slice(0, -1);
-  for (const t of rows) {
+export function refilledSince(txs: readonly Tx[], at: number): { done: Map<string, number>; rows: Map<string, Tx[]>; gen: Map<string, number> } {
+  const off = cancelledMoveIds(txs as Tx[], isReversalReason), done = new Map<string, number>(), rows = new Map<string, Tx[]>(), gen = new Map<string, number>(), own = sheetKey(at).slice(0, -1);
+  for (const t of txs) {
     if (t.type !== 'transfer_to_floor' || !t.medId || !(t.qty > 0) || isReversalReason(t.reason)) continue;
     const mine = t.id.startsWith(own); // whatever the clock of the device that saved it says
     if (!mine && (t.ts < at || t.reason === LATE_REFILL_REASON)) continue; // booked while a HOSxP file was deducted: goods of an earlier day, not those of this sheet
-    if (off.has(t.id)) { if (mine) gen.set(t.medId, (gen.get(t.medId) ?? 0) + 1); } else done.set(t.medId, (done.get(t.medId) ?? 0) + t.qty);
+    if (mine) gen.set(t.medId, (gen.get(t.medId) ?? 0) + 1);
+    if (!off.has(t.id)) { done.set(t.medId, (done.get(t.medId) ?? 0) + t.qty); rows.set(t.medId, [...(rows.get(t.medId) ?? []), t]); }
   }
-  return { done, gen };
+  return { done, rows, gen };
+}
+/** Amounts written in sheets and never saved: the goods are on the shelf and the app has not heard of them. */
+export function unsavedOnSheets(all: Record<string, Written> | null, txs: readonly Tx[]): number {
+  return Object.entries(all ?? {}).reduce((n, [at, w]) => { const { done } = refilledSince(txs, Number(at)); return n + Object.keys(w.qty ?? {}).filter((id) => !done.has(id) || w.again?.includes(id)).length; }, 0);
 }
