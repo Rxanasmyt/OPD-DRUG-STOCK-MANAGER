@@ -45,6 +45,7 @@ const LabelsScreen = lazy(() => import('./screens/LabelsScreen'));
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen'));
 const CountScreen = lazy(() => import('./screens/CountScreen'));
 const ReconcileScreen = lazy(() => import('./screens/ReconcileScreen'));
+const RefillSheetScreen = lazy(() => import('./screens/RefillSheetScreen'));
 const AdminScreen = lazy(() => import('./screens/AdminScreen'));
 const MedsScreen = lazy(() => import('./screens/MedsScreen'));
 const SubstockCardScreen = lazy(() => import('./screens/SubstockCardScreen'));
@@ -58,6 +59,7 @@ const TITLES: Record<Screen, [string, string]> = {
   login: ['', ''],
   home: ['ห้องยา OPD/IPD', ''],
   transfer: ['เติมหน้างาน', 'substock → ชั้นจ่ายยา'],
+  refillsheet: ['ลงตามใบ', 'ใบเติมหน้างานในแอป'],
   tconfirm: ['ตรวจสอบก่อนยืนยัน', 'FEFO'],
   done: ['สำเร็จ', 'บันทึกในประวัติแล้ว'],
   receive: ['รับยาเข้า substock', 'ใบเบิกจากคลังยาใหญ่'],
@@ -79,7 +81,7 @@ const OWN_STYLE: Screen[] = ['home', 'transfer', 'reconcile'];
 // Few-card screens where frosted glass is cheap.
 const GLASS_SCREENS: Screen[] = ['more', 'adjust', 'returns', 'settings', 'admin', 'labels', 'tconfirm', 'done'];
 
-const CAN_BACK: Screen[] = ['tconfirm', 'adjust', 'returns', 'report', 'labels', 'settings', 'count', 'reconcile', 'admin', 'meds', 'substockcard'];
+const CAN_BACK: Screen[] = ['refillsheet', 'tconfirm', 'adjust', 'returns', 'report', 'labels', 'settings', 'count', 'reconcile', 'admin', 'meds', 'substockcard'];
 // Tab icons come from the app's own drawing set (components/Glyph.tsx), not from Unicode symbols (mismatched strokes on a real phone) nor
 // emoji (every device draws its own, in its own colours, ignoring the active/inactive state and dark mode).
 const NAV_DEF: [Screen, string, string][] = [
@@ -94,7 +96,7 @@ const NAV_DEF: [Screen, string, string][] = [
  *  highlight was parked one slot off the left edge, showing as a stray sliver on every sub-screen. */
 export function navTabOf(screen: Screen, doneKind: 'transfer' | 'receive' | 'recvPending' | null): Screen {
   if (NAV_DEF.some(([s]) => s === screen)) return screen;
-  if (screen === 'tconfirm') return 'transfer';
+  if (screen === 'tconfirm' || screen === 'refillsheet') return 'transfer';
   if (screen === 'done') return doneKind === 'transfer' ? 'transfer' : 'receive';
   return 'more';
 }
@@ -415,6 +417,7 @@ function Screens({ screen }: { screen: Screen }) {
   switch (screen) {
     case 'home': return <HomeScreen />;
     case 'transfer': return <TransferScreen />;
+    case 'refillsheet': return <RefillSheetScreen />;
     case 'tconfirm': return <TConfirmScreen />;
     case 'done': return <DoneScreen />;
     case 'receive': return <ReceiveScreen />;

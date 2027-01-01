@@ -1,7 +1,7 @@
 import { SENT_UNKNOWN } from '../utils/requisitionRounds';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/AppContext';
-import { binDisplayAll, floorMinOf, shelfParOf, subMinOf, usesSubstock, whOutstanding, isAwaitingRequest, isOnStockHold } from '../store/selectors';
+import { binDisplayAll, floorMinOf, shelfParOf, smallShelfDays, subMinOf, usesSubstock, whOutstanding, isAwaitingRequest, isOnStockHold } from '../store/selectors';
 import { nf } from '../utils/format';
 import { loansOnly, unacceptedQty, waitingOnly } from '../utils/unaccepted';
 import { boxBreakdown } from './Qty';
@@ -101,7 +101,7 @@ export function StockSnapshot({ med, mode, qty, compact = false, countLoc = 'flo
   const hasSub = stage || stranded > 0;
   const floor = med.floor;
   const subNow = hasSub ? sub(med.id) : 0;
-  const { max, min, byDay } = shelfParOf(med);
+  const { max, min, byDay, capped } = shelfParOf(med), few = smallShelfDays(med);
   const par = med.parSub, subMin = subMinOf(med);
   const req = state.whRequested[med.id];
   const owed = whOutstanding(req);
@@ -130,6 +130,7 @@ export function StockSnapshot({ med, mode, qty, compact = false, countLoc = 'flo
     max > 0 && floorAfter < min ? '▼ ต่ำกว่า Min — ' + (moving ? 'ยังต้องเติมอีก ' : 'ต้องเติม ') + nf(floorNeed) + ' ' + med.unit + (boxBreakdown(floorNeed, med.packSize, med.unit) ? ' (' + boxBreakdown(floorNeed, med.packSize, med.unit) + ')' : '')
       : max > 0 && floorAfter < max ? 'เติมได้อีก ' + nf(floorNeed) + ' ' + med.unit + ' ถึง Max' + (boxBreakdown(floorNeed, med.packSize, med.unit) ? ' (' + boxBreakdown(floorNeed, med.packSize, med.unit) + ')' : '')
       : max > 0 ? '✓ ถึง Max แล้ว' : null,
+    capped ? 'ชั้นจุได้ ' + nf(max) + ' ' + med.unit + (few !== null ? ' — ใช้ได้ราว ' + few + ' วัน ควรเพิ่มที่วางหรือเติมบ่อยขึ้น' : '') : null,
     byDay ? 'ค่าของวันนี้ (ค่ากลาง ' + nf(floorMinOf(med)) + ' / ' + nf(med.parFloor) + ')' : null,
   ];
   const subLines = !stage ? [

@@ -129,7 +129,7 @@ describe('ใบตรวจนับก่อนเบิก', () => {
 });
 
 describe('ใบเติมหน้างาน', () => {
-  const row = (name: string, p: Partial<ReplenishRow> = {}): ReplenishRow => ({ bin: 'A1', from: 'S1', fromQty: 500, name, unit: 'เม็ด', min: 50, max: 200, have: 10, qty: 130, short: 0, route: 'oral', ...p });
+  const row = (name: string, p: Partial<ReplenishRow> = {}): ReplenishRow => ({ id: name, bin: 'A1', from: 'S1', fromQty: 500, name, unit: 'เม็ด', min: 50, max: 200, have: 10, qty: 130, short: 0, route: 'oral', ...p });
   const html = (rows: ReplenishRow[], o: Partial<Parameters<typeof printReplenishSheet>[1]> = {}) => {
     let out = '';
     vi.spyOn(window, 'open').mockReturnValue({ document: { open() {}, write: (h: string) => { out = h; }, close() {} } } as unknown as Window);

@@ -1,0 +1,189 @@
+// "ลงตามใบ": ใบเติมหน้างาน on the screen, drawn as the paper is, with what was really picked written into it.
+// Owner's report, Jan 2027: the sheet was carried to the substock, and back at the screen every drug had to be found and entered again one by one, because less
+// went up than the app had suggested. Here the lines stand in the order and under the numbers of the paper; nothing is filled in beforehand, a line counts once
+// it has been ticked or given an amount, and the whole sheet is asked about and saved once.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useApp } from '../store/AppContext';
+import RecentMoves from './RecentMoves';
+import { CartQtyInput } from '../components/CartQtyInput';
+import { EmptyState } from '../components/EmptyState';
+import { MedText } from '../components/SameName';
+import { HadTag } from '../components/Badge';
+import { fetchRefillSheets } from '../store/repositories/metaRepo';
+import { fetchTxsAfter } from '../store/repositories/txsRepo';
+import { binDisplayAll, packStep, shelfCapOf, smallShelfDays } from '../store/selectors';
+import { HOSPITAL_CREST_DATA_URI } from '../utils/crestImage';
+import { readDraft, writeDraft } from '../utils/draft';
+import { hhmmBkk, isoDate, nf, thDate } from '../utils/format';
+import { cancelledMoveIds } from '../utils/moveUndo';
+import { printFontCss } from '../utils/printFont';
+import { groupLabel, keepSheets, type RefillSheet, type SheetLine, type SheetNote } from '../utils/refillSheet';
+import { isReversalReason } from '../utils/returnReasons';
+import { entered } from '../utils/saveReview';
+import type { Med, Tx } from '../types';
+
+interface Written { qty: Record<string, number>; full: string[] }
+const BLANK: Written = { qty: {}, full: [] };
+const when = (at: number) => (isoDate(at) === isoDate(Date.now()) ? '' : thDate(at) + ' ') + hhmmBkk(at) + ' น.';
+const titleOf = (s: RefillSheet) => (s.cart ? 'ใบจัดยาเติมชั้น' : 'ใบเติมหน้างานประจำวัน');
+
+export default function RefillSheetScreen() {
+  const { state, sub, userName, refillSheet, refillSheetNow, addToCart, go, toast } = useApp();
+  const uid = state.myUid;
+  const [sheets, setSheets] = useState<RefillSheet[]>(() => keepSheets(readDraft<RefillSheet[]>('refill-sheets', uid) ?? [], Date.now()));
+  const [own, setOwn] = useState<RefillSheet | null>(() => readDraft<RefillSheet>('refill-own', uid));
+  const [loaded, setLoaded] = useState(false), [pick, setPick] = useState<number | null>(null);
+  const [all, setAll] = useState<Record<string, Written>>(() => readDraft<Record<string, Written>>('refill-written', uid) ?? {});
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [older, setOlder] = useState<Tx[]>([]), [justSaved, setJustSaved] = useState<{ at: number; by: Record<string, { q: number; ts: number }> }>({ at: 0, by: {} });
+
+  useEffect(() => {
+    let live = true;
+    void fetchRefillSheets().then((team) => { if (live) setSheets((mine) => keepSheets([...mine, ...team], Date.now())); }).catch(() => { /* offline: the sheets printed here are known */ }).finally(() => { if (live) setLoaded(true); });
+    return () => { live = false; };
+  }, []);
+  // The boxes to press open under the line: near the foot of a phone they would open behind the bar.
+  useEffect(() => { if (openId) document.querySelector('.rs-ed')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [openId]);
+  useEffect(() => { writeDraft('refill-written', uid, Object.keys(all).length ? all : null); }, [all, uid]);
+
+  // Today's printed sheet first; nothing printed today: the sheet of this moment, for whoever walks with a phone.
+  const ready = state.meds.length > 0 && state.dbReady;
+  const today = sheets.find((s) => isoDate(s.at) === isoDate(Date.now()));
+  const makeOwn = () => { const s = refillSheetNow(); setOwn(s); writeDraft('refill-own', uid, s); setOpenId(null); setPick(s?.at ?? null); };
+  const wantOwn = loaded && ready && !today && !own && pick === null, made = useRef(false);
+  useEffect(() => { if (wantOwn && !made.current) { made.current = true; makeOwn(); } }); // once: with nothing below Min there is no sheet to make
+  const choices = [...sheets, ...(own ? [own] : [])];
+  const sheet = choices.find((s) => s.at === pick) ?? today ?? own ?? null;
+  const key = String(sheet?.at ?? ''), written = all[key] ?? BLANK;
+  const write = (change: (w: Written) => Written) => setAll((a) => {
+    const w = change(a[key] ?? BLANK), rest = Object.fromEntries(Object.entries(a).filter(([k]) => k !== key));
+    return Object.keys(w.qty).length ? { ...rest, [key]: w } : rest;
+  });
+  const setQty = (id: string, q: number, full?: boolean) => write((w) => {
+    const qty = { ...w.qty }; if (q > 0) qty[id] = q; else delete qty[id];
+    const on = q > 0 && (full ?? w.full.includes(id));
+    return { qty, full: [...w.full.filter((x) => x !== id), ...(on ? [id] : [])] };
+  });
+
+  // On the shelf already since this sheet, from any device. The live list holds the last few hundred rows: after a long HOSxP file it may not reach back to the sheet.
+  const reach = state.txs.length >= 300 ? state.txs[state.txs.length - 1]!.ts : 0, from = sheet?.at ?? 0;
+  useEffect(() => {
+    if (!from || reach <= from) return;
+    let live = true;
+    void fetchTxsAfter(from).then((s) => { if (live) setOlder(s.docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }) as Tx)); }).catch(() => { /* the live list is what there is */ });
+    return () => { live = false; };
+  }, [from, reach > from]); // eslint-disable-line react-hooks/exhaustive-deps
+  const done = useMemo(() => {
+    const rows = [...new Map([...older, ...state.txs].map((t) => [t.id, t])).values()], off = cancelledMoveIds(rows, isReversalReason), out = new Map<string, number>();
+    const mine = justSaved.at === from ? justSaved.by : {};
+    for (const [id, x] of Object.entries(mine)) if (!rows.some((t) => t.type === 'transfer_to_floor' && t.medId === id && t.ts >= x.ts)) out.set(id, x.q); // saved here a moment ago, its row is still on its way
+    for (const t of rows) if (t.type === 'transfer_to_floor' && t.medId && t.ts >= from && t.qty > 0 && !off.has(t.id) && !isReversalReason(t.reason)) out.set(t.medId, (out.get(t.medId) ?? 0) + t.qty);
+    return out;
+  }, [state.txs, older, from, justSaved]);
+
+  const medOf = useMemo(() => new Map(state.meds.map((m) => [m.id as string, m])), [state.meds]);
+  const lines = (sheet?.lines ?? []).map((l, i) => ({ l, n: i + 1, m: medOf.get(l.id) })).filter((x): x is { l: SheetLine; n: number; m: Med } => !!x.m);
+  const open = lines.filter((x) => !done.has(x.l.id)), put = open.filter((x) => (written.qty[x.l.id] ?? 0) > 0);
+  const over = put.filter((x) => written.qty[x.l.id]! > sub(x.m.id));
+  const scan = put.filter((x) => x.m.had && state.requireHadScan);
+  const saving = !!state.busy['transfer'];
+  const save = async () => {
+    const ts = Date.now(), go1 = put.filter((x) => !scan.includes(x)), cart = Object.fromEntries(go1.map((x) => [x.l.id, written.qty[x.l.id]!]));
+    if (go1.length) {
+      const saved = await refillSheet(cart, written.full, open.length - put.length);
+      if (!saved) return;
+      setJustSaved((j) => ({ at: from, by: { ...(j.at === from ? j.by : {}), ...Object.fromEntries(saved.map((id) => [id, { q: cart[id]!, ts }])) } }));
+      write((w) => ({ qty: Object.fromEntries(Object.entries(w.qty).filter(([id]) => !saved.includes(id))), full: w.full.filter((id) => !saved.includes(id)) }));
+      setOpenId(null);
+      if (saved.length) toast('ลงตามใบแล้ว ' + nf(saved.length) + ' รายการ');
+      if (saved.length < go1.length) return;
+    }
+    if (scan.length) { // ยา high alert is never saved without its label: on to the page that asks for it, with the amounts written here
+      addToCart(Object.fromEntries(scan.map((x) => [x.l.id, written.qty[x.l.id]!])));
+      write((w) => ({ qty: Object.fromEntries(Object.entries(w.qty).filter(([id]) => !scan.some((x) => x.l.id === id))), full: w.full.filter((id) => !scan.some((x) => x.l.id === id)) }));
+      go('tconfirm');
+    }
+  };
+
+  if (!sheet) return (
+    <div className="work-screen" style={{ padding: 14 }}>
+      {loaded && ready ? <EmptyState icon="✅" title="วันนี้ไม่มียาที่ต่ำกว่า Min" sub="ยังไม่ต้องเติมหน้างาน จึงยังไม่มีใบให้ลง" /> : <p className="muted" role="status" style={{ textAlign: 'center', padding: 30 }}>กำลังเปิดใบ…</p>}
+    </div>
+  );
+
+  const note = (title: string, rs: SheetNote[], red = false) => { const xs = rs.flatMap((r) => { const m = medOf.get(r.id); return m ? [{ r, m }] : []; }); return xs.length > 0 && (
+    <section className="rs-nil" data-red={red ? '1' : undefined}><h3>{title} {nf(xs.length)} รายการ <span>(ท้ายบรรทัด: คงเหลือ / Min)</span></h3>
+      <div>{xs.map(({ r, m }) => <p key={r.id}><b>{binDisplayAll(m) || '—'}</b><span><MedText m={m} /></span><i>{nf(r.h)} / {nf(r.mn)}</i></p>)}</div></section>); };
+  const small = lines.flatMap((x) => { const d = smallShelfDays(x.m); return d === null ? [] : [{ m: x.m, d }]; });
+  let group = '';
+  const many = new Set(lines.map((x) => x.l.g)).size > 1;
+
+  return (
+    <div className="work-screen rs" style={{ animation: 'fade .18s' }}>
+      <style>{printFontCss()}</style>
+      <div className="rs-pick" role="group" aria-label="เลือกใบ">
+        {choices.map((s) => <button key={s.at} type="button" className="chip" aria-pressed={s.at === sheet.at} data-on={s.at === sheet.at ? '1' : undefined} onClick={() => { setPick(s.at); setOpenId(null); }}>{s.own ? 'ยอดเมื่อ ' : s.cart ? 'ใบจัดยา ' : 'ใบพิมพ์ '}{when(s.at)}</button>)}
+        <button type="button" className="chip" data-testid="sheet-now" onClick={makeOwn}>＋ ใบใหม่จากยอดตอนนี้</button>
+      </div>
+
+      <div className="rs-paper" data-testid="refill-sheet">
+        <header className="rs-lh">
+          <div className="rs-org"><img src={HOSPITAL_CREST_DATA_URI} alt="" /><div><b>โรงพยาบาลกรงปินัง</b><span>ห้องยา ฝ่ายเภสัชกรรม</span></div></div>
+          <h2>{titleOf(sheet)}</h2>
+          <div className="rs-facts">{sheet.own ? 'ยอดเมื่อ ' : 'พิมพ์เมื่อ '}{thDate(sheet.at)} {hhmmBkk(sheet.at)} น.<br />ผู้จัดทำ {sheet.by || '—'}<br />ลงแล้ว <b data-testid="sheet-done">{nf(lines.length - open.length)} / {nf(lines.length)}</b></div>
+        </header>
+        <p className="rs-sub">หยิบครบ แตะช่อง ✓ · หยิบไม่ครบ แตะช่อง “หยิบจริง” แล้วกด + ทีละกล่อง · ไม่ได้หยิบ เว้นไว้</p>
+        {lines.length > 0 && <table className="rs-t">
+          <thead><tr><th className="rs-no">ที่</th><th className="rs-w">หยิบจาก substock</th><th className="rs-w">เติมที่ชั้น</th><th>รายการยา</th><th className="rs-w">Min / Max</th><th className="rs-w">คงเหลือ</th><th className="rs-q">ต้องหยิบ</th><th className="rs-r">หยิบจริง</th><th className="rs-k">ครบ</th></tr></thead>
+          {lines.map(({ l, n, m }) => {
+            const head = l.g !== group && (many || l.g === 'held'); group = l.g;
+            const was = done.get(l.id), q = was ?? written.qty[l.id] ?? 0, have = sub(m.id), want = entered(l.q, m), got = q ? entered(q, m) : null, all1 = q >= l.q, cap = shelfCapOf(m), isOpen = openId === l.id && was === undefined, isFull = written.full.includes(l.id);
+            const step = packStep(m), few = was === undefined && q > have;
+            return (
+              <tbody key={l.id} data-line={n} data-state={was !== undefined ? 'done' : q ? 'put' : undefined} data-open={isOpen ? '1' : undefined}>
+                {head && <tr className="rs-g"><td colSpan={9}>{groupLabel(l.g)} ({nf(lines.filter((x) => x.l.g === l.g).length)} รายการ)</td></tr>}
+                <tr>
+                  <td className="rs-no">{n}</td>
+                  <td className="rs-w rs-c"><b>{m.binSub || '—'}</b> <small>({nf(l.f)})</small></td>
+                  <td className="rs-w rs-c"><b>{binDisplayAll(m) || '—'}</b></td>
+                  <td className="rs-nm"><MedText m={m} />{m.had && <> <HadTag /></>}
+                    <small className="rs-way">{m.binSub || '—'} → {binDisplayAll(m) || '—'} · เหลือ {nf(l.h)} · Min/Max {nf(l.mn)}/{nf(l.mx)}</small>
+                    {(l.s ?? 0) > 0 && <small>ยังขาด {nf(l.s!)}</small>}{cap !== null && <small>ชั้นจุได้ {nf(cap)}</small>}
+                    {few && <small className="rs-red" role="alert">substock เหลือ {nf(have)} {m.unit} ไม่พอ</small>}</td>
+                  <td className="rs-w rs-c">{nf(l.mn)} / {nf(l.mx)}</td>
+                  <td className="rs-w rs-n">{nf(l.h)}</td>
+                  <td className="rs-q"><b>{want.amount}</b>{want.eq && <small>({nf(l.q)} {m.unit})</small>}</td>
+                  <td className="rs-r">{was !== undefined
+                    ? <span className="rs-ink"><b>{got!.amount}</b><small>ลงแล้ว</small></span>
+                    : <button type="button" className="rs-ink" aria-expanded={isOpen} aria-label={'หยิบจริง ' + m.name} onClick={() => setOpenId(isOpen ? null : l.id)}>{got ? <><b key={q}>{got.amount}</b>{isFull && <small>เต็ม</small>}</> : <i>แตะ</i>}</button>}</td>
+                  <td className="rs-k">{was !== undefined ? <span className="rs-tick" data-on="1"><b>{was >= l.q ? '✓' : '–'}</b></span>
+                    : <button type="button" className="rs-tick" data-on={q && all1 ? '1' : undefined} role="checkbox" aria-checked={!!q && all1} aria-label={'หยิบครบ ' + m.name + ' ' + want.amount} onClick={() => { setQty(l.id, q && all1 ? 0 : l.q, false); setOpenId(null); }}>{q && all1 ? <b>✓</b> : null}</button>}</td>
+                </tr>
+                {isOpen && <tr className="rs-ed"><td colSpan={9}>
+                  <div>
+                    <button type="button" className="rs-pm" aria-label={'ลดจำนวน ' + m.name} disabled={!q} onClick={() => setQty(l.id, Math.max(0, q - step))}>−</button>
+                    <CartQtyInput med={m} value={q} onChange={(v) => { const x = Math.min(parseInt(v, 10) || 0, have); setQty(l.id, x, x < l.q && isFull); }} />
+                    <button type="button" className="rs-pm" data-plus aria-label={'เพิ่มจำนวน ' + m.name} disabled={q >= have} onClick={() => { const x = Math.min(have, q + step); setQty(l.id, x, x < l.q && isFull); }}>+</button>
+                    {q > 0 && q < l.q && q < have && <button type="button" className="rs-full" aria-pressed={isFull} onClick={() => setQty(l.id, q, !isFull)}>{isFull ? '✓ ' : ''}ชั้นเต็มแล้ว</button>}
+                  </div>
+                  <p>{q > 0 && q < l.q && q < have ? (isFull ? 'แอปจะจำว่าชั้นนี้จุได้ ' + nf(m.floor + q) + ' ' + m.unit + ' และครั้งหน้าไม่แนะนำเกินนี้' : 'ใส่ได้เท่านี้เพราะชั้นเต็ม กด “ชั้นเต็มแล้ว” ครั้งหน้าแอปจะแนะนำให้พอดีชั้น') : m.packSize && m.packSize > 1 ? 'กด + ครั้งละ 1 กล่อง (' + nf(m.packSize) + ' ' + m.unit + ') · มีเศษ แตะตัวเลขแล้วพิมพ์เป็น' + m.unit : 'กด + ครั้งละ ' + nf(step) + ' ' + m.unit + ' หรือแตะตัวเลขแล้วพิมพ์'}</p>
+                </td></tr>}
+              </tbody>
+            );
+          })}
+        </table>}
+        {note('⚠ substock เป็น 0 — ต้องเบิกคลังใหญ่', sheet.none, true)}
+        {note('ไม่มี substock — รับจากคลังใหญ่ขึ้นชั้นโดยตรง', sheet.direct)}
+        {small.length > 0 && <section className="rs-nil" data-testid="small-shelves"><h3>ชั้นเล็กกว่าที่ใช้ {nf(small.length)} รายการ <span>(เติมเต็มแล้วยังไม่พอ 1 วันครึ่ง — ควรเพิ่มที่วาง)</span></h3>
+          <div>{small.map(({ m, d }) => <p key={m.id}><b>{binDisplayAll(m) || '—'}</b><span><MedText m={m} /></span><i>พอ {d} วัน</i></p>)}</div></section>}
+        <footer className="rs-sign"><span>ผู้ลงข้อมูล <u>{userName()}</u></span><span>วันที่ <u>{thDate(Date.now())}</u></span></footer>
+      </div>
+
+      <div style={{ padding: '0 10px 96px' }}><RecentMoves kind="transfer" /></div>
+      {put.length > 0 && <div className="tf-bar rs-bar" data-testid="sheet-bar">
+        <span>ใส่แล้ว <b>{nf(put.length)}</b> · เหลือ {nf(open.length - put.length)}{scan.length > 0 && <small>ยา high alert {nf(scan.length)} ตัว สแกน QR ในหน้าถัดไป</small>}{over.length > 0 && <small className="rs-red">substock ไม่พอ {nf(over.length)} ตัว แก้จำนวนก่อน</small>}</span>
+        <button type="button" className="btn-primary" data-testid="sheet-save" disabled={saving || over.length > 0} onClick={() => void save()}>{saving ? 'กำลังบันทึก…' : 'บันทึกตามใบ ' + nf(put.length) + ' รายการ'}</button>
+      </div>}
+    </div>
+  );
+}

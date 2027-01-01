@@ -63,20 +63,13 @@ describe('แผนวันนี้', () => {
     await open(); const plan = await screen.findByTestId('today-plan');
     await waitFor(() => expect(plan).toHaveTextContent('คืนยาที่ยืม รพ.สมมติ ก')); expect(plan).toHaveTextContent('เลยกำหนดคืน 1 วัน'); expect(plan).not.toHaveTextContent('รพ.สมมติ ข');
   });
-  it('fills exactly the drugs on that list, keeps a quantity typed by hand, and stays on it', async () => {
-    let cart: Record<string, number> = {}; let filter = '';
-    function Probe() { const { state, setCartQty } = useApp(); cart = state.cart; filter = state.filter; return <button type="button" onClick={() => setCartQty('6' as never, '7')}>typed</button>; }
+  it('opens the refill page on that list, where no button fills in amounts for everything', async () => {
+    let filter = ''; function Probe() { const { state } = useApp(); filter = state.filter; return null; }
     await open(<Probe />);
     await waitFor(() => expect(screen.getByTestId('plan-refill')).toHaveTextContent('2 ตัว'));
     fireEvent.click(screen.getByTestId('plan-refill'));
-    fireEvent.click(await screen.findByText('typed'));
-    const fill = await screen.findByTestId('ready-fill');
-    expect(fill).toHaveTextContent('ใส่จำนวนให้อีก 1 ตัว');
-    fireEvent.click(fill);
-    await waitFor(() => expect(Object.keys(cart).sort()).toEqual(['1', '6']));
-    expect(cart['1']).toBe(80); expect(cart['6']).toBe(7);
-    expect(filter).toBe('ready');
-    expect(screen.getByText(/ใส่จำนวนครบแล้ว/)).toBeInTheDocument();
+    expect(await screen.findByTestId('open-sheet')).toBeInTheDocument(); expect(filter).toBe('ready');
+    expect(screen.queryByTestId('ready-fill')).toBeNull(); expect(screen.queryByText(/ใส่จำนวนให้/)).toBeNull();
   });
   it('the list on Home offers only drugs that can be refilled now, emptiest shelf first', async () => {
     await open();

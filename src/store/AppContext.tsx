@@ -34,7 +34,7 @@ import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 import { handlePop, setScreenDepth } from '../utils/backStack';
 import { REVERSAL_PREFIX, cameNote, RETURN_LOAN, RETURN_LOAN_REASON, isReversalReason, reversalNote, reversedIds, netReturnRecords } from '../utils/returnReasons';
 import { subscribeRecentPendingReceives, newPendingReceiveRef, pendingReceiveRef } from './repositories/pendingReceivesRepo';
-import { settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
+import { addRefillSheet, settingsRef, subscribeSettings, medSeqRef, fetchDispensedMonths as fetchDispensedMonthsRepo } from './repositories/metaRepo';
 import { floorLotRef, subscribeFloorLots, fetchAllFloorLots, fetchFloorLotsByMedId } from './repositories/floorLotsRepo';
 import { userRef, usersCollection, queryAdminUsers, passwordResetRef } from './repositories/usersRepo';
 import { QUIET_MS, SaveWatch } from '../utils/quiet';
@@ -63,6 +63,7 @@ import { isLost, newKey, sendOnce, slipRowId } from '../utils/sendOnce';
 import { inLanes } from '../utils/lanes';
 import { inParts } from '../utils/inParts';
 import { readDraft, writeDraft } from '../utils/draft';
+import { byShelf, keepSheets, pickGroups, type RefillSheet } from '../utils/refillSheet';
 import { sortFiles, readerLost, READER_LOST_TEXT } from '../utils/attach';
 import { doneWithShared, isParked, leaveShared, sharedRead, takeSharedFiles } from '../utils/sharedFiles';
 import { isPlainText, HosxpFormatError, parseHosxpUsageWorkbook, parseUsageCsvTextWithSkipped, parseHosxpUsageCsvTable, decodeTextBytes, splitNameQty, detectDaysFromFilename, type RawUsageRow } from '../utils/usageImport';
@@ -600,7 +601,6 @@ export interface AppCtx {
   fillUrgent: () => void;
   /** "เติมก่อนหยุด": queue every shelf under the pre-gap level (85% of Max) up to par — see needsPreGapTopUp() in selectors.ts. */
   fillPreGap: () => void;
-  fillThese: (ids: readonly MedId[]) => void;
   printPickList: () => void;
   printTodayReplenishList: () => void;
   printWarehouseRequestList: () => void;
@@ -621,6 +621,11 @@ export interface AppCtx {
   commitTransfer: () => void;
   /** Books one drug of the basket and leaves the rest and the page alone; true = on the shelf. */
   refillOne: (id: MedId, onSend?: () => void, /** read the entry back first */ ask?: boolean) => Promise<boolean | undefined>;
+  /** What was picked along a printed sheet, in one save. `full`: drugs whose place holds no more. `left`: lines without an amount. → the drugs saved, null = not confirmed. */
+  refillSheet: (cart: Record<string, number>, full: readonly string[], left: number) => Promise<string[] | null | undefined>;
+  refillSheetNow: () => RefillSheet | null;
+  /** Into the basket, for what has to be scanned first. */
+  addToCart: (cart: Record<string, number>) => void;
 
   // receive
   setRecvNo: (v: string) => void;
@@ -775,7 +780,7 @@ export interface AppCtx {
   // catch). Pass null when there's no meaningful baseline to compare against (there shouldn't
   // be a legitimate caller of updateMedFull without one, but it's optional rather than required
   // so a future caller can't be forced to fabricate one).
-  updateMedFull: (medId: MedId, input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; parLocked?: boolean | undefined; ward: Ward; noSubstock: boolean; volatility: number; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }, baseline: Med | null) => Promise<boolean | undefined>;
+  updateMedFull: (medId: MedId, input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; parLocked?: boolean | undefined; shelfCap?: number | undefined; ward: Ward; noSubstock: boolean; volatility: number; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }, baseline: Med | null) => Promise<boolean | undefined>;
   /** Merges an existing OPD/IPD ward-pair (same name, one 'opd' one 'ipd' record) into a
    * single pooled record — see Med.binIpd. Survives as the OPD-ward record with the IPD
    * record's bin code carried over as `binIpd`; floor/used30/usedPrev30 are summed (not
@@ -2533,6 +2538,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const addToCart = useCallback((cart: Record<string, number>) => setState((st) => ({ ...st, cart: { ...st.cart, ...cart } })), []);
   const removeFromCart = useCallback((id: MedId) => {
     setState((st) => { const c = { ...st.cart }; delete c[id]; return { ...st, cart: c }; });
   }, []);
@@ -2567,16 +2573,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ...st, cart, filter: 'low' };
     });
     toast('ใส่จำนวนตาม par ให้ทุกรายการที่ต่ำกว่าเกณฑ์แล้ว — ปรับได้ก่อนยืนยัน');
-  }, [toast]);
-  /** Fill exactly the drugs on screen ("เติมได้เลย"), leaving the filter where it is: fillAll() from that list queued 84 drugs for the 30 shown, most of them
-   * with a shelf number that should be counted first. A quantity already typed by hand is kept. */
-  const fillThese = useCallback((ids: readonly MedId[]) => {
-    setState((st) => {
-      const cart = { ...st.cart };
-      for (const id of ids) { const m = st.meds.find((x) => x.id === id); if (!m || cart[id]) continue; const q = suggestTransferQty(st, m); if (q > 0) cart[id] = q; }
-      return { ...st, cart };
-    });
-    toast('ใส่จำนวนให้ ' + nf(ids.length) + ' ตัวแล้ว — ปรับได้ก่อนยืนยัน');
   }, [toast]);
   // "เติมเฉพาะเร่งด่วนวันนี้" — a deliberately SMALLER bulk-fill than fillAll(): only queues
   // items already at/below half their Min (isUrgentLow(), selectors.ts), not everything under
@@ -2619,7 +2615,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * the few units left out by picking whole boxes, which used to be printed as "substock ไม่พอ" although there was plenty. */
   const replenishRow = (m: Med, qty: number): ReplenishRow => {
     const par = shelfParOf(m), need = Math.max(0, par.max - m.floor), have = subQty(state, m.id);
-    return { bin: binDisplayAll(m), from: m.binSub ?? '', fromQty: have, name: m.name, unit: m.unit, packSize: m.packSize, min: par.min, max: par.max, have: m.floor, qty, short: have < need ? Math.max(0, need - qty) : 0, route: effectiveRouteOf(m), ...(isOnStockHold(m) ? { held: true } : {}) };
+    return { id: m.id, bin: binDisplayAll(m), from: m.binSub ?? '', fromQty: have, name: m.name, unit: m.unit, packSize: m.packSize, min: par.min, max: par.max, have: m.floor, qty, short: have < need ? Math.max(0, need - qty) : 0, route: effectiveRouteOf(m), ...(isOnStockHold(m) ? { held: true } : {}) };
+  };
+
+  /** What a fill sheet says, as data: the page "ลงตามใบ" shows it under the same numbers. */
+  const sheetOf = (rows: ReplenishRow[], direct: ReplenishRow[], held: string[], extra: { cart?: boolean; own?: boolean }): RefillSheet => {
+    const note = (r: ReplenishRow) => ({ id: r.id, h: r.have, mn: r.min });
+    return { at: Date.now(), by: userName(), ...extra, held, direct: [...direct].sort(byShelf).map(note), none: rows.filter((r) => r.qty <= 0).sort(byShelf).map(note),
+      lines: pickGroups(rows.filter((r) => r.qty > 0)).flatMap((g) => g.rows.map((r) => ({ id: r.id, q: r.qty, h: r.have, f: r.fromQty, mn: r.min, mx: r.max, ...(r.short > 0 ? { s: r.short } : {}), g: g.key }))) };
+  };
+  /** Never in the way of printing: kept on this device at once, and handed to the others when the network allows. */
+  const rememberSheet = (s: RefillSheet) => {
+    writeDraft('refill-sheets', state.myUid, keepSheets([s, ...(readDraft<RefillSheet[]>('refill-sheets', state.myUid) ?? [])], Date.now()));
+    void withTimeout(addRefillSheet(s)).catch(() => { /* this device still has it */ });
   };
 
   const printPickList = useCallback(() => {
@@ -2630,6 +2638,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .filter((m): m is Med => !!m)
       .map((m) => replenishRow(m, state.cart[m.id] ?? 0));
     const ok = printReplenishSheet(rows, { cart: true, printedBy: userName() });
+    if (ok) rememberSheet(sheetOf(rows, [], [], { cart: true }));
     toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
   }, [state, toast, userName]);
 
@@ -2642,23 +2651,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // UI was removed — the matchesWard()/labelWard reads this used to have acted as if it could
   // still be 'opd'/'ipd', which in practice meant "every med" here (harmless) but always
   // showed a shared med's OPD-side bin only, same gap as printPickList above.
-  const printTodayReplenishList = useCallback(() => {
+  const todayRows = () => {
     // Marked as short: with something left in the substock it is picked from a group of its own, otherwise it is only named at the foot of the sheet.
     const low = state.meds.filter((m) => m.active && m.floor < shelfMinOf(m));
     const items = low.filter((m) => (isOnStockHold(m) ? subQty(state, m.id) > 0 : hasSubToMove(m, subQty(state, m.id))));
     // Received straight onto the shelf: nothing to pick, but a low shelf all the same. They were left off, so the sheet looked complete when it was not.
     const direct = low.filter((m) => !hasSubToMove(m, subQty(state, m.id)) && !isOnStockHold(m));
     const heldMeds = low.filter((m) => isOnStockHold(m) && subQty(state, m.id) <= 0);
+    return { low, rows: items.map((m) => replenishRow(m, suggestTransferQty(state, m))), direct: direct.map((m) => replenishRow(m, 0)), heldMeds };
+  };
+  /** The sheet of this moment without printing it, for whoever walks with a phone. null = nothing below Min. */
+  const refillSheetNow = (): RefillSheet | null => { const t = todayRows(); return t.low.length ? sheetOf(t.rows, t.direct, t.heldMeds.map((m) => m.id), { own: true }) : null; };
+  const printTodayReplenishList = useCallback(() => {
+    const { low, rows, direct, heldMeds } = todayRows();
     if (!low.length) { toast('วันนี้ไม่มีรายการที่ต่ำกว่าจุดต้องเติม (Min) — ยังไม่ต้องเติมหน้างาน'); return; }
     // A drug whose substock is empty stays on the sheet with quantity 0 (real request: "ก็ให้ขึ้นในใบเติมหน้างาน … เพื่อที่จะแก้ไขปัญหาที่ยาขาด");
     // printReplenishSheet lists those apart from the ones to pick.
-    const ok = printReplenishSheet(items.map((m) => replenishRow(m, suggestTransferQty(state, m))), {
-      direct: direct.map((m) => replenishRow(m, 0)),
+    const ok = printReplenishSheet(rows, {
+      direct,
       held: heldMeds.map((m) => ({ name: m.name, reason: m.outOfStockReason || '—' })),
       printedBy: userName(),
     });
-    toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
-  }, [state, toast, userName]);
+    if (ok) rememberSheet(sheetOf(rows, direct, heldMeds.map((m) => m.id), {}));
+    toast(ok ? 'เปิดหน้าต่างพิมพ์แล้ว — หยิบเสร็จแล้วลงที่ “ลงตามใบ”' : 'เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
+  }, [state, toast, userName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshWhRequested = useCallback(async (force = false) => {
     const at = state.whRequestedFetchedAt;
@@ -3011,18 +3027,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    *  screen right before the deduction (one booking either way; `late.row`: the id of a drug's row, which follows from the days of the file, so that a repeated press
    *  and a colleague attaching the same file at the same moment both find it instead of booking it again). `one`: only that drug of the basket, from its own card;
    *  the page stays where it is (`onSend` = the questions are answered, it is on its way). True = on the shelf. */
-  const refill = useCallback(async (late?: { row: (medId: string) => string; cart: Record<string, number> }, one?: MedId, onSend?: () => void, ask = false): Promise<boolean> => {
-    const cart: Record<string, number> = one ? { [one]: state.cart[one] ?? 0 } : { ...(late ? late.cart : state.cart) }, from = screenNow.current;
+  const refill = useCallback(async (late?: { row: (medId: string) => string; cart: Record<string, number> }, one?: MedId, onSend?: () => void, ask = false, sheet?: { cart: Record<string, number>; full: ReadonlySet<string> }): Promise<boolean> => {
+    const full = new Set(sheet?.full); // drugs whose place is full now: what stands there is what it holds
+    const cart: Record<string, number> = one ? { [one]: state.cart[one] ?? 0 } : { ...(late ? late.cart : sheet ? sheet.cart : state.cart) }, from = screenNow.current;
     const ids = Object.keys(cart) as MedId[];
     if (!ids.length || (one && !(cart[one]! > 0))) return false;
     // Entry guard: a refill that would push a shelf past its Max is usually a typed-quantity slip (or the wrong drug's row).
     const startedAt = Date.now();
-    const overMax = late ? [] : ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: shelfMaxOf(m) }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
+    const overMax = late || sheet ? [] : ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: shelfMaxOf(m) }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
       .filter((x): x is { name: string; f: Finding[] } => !!x && x.f.length > 0);
     if (!ask && overMax.length && !(await confirmAsync(summarizeFlagged('เติมหน้างาน', ids.length, overMax)))) return false;
     // Counted the shelf a moment ago and found about this many more? Then the refill was probably on the shelf already (see countLikelyIncludes).
     const undoneCounts = cancelledMoveIds(state.txs, isReversalReason);
-    const alreadyIn = ids.flatMap((id) => {
+    const alreadyIn = sheet ? [] : ids.flatMap((id) => {
       const m = state.meds.find((x) => x.id === id);
       const c = m ? countLikelyIncludes(state.txs, undoneCounts, id, cart[id] ?? 0) : null;
       return m && c ? ['• ' + m.name + ': นับหน้างานเมื่อ ' + hhmmBkk(c.ts) + ' น. ได้เพิ่ม ' + nf(c.qty) + ' ' + m.unit + ' · กำลังเติม ' + nf(cart[id] ?? 0) + ' → ชั้นจะเป็น ' + nf(m.floor + (cart[id] ?? 0))] : [];
@@ -3034,6 +3051,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         moves: [{ place: 'substock', from: subQty(state, m.id), to: subQty(state, m.id) - q, by: -q, unit: m.unit }, { place: 'ชั้นหน้างาน', from: m.floor, to: m.floor + q, by: q, unit: m.unit }],
         warn: [...overMax.flatMap((x) => x.f.map((y) => y.message)), ...(alreadyIn.length ? ['ยานี้อยู่บนชั้นแล้วตอนนับหรือเปล่า? ' + alreadyIn[0]!.slice(alreadyIn[0]!.indexOf(': ') + 2) + ' — ถ้าอยู่แล้ว กลับไปยกเลิกการนับที่ท้ายหน้านับสต็อกก่อน'] : [])],
         stop: overMax.some((x) => x.f.some((y) => y.severity === 'stop')), yes: 'ยืนยันเติม ' + entered(q, m).amount,
+        ...(q < suggestTransferQty(state, m) ? { also: { label: 'ยืนยัน และชั้นเต็มแล้ว — จำว่าจุ ' + entered(m.floor + q, m).amount, pick: () => full.add(one) } } : {}),
       }))) return false;
     }
     if (!ask && alreadyIn.length && !(await confirmAsync('⚠ ยาที่จะเติมอยู่บนชั้นแล้วตอนนับหรือเปล่า?\n' + alreadyIn.join('\n') + '\nถ้าอยู่แล้ว กด “ยกเลิก” แล้วไปยกเลิกการนับที่ท้ายหน้านับสต็อก จากนั้นค่อยเติม — ยอดชั้นและ substock จะถูกทั้งคู่\nถ้าเพิ่งหยิบมาเติมหลังนับ กด “ยืนยัน”'))) return false;
@@ -3068,7 +3086,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (there.length) throw new Error('part-booked:' + there.map((x) => x.id).join(','));
         }
         const rows: AppState['doneRows'] = [];
-        const medReads: Record<string, number> = {};
+        const medReads: Record<string, number> = {}, caps: Record<string, number> = {};
         const lotReads: Record<string, { qty: number; lotNo: string | undefined; exp: number | undefined }> = {};
         const lotIdsByMed: Record<string, string[]> = {};
         // Floor-lot tracking (see FloorLot in types.ts): each substock lot actually drawn from
@@ -3108,6 +3126,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // doc comment (lotsRepo.ts).
           const [medSnap, liveLotDocs] = await Promise.all([trx.get(medRef(medId)), fetchActiveLotsByMedId(medId)]);
           medReads[medId] = (medSnap.data() as { floor?: number } | undefined)?.floor ?? 0;
+          caps[medId] = (medSnap.data() as { shelfCap?: number } | undefined)?.shelfCap ?? 0;
           // Bug fix (FEFO correctness): a lot doc missing/lacking `exp` (legacy import, manual
           // Firestore edit) used to default to `exp: 0` — 1970 — which sorts FIRST, ahead of
           // every lot with a real near-term expiry. That's exactly backwards for FEFO: an
@@ -3245,7 +3264,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // Safe: the missing-med check above already threw before this loop could run for
           // any medId that doesn't resolve, so every lookup here is guaranteed to hit.
           const m = meds.find((x) => x.id === medId)!;
-          trx.update(medRef(medId), { floor: medReads[medId] + cart[medId] });
+          const onShelf = medReads[medId] + cart[medId];
+          // Said to be full: this is what the place holds. Said so once and now more stands there: it holds more.
+          trx.update(medRef(medId), { floor: onShelf, ...(full.has(medId) || (caps[medId]! > 0 && onShelf > caps[medId]!) ? { shelfCap: onShelf } : {}) });
           // Real-world request: "ประวัติของการรับยาจาก substock ว่ารับมากี่กล่อง จำนวนกี่เม็ด" —
           // the stock-card ledger (fetchSubstockLedger/fetchFloorLedger) reads this exact `note`
           // field, so a box-only med's history line can show the real box count it was actually
@@ -3265,6 +3286,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (late) return true;
       settle(ids);
       hapticSuccess();
+      if (sheet) { setState((st) => ({ ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !(id in cart))) })); return true; }
       if (one) {
         setState((st) => { const { [one]: _in, ...left } = st.cart, { [one]: _ok, ...had } = st.hadOk; void _in; void _ok; return { ...st, cart: left, hadOk: had, lastRefill: { id: one, qty: cart[one] ?? 0, at: startedAt } }; });
         return true;
@@ -3285,7 +3307,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (msg.startsWith('part-booked:')) { // the cart was changed after a try whose answer was lost: those drugs are on the shelf already
         const done = msg.slice('part-booked:'.length).split(','); settle(done);
         setState((st) => ({ ...st, cart: Object.fromEntries(Object.entries(st.cart).filter(([id]) => !done.includes(id))) }));
-        toast(one ? 'ครั้งก่อนบันทึกไปแล้ว — ไม่ได้ลงซ้ำให้ ถ้าเติมเพิ่มจริง ใส่จำนวนแล้วกดบันทึกอีกครั้ง' : 'ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — เอาออกจากตะกร้าให้แล้ว ตรวจที่เหลือแล้วยืนยันอีกครั้ง');
+        toast(sheet ? 'ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — ตรวจที่เหลือแล้วบันทึกอีกครั้ง' : one ? 'ครั้งก่อนบันทึกไปแล้ว — ไม่ได้ลงซ้ำให้ ถ้าเติมเพิ่มจริง ใส่จำนวนแล้วกดบันทึกอีกครั้ง' : 'ครั้งก่อนบันทึกไปแล้ว ' + nf(done.length) + ' ตัว — เอาออกจากตะกร้าให้แล้ว ตรวจที่เหลือแล้วยืนยันอีกครั้ง');
         return false;
       }
       if (msg === 'missing-med') {
@@ -3301,7 +3323,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toast('มียาในตะกร้าที่ถูกลบออกจากระบบไปแล้ว — ตัดรายการนั้นออกให้แล้ว ตรวจตะกร้าที่เหลือแล้วกดยืนยันอีกครั้ง');
         return false;
       }
-      if (msg.startsWith('insufficient:')) { toast('substock เหลือไม่พอสำหรับ ' + msg.slice('insufficient:'.length) + ' — น่าจะมีคนอื่นเบิกไปพร้อมกัน กลับไปปรับจำนวนในตะกร้าแล้วลองใหม่'); return false; }
+      if (msg.startsWith('insufficient:')) { toast('substock เหลือไม่พอสำหรับ ' + msg.slice('insufficient:'.length) + ' — น่าจะมีคนอื่นเบิกไปพร้อมกัน ' + (sheet ? 'แก้จำนวนในใบแล้วบันทึกอีกครั้ง' : 'กลับไปปรับจำนวนในตะกร้าแล้วลองใหม่')); return false; }
       // Bug fix (debugging gap, same class as commitReconcile's failedMedName — v3.236.0): this
       // whole cart commits as ONE shared transaction (unlike commitReconcile/commitReceive's
       // per-item transactions), so there's no single med to blame for an unexpected failure —
@@ -3318,6 +3340,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   /** One drug of the basket, straight from its card or the scan sheet. Live data: 473 of 477 refills in a month held a single drug, and each took three pages. */
   const refillOne = useCallback(guardOnce('refill', (id: MedId, onSend?: () => void, ask?: boolean) => refill(undefined, id, onSend, ask === true)), [guardOnce, refill]);
   const commitTransfer = useCallback(async () => { await bookRefill(); }, [bookRefill]);
+  /** What was picked along a sheet, asked about once and saved together. `left`: lines nobody touched, said in the question. Sent a dozen at a time, so that one drug
+   * somebody else has just emptied does not hold back the rest. Returns the drugs saved, null when it was not confirmed. */
+  const refillSheet = useCallback(guardOnce('transfer', async (cart: Record<string, number>, full: readonly string[], left: number): Promise<string[] | null> => {
+    const undoneCounts = cancelledMoveIds(state.txs, isReversalReason);
+    const lines = Object.keys(cart).flatMap((id) => { const m = state.meds.find((x) => x.id === id); return m && cart[id]! > 0 ? [{ m, q: cart[id]! }] : []; });
+    if (!lines.length) return null;
+    const items = lines.map(({ m, q }) => {
+      const have = subQty(state, m.id), seen = countLikelyIncludes(state.txs, undoneCounts, m.id, q);
+      const over = q > wantTransferQty(m) ? assessTransfer({ name: m.name, unit: m.unit, qty: q, floor: m.floor, parFloor: shelfMaxOf(m) })[0]?.message : undefined;
+      return { id: m.id, name: m.name, text: entered(q, m).amount + (full.includes(m.id) ? ' · ชั้นเต็ม' : ''), warn: q > have ? 'substock เหลือ ' + nf(have) + ' ' + m.unit + ' ไม่พอ' : over ?? (seen ? 'นับชั้นเมื่อ ' + hhmmBkk(seen.ts) + ' น. ได้เพิ่ม ' + nf(seen.qty) + ' — ถ้ายานี้อยู่บนชั้นแล้วตอนนับ ให้กลับไปลบออกจากใบ' : undefined) };
+    });
+    if (!(await askSave({
+      title: 'ลงการเติมตามใบ ถูกต้องไหม?', amount: nf(lines.length) + ' รายการ', eq: 'substock → ชั้นหน้างาน', items,
+      ...(left > 0 ? { facts: [['ยังไม่ได้ใส่ในใบ', nf(left) + ' รายการ — ไม่บันทึก'] as [string, string]] } : {}), yes: 'ยืนยันเติม ' + nf(lines.length) + ' รายการ',
+    }))) return null;
+    const saved: string[] = [], isFull = new Set(full);
+    for (let i = 0; i < lines.length; i += 12) {
+      const part = Object.fromEntries(lines.slice(i, i + 12).map(({ m, q }) => [m.id, q]));
+      if (!(await refill(undefined, undefined, undefined, false, { cart: part, full: isFull }))) break;
+      saved.push(...Object.keys(part));
+    }
+    return saved;
+  }), [guardOnce, refill, askSave, state.meds, state.lots, state.txs]);
   // A refill whose answer was lost, now seen in the live list: it is on the shelf, so it leaves the basket. Left there it would read as work still to be saved.
   useEffect(() => {
     const open = [...bookings()].filter(([slot]) => slot.startsWith('refill:') && !busyKeys.current.has(slot) && !busyKeys.current.has('transfer'));
@@ -6368,11 +6413,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const MED_FIELD_LABEL: Record<string, string> = {
     name: 'ชื่อยา', unit: 'หน่วย', dosageForm: 'รูปแบบยา', price: 'ราคา', had: 'HAD', fridge: 'เก็บตู้เย็น',
     bin: 'ชั้นวาง', binSub: 'ชั้นวาง substock', parSub: 'par substock', parFloor: 'par หน้างาน',
-    floorMin: 'Min หน้างาน', subMin: 'Min substock', parLocked: 'ล็อก Min/Max', ward: 'ward', noSubstock: 'ไม่มี substock', volatility: 'volatility',
+    floorMin: 'Min หน้างาน', subMin: 'Min substock', parLocked: 'ล็อก Min/Max', shelfCap: 'ชั้นจุได้', ward: 'ward', noSubstock: 'ไม่มี substock', volatility: 'volatility',
     shared: 'ใช้ยอดร่วมกัน', binIpd: 'ชั้นวาง IPD', category: 'หมวดยา', packSize: 'ขนาดแพ็ค',
     route: 'ประเภทการให้ยา', hosxpAliases: 'ชื่อ HOSxP ที่รู้จัก', whCode: 'รหัสยาคลัง', reqCategory: 'หมวดใบเบิกจากคลัง',
   };
-  const updateMedFull = useCallback(guardOnce('updateMedFull', async (medId: MedId, input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; parLocked?: boolean | undefined; ward: Ward; noSubstock: boolean; volatility: number; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }, baseline: Med | null): Promise<boolean> => {
+  const updateMedFull = useCallback(guardOnce('updateMedFull', async (medId: MedId, input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; parLocked?: boolean | undefined; shelfCap?: number | undefined; ward: Ward; noSubstock: boolean; volatility: number; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }, baseline: Med | null): Promise<boolean> => {
     // Data-entry safety: a blank unit used to be saved silently as the placeholder "หน่วย" — which then
     // makes unrelated meds compare as the same unit (ward-move equality guard) and prints a meaningless
     // label. Require a real unit.
@@ -6464,6 +6509,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       floorMin: input.floorMin !== undefined ? Math.max(0, input.floorMin || 0) : deleteField(),
       subMin: input.subMin !== undefined ? Math.max(0, input.subMin || 0) : deleteField(),
       parLocked: input.parLocked ? true : deleteField(),
+      shelfCap: input.shelfCap && input.shelfCap > 0 ? input.shelfCap : deleteField(),
       ward: input.ward, noSubstock: input.noSubstock,
       volatility: clampVolatility(input.volatility),
       // Toggling the form's "ใช้ยอดร่วมกัน" checkbox off un-shares a med with no separate-stock
@@ -9015,7 +9061,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify, go, back, setFormDirty, confirmLeaveIfDirty,
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,
-    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, fillThese, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer, refillOne,
+    setSearch, setFilter, setWardFilter, bump, setCartQty, fillAll, fillUrgent, fillPreGap, printPickList, printTodayReplenishList, removeFromCart, clearCart, commitTransfer, refillOne, refillSheet, refillSheetNow, addToCart,
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,

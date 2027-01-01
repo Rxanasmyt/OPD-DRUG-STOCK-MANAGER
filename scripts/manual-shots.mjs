@@ -190,6 +190,10 @@ await page.waitForTimeout(1200); await shot('03d-transfer-done');
 // one drug saved on its own card, then the sheet after a scan (the code typed by hand: there is no camera here)
 await nav('หน้าหลัก'); await nav('เติมหน้างาน'); await page.locator('.chip:has-text("ต่ำกว่า Min")').first().click(); await page.waitForTimeout(700); await scrollMain(0); // shelves the file emptied wait to be counted, so they are not under "เติมได้เลย"
 await plus.first().click(); await page.click('[data-testid=card-save]'); await page.waitForSelector('[data-testid=save-review]'); await page.waitForTimeout(500); await shot('03h-save-review'); await page.click('[data-testid=review-yes]'); await page.waitForSelector('[data-testid=filled-bar] button'); await page.waitForTimeout(3000); await shot('03f-transfer-saved');
+// the sheet on the screen: one line in full, one that filled its shelf; nothing is saved
+await scrollMain(0); await page.click('[data-testid=open-sheet]'); await page.waitForSelector('.rs-t'); await page.locator('.rs-tick:not([data-on])').nth(0).click();
+for (const b of await page.locator('button.rs-ink').all()) { await b.click(); await page.waitForTimeout(200); await page.click('.rs-pm[data-plus]'); await page.waitForTimeout(200); if (await page.locator('.rs-full').count()) { await page.click('.rs-full'); break; } }
+await page.waitForTimeout(700); await scrollMain(0); await page.waitForTimeout(300); await shot('03i-refill-sheet'); await nav('เติมหน้างาน');
 await page.click('[aria-label="สแกน QR เติมหน้างาน"]'); await page.locator('button:has-text("กรอกรหัสด้วยมือ")').first().click(); await page.waitForTimeout(400);
 await page.fill('input[placeholder="เช่น MED-0035"]', await page.evaluate(() => window.__demo.dump('meds').find((m) => /metformin/i.test(m.name)).code)); await page.click('button:has-text("ยืนยันรหัส")');
 await page.waitForSelector('[data-testid=scan-save-next]'); await page.waitForTimeout(3600); await shot('03g-transfer-scan');

@@ -3,6 +3,7 @@ import { qrSvgMarkup } from './qr';
 import { fitSingleLineFontSizePx, splitTitleForDisplay, planStripTitle, MIN_CONDENSE } from './labelName';
 import { fiscalYear, thDate } from './format';
 import { binCompare } from './binRange';
+import { byShelf, groupLabel, pickGroups } from './refillSheet';
 import { escapeHtml, num, printDoc, shelf } from './printDoc';
 import { printFontCss } from './printFont';
 import { reqNameParts, reqUnit } from './reqColumns';
@@ -574,32 +575,28 @@ export function printPickListSheet(
   });
 }
 
-export interface ReplenishRow { bin: string; from: string; /** in substock before picking */ fromQty: number; name: string; unit: string; packSize?: number | undefined; min: number; max: number; have: number; qty: number; /** still missing on the shelf after this pick */ short: number; route: RouteType; /** marked as temporarily short: picked in a group of its own */ held?: boolean }
+export interface ReplenishRow { id: string; bin: string; from: string; /** in substock before picking */ fromQty: number; name: string; unit: string; packSize?: number | undefined; min: number; max: number; have: number; qty: number; /** still missing on the shelf after this pick */ short: number; route: RouteType; /** marked as temporarily short: picked in a group of its own */ held?: boolean }
 /** ใบเติมหน้างานประจำวัน, and with `cart` the same table for the drugs chosen on screen (ใบจัดยาเติมชั้น). What can be picked now comes first, one line per drug;
  * drugs whose substock is empty and drugs that never have a substock follow as short lists — nothing to pick there, so they are not lines of 0 between the ones to carry. */
 export function printReplenishSheet(rows: ReplenishRow[], opts: { printedBy: string; cart?: boolean; /** no substock: below Min, comes from the warehouse */ direct?: ReplenishRow[]; held?: { name: string; reason: string }[] }): boolean {
   const e = escapeHtml, unit = (x: string) => unitOf(x).replace(/\s*\(.*$/, '');
-  const byBin = (a: ReplenishRow, b: ReplenishRow) => binCompare(a.bin, b.bin) || a.name.localeCompare(b.name, 'th');
-  // Owner's question, Dec 2026: the lines to pick follow the SUBSTOCK shelves, because that is the walk this sheet is carried on; at the ward the drug is already in
-  // hand and its line says which shelf. On the live list of 71 drugs: 47 → 29 moves between substock shelves, 59 → 64 on the ward side.
-  const byPick = (a: ReplenishRow, b: ReplenishRow) => binCompare(a.from, b.from) || byBin(a, b);
-  const pick = rows.filter((r) => r.qty > 0), none = rows.filter((r) => r.qty <= 0).sort(byBin), direct = (opts.direct ?? []).slice().sort(byBin), held = opts.held ?? [];
+  const pick = rows.filter((r) => r.qty > 0), none = rows.filter((r) => r.qty <= 0).sort(byShelf), direct = (opts.direct ?? []).slice().sort(byShelf), held = opts.held ?? [];
   const amount = (r: ReplenishRow) => {
     const p = r.packSize && r.packSize > 1 ? r.packSize : 0, boxes = p ? Math.floor(r.qty / p) : 0, rest = p ? r.qty % p : 0;
     return boxes ? `${num(boxes)} กล่อง${rest ? ' + ' + num(rest) : ''} <span class="s">(${num(r.qty)} ${unit(r.unit)})</span>` : `${num(r.qty)} <span class="s">${unit(r.unit)}</span>`;
   };
   const long = (x: string) => (x.length > 7 ? ' long' : '');
   let n = 0;
-  const line = (r: ReplenishRow) => `<tr><td class="no">${++n}</td><td class="c${long(r.from)}"><b>${shelf(r.from)}</b> <span class="s">(${num(r.fromQty)})</span></td><td class="c b${long(r.bin)}">${shelf(r.bin)}</td><td class="nm">${drug(r.name, r.unit)}${r.short > 0 ? ` <span class="s nw">ยังขาด ${num(r.short)}</span>` : ''}</td><td class="c nw">${num(r.min)} / ${num(r.max)}</td><td class="r">${num(r.have)}</td><td class="r b nw">${amount(r)}</td><td class="c">☐</td></tr>`;
-  const groups = ROUTES.map((g) => ({ label: plainLabel(routeGroupLabel(g.id)), rows: pick.filter((r) => !r.held && r.route === g.id).sort(byPick) })).concat({ label: 'ยาขาดชั่วคราว — substock ยังมีให้เติม', rows: pick.filter((r) => r.held).sort(byPick) }).filter((g) => g.rows.length > 0);
-  const table = pick.length ? `<table class="rp"><thead><tr><th class="no">ที่</th><th style="width:24mm">หยิบจาก substock</th><th style="width:20mm">เติมที่ชั้น</th><th>รายการยา</th><th style="width:24mm">Min / Max</th><th style="width:13mm">คงเหลือ</th><th style="width:37mm">จำนวนที่ต้องหยิบ</th><th style="width:6mm">✓</th></tr></thead><tbody>${groups.map((g) => (groups.length > 1 || g.rows[0]!.held ? `<tr class="grp"><td colspan="8">${g.label} (${g.rows.length} รายการ)</td></tr>` : '') + g.rows.map(line).join('')).join('')}</tbody></table>` : '';
+  const line = (r: ReplenishRow) => `<tr><td class="no">${++n}</td><td class="c${long(r.from)}"><b>${shelf(r.from)}</b> <span class="s">(${num(r.fromQty)})</span></td><td class="c b${long(r.bin)}">${shelf(r.bin)}</td><td class="nm">${drug(r.name, r.unit)}${r.short > 0 ? ` <span class="s nw">ยังขาด ${num(r.short)}</span>` : ''}</td><td class="c nw">${num(r.min)} / ${num(r.max)}</td><td class="r">${num(r.have)}</td><td class="r b nw">${amount(r)}</td><td></td></tr>`;
+  const groups = pickGroups(pick).map((g) => ({ label: groupLabel(g.key), rows: g.rows }));
+  const table = pick.length ? `<table class="rp"><thead><tr><th class="no">ที่</th><th style="width:22mm">หยิบจาก substock</th><th style="width:18mm">เติมที่ชั้น</th><th>รายการยา</th><th style="width:21mm">Min / Max</th><th style="width:12mm">คงเหลือ</th><th style="width:35mm">จำนวนที่ต้องหยิบ</th><th style="width:16mm">หยิบจริง</th></tr></thead><tbody>${groups.map((g) => (groups.length > 1 || g.rows[0]!.held ? `<tr class="grp"><td colspan="8">${g.label} (${g.rows.length} รายการ)</td></tr>` : '') + g.rows.map(line).join('')).join('')}</tbody></table>` : '';
   const list = (title: string, rs: ReplenishRow[], red = false) => (rs.length ? `<h2${red ? ' class="red"' : ''}>${title} ${rs.length} รายการ <span class="s">(ท้ายบรรทัด: คงเหลือ / Min)</span></h2><div class="nil">${rs.map((r) => `<div><b${r.bin.length > 7 ? ' class="long"' : ''}>${e(r.bin || '—')}</b><span>${drug(r.name, r.unit)}</span><i>${num(r.have)} / ${num(r.min)}</i></div>`).join('')}</div>` : '');
   const heldList = held.length ? `<h2>ยาขาดชั่วคราว ${held.length} รายการ <span class="s">(substock หมดแล้ว — ไม่ต้องเบิกหรือเติมจนกว่าจะมีของ)</span></h2><div class="nil">${held.map((h) => `<div><span>${e(h.name)}</span><i>${e(h.reason)}</i></div>`).join('')}</div>` : '';
   // A daily slip of the room's own: one line to sign, not a block that takes a page of its own on a full day.
   const sign = `<div class="sl">${['ผู้หยิบยา', 'ผู้เติมชั้น / ตรวจสอบ'].map((x) => `<span>${x} <i></i> วันที่ ....... / ....... / ...........</span>`).join('')}</div>`;
   const facts = opts.cart ? 'จำนวน ' + num(rows.length) + ' รายการ' : 'หยิบ ' + num(pick.length) + ' · ต้องรับจากคลัง ' + num(none.length + direct.length) + ' รายการ';
   return printDoc({
-    title: opts.cart ? 'ใบจัดยาเติมชั้น' : 'ใบเติมหน้างานประจำวัน', sub: opts.cart ? 'ตามรายการที่เลือกไว้ในหน้าเติมหน้างาน · เรียงตามชั้น substock' : 'ยาที่บนชั้นต่ำกว่า Min · เรียงตามชั้น substock เพื่อเดินหยิบ แล้วเติมที่ชั้น',
+    title: opts.cart ? 'ใบจัดยาเติมชั้น' : 'ใบเติมหน้างานประจำวัน', sub: (opts.cart ? 'ตามที่เลือกไว้ · เรียงตามชั้น substock' : 'ต่ำกว่า Min · เรียงตามชั้น substock') + ' · หยิบจริง: ครบ ✓ ไม่ครบ เขียนจำนวน ชั้นเต็ม เขียน “เต็ม” → ลงแอปที่ “ลงตามใบ”',
     printedBy: opts.printedBy, facts: [facts],
     css: `
   .rp td { height: 5.8mm; padding: 0.2mm 1mm; line-height: 1.2; } .rp th { padding: 1mm 0.4mm; } .rp .nm { font-size: 10pt; line-height: 1.15; } .rp .long { font-size: 8.5pt; line-height: 1.05; padding-left: 0; padding-right: 0; }

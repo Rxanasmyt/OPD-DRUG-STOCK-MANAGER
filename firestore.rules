@@ -195,7 +195,7 @@ service cloud.firestore {
                               'outOfStockSince', 'outOfStockReason', 'outOfStockExpectedReturn',
                               'weekdayPeakFactor', 'weekdayPeakDay', 'weekdayPeakOccurrences',
                               'weekdayPattern', 'peakDayQty', 'peakDayDate', 'peakDayP90Qty',
-                              'hosxpAliases', 'dispenseDays30', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long', 'outflow', 'parLocked', 'whCode', 'reqCategory', 'prevNames',
+                              'hosxpAliases', 'dispenseDays30', 'usageCv', 'demandP95ByWindow', 'recentDailyRate', 'demandDayP90', 'demandP95Long', 'outflow', 'parLocked', 'shelfCap', 'whCode', 'reqCategory', 'prevNames',
                               // resetAllQuantities (admin-only bulk wipe) writes
                               // {floor: 0, lastCountTs: deleteField(), lastSubCountTs: deleteField()} —
                               // deleted keys count as affected, so they must be listed here or the whole
@@ -248,11 +248,15 @@ service cloud.firestore {
                          && request.resource.data.get('demandP95Long', []) is list
                          && request.resource.data.get('outflow', {}) is map
                          && request.resource.data.get('parLocked', false) is bool
+                         && isNonNegNum(request.resource.data.get('shelfCap', 0))
                          && request.resource.data.get('whCode', '') is string
                          && request.resource.data.get('reqCategory', '') is string
                          && request.resource.data.get('prevNames', []) is list)
-                    || (isActive() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['floor', 'lastCountTs', 'lastSubCountTs'])
+                    || (isActive() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['floor', 'lastCountTs', 'lastSubCountTs', 'shelfCap'])
                         && isNonNegNum(request.resource.data.floor)
+                        // shelfCap: what the shelf place holds, said while refilling it ("ชั้นเต็มแล้ว")
+                        && isNonNegNum(request.resource.data.get('shelfCap', 0))
+                        && (!('shelfCap' in resource.data) || 'shelfCap' in request.resource.data)
                         && (!('lastCountTs' in resource.data) || 'lastCountTs' in request.resource.data)
                         && (!('lastSubCountTs' in resource.data) || 'lastSubCountTs' in request.resource.data)
                         && request.resource.data.get('lastCountTs', 0) is number
@@ -551,6 +555,13 @@ service cloud.firestore {
     match /meta/whPairs {
       allow create, update: if isActive()
         && request.resource.data.keys().hasOnly(['pairs']) && request.resource.data.pairs is map && request.resource.data.pairs.size() <= 1500;
+    }
+
+    // ---- the last few refill sheets as printed (refillSheet.ts): the page "ลงตามใบ" shows the same lines under the same numbers on every device. Never a stock figure:
+    // what is saved from that page goes through lots, meds and txs like any other refill. ----
+    match /meta/refillSheets {
+      allow create, update: if isActive()
+        && request.resource.data.keys().hasOnly(['sheets']) && request.resource.data.sheets is list && request.resource.data.sheets.size() <= 4;
     }
 
     // ---- warehouse-requisition "last round" snapshots (printWarehouseRequestByCategory,

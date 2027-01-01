@@ -205,8 +205,25 @@ export function floorMinOf(m: Med): number {
  * are about to come — see utils/dayPar.ts for why and what it scored. Everything about refilling the shelf TODAY reads these; the setting itself (drug form, weekly
  * update, substock, requisition) stays on floorMinOf()/parFloor. Left at the week's figures: no clear weekday pattern, a figure locked by the team, no substock,
  * and a Max below 4 (one unit more or less is noise). */
-export interface ShelfPar { min: number; max: number; /** differs from the week's figures */ byDay: boolean }
+export interface ShelfPar { min: number; max: number; /** differs from the week's figures */ byDay: boolean; /** Max brought down to what the place holds; `need` = the Min without that */ capped?: { need: number } }
+/** What the shelf place of this drug holds, as far as anybody has said; more than that standing there now proves it holds more. */
+export const shelfCapOf = (m: Med): number | null => (typeof m.shelfCap === 'number' && m.shelfCap > 0 ? Math.max(m.shelfCap, m.floor) : null);
 export function shelfParFor(m: Med, coming: (n: number) => number[]): ShelfPar {
+  const p = needParFor(m, coming), cap = shelfCapOf(m);
+  if (cap === null || p.max <= cap) return p;
+  // Below Min there must be room for a whole box, or the drug would be listed with nothing that fits.
+  const box = m.packSize && m.packSize > 1 ? m.packSize : 1;
+  return { min: p.min <= 0 ? p.min : Math.min(p.min, Math.max(1, Math.min(Math.floor(cap * HISTORY_MIN_CAP), cap - box + 1))), max: cap, byDay: p.byDay, capped: { need: p.min } };
+}
+/** How many busy working days a full place lasts, when that is the thing to look at: the place holds less than Max and runs out before the second working day is over.
+ * Filling up every morning does not help such a drug; a larger place, or a second refill, does. */
+export function smallShelfDays(m: Med): number | null {
+  const p = shelfParOf(m), rate = m.peakDayP90Qty ?? parDailyRate(m);
+  if (!p.capped || !(rate > 0)) return null;
+  const days = p.max / rate;
+  return days < 1.5 ? Math.round(days * 10) / 10 : null;
+}
+function needParFor(m: Med, coming: (n: number) => number[]): ShelfPar {
   const week = { min: floorMinOf(m), max: m.parFloor, byDay: false }, w = m.parLocked || !usesSubstock(m) || !(m.parFloor >= 4) ? null : dayProfileOf(m.parForecast?.wd);
   if (!w) return week;
   const forMax = dayFactor(w.p, coming(w.cover)), forMin = dayFactor(w.p, coming(MIN_WINDOW)), same = (f: number) => Math.abs(f - 1) < 0.1; // within 10 %: not worth a number that moves every day
@@ -1329,10 +1346,11 @@ export function boxBreakdownLabel(m: Pick<Med, 'packSize' | 'unit'>, qty: number
 export function wantTransferQty(m: Med): number {
   const need = Math.max(0, shelfMaxOf(m) - m.floor);
   if (need <= 0) return 0;
-  const step = packStep(m);
-  return m.packSize && m.packSize > 1
-    ? Math.max(step, Math.round(need / step) * step)
-    : Math.ceil(need / step) * step;
+  const step = packStep(m), boxed = !!m.packSize && m.packSize > 1;
+  const want = boxed ? Math.max(step, Math.round(need / step) * step) : Math.ceil(need / step) * step;
+  const cap = shelfCapOf(m), room = cap === null ? Infinity : Math.max(0, cap - m.floor);
+  if (want <= room) return want;
+  return Math.floor(room / step) * step || (boxed && m.floor >= shelfMinOf(m) ? 0 : Math.min(need, room)); // never more than the place holds: whole boxes, and loose units only when the shelf is below Min and not even one box fits
 }
 /** The large container this drug comes in from the warehouse, when it is divided into the app's own unit here (data/warehouseBulk.ts). */
 export const bulkOf = (m: Pick<Med, 'id'>): { unit: string; strength?: string } | undefined => WAREHOUSE_BULK[m.id];

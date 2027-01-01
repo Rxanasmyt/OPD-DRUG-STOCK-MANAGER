@@ -15,7 +15,7 @@ export const FLOW_NODES: FlowNode[] = [
 
 export const FLOW_LINKS: FlowLink[] = [
   { label: 'รับเข้า', tab: `แท็บ “${TAB.receive}”`, dir: 'down', note: 'แนบไฟล์ใบเบิกทั้งใบ หรือใส่ทีละตัว · มีแท็บ “รอตรวจรับ / ยืม” และ “ขอเบิก”' },
-  { label: 'เติมหน้างาน', tab: `แท็บ “${TAB.transfer}”`, dir: 'down', note: 'FEFO — หมดอายุก่อน ออกก่อน' },
+  { label: 'เติมหน้างาน', tab: `แท็บ “${TAB.transfer}”`, dir: 'down', note: 'ทีละตัว หรือ “ลงตามใบ” ที่พิมพ์ไปหยิบ · FEFO — หมดอายุก่อน ออกก่อน' },
   { label: 'ตัดยอดตาม HOSxP', tab: `แท็บ “${TAB.reconcile}”`, dir: 'down', note: 'ทุกเช้า ตัดตามที่จ่ายจริงของเมื่อวาน' },
 ];
 

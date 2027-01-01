@@ -27,7 +27,7 @@ async function open(meds: unknown[], lots: unknown[]) {
 }
 
 describe('TransferScreen — drugs marked as temporarily short', () => {
-  it('stand in a group of their own after the others, with the reason, and are never filled by the button for all', async () => {
+  it('stand in a group of their own after the others, with the reason, and are never filled by the list to refill', async () => {
     await open([HELD_MED, NORMAL_MED], [HELD_LOT, LOT]);
     const head = await screen.findByTestId('held-group');
     expect(head).toHaveTextContent('ยาขาดชั่วคราว — substock ยังมีให้เติม (1)');
@@ -35,7 +35,7 @@ describe('TransferScreen — drugs marked as temporarily short', () => {
     const plus = screen.getAllByRole('button', { name: /^เพิ่มจำนวน/ }).map((b) => b.getAttribute('aria-label'));
     expect(plus).toEqual(['เพิ่มจำนวน Amoxicillin 500mg', 'เพิ่มจำนวน Cefixime 100mg']);
     expect(screen.getByTestId('ready-chip')).toHaveTextContent('เติมได้เลย (1)');
-    fireEvent.click(screen.getByTestId('ready-fill'));
+    fireEvent.click(screen.getByRole('button', { name: 'เพิ่มจำนวน Amoxicillin 500mg' }));
     expect(screen.getAllByTestId('card-save')).toHaveLength(1);
     fireEvent.click(screen.getByTestId('held-chip')); // the other one stays: it is in the basket
     fireEvent.click(screen.getByRole('button', { name: 'เพิ่มจำนวน Cefixime 100mg' }));
