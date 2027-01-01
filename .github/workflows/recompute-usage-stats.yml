@@ -37,6 +37,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node scripts/recompute-usage-stats.mjs
+      - run: node scripts/recompute-usage-stats.mjs ${{ github.event_name == 'schedule' && '--once-a-day' || '' }} # started hours late it may come after the morning's own run (low-stock-notify.yml)
         env:
           FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}

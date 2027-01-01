@@ -6,13 +6,14 @@ const DAY = 86400000;
 const NOW = Date.parse('2026-11-25T08:00:00Z'); // Wed 15:00 Bangkok
 const bkk = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
 
-function mockFirebase({ meds, txs }) {
-  const calls = { updates: [], settings: null };
+function mockFirebase({ meds, txs, stamp }) {
+  const calls = { updates: [], settings: null, stamps: [] };
   const snap = (rows) => ({ size: rows.length, docs: rows.map((r, i) => ({ id: r.id ?? 'd' + i, data: () => r })) });
   vi.doMock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn((x) => x) }));
   vi.doMock('firebase-admin/firestore', () => ({
     FieldValue: { delete: () => '__delete__' },
     getFirestore: () => ({
+      doc: (path) => ({ get: async () => ({ data: () => stamp }), set: async (d) => { calls.stamps.push([path, d]); } }),
       batch: () => ({ update: (ref, data) => calls.updates.push({ path: ref.path, data }), commit: async () => {} }),
       collection: (name) => {
         const chain = {
@@ -51,6 +52,18 @@ describe('recompute-usage-stats.mjs — what gets written to each med', () => {
 
   const med = { id: 'a', name: 'Paracetamol', active: true, unit: 'เม็ด', floor: 100 };
   const fwd = (qty, daysAgo, extra = {}) => ({ type: 'reconcile_hosxp', name: med.name, medId: 'a', qty, ts: NOW - daysAgo * DAY, coveredFrom: bkk(NOW - daysAgo * DAY), coveredTo: bkk(NOW - daysAgo * DAY), ...extra });
+
+  it('the morning job makes up for a nightly run that has not come, and whichever is second does nothing', async () => {
+    process.argv.push('--once-a-day');
+    try {
+      const late = await run({ meds: [med], txs: [fwd(-10, 1)], stamp: { usage: { result: 'done', ranAt: NOW - DAY } } }); // yesterday's
+      await vi.waitFor(() => expect(late.stamps).toEqual([['meta/notifyStatus', { usage: { ranAt: expect.any(Number), result: expect.any(String) } }]]), { timeout: 3000 });
+      const again = await run({ meds: [med], txs: [], stamp: { usage: { result: 'failed', ranAt: NOW - 1000 } } }); expect(again.settings).not.toBeNull(); // a failed one is tried again
+      const done = mockFirebase({ meds: [med], txs: [], stamp: { usage: { result: 'done', ranAt: Date.parse('2026-11-25T00:10:00+07:00') } } });
+      vi.resetModules(); await import('./recompute-usage-stats.mjs'); await new Promise((r) => setTimeout(r, 50));
+      expect(done.updates).toEqual([]); expect(done.settings).toBeNull(); expect(done.stamps).toEqual([]);
+    } finally { process.argv.pop(); process.exitCode = 0; }
+  });
 
   it('sums the 30/60-day windows, ignores other tx types, counts distinct dispensing days', async () => {
     const calls = await run({ meds: [med], txs: [
