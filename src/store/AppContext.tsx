@@ -313,7 +313,7 @@ const CLEARED_WORK: Partial<AppState> = {
   adjType: null, adjSearch: '', adjMed: null, adjQty: '', adjReason: '', adjNote: '', adjHn: '', returnCart: [], returnCartEdit: null, returnCartRestored: false, whRequested: {}, whRequestedFetchedAt: null, whRoundPrintedAt: null, whRounds: {}, whLeadStats: null, todayReturns: [], lastReturnSaved: null, lastReconcileFetched: null, hosxpSpans: null,
   qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '', qrPurpose: null, scanConfirmMedId: null, lookupMedId: null, sheetScan: null, hadOk: {},
   countInputs: {}, subCountInputs: {}, hosxpText: '', hosxpRows: null, hosxpConfirmFuzzy: false, hosxpCoveredFrom: '', hosxpCoveredTo: '', hosxpAppliedRowIndexes: [], hosxpFileInfo: null, hosxpDateConfirmed: false, attachQueue: [], attachBusy: null, attachNotes: [], hosxpKey: null, netWait: 0, reconcileProgress: null, reconcileResult: null,
-  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in', doneKind: null, doneRows: [], doneNote: '', lastRefill: null, recvProgress: null,
+  labelSelected: {}, medsFocusId: null, substockFocusId: null, countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, reqCountCat: 'tab', recvTab: 'in', doneKind: null, doneRows: [], doneNote: '', lastRefill: null, recvProgress: null,
 };
 async function confirmLargeExport(
   confirmAsync: (message: string) => Promise<boolean>,
@@ -460,7 +460,7 @@ function freshState(): AppState {
 
     medsFocusId: null,
     substockFocusId: null,
-    countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, recvTab: 'in',
+    countFocusId: null, countFocusLoc: 'floor', countStartScope: null, recvTrackerStart: null, reqCountCat: 'tab', recvTab: 'in',
 
     adminTab: 'users', auditFilter: 'all',
     historyFrom: '', historyTo: '', historyResults: null, historyLoading: false, historyTruncated: false,
@@ -657,6 +657,8 @@ export interface AppCtx {
   /** Reloads which drugs are on the latest printed requisitions (≤ once / 10 min unless forced) — see AppState.whRequested. */
   refreshWhRequested: (force?: boolean) => Promise<void>;
   setLotExpiry: (lotId: LotId, v: { exp: number; qty: number; lotNo?: string | undefined }) => Promise<boolean | undefined>;
+  /** "ใบตรวจนับก่อนเบิก" of one category. */
+  goReqCount: (cat: ReqCategory) => void;
   goReceiveTracker: (which: import('../types').TrackerStart | null) => void;
   setRecvTab: (tab: AppState['recvTab']) => void;
   addRecvMany: (lines: readonly RecvLine[], title?: string) => Promise<boolean>;
@@ -7127,6 +7129,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!which) { patch({ recvTrackerStart: null }); return; }
     setState((st) => ({ ...st, screen: 'receive', navStack: st.screen === 'receive' ? st.navStack : pushNav(st.navStack, st.screen), recvTrackerStart: which, recvTab: 'order' }));
   }, [patch]);
+  const goReqCount = useCallback((cat: ReqCategory) => setState((st) => ({ ...st, screen: 'reqcount', navStack: st.screen === 'reqcount' ? st.navStack : pushNav(st.navStack, st.screen), reqCountCat: cat })), []);
   const setRecvTab = useCallback((tab: AppState['recvTab']) => patch({ recvTab: tab }), [patch]);
   const setSubstockFocusId = useCallback((id: MedId | null) => patch({ substockFocusId: id }), [patch]);
 
@@ -9019,7 +9022,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecvNo, setRecvSearch, pickRecvMed, setRecvLot, setRecvExp, setRecvQty, addRecv, cancelReceivePick, removeRecvItem, commitReceive, printWarehouseRequestList,
     printWarehouseRequestByCategory, reprintRequisition, editRequisitions, voidRequisition, saveReqSigners, printRequisitionCheck,
     approvePendingReceive, rejectPendingReceive, goReceiveFor,
-    refreshAdvances, rowsSince, setRoundReceived, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, acceptAdvances, setLoanDue, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReceiveTracker, setRecvTab,
+    refreshAdvances, rowsSince, setRoundReceived, fetchFullRows, loadReceipt, editReceipt, loadMedPrices, closeAdvance, returnAdvance, acceptAdvances, setLoanDue, setRecvKind, setRecvLender, slipReceipts, receiveSlip, addRecvMany, setLotExpiry, goReqCount, goReceiveTracker, setRecvTab,
     pickAdjType, setAdjSearch, pickAdjMed, setAdjQty, setAdjReason, setAdjNote, setAdjHn, commitAdjust, commitSingleReturn, addToReturnCart, refreshWhRequested, followTodayReturns, removeReturnCartItem, editReturnCartItem, cancelReturnCartEdit, dismissReturnSaved, commitReturnCart, reverseCount, moveCountPlace, reverseMove, reverseReceipt, ignoreHosxpName, ackReconcileDay, editUserProfile, refreshTodayReturns, reverseReturn, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchTxsBetween, fetchFloorRefills, exportFloorRefillsCsv, scrapLot, scrapFloorLot,
     setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary,
     setLabelType, setLocScope, setLabelWardScope, toggleLabelSelected, selectAllLabels, clearLabelSelected, printLabels,

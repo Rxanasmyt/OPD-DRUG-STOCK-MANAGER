@@ -194,7 +194,9 @@ await plus.first().click(); await page.click('[data-testid=card-save]'); await p
 await scrollMain(0); await page.click('[data-testid=open-sheet]'); await page.waitForSelector('.rs-t'); await page.locator('.rs-tick:not([data-on])').nth(0).click();
 for (const b of await page.locator('button.rs-ink').all()) { await b.click(); await page.waitForTimeout(200); await page.click('.rs-pm[data-plus]'); await page.waitForTimeout(200); if (await page.locator('.rs-full').count()) { await page.click('.rs-full'); break; } }
 await page.waitForTimeout(700); await scrollMain(0); await page.waitForTimeout(300); await shot('03i-refill-sheet');
-await page.click('.rs-off .rs-fix'); await page.locator('.rs-cf input').last().fill('120'); await page.locator('.rs-cq button').last().click(); await page.waitForTimeout(600); await page.evaluate(() => document.querySelector('.rs-count').scrollIntoView({ block: 'center' })); await page.waitForTimeout(400); await shot('03j-sheet-count'); await nav('เติมหน้างาน');
+await page.click('.rs-two [data-loc=floor]'); await page.locator('.rs-cf input').last().fill('120'); await page.locator('.rs-cq button').last().click(); await page.waitForTimeout(600); await page.evaluate(() => document.querySelector('.rs-count').scrollIntoView({ block: 'center' })); await page.waitForTimeout(400); await shot('03j-sheet-count');
+// the substock counted on the sheet: one that agreed, another one open
+await page.click('.rs-mode [data-m=sub]'); await scrollMain(0); const clear = page.locator('[data-count]:not(:has(.rs-new))'); await clear.first().locator('.rs-tick').click(); await page.waitForTimeout(900); await clear.last().locator('button.rs-ink').click(); await page.waitForTimeout(400); await page.locator('.rs-cf input').first().fill('12'); await scrollMain(0); await page.waitForTimeout(500); await shot('03k-sheet-count-sub'); await nav('เติมหน้างาน');
 await page.click('[aria-label="สแกน QR เติมหน้างาน"]'); await page.locator('button:has-text("กรอกรหัสด้วยมือ")').first().click(); await page.waitForTimeout(400);
 await page.fill('input[placeholder="เช่น MED-0035"]', await page.evaluate(() => window.__demo.dump('meds').find((m) => /metformin/i.test(m.name)).code)); await page.click('button:has-text("ยืนยันรหัส")');
 await page.waitForSelector('[data-testid=scan-save-next]'); await page.waitForTimeout(3600); await shot('03g-transfer-scan');
@@ -209,8 +211,8 @@ const reloadRounds = async (days) => { // re-seeds the rounds as issued `days` e
 };
 await reloadRounds(16);
 await page.evaluate(() => { const d = document.querySelector('[data-testid=print-block]'); if (d) d.open = true; document.querySelector('[data-testid=requisition-desk]').scrollIntoView({ block: 'start' }); }); await page.waitForTimeout(500); await shot('08j-req-desk');
-await page.click('[data-testid=req-count-tab]'); await page.waitForSelector('[data-testid=count-walk]'); await page.waitForTimeout(900); await shot('08k-req-count');
-await page.keyboard.press('Escape'); await page.waitForTimeout(600);
+await page.click('[data-testid=req-count-tab]'); await page.waitForSelector('[data-testid=req-count] [data-count]'); await page.locator('[data-count]:not([data-state=done]) .rs-tick').first().click(); await page.waitForTimeout(900); await page.locator('[data-count]:not([data-state=done]) button.rs-ink').first().click(); await page.waitForTimeout(500); await page.locator('.rs-cf input').first().fill('12'); await scrollMain(0); await page.waitForTimeout(300); await shot('08k-req-count');
+await page.click('[data-testid=to-desk]'); await page.waitForTimeout(600); await page.evaluate(() => { const d = document.querySelector('[data-testid=print-block]'); if (d) d.open = true; });
 await page.click('[data-testid=req-issue-tab]'); await page.waitForSelector('[data-testid=issue-sheet]'); await page.waitForTimeout(700); await page.locator('.rd-owed input').first().check(); await page.waitForTimeout(400); await shot('08l-req-issue');
 await page.keyboard.press('Escape'); await page.waitForTimeout(600); await reloadRounds(0);
 // printed, on the way to the warehouse: one button for every sheet, then the sheet that puts a round or a day right

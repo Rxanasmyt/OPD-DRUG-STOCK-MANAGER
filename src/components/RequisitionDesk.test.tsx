@@ -6,6 +6,7 @@ import ReceiveScreen from '../screens/ReceiveScreen';
 import ConfirmDialog from './ConfirmDialog';
 import Toast from './Toast';
 import { reqCategoryOf, sheetHandRows } from '../store/selectors';
+import { useApp } from '../store/AppContext';
 import type { Med } from '../types';
 import * as printModule from '../utils/print';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -20,11 +21,13 @@ const A = med('qa', 'Aaazole 10 mg'), B = med('qb', 'Bbbpril 5 mg');
 const PREV = { printedAt: now - 20 * DAY, printedBy: 'x', lines: { qa: { qty: 500, curBalanceAtPrint: 0, receivedQty: 300 }, qb: { qty: 400, curBalanceAtPrint: 0 } } };
 const writes = () => getAllTransactionLogs().flatMap((l) => l.writes);
 const round = () => writes().filter((w) => w.path === 'whRequestRounds/liquid').pop()!.data as { sheetId: string; printedAt: number; lines: Record<string, { qty: number; carried?: number }> };
+let app: ReturnType<typeof useApp>;
+const Probe = () => { app = useApp(); return null; };
 async function open(meds = [A, B], prev: Record<string, unknown> | null = PREV, role = 'tech') {
   if (prev) seedDoc('whRequestRounds/liquid', prev);
   const lots = [{ id: 'la', medId: 'qa', qty: 400, lotNo: 'L' }];
   seedCollection('lots', []); lots.forEach((l) => seedDoc('lots/' + l.id, l)); meds.forEach((m) => seedDoc('meds/' + m.id, m));
-  renderWithApp(<><ReceiveScreen /><ConfirmDialog /><Toast /><SayYes /></>);
+  renderWithApp(<><Probe /><ReceiveScreen /><ConfirmDialog /><Toast /><SayYes /></>);
   await signInAs('u1', { role, name: 'ทดสอบ จพ.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', meds); fireCollection('lots', lots); fireCollection('pendingReceives', []);
@@ -68,7 +71,7 @@ describe('requisition day', () => {
       await waitFor(() => expect(screen.getByTestId('req-liquid')).toHaveTextContent('พิมพ์แล้ว ยังไม่ส่ง'));
       expect(screen.getByTestId('req-early-liquid')).toHaveTextContent('นับล่วงหน้ารอบ 04 ม.ค. 70');
       fireEvent.click(screen.getByTestId('req-early-liquid'));
-      expect(await screen.findByTestId('walk-progress')).toBeInTheDocument();
+      expect(app.state.screen).toBe('reqcount');
     } finally { vi.useRealTimers(); }
   });
 
@@ -123,22 +126,9 @@ describe('requisition day', () => {
     expect(sheet.mock.calls[0]![7]).toMatchObject({ series: 'ประจำเดือนพฤศจิกายน 2569 รอบที่ 2' }); expect(sheet.mock.calls[0]![2]).toMatch(/^สำเนา ออกใบเมื่อ .* โดย ก · นับแล้ว$/);
   });
 
-  it('counts where the balance is kept: one tap when it is right, a number when it is not', async () => {
-    const C = med('qc', 'Cccsyrup 60 ml', { noSubstock: true, floor: 12, unit: 'ขวด', packSize: undefined });
-    await open([A, C]);
-    fireEvent.click(screen.getByTestId('req-count-liquid'));
-    const box = await screen.findByTestId('count-walk');
-    expect(box).toHaveTextContent('Sqa'); expect(box).toHaveTextContent('400 เม็ด (4 กล่อง)');
-    seedCollection('lots', [{ id: 'la', medId: 'qa', qty: 400, lotNo: 'L' }]);
-    fireEvent.click(screen.getByTestId('walk-same'));
-    await waitFor(() => expect(writes().find((w) => w.data.type === 'count')?.data).toMatchObject({ medId: 'qa', qty: 0, loc: 'substock' }));
-    fireCollection('meds', [{ ...A, lastSubCountTs: Date.now() }, C]);
-    fireEvent.click(await screen.findByTestId('recv-tab-order'));
-    await waitFor(() => expect(screen.getByTestId('count-walk')).toHaveTextContent('Cccsyrup'));
-    fireEvent.change(screen.getByLabelText('นับได้ Cccsyrup 60 ml'), { target: { value: '10' } });
-    fireEvent.click(screen.getByTestId('walk-save'));
-    await waitFor(() => expect(writes().filter((w) => w.data.type === 'count').pop()!.data).toMatchObject({ medId: 'qc', qty: -2, loc: 'floor' }));
-    expect(screen.queryByText(/สลับที่นับ/)).toBeNull(); // the app led the way from substock to the shelf: "wrong tab?" is not asked
+  it('opens the check sheet of its category on a page of its own', async () => {
+    await open([A, med('qc', 'Cccsyrup 60 ml', { noSubstock: true, floor: 12 })]);
+    fireEvent.click(screen.getByTestId('req-count-liquid')); expect(app.state.screen).toBe('reqcount'); expect(app.state.reqCountCat).toBe('liquid');
   });
 
   it('decides on what is owed now, not on a copy read before the last delivery', async () => {

@@ -7,6 +7,8 @@ import { useApp } from '../store/AppContext';
 import RecentMoves from './RecentMoves';
 import { CartQtyInput } from '../components/CartQtyInput';
 import { SheetCount, type CountPlace } from '../components/SheetCount';
+import { SheetCountTable, placeOf, type CountLine } from '../components/SheetCountTable';
+import { binCompare } from '../utils/binRange';
 import { Glyph } from '../components/Glyph';
 import { EmptyState } from '../components/EmptyState';
 import { MedText } from '../components/SameName';
@@ -37,6 +39,7 @@ export default function RefillSheetScreen() {
   const [own, setOwn] = useState<RefillSheet | null>(() => { const s = readDraft<RefillSheet>('refill-own', uid); return s && (all[String(s.at)] || Date.now() - s.at < 2 * 3600000) ? s : null; }); // nothing written in it and hours old: the balances have moved on
   const [openId, openLine] = useState<string | null>(null), [counting, setCounting] = useState<CountPlace | null>(null), [hideDone, setHideDone] = useState(false);
   const setOpenId = (id: string | null, count: CountPlace | null = null) => { openLine(id); setCounting(count); };
+  const [mode, setMode] = useState<'fill' | CountPlace>('fill'); // one thing at a time: filling, or counting one of the two places
   const [find, setFind] = useState(''), [order, setOrder] = useState<SheetOrder>(readOrder);
   const [older, setOlder] = useState<Tx[]>([]), [justSaved, setJustSaved] = useState<{ at: number; by: Record<string, { q: number; ts: number }> }>({ at: 0, by: {} });
 
@@ -55,7 +58,7 @@ export default function RefillSheetScreen() {
     return () => { live = false; document.removeEventListener('visibilitychange', again); };
   }, [uid]);
   // The boxes to press open under the line: near the foot of a phone they would open behind the bar.
-  useEffect(() => { if (openId) document.querySelector(counting ? '.rs-count' : '.rs-ed')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [openId, counting]);
+  useEffect(() => { if (openId) document.querySelector(counting || mode !== 'fill' ? '.rs-count' : '.rs-ed')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [openId, counting, mode]);
   useEffect(() => { writeDraft('refill-written', uid, Object.keys(all).length ? all : null); }, [all, uid]);
 
   const rows = useMemo(() => [...new Map([...older, ...state.txs].map((t) => [t.id, t])).values()], [older, state.txs]);
@@ -117,9 +120,11 @@ export default function RefillSheetScreen() {
   const countedIds = useMemo(() => new Set(state.txs.flatMap((t) => (t.type === 'count' && t.loc !== 'substock' && t.medId && t.ts >= from && !isReversalReason(t.reason) ? [t.medId as string] : []))), [state.txs, from]);
   const saveCount = async (m: Med, place: CountPlace, before: number, how: string | undefined) => {
     const was = place === 'sub' ? sub(m.id) : m.floor;
-    if (!(await (place === 'sub' ? commitSubCount : commitCount)(m.id, true, before, true, undefined, true, how))) return;
+    if (!(await (place === 'sub' ? commitSubCount : commitCount)(m.id, true, before, true, undefined, true, how))) return false;
     setCounting(null);
+    if (mode !== 'fill') return true; // the line itself turns green, and nothing lies over the next one
     toast((place === 'sub' ? 'substock ' : 'ยอดชั้น ') + m.name + (was === before ? ' ตรงแล้ว ' + nf(before) : ' แก้แล้ว ' + nf(was) + ' → ' + nf(before)) + ' ' + m.unit);
+    return true;
   };
 
   const medOf = useMemo(() => new Map(state.meds.map((m) => [m.id as string, m])), [state.meds]);
@@ -142,6 +147,7 @@ export default function RefillSheetScreen() {
   // Found by name or by its label: its line opens. Not on the sheet but picked all the same: it gets a line of its own at the foot.
   const show = (m: Med) => {
     setFind('');
+    if (counted.some((x) => x.m.id === m.id)) { setHideDone(false); setOpenId(m.id); return; }
     if (!usesSubstock(m) && !lines.some((x) => x.l.id === m.id)) { toast(m.name + ' ไม่มี substock — รับจากคลังใหญ่ขึ้นชั้นโดยตรง'); return; }
     setHideDone(false);
     if (!lines.some((x) => x.l.id === m.id)) {
@@ -151,13 +157,27 @@ export default function RefillSheetScreen() {
     }
     setOpenId(m.id);
   };
+  // The two counts: every drug the sheet names, along the shelves of the place that is being counted.
+  const since = (m: Med, place: CountPlace) => { const t = (place === 'sub' ? m.lastSubCountTs : m.lastCountTs) ?? 0; return t >= from ? t : undefined; };
+  const countLine = (place: CountPlace, m: Med, n?: number, picked = 0): CountLine => ({ m, n, foot: n === undefined, picked, system: place === 'sub' ? sub(m.id) : m.floor, expired: expired.get(m.id) ?? 0, busy: !!state.busy[(place === 'sub' ? 'subCount:' : 'count:') + m.id], at: since(m, place) });
+  const countList = (place: CountPlace): CountLine[] => {
+    const on = new Set(lines.map((x) => x.l.id)), foot = [...new Set([...(sheet?.none ?? []), ...(sheet?.direct ?? [])].map((x) => x.id))].flatMap((id) => { const m = medOf.get(id); return m && !on.has(id) ? [countLine(place, m)] : []; });
+    return [...lines.map((x) => countLine(place, x.m, x.n, settled(x.l.id) ? 0 : written.qty[x.l.id] ?? 0)), ...foot].filter((x) => place === 'floor' || usesSubstock(x.m))
+      .sort((a, b) => Number(!!a.foot) - Number(!!b.foot) || binCompare(placeOf(a.m, place), placeOf(b.m, place)) || a.m.name.localeCompare(b.m.name, 'th'));
+  };
+  const counted = mode === 'fill' ? [] : countList(mode), left = counted.filter((x) => !x.at);
+  const saveLine = async (m: Med, n: number, how: string | undefined, typed: boolean) => {
+    if (mode === 'fill') return;
+    const k = counted.findIndex((x) => x.m.id === m.id), next = counted.slice(k + 1).find((x) => !x.at);
+    if (await saveCount(m, mode, n, how) && typed) openLine((now) => (now === m.id ? next?.m.id ?? null : now)); // on to the next one, unless another was opened meanwhile
+  };
   const scanned = state.sheetScan, seenScan = useRef(scanned?.at ?? 0);
   useEffect(() => {
     if (!scanned || scanned.at === seenScan.current || !sheet) return;
     seenScan.current = scanned.at; const among = scanned.ids.filter((id) => medOf.has(id)), id = among.find((x) => open.some((o) => o.l.id === x)) ?? among.find((x) => lines.some((o) => o.l.id === x)) ?? among[0]; // drugs that share a shelf: the one this sheet asks for
     const m = id ? medOf.get(id) : undefined; if (m) show(m);
   }); // eslint-disable-line react-hooks/exhaustive-deps
-  const pool = useMemo(() => state.meds.filter((m) => (m.active && hasSubToMove(m, sub(m.id))) || lines.some((x) => x.l.id === m.id)), [state.meds, sub, lines.length, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pool = useMemo(() => state.meds.filter((m) => (m.active && (mode === 'fill' ? hasSubToMove(m, sub(m.id)) : usesSubstock(m))) || counted.some((x) => x.m.id === m.id) || lines.some((x) => x.l.id === m.id)), [state.meds, sub, lines.length, key, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useMemo(() => { if (!find.trim()) return []; const d = drugSearch(pool, find); return pool.filter(d.has).sort((a, b) => d.rank(b) - d.rank(a) || a.name.localeCompare(b.name, 'th')).slice(0, 6); }, [pool, find]);
 
   if (!sheet) return (
@@ -180,7 +200,11 @@ export default function RefillSheetScreen() {
       <div className="rs-pick" role="group" aria-label="เลือกใบ">
         {choices.map((s) => <button key={s.at} type="button" className="chip" aria-pressed={s.at === sheet.at} data-on={s.at === sheet.at ? '1' : undefined} onClick={() => { setPick(s.at); setOpenId(null); }}>{s.own ? 'ยอดเมื่อ ' : s.cart ? 'ใบจัดยา ' : 'ใบพิมพ์ '}{when(s.at)}{left1(s) > 0 && s.at !== sheet.at ? ' · ค้าง ' + nf(left1(s)) : ''}</button>)}
         <button type="button" className="chip" data-testid="sheet-now" onClick={() => makeOwn()}>＋ ใบใหม่จากยอดตอนนี้</button>
-        {open.length < lines.length && open.length > 0 && <button type="button" className="chip" data-testid="hide-done" aria-pressed={hideDone} data-on={hideDone ? '1' : undefined} onClick={() => setHideDone(!hideDone)}>เหลือเท่านั้น ({nf(open.length)})</button>}
+        {(mode === 'fill' ? open.length < lines.length && open.length > 0 : left.length < counted.length && left.length > 0) && <button type="button" className="chip" data-testid="hide-done" aria-pressed={hideDone} data-on={hideDone ? '1' : undefined} onClick={() => setHideDone(!hideDone)}>เหลือเท่านั้น ({nf(mode === 'fill' ? open.length : left.length)})</button>}
+      </div>
+
+      <div className="rs-mode" role="group" aria-label="ทำอะไรกับใบนี้" data-testid="sheet-mode">
+        {([['fill', 'เติมยา', 'หยิบขึ้นชั้น'], ['floor', 'นับชั้นวางยา', 'ยาบนชั้นจ่าย'], ['sub', 'นับ substock', 'ยาในห้อง substock']] as const).map(([k, t, d]) => <button key={k} type="button" data-m={k} aria-pressed={mode === k} onClick={() => { setMode(k); setOpenId(null); setFind(''); }}><b>{t}</b><small>{k === 'fill' && mode !== 'fill' && put.length > 0 ? 'ยังไม่บันทึก ' + nf(put.length) : d}</small></button>)}
       </div>
 
       <div className="rs-find">
@@ -189,17 +213,19 @@ export default function RefillSheetScreen() {
         {find.trim() !== '' && <div className="rs-hits" data-testid="sheet-hits">{hits.map((m) => { const x = lines.find((y) => y.l.id === m.id); return <button key={m.id} type="button" onClick={() => show(m)}><span><MedText m={m} /></span><small>{x ? (x.l.g === 'extra' ? 'นอกใบ' : 'บรรทัดที่ ' + x.n) : '＋ ไม่มีในใบ เพิ่ม'}</small></button>; })}{!hits.length && <p>ไม่พบยานี้ใน substock</p>}</div>}
       </div>
 
-      <div className="rs-order" role="group" aria-label="เรียงตาม" data-testid="sheet-order"><span>เรียงตาม</span>
+      {mode === 'fill' && <div className="rs-order" role="group" aria-label="เรียงตาม" data-testid="sheet-order"><span>เรียงตาม</span>
         {(['sub', 'shelf'] as const).map((o) => <button key={o} type="button" data-o={o} aria-pressed={order === o} onClick={() => { setOrder(o); writeOrder(o); }}>{o === 'sub' ? 'ชั้น substock' : 'ชั้นวางยา'}</button>)}
-      </div>
+      </div>}
 
-      <div className="rs-paper" data-order={order} data-testid="refill-sheet">
+      <div className="rs-paper" data-order={order} data-mode={mode} data-testid="refill-sheet">
         <header className="rs-lh">
           <div className="rs-org"><img src={HOSPITAL_CREST_DATA_URI} alt="" /><div><b>โรงพยาบาลกรงปินัง</b><span>ห้องยา ฝ่ายเภสัชกรรม</span></div></div>
-          <h2>{titleOf(sheet)}</h2>
-          <div className="rs-facts">{sheet.own ? 'ยอดเมื่อ ' : 'พิมพ์เมื่อ '}{thDate(sheet.at)} {hhmmBkk(sheet.at)} น.<br />ผู้จัดทำ {sheet.by || '—'}<br />ลงแล้ว <b data-testid="sheet-done">{nf(lines.length - open.length)} / {nf(lines.length)}</b></div>
+          <h2>{mode === 'fill' ? titleOf(sheet) : mode === 'sub' ? 'ใบนับ substock' : 'ใบนับชั้นวางยา'}</h2>
+          <div className="rs-facts">{sheet.own ? 'ยอดเมื่อ ' : 'พิมพ์เมื่อ '}{thDate(sheet.at)} {hhmmBkk(sheet.at)} น.<br />ผู้จัดทำ {sheet.by || '—'}<br />{mode === 'fill' ? 'ลงแล้ว ' : 'นับแล้ว '}<b data-testid="sheet-done">{mode === 'fill' ? nf(lines.length - open.length) + ' / ' + nf(lines.length) : nf(counted.length - left.length) + ' / ' + nf(counted.length)}</b></div>
         </header>
-        <p className="rs-sub">หยิบครบ แตะช่อง ✓ · หยิบไม่ครบ แตะช่อง “หยิบจริง” แล้วกด + ทีละกล่อง · ไม่ได้หยิบ เว้นไว้</p>
+        {mode !== 'fill' && <><p className="rs-sub">ตรงกับในแอป แตะช่อง ✓ · ไม่ตรง แตะช่อง “นับได้จริง” แล้วใส่กล่องกับเศษ</p>
+          <SheetCountTable place={mode} lines={hideDone && left.length ? left : counted} openId={openId} onOpen={(id) => openLine(id)} onSave={(m, n, how, typed) => void saveLine(m, n, how, typed)} /></>}
+        {mode === 'fill' && <><p className="rs-sub">หยิบครบ แตะช่อง ✓ · หยิบไม่ครบ แตะช่อง “หยิบจริง” แล้วกด + ทีละกล่อง · ไม่ได้หยิบ เว้นไว้</p>
         {lines.length > 0 && <table className="rs-t">
           <thead><tr><th className="rs-no">ที่</th><th className="rs-w">หยิบจาก substock</th><th className="rs-w">เติมที่ชั้น</th><th>รายการยา</th><th className="rs-w">Min / Max</th><th className="rs-w">คงเหลือ</th><th className="rs-q">ต้องหยิบ</th><th className="rs-r">หยิบจริง</th><th className="rs-k">ครบ</th></tr></thead>
           {inOrder.map(({ l, n, m }) => {
@@ -242,8 +268,8 @@ export default function RefillSheetScreen() {
                     {q > 0 && q < goal && q < have && <button type="button" className="rs-full" aria-pressed={isFull} onClick={() => setQty(l.id, q, !isFull)}>{isFull ? '✓ ' : ''}ชั้นเต็มแล้ว</button>}
                   </div>
                   <p>{q > 0 && q < goal && q < have ? (isFull ? 'แอปจะจำว่าชั้นนี้จุได้ ' + nf(m.floor + q) + ' ' + m.unit + ' และครั้งหน้าไม่แนะนำเกินนี้' : 'ใส่ได้เท่านี้เพราะชั้นเต็ม กด “ชั้นเต็มแล้ว” ครั้งหน้าแอปจะแนะนำให้พอดีชั้น') : m.packSize && m.packSize > 1 ? 'กด + ครั้งละ 1 กล่อง (' + nf(m.packSize) + ' ' + m.unit + ') · มีเศษ แตะตัวเลขแล้วพิมพ์เป็น' + m.unit : 'กด + ครั้งละ ' + nf(step) + ' ' + m.unit + ' หรือแตะตัวเลขแล้วพิมพ์'}</p>
-                  {counting ? <SheetCount key={counting} med={m} place={counting} picked={q} system={counting === 'sub' ? have : m.floor} busy={!!state.busy[counting === 'sub' ? 'subCount' : 'count']} onSave={(b, how) => void saveCount(m, counting, b, how)} onClose={() => setCounting(null)} />
-                    : <p className="rs-off">ยอดในแอปไม่ตรงของจริง? <button type="button" className="rs-fix" onClick={() => setCounting('floor')}>แก้ยอดชั้น</button> <button type="button" className="rs-fix" onClick={() => setCounting('sub')}>แก้ยอด substock</button></p>}
+                  {counting ? <SheetCount key={counting} med={m} place={counting} picked={q} system={counting === 'sub' ? have : m.floor} busy={!!state.busy[(counting === 'sub' ? 'subCount:' : 'count:') + m.id]} onSave={(b, how) => void saveCount(m, counting, b, how)} onClose={() => setCounting(null)} />
+                    : <><p>ของจริงไม่ตรงกับในแอป แตะเพื่อใส่ที่นับได้</p><div className="rs-two">{(['floor', 'sub'] as const).map((k) => <button key={k} type="button" data-loc={k} aria-label={(k === 'sub' ? 'นับ substock ' : 'นับชั้นวางยา ') + m.name} onClick={() => setCounting(k)}><b>{k === 'sub' ? 'substock' : 'ชั้นวางยา'} {placeOf(m, k)}</b><small>ในแอป {entered(k === 'sub' ? have : m.floor, m).amount}</small></button>)}</div></>}
                   {!counting && (l.g === 'extra' || more !== undefined || scanned?.ids.includes(l.id)) && <div className="rs-next">{(l.g === 'extra' || more !== undefined) && <button type="button" className="rs-cx" onClick={() => { clear([l.id], more === undefined); setOpenId(null); }}>{more !== undefined ? 'ไม่ลงเพิ่มแล้ว' : 'เอาออกจากใบ'}</button>}{scanned?.ids.includes(l.id) && <button type="button" className="rs-full" onClick={() => openScanSearch('sheet')}>สแกนตัวถัดไป</button>}</div>}
                 </td></tr>}
               </tbody>
@@ -254,11 +280,12 @@ export default function RefillSheetScreen() {
         {note('ไม่มี substock — รับจากคลังใหญ่ขึ้นชั้นโดยตรง', sheet.direct)}
         {small.length > 0 && <section className="rs-nil" data-testid="small-shelves"><h3>ชั้นเล็กกว่าที่ใช้ {nf(small.length)} รายการ <span>(เติมเต็มแล้วยังไม่พอ 1 วันครึ่ง — ควรเพิ่มที่วาง)</span></h3>
           <div>{small.map(({ m, d }) => <p key={m.id}><b>{binDisplayAll(m) || '—'}</b><span><MedText m={m} /></span><i>พอ {d} วัน</i></p>)}</div></section>}
+        </>}
         <footer className="rs-sign"><span>ผู้ลงข้อมูล <u>{userName()}</u></span><span>วันที่ <u>{thDate(Date.now())}</u></span></footer>
       </div>
 
-      <div style={{ padding: '0 10px 96px' }}><RecentMoves kind="transfer" /></div>
-      {put.length > 0 && <div className="tf-bar rs-bar" data-testid="sheet-bar">
+      <div style={{ padding: '0 10px 96px' }}>{mode === 'fill' && <RecentMoves kind="transfer" />}</div>
+      {mode === 'fill' && put.length > 0 && <div className="tf-bar rs-bar" data-testid="sheet-bar">
         <span>ใส่แล้ว <b>{nf(put.length)}</b> · เหลือ {nf(open.length - put.length)}{scan.length > 0 && <small>ยา high alert {nf(scan.length)} ตัว ต้องสแกนฉลากก่อน</small>}{over.length > 0 && <small className="rs-red">substock ไม่พอ {nf(over.length)} ตัว ยังบันทึกไม่ได้</small>}</span>
         {!go1.length && scan.length > 0 ? <button type="button" className="btn-primary" data-testid="sheet-scan" onClick={() => startHadScan(scan[0]!.m.id)}>สแกนฉลาก high alert</button>
           : <button type="button" className="btn-primary" data-testid="sheet-save" disabled={saving || !go1.length} onClick={() => void save()}>{saving ? 'กำลังบันทึก…' : 'บันทึกตามใบ ' + nf(go1.length) + ' รายการ'}</button>}

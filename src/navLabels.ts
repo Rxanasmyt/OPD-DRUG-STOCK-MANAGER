@@ -30,7 +30,7 @@ export const MENU_SHORT: Partial<Record<Screen, string>> = { count: 'นับ�
 
 /** screen → id of the UserManual section that documents it (null: transient screen, no manual entry needed). */
 export const SCREEN_MANUAL: Record<Screen, string | null> = {
-  login: 'start', home: 'map', transfer: 'transfer', refillsheet: 'transfer', tconfirm: 'transfer', done: null, receive: 'receive', adjust: 'adjust', returns: 'adjust',
+  login: 'start', home: 'map', transfer: 'transfer', refillsheet: 'transfer', tconfirm: 'transfer', done: null, receive: 'receive', reqcount: 'receive', adjust: 'adjust', returns: 'adjust',
   report: 'cards', labels: 'cards', settings: 'settings', more: 'map', count: 'count', reconcile: 'hosxp', admin: 'admin',
   meds: 'admin', substockcard: 'cards',
 };
