@@ -1,7 +1,11 @@
 // ใบเติมหน้างาน as data: the same lines, in the same order and under the same numbers, on paper (print.ts) and on the page "ลงตามใบ" (RefillSheetScreen.tsx).
 // Owner's report, Jan 2027: the sheet is carried to the substock, and then every drug has to be looked up again in the app to enter what was really picked.
 import { ROUTES, routeGroupLabel, type RouteType } from '../data/routes';
+import { LATE_REFILL_REASON } from '../store/selectors';
+import type { Tx } from '../types';
 import { binCompare } from './binRange';
+import { cancelledMoveIds } from './moveUndo';
+import { isReversalReason } from './returnReasons';
 
 export const HELD_GROUP = 'ยาขาดชั่วคราว — substock ยังมีให้เติม';
 /** "💊 ยากิน" → "ยากิน": a form carries no pictures. */
@@ -36,3 +40,17 @@ export function readSheets(v: unknown): RefillSheet[] {
 /** Kept: the last four, none older than two days — a sheet is of the morning it was printed. */
 export const keepSheets = (all: readonly RefillSheet[], now: number): RefillSheet[] =>
   [...new Map(all.map((s) => [s.at, s])).values()].filter((s) => now - s.at < 2 * 86400000).sort((a, b) => b.at - a.at).slice(0, 4);
+
+/** The ids of the rows a sheet books: the same on every device, so that two people saving one line at the same moment book it once. `gen` goes up when such a row is cancelled. */
+export const sheetKey = (at: number, gen = 0): string => 'rs' + at.toString(36) + 'g' + gen;
+/** What is on the shelf already for this sheet: refilled since it was made, on any device and from any page, and not cancelled. */
+export function refilledSince(rows: readonly Tx[], at: number): { done: Map<string, number>; gen: Map<string, number> } {
+  const off = cancelledMoveIds(rows as Tx[], isReversalReason), done = new Map<string, number>(), gen = new Map<string, number>(), own = sheetKey(at).slice(0, -1);
+  for (const t of rows) {
+    if (t.type !== 'transfer_to_floor' || !t.medId || !(t.qty > 0) || isReversalReason(t.reason)) continue;
+    const mine = t.id.startsWith(own); // whatever the clock of the device that saved it says
+    if (!mine && (t.ts < at || t.reason === LATE_REFILL_REASON)) continue; // booked while a HOSxP file was deducted: goods of an earlier day, not those of this sheet
+    if (off.has(t.id)) { if (mine) gen.set(t.medId, (gen.get(t.medId) ?? 0) + 1); } else done.set(t.medId, (done.get(t.medId) ?? 0) + t.qty);
+  }
+  return { done, gen };
+}

@@ -1123,6 +1123,8 @@ export interface AppState {
   scanConfirmMedId: string | null;
   /** The drug whose "ดูข้อมูลยา" sheet (DrugLookupSheet) is open — set by scanning a med/lot QR from the header ▣ or by tapping a result of the Home search. */
   lookupMedId: string | null;
+  /** put in the basket as "the shelf is full with this": amount by drug, good only while the basket still says the same amount */
+  cartFull: Record<string, number>;
   hadOk: Record<string, boolean>;
 
   doneKind: 'transfer' | 'receive' | 'recvPending' | null;
