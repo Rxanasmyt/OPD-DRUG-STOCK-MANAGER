@@ -34,27 +34,29 @@ function ScanToTransferHarness() {
       <button onClick={() => openScanSearch('transfer')}>open-scanner</button>
       <button disabled={state.qrPurpose !== 'transfer'} onClick={() => qrDecoded(encodeQr('med', MED.code))}>decode-scan</button>
       <div data-testid="cart">{JSON.stringify(state.cart)}</div>
+      <div data-testid="asked">{state.scanConfirmMedId}</div>
     </>
   );
 }
 
-describe('qrDecodedImpl — held-med ("ยาขาดชั่วคราว") QR scan regression', () => {
-  it('blocks scanning a held med into the transfer cart instead of silently adding it', async () => {
+describe('scanning a drug marked as temporarily short, to refill the shelf', () => {
+  const scan = async (lots: unknown[]) => {
     const user = userEvent.setup();
     renderWithApp(<><ScanToTransferHarness /><Toast /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [MED]);
-    fireCollection('lots', [LOT]);
-
+    fireCollection('meds', [MED]); fireCollection('lots', lots as never);
     await user.click(screen.getByRole('button', { name: 'open-scanner' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'decode-scan' })).not.toBeDisabled());
     await user.click(screen.getByRole('button', { name: 'decode-scan' }));
-
-    // Without the fix, this scan would resolve the med and call bump(med.id, 1) with no
-    // isOnStockHold() check, silently adding real floor-transfer stock for a med every other
-    // cart-building path (TransferScreen's list, HomeScreen's quick-add, fillAll) already hides.
-    await screen.findByText(MED.name + ' ถูกทำเครื่องหมายขาดชั่วคราว — ยกเลิกสถานะที่หน้ายา (เมนูยา) ก่อนเติมหน้างานรายการนี้');
-    expect(screen.getByTestId('cart').textContent).toBe('{}');
+  };
+  it('says why when the substock has none', async () => {
+    await scan([]);
+    await screen.findByText(MED.name + ' เป็นยาขาดชั่วคราว และ substock หมด — ไม่มีให้เติม');
+    expect(screen.getByTestId('cart').textContent).toBe('{}'); expect(screen.getByTestId('asked').textContent).toBe('');
+  });
+  it('asks for the amount as for any drug while the substock has some', async () => {
+    await scan([LOT]);
+    await waitFor(() => expect(screen.getByTestId('asked').textContent).toBe(MED.id));
   });
 });

@@ -2619,7 +2619,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * the few units left out by picking whole boxes, which used to be printed as "substock ไม่พอ" although there was plenty. */
   const replenishRow = (m: Med, qty: number): ReplenishRow => {
     const par = shelfParOf(m), need = Math.max(0, par.max - m.floor), have = subQty(state, m.id);
-    return { bin: binDisplayAll(m), from: m.binSub ?? '', fromQty: have, name: m.name, unit: m.unit, packSize: m.packSize, min: par.min, max: par.max, have: m.floor, qty, short: have < need ? Math.max(0, need - qty) : 0, route: effectiveRouteOf(m) };
+    return { bin: binDisplayAll(m), from: m.binSub ?? '', fromQty: have, name: m.name, unit: m.unit, packSize: m.packSize, min: par.min, max: par.max, have: m.floor, qty, short: have < need ? Math.max(0, need - qty) : 0, route: effectiveRouteOf(m), ...(isOnStockHold(m) ? { held: true } : {}) };
   };
 
   const printPickList = useCallback(() => {
@@ -2643,15 +2643,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // still be 'opd'/'ipd', which in practice meant "every med" here (harmless) but always
   // showed a shared med's OPD-side bin only, same gap as printPickList above.
   const printTodayReplenishList = useCallback(() => {
-    // Bug fix (user-reported): a med flagged isOnStockHold() ("ยาขาดชั่วคราว") still landed in
-    // the main pick rows below whenever it happened to have leftover substock — same gap
-    // TransferScreen's own list had. It belongs in the separate "ยาขาดชั่วคราว" section only
-    // (see heldMeds below), never mixed into today's actionable checklist.
+    // Marked as short: with something left in the substock it is picked from a group of its own, otherwise it is only named at the foot of the sheet.
     const low = state.meds.filter((m) => m.active && m.floor < shelfMinOf(m));
-    const items = low.filter((m) => hasSubToMove(m, subQty(state, m.id)) && !isOnStockHold(m));
+    const items = low.filter((m) => (isOnStockHold(m) ? subQty(state, m.id) > 0 : hasSubToMove(m, subQty(state, m.id))));
     // Received straight onto the shelf: nothing to pick, but a low shelf all the same. They were left off, so the sheet looked complete when it was not.
     const direct = low.filter((m) => !hasSubToMove(m, subQty(state, m.id)) && !isOnStockHold(m));
-    const heldMeds = low.filter((m) => isOnStockHold(m));
+    const heldMeds = low.filter((m) => isOnStockHold(m) && subQty(state, m.id) <= 0);
     if (!low.length) { toast('วันนี้ไม่มีรายการที่ต่ำกว่าจุดต้องเติม (Min) — ยังไม่ต้องเติมหน้างาน'); return; }
     // A drug whose substock is empty stays on the sheet with quantity 0 (real request: "ก็ให้ขึ้นในใบเติมหน้างาน … เพื่อที่จะแก้ไขปัญหาที่ยาขาด");
     // printReplenishSheet lists those apart from the ones to pick.
@@ -8477,18 +8474,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toast('สแกนพบ ' + med.name + ' ที่ substock — กรอก lot วันหมดอายุ และจำนวนที่รับ');
         patch({ qrOpen: false, qrManualOpen: false, qrCode: '', qrManualReason: '' });
       } else {
-        // Bug fix (user-reported pattern — real-world หน้างานจริง risk, same business rule
-        // already enforced in TransferScreen's own med list (line ~140), HomeScreen's low-stock
-        // lists, and fillAll(), all with their own "Bug fix (user-reported)" comments): scanning
-        // a held med's shelf/med-label QR during a transfer resolved `med` above and fed it
-        // straight into bump() below with no isOnStockHold() check at all — every OTHER way of
-        // putting a med into the transfer cart already excludes a held med, but this QR path
-        // resolves medId independently of those filtered lists, so it silently bypassed the rule
-        // entirely. A held med is "ยาขาดชั่วคราว" precisely because its supply chain is broken —
-        // letting a scan add it to the cart anyway lets staff commit to handing it out to the
-        // floor as if supply were normal.
-        if (isOnStockHold(med)) {
-          toast(med.name + ' ถูกทำเครื่องหมายขาดชั่วคราว — ยกเลิกสถานะที่หน้ายา (เมนูยา) ก่อนเติมหน้างานรายการนี้');
+        // Marked as short: what the substock still has may go up (the sheet that opens says it is short); with none there, say why instead of opening it.
+        if (isOnStockHold(med) && subQty(state, med.id) <= 0) {
+          toast(med.name + ' เป็นยาขาดชั่วคราว และ substock หมด — ไม่มีให้เติม');
           return;
         }
         // Real-world request: reverted from "camera stays open, silently keeps bumping every

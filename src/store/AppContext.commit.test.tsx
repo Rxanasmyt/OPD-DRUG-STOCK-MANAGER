@@ -2362,10 +2362,8 @@ describe('printTodayReplenishList / printWarehouseRequestList — stock-hold exc
     expect(heldRows?.find((r) => r.name === HELD_REPL_MED.name)?.reason).toBe('คลังปิดสิ้นปีงบ');
   });
 
-  it('excludes a held med from the pick rows even with leftover substock it could otherwise transfer', async () => {
-    // Regression guard for the user-reported follow-up bug: the first version of this fix only
-    // excluded a held med when it had ZERO substock left (nothing to pick anyway) — one with
-    // SOME leftover substock still slipped into the main pick rows as a normal "ต้องเติม" row.
+  it('a held med with something left in the substock is a row to pick, marked for the group of its own', async () => {
+    // Owner's decision, Jan 2027. Before that it was left out, because it once stood unmarked among the ordinary rows.
     const user = userEvent.setup();
     renderWithApp(<PrintTodayReplenishHarness />);
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
@@ -2380,8 +2378,8 @@ describe('printTodayReplenishList / printWarehouseRequestList — stock-hold exc
     const call = vi.mocked(printModule.printReplenishSheet).mock.calls[callsBefore];
     const rows = call[0];
     const heldRows = call[1].held;
-    expect(rows.find((r) => r.name === HELD_REPL_MED.name)).toBeUndefined();
-    expect(heldRows?.find((r) => r.name === HELD_REPL_MED.name)?.reason).toBe('คลังปิดสิ้นปีงบ');
+    expect(rows.find((r) => r.name === HELD_REPL_MED.name)).toMatchObject({ held: true, qty: 90, fromQty: 200 });
+    expect(heldRows).toEqual([]);
   });
 
   it('excludes a held med from the warehouse-request rows but lists it in the held section', async () => {

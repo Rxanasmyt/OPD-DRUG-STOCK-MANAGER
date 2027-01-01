@@ -1,11 +1,7 @@
-// Regression test for a real, user-reported bug: a med flagged "ยาขาดชั่วคราว"
-// (isOnStockHold(), see MedsScreen's "ยาขาดชั่วคราว" action) still showed up in this screen's
-// เติมหน้างาน list even though nothing here can fix a known supply problem — the user reported
-// seeing it with "ยาติดสถานะขาดชั่วคราวแล้ว แต่ยังขึ้นในยาที่เติมหน้างานครับ". TransferScreen's
-// own `meds` filter (its own "Bug fix (user-reported)" comment) now excludes it, same as a
-// noSubstock med already was.
+// A drug marked "ยาขาดชั่วคราว" never stands among the drugs to refill (an early user report). While the substock still has some it is listed
+// in a group of its own instead (owner's decision, Jan 2027); with none left it is only named in the banner.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import TransferScreen from './TransferScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
@@ -21,23 +17,34 @@ const HELD_MED = {
   used30: 0, usedPrev30: 0, volatility: 0,
   outOfStockSince: Date.now() - 86400000, outOfStockReason: 'บริษัทเลิกผลิต',
 };
-// Leftover substock on purpose — proves exclusion holds even when there's real stock that
-// COULD be transferred, not just for a fully-depleted held med.
 const HELD_LOT = { id: 'lot-held-1', medId: HELD_MED.id, code: 'LOT-H1', lotNo: 'H1', qty: 200, exp: Date.now() + 300 * 86400000 };
+const LOT = { ...HELD_LOT, id: 'lot-1', medId: NORMAL_MED.id, code: 'LOT-1', lotNo: 'N1' };
+async function open(meds: unknown[], lots: unknown[]) {
+  renderWithApp(<TransferScreen />);
+  await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+  await waitFor(() => expect(hasListener('meds')).toBe(true)); fireCollection('meds', meds as never);
+  await waitFor(() => expect(hasListener('lots')).toBe(true)); fireCollection('lots', lots as never);
+}
 
-describe('TransferScreen — stock-hold exclusion regression', () => {
-  it('shows a normal below-Min med but never a held one, even with leftover substock', async () => {
-    renderWithApp(<TransferScreen />);
-    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
-    await waitFor(() => expect(hasListener('meds')).toBe(true));
-    fireCollection('meds', [NORMAL_MED, HELD_MED]);
-    await waitFor(() => expect(hasListener('lots')).toBe(true));
-    fireCollection('lots', [HELD_LOT]);
-
-    await screen.findByText(NORMAL_MED.name);
-    // The held med's name legitimately appears once — in StockHoldBanner, which surfaces it on
-    // purpose (see StockHoldBanner.tsx). It must NOT also appear a second time as a row in the
-    // เติมหน้างาน list itself.
+describe('TransferScreen — drugs marked as temporarily short', () => {
+  it('stand in a group of their own after the others, with the reason, and are never filled by the button for all', async () => {
+    await open([HELD_MED, NORMAL_MED], [HELD_LOT, LOT]);
+    const head = await screen.findByTestId('held-group');
+    expect(head).toHaveTextContent('ยาขาดชั่วคราว — substock ยังมีให้เติม (1)');
+    expect(screen.getByTestId('held-line')).toHaveTextContent('บริษัทเลิกผลิต');
+    const plus = screen.getAllByRole('button', { name: /^เพิ่มจำนวน/ }).map((b) => b.getAttribute('aria-label'));
+    expect(plus).toEqual(['เพิ่มจำนวน Amoxicillin 500mg', 'เพิ่มจำนวน Cefixime 100mg']);
+    expect(screen.getByTestId('ready-chip')).toHaveTextContent('เติมได้เลย (1)');
+    fireEvent.click(screen.getByTestId('ready-fill'));
+    expect(screen.getAllByTestId('card-save')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('held-chip')); // the other one stays: it is in the basket
+    fireEvent.click(screen.getByRole('button', { name: 'เพิ่มจำนวน Cefixime 100mg' }));
+    expect(screen.getAllByTestId('card-save')).toHaveLength(2);
+  });
+  it('with an empty substock: only in the banner, no group and no filter', async () => {
+    await open([HELD_MED, NORMAL_MED], [LOT]);
+    await screen.findByRole('button', { name: 'เพิ่มจำนวน Amoxicillin 500mg' });
     expect(screen.getAllByText(HELD_MED.name)).toHaveLength(1);
+    expect(screen.queryByTestId('held-group')).toBeNull(); expect(screen.queryByTestId('held-chip')).toBeNull();
   });
 });

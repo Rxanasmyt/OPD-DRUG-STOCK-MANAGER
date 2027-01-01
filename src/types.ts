@@ -978,7 +978,7 @@ export interface MedCountTsIssue {
 export type AdminTab = 'users' | 'audit';
 export type AuditFilter = 'all' | 'users' | 'stock';
 /** 'auto' (nobody has chosen yet) shows what can be refilled now, or everything below Min when nothing can */
-export type TransferFilter = 'auto' | 'ready' | 'low' | 'all' | 'had' | 'urgent' | 'fridge' | 'pregap';
+export type TransferFilter = 'auto' | 'ready' | 'low' | 'all' | 'had' | 'urgent' | 'fridge' | 'pregap' | 'held';
 
 /** One category's latest requisition: which round, when printed, when handed over (see WhRequestDates), and how much of it has come. */
 export interface WhRoundInfo {

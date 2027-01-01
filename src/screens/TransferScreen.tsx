@@ -29,7 +29,7 @@ import { flipList } from '../utils/flipList';
 import { categoryLabel } from '../data/categories';
 import { WEEKDAY_CLINICS, WEEKDAY_NAME } from '../data/clinics';
 import { ROUTES, routeGroupLabel } from '../data/routes';
-import StockHoldBanner from '../components/StockHoldBanner';
+import StockHoldBanner, { holdLine } from '../components/StockHoldBanner';
 
 const SORT_LABEL = { need: 'ขาดมากสุดก่อน', bin: 'ตามชั้นวาง', pick: 'ตามชั้น substock', name: 'ตามชื่อยา' } as const;
 
@@ -110,7 +110,9 @@ function CartQtyInput({ med, value, onChange }: { med: { packSize?: number | und
 // Bug fix (performance audit): ROUTES.map() here never depended on anything component-specific
 // (ROUTES/routeGroupLabel are both module-level) — it was recomputed inline on every render for
 // no reason. Hoisted to module scope so it's computed exactly once, ever.
-const routeGroups = ROUTES.map((r) => ({ key: r.id, label: routeGroupLabel(r.id) }));
+const routeGroups = [...ROUTES.map((r) => ({ key: r.id as string, label: routeGroupLabel(r.id) })), { key: 'held', label: '⏸ ยาขาดชั่วคราว — substock ยังมีให้เติม' }];
+/** Drugs marked as temporarily short stand in a group of their own, after all the others (owner's decision, Jan 2027: "ให้ขึ้นแยกว่ายาขาด"). */
+const groupOf = (m: Med): string => (isOnStockHold(m) ? 'held' : effectiveRouteOf(m));
 
 /** Length of the longest whitespace-separated word — a name with one long word cannot wrap between words. */
 function longestWord(name: string): number {
@@ -177,11 +179,7 @@ export default function TransferScreen() {
   // noSubstock meds (liquids/sprays — received straight to the shelf, see ReceiveScreen)
   // have nothing to transfer from; showing them here with permanently-stuck-at-0 +/- buttons
   // would just be confusing clutter, not a real "เติมหน้างาน" candidate.
-  // Bug fix (user-reported): a med flagged isOnStockHold() ("ยาขาดชั่วคราว" — see MedsScreen)
-  // still showed up in this whole screen's ต่ำกว่า Min/เร่งด่วนวันนี้/ทั้งหมด lists, inviting
-  // someone to try filling a shelf from supply that's known to be unavailable. StockHoldBanner
-  // already surfaces it elsewhere (with the reason, and a resolve action for Admin) — it has no
-  // business cluttering the day-to-day เติมหน้างาน working list while still on hold.
+  // A med flagged isOnStockHold() ("ยาขาดชั่วคราว") is not in `meds`/`shown`: it is listed apart while the substock still has some (see heldStock below).
   // OPD/IPD ward tabs removed — one combined list (wardFilter stays 'all').
   // Bug fix (performance audit): this whole pipeline (filter → filter-by-status → sort →
   // group-by-route) used to be plain `const`s recomputed from scratch on every render — every
@@ -195,6 +193,10 @@ export default function TransferScreen() {
   // not by a transfer) — the same usage / Min-Max / days-left information, just a รับเข้า button instead of a cart stepper.
   // `meds` above stays the cart-able set (fill-all / fill-urgent / the pick list never include them).
   const shown = useMemo(() => state.meds.filter((m) => m.active && !isOnStockHold(m)), [state.meds]);
+  // Marked as short, yet the substock still has some: listed apart from the rest, never counted with it nor filled by the "ทั้งหมด" buttons.
+  const heldStock = useMemo(() => state.meds.filter((m) => m.active && isOnStockHold(m) && sub(m.id) > 0), [state.meds, sub]);
+  const heldLow = heldStock.filter((m) => m.floor < shelfMinOf(m)).length;
+  const listed = useMemo(() => [...shown, ...heldStock], [shown, heldStock]);
   const lowShown = useMemo(() => shown.filter((m) => m.floor < shelfMinOf(m)), [shown]);
   const urgentShown = useMemo(() => shown.filter(isUrgentLow), [shown]);
   // Shelves under 85% of Max — what to top up BEFORE a gap with no refill (weekend/holiday); see needsPreGapTopUp() in selectors.ts.
@@ -206,23 +208,23 @@ export default function TransferScreen() {
   // can't-wait items without either doing everything below Min or guessing which ones matter.
   const urgent = useMemo(() => meds.filter(isUrgentLow), [meds]);
   const q = state.search.trim().toLowerCase();
-  const search = useMemo(() => drugSearch(shown, q), [shown, q]);
+  const search = useMemo(() => drugSearch(listed, q), [listed, q]);
   // What can be refilled right now: below Min, substock has some, and the shelf number has not been proved wrong (see refillSplit).
   const split = useMemo(() => refillSplit(shown, new Set(countTodoIds(state.meds, shelfShortages(state.meds, state.txs), sub)), sub), [shown, state.meds, state.txs, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
   const readyIds = useMemo(() => new Set<string>(split.ready.map((m) => m.id)), [split]);
   const readyToFill = split.ready.filter((m) => !state.cart[m.id] && suggestTransferQty(state, m) > 0).map((m) => m.id);
   // Nobody has chosen a filter yet: open on what can be done now. The list used to open on every drug below Min, whose first rows had nothing in substock to take.
-  const filter = state.filter === 'auto' ? (split.ready.length ? 'ready' : 'low') : state.filter;
+  const filter = state.filter === 'auto' ? (split.ready.length || heldLow ? 'ready' : 'low') : state.filter === 'held' && !heldStock.length ? 'ready' : state.filter;
   const usual = filter === 'ready' ? 'pick' : 'need', sort = sortBy ?? usual;
   // A drug in the basket keeps its card although the shelf was filled meanwhile (another device, or its own last refill): the bar below said "1 ตัว" and no card had it.
-  const inFilter = (m: Med) => (!!state.cart[m.id] && filter !== 'had' && filter !== 'fridge') || (filter === 'ready' ? readyIds.has(m.id) : filter === 'low' ? m.floor < shelfMinOf(m) : filter === 'urgent' ? isUrgentLow(m) : filter === 'pregap' ? needsPreGapTopUp(m)
+  const inFilter = (m: Med) => (!!state.cart[m.id] && filter !== 'had' && filter !== 'fridge') || (filter === 'held' ? isOnStockHold(m) : filter === 'ready' ? readyIds.has(m.id) || (isOnStockHold(m) && m.floor < shelfMinOf(m)) : filter === 'low' ? m.floor < shelfMinOf(m) : filter === 'urgent' ? isUrgentLow(m) : filter === 'pregap' ? needsPreGapTopUp(m)
     : filter === 'had' ? m.had : filter === 'fridge' ? !!m.fridge : true);
   // The screen opens on "ต่ำกว่า Min", so searching a well-stocked drug used to answer "ไม่พบ" as if it were not in the app. Nothing in the filter → show it from all drugs.
-  const searchHits = useMemo(() => (search.active ? shown.filter(search.has) : []), [shown, search]);
+  const searchHits = useMemo(() => (search.active ? listed.filter(search.has) : []), [listed, search]);
   const hitsInFilter = searchHits.filter((m) => inFilter(m) && (catTab === 'all' || categoryOf(m) === catTab)).length;
   const widened = searchHits.length > 0 && hitsInFilter === 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const filteredByStatus = useMemo(() => shown.filter((m) => search.has(m) && (widened || inFilter(m))), [shown, search, filter, widened, readyIds, state.cart]);
+  const filteredByStatus = useMemo(() => listed.filter((m) => search.has(m) && (widened || inFilter(m))), [listed, search, filter, widened, readyIds, state.cart]);
   // Counts per category under the low/all/had + search filter above but BEFORE the category
   // tab itself narrows anything — same reasoning as MedsScreen's catCounts: seeing "ยาแก้ปวด…
   // (18)" next to "ยาฉุกเฉิน… (2)" is what makes a high-volume vs. low-volume group visible at
@@ -272,13 +274,13 @@ export default function TransferScreen() {
   // click first was real friction users hit immediately ("ให้มานั่งปรับทีละตัวยาก").
   // Drugs under Min that substock cannot fully cover — what "เติมตาม par" will leave short (see transferShortfalls)
   const shortfalls = useMemo(() => transferShortfalls(state), [state.meds, state.lots]); // eslint-disable-line react-hooks/exhaustive-deps
-  const visibleRows = useMemo(() => routeGroups.flatMap((g) => filtered.filter((m) => effectiveRouteOf(m) === g.key)), [filtered]);
+  const visibleRows = useMemo(() => routeGroups.flatMap((g) => filtered.filter((m) => groupOf(m) === g.key)), [filtered]);
   const [shownN, moreRows] = useGrowing(visibleRows.length, ['transfer', filter, sort, catTab, q].join('|'), 5, 24, listRef);
   const drawn = useMemo(() => new Set(visibleRows.slice(0, shownN).map((m) => m.id)), [visibleRows, shownN]);
   // A header for every non-empty group only when there's more than one to tell apart — a
   // filtered view that happens to contain just one route (e.g. ตู้เย็น often being all ยาฉีด)
   // shouldn't show a single redundant "💉 ยาฉีด" header above literally everything on screen.
-  const nonEmptyRouteGroupCount = useMemo(() => routeGroups.filter((g) => visibleRows.some((m) => effectiveRouteOf(m) === g.key)).length, [visibleRows]);
+  const nonEmptyRouteGroupCount = useMemo(() => routeGroups.filter((g) => visibleRows.some((m) => groupOf(m) === g.key)).length, [visibleRows]);
 
   const cartIds = Object.keys(state.cart);
   // One drug, one card: put in the boxes, save, next. The basket and its two pages stay for whoever carries many at once.
@@ -357,6 +359,7 @@ export default function TransferScreen() {
         <div className="scroll-fade-x" style={{ display: 'flex', gap: 7, marginTop: 9, overflowX: 'auto', paddingBottom: 2 }}>
           {/* Which list to look at, the doable one first; what to do with it is the panel under this bar, not more chips scrolled out of sight. */}
           <button className="chip" data-testid="ready-chip" style={chip(filter === 'ready')} onClick={() => reorder(() => setFilter('ready'))}>เติมได้เลย ({split.ready.length})</button>
+          {heldStock.length > 0 && <button className="chip" data-testid="held-chip" style={{ ...chip(filter === 'held'), ...(filter === 'held' ? { background: 'var(--red)', border: '1px solid var(--red)', color: 'var(--ink-soft)' } : { color: 'var(--red)', border: '1px solid var(--red)' }) }} onClick={() => reorder(() => setFilter('held'))}>{iconText('⏸ ยาขาด (')}{heldStock.length})</button>}
           <button className="chip" style={{ ...chip(filter === 'urgent'), ...(filter === 'urgent' ? { background: 'var(--red)', borderColor: 'var(--red)', color: 'var(--ink-soft)' } : { color: urgentShown.length ? 'var(--red)' : undefined, borderColor: urgentShown.length ? 'var(--red)' : undefined }) }} onClick={() => reorder(() => setFilter('urgent'))}>{iconText('🔴 เร่งด่วนวันนี้ (')}{urgentShown.length})</button>
           <button className="chip" style={chip(filter === 'low')} onClick={() => reorder(() => setFilter('low'))}>ต่ำกว่า Min ({lowShown.length})</button>
           {/* เติมก่อนหยุด — น้อยกว่า 85% ของ Max (ศุกร์/ก่อนวันหยุด): กันชั้นว่างช่วงที่ไม่มีการเติม */}
@@ -397,10 +400,10 @@ export default function TransferScreen() {
             <div className="ready-note" role="status" data-testid="ready-note">
               {filter === 'ready' && split.ready.length > 0 && readyToFill.length === 0
                 ? <span className="ready-done"><Glyph e="ok" size={17} /> ใส่จำนวนครบแล้ว กด “ตรวจสอบ” ด้านล่าง</span>
-                : <b>{filter === 'ready' ? (split.ready.length ? 'ต่ำกว่า Min และ substock มีให้เติม' : 'ไม่มีตัวที่เติมได้ตอนนี้') : filter === 'urgent' ? 'ต่ำกว่าครึ่งหนึ่งของ Min — เติมก่อน' : filter === 'pregap' ? 'ชั้นที่ต่ำกว่า 85% ของ Max — เติมให้พอถึงวันทำการหน้า' : 'ทุกตัวที่ต่ำกว่า Min (บางตัว substock ไม่มี)'}</b>}
+                : <b>{filter === 'ready' ? (split.ready.length ? 'ต่ำกว่า Min และ substock มีให้เติม' : heldLow ? 'เหลือเฉพาะยาขาดชั่วคราวที่ substock ยังมี' : 'ไม่มีตัวที่เติมได้ตอนนี้') : filter === 'urgent' ? 'ต่ำกว่าครึ่งหนึ่งของ Min — เติมก่อน' : filter === 'pregap' ? 'ชั้นที่ต่ำกว่า 85% ของ Max — เติมให้พอถึงวันทำการหน้า' : 'ทุกตัวที่ต่ำกว่า Min (บางตัว substock ไม่มี)'}</b>}
               <div className="ready-acts">
                 {bulk && <button type="button" className="btn-primary ready-fill" data-testid={bulk.id} title={bulk.hint} onClick={bulk.run}><Glyph e="🚚" size={18} /> {bulk.text}</button>}
-                <button type="button" className="btn-outline ready-print" onClick={printTodayReplenishList} disabled={low.length === 0} aria-label="พิมพ์ใบเติมหน้างานวันนี้" title="พิมพ์รายการที่ต้องเติมวันนี้ — ไม่กระทบตะกร้า"><Glyph e="🖨" size={18} /> พิมพ์ใบเติม</button>
+                <button type="button" className="btn-outline ready-print" onClick={printTodayReplenishList} disabled={low.length + heldLow === 0} aria-label="พิมพ์ใบเติมหน้างานวันนี้" title="พิมพ์รายการที่ต้องเติมวันนี้ — ไม่กระทบตะกร้า"><Glyph e="🖨" size={18} /> พิมพ์ใบเติม</button>
               </div>
               {filter === 'ready' && (split.countFirst.length > 0 || split.noStock.length > 0) && <span>ไม่รวม{split.countFirst.length > 0 && <> ควรนับชั้นก่อน <button type="button" onClick={() => goCountList('first')}>{nf(split.countFirst.length)} ตัว ›</button></>}{split.noStock.length > 0 && <>{split.countFirst.length > 0 ? ' · ' : ' '}substock หมด <button type="button" onClick={() => { setRecvTab('order'); go('receive'); }}>{nf(split.noStock.length)} ตัว ›</button></>}</span>}
             </div>
@@ -409,13 +412,13 @@ export default function TransferScreen() {
         <NearSpelling show={search.fuzzy && searchHits.length > 0} q={q} />
         <FilterNote widened={widened} outside={searchHits.length - hitsInFilter} onShowAll={() => { setFilter('all'); setCatTab('all'); }} />
         {routeGroups.map((group) => {
-          const groupRows = visibleRows.filter((m) => effectiveRouteOf(m) === group.key);
+          const groupRows = visibleRows.filter((m) => groupOf(m) === group.key);
           const drawnRows = groupRows.filter((m) => drawn.has(m.id));
           if (!drawnRows.length) return null;
           return (
             <div key={group.key} className="tf-grid">
-              {nonEmptyRouteGroupCount > 1 && (
-                <div className="muted tf-grid-head" style={{ fontSize: 11.5, fontWeight: 700, margin: '4px 2px 7px', display: 'flex', alignItems: 'center', gap: 6 }}>
+              {(nonEmptyRouteGroupCount > 1 || group.key === 'held') && (
+                <div className="muted tf-grid-head" data-testid={group.key === 'held' ? 'held-group' : undefined} style={{ fontSize: group.key === 'held' ? 13 : 11.5, color: group.key === 'held' ? 'var(--red)' : undefined, fontWeight: 700, margin: '4px 2px 7px', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span>{iconText(group.label)} ({groupRows.length})</span>
                 </div>
               )}
@@ -475,6 +478,7 @@ export default function TransferScreen() {
                         </>)}
                       </div>
                     </div>
+                    {isOnStockHold(m) && <div data-testid="held-line" style={{ marginTop: 6, fontSize: 12, fontWeight: 600, lineHeight: 1.45, color: 'var(--red)' }}>{iconText('⏸ ยาขาดชั่วคราว')} · {holdLine(m)}</div>}
                     {/* Right under − / +, not at the foot of the card: there it stood behind the bar at the bottom whenever the card was the last one on the screen, and + must not move while it is being pressed. */}
                     {inCart && (m.had && state.requireHadScan && !state.hadOk[m.id]
                       ? <button type="button" className="btn-outline tf-save" onClick={stopRowNav(() => go('tconfirm'))}><Glyph e="scan" size={18} /> ยา high alert — สแกน QR ก่อนบันทึก</button>

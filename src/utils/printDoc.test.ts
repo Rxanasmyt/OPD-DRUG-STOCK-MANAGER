@@ -153,6 +153,10 @@ describe('ใบเติมหน้างาน', () => {
       expect(h).toContain('เรียงตามชั้น substock');
     }
   });
+  it('a drug marked as short, with some left in the substock, is picked last in a group of its own', () => {
+    const h = html([row('Held.', { held: true, from: 'A1' }), row('Usual.', { from: 'Z9' })]), at = ['>Usual.', 'ยาขาดชั่วคราว — substock ยังมีให้เติม (1 รายการ)', '>Held.'].map((x) => h.indexOf(x));
+    expect(at.every((x) => x > 0)).toBe(true); expect(at).toEqual(at.slice().sort((a, b) => a - b));
+  });
   it('the sheet for drugs chosen on screen says where to pick and how many boxes too', () => {
     const h = html([row('Chosen.', { packSize: 100, qty: 200 })], { cart: true });
     expect(h).toContain('<h1>ใบจัดยาเติมชั้น</h1>'); expect(h).toContain('<b>S1</b>'); expect(h).toContain('2 กล่อง <span class="s">(200 เม็ด)</span>'); expect(h).not.toContain('class="nil"');
