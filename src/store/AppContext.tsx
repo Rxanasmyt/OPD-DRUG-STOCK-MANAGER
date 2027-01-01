@@ -859,7 +859,7 @@ export interface AppCtx {
   fetchParAdjustments: (sinceMs: number) => Promise<ParAdjustmentRecord[]>;
   setCountInput: (medId: MedId, v: string) => void;
   /** `placeKnown`: the app itself sent the person to this place (counting for a requisition), so the "did you switch tabs?" question is not asked. */
-  commitCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean) => Promise<boolean | undefined>;
+  commitCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean, /** how the number was worked out, shown in the question */ how?: string) => Promise<boolean | undefined>;
   /** Commits every count typed on the นับสต็อก screen in one action — same discrepancy-log
    * line per drug as commitCount(), about twenty drugs to a commit, just without making someone
    * tap "บันทึก" once per row down a 40-item cycle count. */
@@ -875,7 +875,7 @@ export interface AppCtx {
    * shrinkage and comes out of the actual lots FEFO, the same order transfer_to_floor already
    * consumes them in. */
   setSubCountInput: (medId: MedId, v: string) => void;
-  commitSubCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean) => Promise<boolean | undefined>;
+  commitSubCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean, how?: string) => Promise<boolean | undefined>;
   /** Batch version of commitSubCount(), mirroring commitAllCounts(). */
   commitAllSubCounts: (ask?: unknown) => void;
 
@@ -7579,7 +7579,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [bookGroup, trimShelfLots, userName, patch]);
 
   /** One drug. True once saved. `onSend`: every question has been answered and the count is on its way — the walk goes on to the next shelf without waiting for it. */
-  const countOne = useCallback(async (loc: 'floor' | 'sub', medId: MedId, quiet: boolean, value: number | undefined, placeKnown: boolean, onSend?: () => void, ask = false): Promise<boolean> => {
+  const countOne = useCallback(async (loc: 'floor' | 'sub', medId: MedId, quiet: boolean, value: number | undefined, placeKnown: boolean, onSend?: () => void, ask = false, how?: string): Promise<boolean> => {
     const q = value ?? parseInt((loc === 'sub' ? state.subCountInputs : state.countInputs)[medId] ?? '', 10);
     if (isNaN(q)) return false;
     const m = state.meds.find((x) => x.id === medId);
@@ -7594,7 +7594,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (review) {
       if (!(await askSave({
         title: 'แก้ยอด' + (loc === 'sub' ? ' substock ' : 'ชั้นหน้างาน') + 'ตามที่นับได้ ถูกต้องไหม?', drug: { id: m.id, name: m.name, code: m.code }, amount: 'นับได้ ' + nf(q) + ' ' + m.unit, ...(boxSum(q, m.packSize) ? { eq: '= ' + boxSum(q, m.packSize) } : {}),
-        moves: [{ place: loc === 'sub' ? 'substock' : 'ชั้นหน้างาน', from: had, to: q, unit: m.unit }], warn: [...(placeKnown ? [] : placeWarning(loc)), ...odd.map((f) => f.message)], stop: odd.some((f) => f.severity === 'stop'), yes: 'ยืนยันยอด ' + nf(q),
+        moves: [{ place: loc === 'sub' ? 'substock' : 'ชั้นหน้างาน', from: had, to: q, unit: m.unit }], ...(how ? { facts: [['คิดจาก', how] as [string, string]] } : {}), warn: [...(placeKnown ? [] : placeWarning(loc)), ...odd.map((f) => f.message)], stop: odd.some((f) => f.severity === 'stop'), yes: 'ยืนยันยอด ' + nf(q),
       }))) return false;
     } else if (odd.length && !(await confirmAsync(describeFindings((loc === 'sub' ? 'นับ substock — ' : 'นับ หน้างาน — ') + m.name, odd)))) return false;
     noteCountPlace(loc); // only now: one turned back at the question was not counted here
@@ -7606,9 +7606,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return true;
     } catch (e) { toastErr(e, (quiet ? m.name + ' — ' : '') + 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
   }, [state, toast, toastErr, confirmAsync, askSave, confirmCountPlace, placeWarning, noteCountPlace, bookCounts]);
-  type CountOne = [medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean];
-  const commitCount = useCallback(guardOnce('count', (...[id, quiet = false, value, known = false, onSend, ask]: CountOne) => countOne('floor', id, quiet, value, known, onSend, ask === true)), [guardOnce, countOne]);
-  const commitSubCount = useCallback(guardOnce('subCount', (...[id, quiet = false, value, known = false, onSend, ask]: CountOne) => countOne('sub', id, quiet, value, known, onSend, ask === true)), [guardOnce, countOne]);
+  type CountOne = [medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean, how?: string];
+  const commitCount = useCallback(guardOnce('count', (...[id, quiet = false, value, known = false, onSend, ask, how]: CountOne) => countOne('floor', id, quiet, value, known, onSend, ask === true, how)), [guardOnce, countOne]);
+  const commitSubCount = useCallback(guardOnce('subCount', (...[id, quiet = false, value, known = false, onSend, ask, how]: CountOne) => countOne('sub', id, quiet, value, known, onSend, ask === true, how)), [guardOnce, countOne]);
 
   /** Every number typed in the list, saved with one press. What could not be saved stays filled in and is named: a tablet on the ward has no console to look at. */
   const countAll = useCallback(async (loc: 'floor' | 'sub', ask = false) => {
