@@ -101,7 +101,7 @@ export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMor
     if (!m || busy) return;
     const id = m.id as string, d = v === undefined ? diff : v - sys, no = walkId.current;
     const send = () => { setSent((x) => new Set(x).add(id)); setDiffs((x) => ({ ...x, [id]: d })); setLast({ id, diff: d, name: m.name, unit: m.unit }); };
-    void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, !place, v, !!forReq || !!place || wentBack.current, send).then((ok) => {
+    void (loc === 'sub' ? commitSubCount : commitCount)(m.id as MedId, !place, v, !!forReq || !!place || wentBack.current, send, true).then((ok) => {
       if (ok || no !== walkId.current) return;
       setSent((x) => { const n = new Set(x); n.delete(id); return n; }); setDiffs(({ [id]: _gone, ...x }) => { void _gone; return x; }); setLast((x) => (x?.id === id ? null : x));
     });

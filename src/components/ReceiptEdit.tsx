@@ -17,7 +17,7 @@ import { cleanLender, lenderOf } from '../utils/loans';
 /** "แก้ไข" on one received line: the quantity that really came, and whether the warehouse has accepted it. Says what saving will do to the balance before anybody
  * presses. `id`: the row; null closes the sheet. */
 export default function ReceiptEdit({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { state, sub, userName, loadReceipt, editReceipt, goCountFor } = useApp();
+  const { state, sub, userName, loadReceipt, editReceipt, goCountFor, askSave } = useApp();
   const [facts, setFacts] = useState<ReceiptFacts | 'failed' | 'none' | null>(null), [again, setAgain] = useState(0);
   const [qty, setQty] = useState<string | null>(null), [picked, setPicked] = useState<RecvKind | null>(null), [lentBy, setLentBy] = useState<string | null>(null), [keep, setKeep] = useState<boolean | null>(null);
   useEffect(() => { setQty(null); setPicked(null); setLentBy(null); setKeep(null); }, [id]);
@@ -36,7 +36,10 @@ export default function ReceiptEdit({ id, onClose }: { id: string | null; onClos
     const ask = f.adjusted.length > 0 && f.countedTs == null && n !== was, p = planEdit(f, n, wait, !!keep, lender), have = stage ? sub(m.id) : m.floor;
     const no = slipNoOf(tx.note), lot = parseReceiveNote(tx.note)?.lotLabel, came = receivedTs(tx), dirty = p.qtyChanged || p.statusChanged;
     const not = tx.by !== userName() && state.role !== 'admin' ? 'แก้ไขได้เฉพาะผู้ที่บันทึกรายการนี้ หรือ Admin' : Date.now() - tx.ts > EDIT_DAYS * 86400000 ? 'รายการนี้เก่ากว่า ' + EDIT_DAYS + ' วัน แก้ไขไม่ได้แล้ว' : null, locked = !!not || f.gone || f.used > 0;
-    const save = () => { void editReceipt(f, { qty: n, waiting: wait, keep: !!keep, ...(lender ? { lender } : {}) }).then((r) => { if (r === 'saved') onClose(); else if (r === 'changed') setAgain((k) => k + 1); }); };
+    const save = async () => { const u = tx.unit;
+      if (!(await askSave({ title: 'แก้รายการรับเข้า ถูกต้องไหม?', drug: { id: m.id, name: m.name, code: m.code }, amount: 'รับ ' + nf(n) + ' ' + u,
+        moves: [{ place: stage ? 'substock' : 'ชั้นหน้างาน', from: have, to: have + p.by, unit: u }], facts: [...(n !== was ? [['เดิมลงไว้', nf(was) + ' ' + u] as [string, string]] : []), ['ประเภท', kind === 'loan' ? 'ยืมจาก ' + lender : wait ? 'ยังไม่ผ่านตรวจรับ' : 'ผ่านตรวจรับแล้ว']], yes: 'ยืนยันการแก้ไข' }))) return;
+      void editReceipt(f, { qty: n, waiting: wait, keep: !!keep, ...(lender ? { lender } : {}) }).then((r) => { if (r === 'saved') onClose(); else if (r === 'changed') setAgain((k) => k + 1); }); };
     return (
       <div className="re-body" data-testid="receipt-edit">
         <b className="re-name"><MedText m={{ id: tx.medId, name: tx.name }} /></b>
@@ -69,7 +72,7 @@ export default function ReceiptEdit({ id, onClose }: { id: string | null; onClos
           {!not && !p.stop && p.qtyChanged && <small>ยอดค้างส่งในใบขอเบิกและสมุดรับยาแก้ตามให้เอง</small>}
         </div>
         {!not && p.count && <button type="button" className="btn-outline re-count" onClick={() => { onClose(); goCountFor(asMedId(f.medId), stage ? 'sub' : 'floor'); }}>ไปนับสต็อกยานี้</button>}
-        {!locked && <button type="button" className="btn-primary re-save" disabled={busy || !dirty || nameless || !!p.stop || (ask && keep === null)} onClick={save}>{busy ? 'กำลังบันทึก…' : 'บันทึกการแก้ไข'}</button>}
+        {!locked && <button type="button" className="btn-primary re-save" disabled={busy || !dirty || nameless || !!p.stop || (ask && keep === null)} onClick={() => void save()}>{busy ? 'กำลังบันทึก…' : 'บันทึกการแก้ไข'}</button>}
         <NetWait />
       </div>
     );

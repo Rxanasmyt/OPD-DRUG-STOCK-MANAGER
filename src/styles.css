@@ -1970,6 +1970,18 @@ html[data-vt='theme']::view-transition-new(root) { animation: vtReveal .55s var(
 .dlg-bullet { position: relative; padding-left: 15px; }
 .dlg-bullet::before { content: ''; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: rgb(var(--t)); }
 
+/* the entry read back before it is saved (components/SaveReviewBody.tsx) */
+.dlg--review { max-width: 430px; padding: 18px 16px 16px; display: flex; flex-direction: column; } .dlg--review > * { flex: none; } .dlg--review .dlg-text { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-bottom: 14px; }
+.sv { display: grid; gap: 11px; } .sv .dlg-title { font-size: 17.5px; font-weight: 800; }
+.sv-amt { margin: 0; text-align: center; display: grid; gap: 1px; } .sv-amt b { font-size: 30px; line-height: 1.25; font-weight: 800; font-family: var(--font-display); color: rgb(var(--t)); } .sv-amt span { font-size: 15px; font-weight: 600; color: var(--muted); }
+.sv-moves { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.sv-moves > div { --p: var(--green-rgb); display: grid; gap: 1px; justify-items: center; padding: 9px 8px; border-radius: 14px; background: rgba(var(--p), .09); box-shadow: inset 0 0 0 1px rgba(var(--p), .22); } .sv-moves > div[data-place='sub'] { --p: var(--amber-rgb); }
+.sv-moves small { font-size: 12.5px; font-weight: 700; color: var(--ink); } .sv-moves small:last-child { font-weight: 600; color: var(--muted); text-align: center; }
+.sv-moves > div > span { display: flex; align-items: baseline; gap: 7px; font-variant-numeric: tabular-nums; } .sv-moves i { font-style: normal; font-size: 16px; color: var(--muted); } .sv-moves em { font-style: normal; color: var(--muted); } .sv-moves b { font-size: 21px; font-weight: 800; }
+.sv-list { list-style: none; margin: 0; padding: 0 12px; border-radius: 14px; background: var(--bg-subtle); max-height: 38dvh; overflow-y: auto; } .sv-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; font-size: 14px; line-height: 1.4; } .sv-list li + li { border-top: 1px solid var(--border-soft); } .sv-list li > span { min-width: 0; overflow-wrap: anywhere; } .sv-list li > b { flex: none; max-width: 52%; text-align: right; font-variant-numeric: tabular-nums; }
+.sv-facts { margin: 0; display: grid; gap: 4px; font-size: 14px; } .sv-facts > div { display: flex; justify-content: space-between; gap: 14px; } .sv-facts dt { flex: none; color: var(--muted); } .sv-facts dd { margin: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; }
+.sv-warn { margin: 0; display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 13px; font-size: 13.5px; font-weight: 600; line-height: 1.5; background: rgba(var(--amber-rgb), .13); } .sv-warn svg { flex: none; margin-top: 2px; color: rgb(var(--amber-rgb)); } .sv-warn[data-stop] { background: rgba(var(--red-rgb), .11); } .sv-warn[data-stop] svg { color: rgb(var(--red-rgb)); }
+
 /* bottom sheet (components/BottomSheet.tsx) */
 .sheet-wrap { position: absolute; inset: 0; background: rgba(0, 20, 20, .52); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 560px; max-height: 88dvh; overflow-y: auto; border-radius: 24px 24px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); animation: sheetIn .34s var(--ease-out) both; }

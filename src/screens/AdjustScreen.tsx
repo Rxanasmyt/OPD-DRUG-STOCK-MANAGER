@@ -523,7 +523,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                 const isSingleReturn = isReturn && returnMode === 'single';
                 const canSubmit = !!state.adjReason && !!state.adjQty && (!isSingleReturn || !!state.adjHn.trim());
                 const busyKey = isSingleReturn ? 'returnSingle' : 'adjust';
-                const onClick = isSingleReturn ? commitSingleReturn : isReturn ? addToReturnCart : commitAdjust;
+                const onClick = isSingleReturn ? () => commitSingleReturn(true) : isReturn ? addToReturnCart : () => commitAdjust(true);
                 // ทีละหลายตัว's "+ เพิ่มลงตะกร้า" is local state only (addToReturnCart), never
                 // busy-gated; ทีละตัว's "บันทึกรับคืน" and ปรับยอด/ยาเสีย's commit both hit
                 // Firestore, so both need the busy guard.
@@ -565,7 +565,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                   {adjMed && (
                     <button
                       type="button"
-                      onClick={single ? commitSingleReturn : addToReturnCart}
+                      onClick={single ? () => commitSingleReturn(true) : addToReturnCart}
                       disabled={!canAdd || (single && !!state.busy['returnSingle'])}
                       className={single ? 'btn-primary rt-bar-main' : 'rt-bar-main rt-bar-alt'}
                     >
@@ -573,7 +573,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
                     </button>
                   )}
                   {state.returnCart.length > 0 && (
-                    <button type="button" onClick={commitReturnCart} disabled={!state.adjHn.trim() || !!state.busy['returnCart'] || editing} className="btn-primary rt-bar-main">
+                    <button type="button" onClick={() => commitReturnCart(true)} disabled={!state.adjHn.trim() || !!state.busy['returnCart'] || editing} className="btn-primary rt-bar-main">
                       {state.busy['returnCart'] ? 'กำลังบันทึก…' : 'บันทึกรับคืนทั้งหมด (' + state.returnCart.length + ' รายการ)'}
                     </button>
                   )}

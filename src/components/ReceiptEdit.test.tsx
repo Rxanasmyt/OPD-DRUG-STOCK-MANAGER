@@ -4,6 +4,7 @@ import { getDocs } from 'firebase/firestore';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useApp } from '../store/AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import RecentMoves from '../screens/RecentMoves';
 import { UnacceptedTab } from '../screens/UnacceptedTab';
 import { signInAs, fireCollection, hasListener, seedCollection, getAllTransactionLogs, seedDoc } from '../test-utils/firebaseTestDouble';
@@ -21,7 +22,7 @@ const waits = (o = {}): Row => ({ id: 'r1', medId: 'a', name: 'ยา a', unit: 
 async function boot(ui: JSX.Element, o: { txs?: Row[]; lots?: Row[]; advances?: Row[]; meds?: Row[] } = {}, role = 'pharm') {
   const w = { meds: [med(), med('b')], floorLots: [], lots: [{ id: 'l1', medId: 'a', lotNo: 'L1', exp: EXP, qty: 1000 }], txs: [receipt()], advances: [], ...o } as Record<string, Row[]>;
   for (const [k, v] of Object.entries(w)) { seedCollection(k, v as never); for (const { id, ...d } of v) seedDoc(k + '/' + id, d as never); }
-  renderWithApp(<><Probe />{ui}</>); await signInAs('u1', { role, name: 'ทดสอบ', username: 'test' } as never);
+  renderWithApp(<><Probe />{ui}<SayYes /></>); await signInAs('u1', { role, name: 'ทดสอบ', username: 'test' } as never);
   await waitFor(() => expect(hasListener('txs')).toBe(true));
   act(() => { for (const k of ['meds', 'lots', 'floorLots', 'txs']) if (hasListener(k)) fireCollection(k, w[k] as never); });
   await act(async () => { await app.refreshAdvances(); });

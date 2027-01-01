@@ -7,6 +7,7 @@ import ReceiveConfirmSheet from '../components/ReceiveConfirmSheet';
 import ConfirmDialog from '../components/ConfirmDialog';
 import PromptDialog from '../components/PromptDialog';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import { setDoc } from 'firebase/firestore';
 import { REVERSAL_PREFIX } from '../utils/returnReasons';
 import { signInAs, fireCollection, fireDoc, hasListener, seedDoc, seedCollection, getAllTransactionLogs, getLastBatchWrites, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
@@ -23,7 +24,7 @@ const attach = (text = CSV) => { const f = new File([text], 'slip.csv'); Object.
 function Leave() { const [on, setOn] = useState(true); return <>{on && <ReceiveScreen />}<ReceiveConfirmSheet /><ConfirmDialog /><PromptDialog /><button onClick={() => setOn(!on)}>ไปกลับ</button></>; }
 async function open() {
   MEDS.forEach((m) => seedDoc('meds/' + m.id, m));
-  renderWithApp(<Leave />);
+  renderWithApp(<><Leave /><SayYes /></>);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', MEDS); fireCollection('lots', []); fireCollection('pendingReceives', []);
@@ -119,7 +120,7 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
     expect(screen.getByTestId('slip-add')).toHaveTextContent('รับเข้า substock 1 รายการ');
     fireEvent.click(screen.getByTestId('slip-add'));
     await waitFor(() => expect(writes().filter((w) => w.data.type === 'receive_from_central').map((w) => w.data.qty)).toEqual([70]));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByText(/ถูกรับเข้าไปแล้ว/)).toBeNull();
   });
   it('a line received short can be topped up with what was missing, and a cancelled receipt does not count', async () => {
     seedCollection('txs', [{ ...T1, qty: 300 }, T2, { id: 'r2x', type: 'count', name: 'x', medId: '1', qty: -70, unit: 'เม็ด', by: 'x', ts: Date.now(), reason: REVERSAL_PREFIX + 'รับเข้า', note: '#r2 · ยกเลิกรับเข้า' }]);
@@ -169,7 +170,7 @@ describe('แนบไฟล์ใบเบิกจากคลัง', () => {
   it('warns when the drug chosen has another form than the slip states, and does not remember that pair', async () => {
     const two = [med('1', 'Demophine 10 mg เม็ด', '9100001'), { ...med('2', 'Demophine inj 10 mg', '9100002'), unit: 'Amp', dosageForm: 'INJECTION' }];
     two.forEach((m) => seedDoc('meds/' + m.id, m));
-    renderWithApp(<Leave />); await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    renderWithApp(<><Leave /><SayYes /></>); await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true)); fireCollection('meds', two); fireCollection('lots', []); fireCollection('pendingReceives', []);
     vi.mocked(setDoc).mockClear();
     attach(`ใบเบิก,เลขที่ใบเบิก,7099079\n9100077,Demophine tab 10mg เม็ด,2 X 500,100.00,200.00,29/5/2572,ANB001,D1,3`);

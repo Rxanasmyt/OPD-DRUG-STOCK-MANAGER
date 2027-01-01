@@ -9,6 +9,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AdjustScreen from './AdjustScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
 
 const MED = {
@@ -19,7 +20,7 @@ const MED = {
 
 async function openReturnTab() {
   const user = userEvent.setup();
-  renderWithApp(<AdjustScreen />);
+  renderWithApp(<><AdjustScreen /><SayYes /></>);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', [MED]);

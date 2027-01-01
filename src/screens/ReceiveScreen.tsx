@@ -511,7 +511,7 @@ export default function ReceiveScreen() {
           {state.recvItems.some((it) => !it.no) && (
             <label className="rcv-no"><span>{state.recvKind === 'loan' ? 'เลขที่ใบยืม' : 'เลขที่ใบเบิก'}</span><input value={state.recvNo} placeholder="เว้นว่างได้" onChange={(e) => setRecvNo(e.target.value)} style={inputStyle} /></label>
           )}
-          <button onClick={() => void commitReceive()} disabled={!!state.busy['receive']} className={'btn-primary' + (longList ? ' rcv-stick' : '')} style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['receive'] ? 0.7 : 1 }}>
+          <button onClick={() => void commitReceive(undefined, { ask: true })} disabled={!!state.busy['receive']} className={'btn-primary' + (longList ? ' rcv-stick' : '')} style={{ width: '100%', padding: 16, borderRadius: 12, fontSize: 16, minHeight: 54, opacity: state.busy['receive'] ? 0.7 : 1 }}>
             {state.busy['receive'] ? 'กำลังบันทึก…' : longList ? 'รับเข้า substock ' + nf(state.recvItems.length) + ' รายการ' : 'รับเข้า substock'}
           </button>
         </>

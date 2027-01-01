@@ -584,6 +584,20 @@ export interface AuditEntry {
 
 /** What the person says about goods typed in without a slip file: accepted by the warehouse, not yet, or lent by another hospital. */
 export type RecvKind = 'ok' | 'wait' | 'loan';
+/** One entry as it is about to be saved, for the question before saving (components/SaveReviewBody.tsx). */
+export interface SaveReview {
+  title: string;
+  drug?: { id: string; name: string; code: string };
+  /** in the words it was entered in ("1 กล่อง"), and `eq` the same in the drug's own unit */
+  amount?: string; eq?: string;
+  moves?: { place: 'substock' | 'ชั้นหน้างาน'; from: number; to: number; unit: string }[];
+  items?: { id?: string; name: string; text: string }[];
+  facts?: [label: string, value: string][];
+  warn?: string[]; stop?: boolean;
+  /** the button that saves, naming what it does */
+  yes: string;
+}
+
 export interface RecvItem {
   /** This line's transaction id, fixed before it is first sent: sent again after a lost answer, it is still received once. */
   rid?: string | undefined;
@@ -1270,7 +1284,7 @@ export interface AppState {
   // seeing a dialog) — which reads as "I tapped the button and nothing happened" exactly like
   // reported for "ใช้ยาทั้งหมดร่วมกันทั้ง OPD/IPD เลย". A real rendered dialog can't silently
   // no-op that way.
-  confirmDialog: { message: string; /** answers to choose from instead of "ยืนยัน" */ options?: string[] | undefined } | null;
+  confirmDialog: { message: string; /** answers to choose from instead of "ยืนยัน" */ options?: string[] | undefined; /** the entry itself, read back before it is saved */ review?: SaveReview | undefined } | null;
   // Same reasoning, for window.prompt() — see promptAsync()/PromptDialog.tsx. Used where a
   // short free-text reason is required alongside a yes/no (e.g. "เหตุผลที่ปฏิเสธ" ใบเบิก).
   promptDialog: { message: string } | null;

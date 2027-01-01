@@ -9,6 +9,7 @@ import { reqCategoryOf, sheetHandRows } from '../store/selectors';
 import type { Med } from '../types';
 import * as printModule from '../utils/print';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import { signInAs, fireCollection, fireDoc, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 
 vi.mock('../utils/print', async (orig) => ({ ...(await orig<typeof import('../utils/print')>()), printPickListSheet: vi.fn(() => true), printRequisitionCheckSheet: vi.fn(() => true) }));
@@ -23,7 +24,7 @@ async function open(meds = [A, B], prev: Record<string, unknown> | null = PREV, 
   if (prev) seedDoc('whRequestRounds/liquid', prev);
   const lots = [{ id: 'la', medId: 'qa', qty: 400, lotNo: 'L' }];
   seedCollection('lots', []); lots.forEach((l) => seedDoc('lots/' + l.id, l)); meds.forEach((m) => seedDoc('meds/' + m.id, m));
-  renderWithApp(<><ReceiveScreen /><ConfirmDialog /><Toast /></>);
+  renderWithApp(<><ReceiveScreen /><ConfirmDialog /><Toast /><SayYes /></>);
   await signInAs('u1', { role, name: 'ทดสอบ จพ.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', meds); fireCollection('lots', lots); fireCollection('pendingReceives', []);
@@ -137,7 +138,7 @@ describe('requisition day', () => {
     fireEvent.change(screen.getByLabelText('นับได้ Cccsyrup 60 ml'), { target: { value: '10' } });
     fireEvent.click(screen.getByTestId('walk-save'));
     await waitFor(() => expect(writes().filter((w) => w.data.type === 'count').pop()!.data).toMatchObject({ medId: 'qc', qty: -2, loc: 'floor' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull(); // the app led the way from substock to the shelf: "wrong tab?" is not asked
+    expect(screen.queryByText(/สลับที่นับ/)).toBeNull(); // the app led the way from substock to the shelf: "wrong tab?" is not asked
   });
 
   it('decides on what is owed now, not on a copy read before the last delivery', async () => {

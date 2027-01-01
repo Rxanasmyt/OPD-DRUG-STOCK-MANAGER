@@ -19,7 +19,7 @@ import type {
   ReconcileAck, AppState, Med, Role, Screen, AdjType, RecvItem, ReturnCartItem, TxType, Tx, AuditType, User, AuthMode, RecvKind, PendingReceive, Ward, DailyMetrics, ParAdjustmentRecord, MedId, LotId, FloorLotId, ReconcileGapDay, ReconcileMonthDay, MedCountTsIssue,
 } from '../types';
 import { asMedId } from '../types';
-import type { Advance, MedPrices, RecvLine } from '../types';
+import type { Advance, MedPrices, RecvLine, SaveReview } from '../types';
 import { seedInitialData } from '../data/seedFirestore';
 import { subscribeRecentAuditLog, appendAuditLogEntry, auditRef, queryAllAuditLog, queryAuditLogByDateRange } from './repositories/auditLogRepo';
 import { usernameRef } from './repositories/usernamesRepo';
@@ -42,6 +42,7 @@ import { lotRef, newLotRef, subscribeLots, fetchAllLots, fetchLotsByMedId, fetch
 import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchAdvancesByTxs, fetchOpenAdvances, watchOpenAdvances } from './repositories/advancesRepo';
 import { ADVANCE_LOT } from '../utils/whSlip';
 import { boxSum } from '../utils/boxQty';
+import { adjTypeLabel, entered, hugeQty, receiveReview } from '../utils/saveReview';
 import { asKind, cleanLender, isTyped, lenderOf, loanText } from '../utils/loans';
 import { latestOnly } from '../utils/latestOnly';
 import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsByNotePrefix, fetchTxsByIds, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchTxsCoveringSince, fetchCoveredSpans, fetchLatestReconcileRow } from './repositories/txsRepo';
@@ -531,6 +532,7 @@ export interface AppCtx {
   promptAsync: (message: string) => Promise<string | null>;
   /** the app's own yes/no sheet */
   confirmAsync: (message: string) => Promise<boolean>;
+  askSave: (review: SaveReview) => Promise<boolean>;
   /** Answers the currently-shown in-app prompt dialog (state.promptDialog) — see
    * PromptDialog.tsx. */
   respondPrompt: (v: string | null) => void;
@@ -617,7 +619,7 @@ export interface AppCtx {
   clearCart: () => void;
   commitTransfer: () => void;
   /** Books one drug of the basket and leaves the rest and the page alone; true = on the shelf. */
-  refillOne: (id: MedId, onSend?: () => void) => Promise<boolean | undefined>;
+  refillOne: (id: MedId, onSend?: () => void, /** read the entry back first */ ask?: boolean) => Promise<boolean | undefined>;
 
   // receive
   setRecvNo: (v: string) => void;
@@ -632,7 +634,7 @@ export interface AppCtx {
   /** Closes ReceiveConfirmSheet without adding — resets the in-progress pick/lot/exp/qty. */
   cancelReceivePick: () => void;
   removeRecvItem: (i: number) => void;
-  commitReceive: () => void;
+  commitReceive: (only?: unknown, opts?: { ask?: boolean }) => Promise<boolean | undefined>;
   approvePendingReceive: (id: string) => void;
   rejectPendingReceive: (id: string, reason: string) => void;
   goReceiveFor: (medId: MedId) => void;
@@ -647,8 +649,8 @@ export interface AppCtx {
   setAdjReason: (v: string) => void;
   setAdjNote: (v: string) => void;
   setAdjHn: (v: string) => void;
-  commitAdjust: () => void;
-  commitSingleReturn: () => void;
+  commitAdjust: (ask?: unknown) => void;
+  commitSingleReturn: (ask?: unknown) => void;
   /** Reloads which drugs are on the latest printed requisitions (≤ once / 10 min unless forced) — see AppState.whRequested. */
   refreshWhRequested: (force?: boolean) => Promise<void>;
   setLotExpiry: (lotId: LotId, v: { exp: number; qty: number; lotNo?: string | undefined }) => Promise<boolean | undefined>;
@@ -660,7 +662,7 @@ export interface AppCtx {
   rowsSince: (since: number) => Promise<readonly CountRow[]>;
   fetchFullRows: (ids: readonly string[]) => Promise<Tx[]>;
   setRoundReceived: (medId: string, seen: number, to: number) => Promise<void | undefined>;
-  receiveSlip: (lines: readonly RecvLine[], opts?: { stay?: boolean; sent?: () => void }) => Promise<boolean>;
+  receiveSlip: (lines: readonly RecvLine[], opts?: { stay?: boolean; sent?: () => void; ask?: boolean }) => Promise<boolean>;
   refreshAdvances: () => Promise<void>;
   loadMedPrices: () => Promise<MedPrices[]>;
   closeAdvance: (id: string) => void;
@@ -678,7 +680,7 @@ export interface AppCtx {
   cancelReturnCartEdit: () => void;
   /** Hides the "บันทึกคืนยาแล้ว" card; `reuseHn` puts that patient's HN back for another return. */
   dismissReturnSaved: (reuseHn?: boolean) => void;
-  commitReturnCart: () => void;
+  commitReturnCart: (ask?: unknown) => void;
   /** Cancels one of the caller's recent stock COUNTS (floor: lossless; substock: only when the count had ADDED stock). Appends a reversal tx — nothing is edited or deleted. */
   reverseCount: (tx: import('../types').Tx) => Promise<void>;
   /** "ลงผิดที่": cancel one count and open the other place's count tab on that drug with the same number filled in. */
@@ -855,11 +857,11 @@ export interface AppCtx {
   fetchParAdjustments: (sinceMs: number) => Promise<ParAdjustmentRecord[]>;
   setCountInput: (medId: MedId, v: string) => void;
   /** `placeKnown`: the app itself sent the person to this place (counting for a requisition), so the "did you switch tabs?" question is not asked. */
-  commitCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void) => Promise<boolean | undefined>;
+  commitCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean) => Promise<boolean | undefined>;
   /** Commits every count typed on the นับสต็อก screen in one action — same discrepancy-log
    * line per drug as commitCount(), about twenty drugs to a commit, just without making someone
    * tap "บันทึก" once per row down a 40-item cycle count. */
-  commitAllCounts: () => void;
+  commitAllCounts: (ask?: unknown) => void;
 
   /** Substock's counterpart to the floor count above — same "type what you physically
    * counted, system fixes the difference" idea, but against the aggregate substock quantity
@@ -871,9 +873,9 @@ export interface AppCtx {
    * shrinkage and comes out of the actual lots FEFO, the same order transfer_to_floor already
    * consumes them in. */
   setSubCountInput: (medId: MedId, v: string) => void;
-  commitSubCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void) => Promise<boolean | undefined>;
+  commitSubCount: (medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean) => Promise<boolean | undefined>;
   /** Batch version of commitSubCount(), mirroring commitAllCounts(). */
-  commitAllSubCounts: () => void;
+  commitAllSubCounts: (ask?: unknown) => void;
 
   // hosxp reconcile
   setHosxpText: (v: string) => void;
@@ -982,7 +984,7 @@ interface ChromeCtxValue {
   idleWarnVisible: boolean;
   qrOpen: boolean;
   updateAvailable: boolean;
-  confirmDialog: { message: string; options?: string[] | undefined } | null;
+  confirmDialog: { message: string; options?: string[] | undefined; review?: SaveReview | undefined } | null;
   promptDialog: { message: string } | null;
   dismissIdleWarning: () => void;
   applyUpdate: () => void;
@@ -1552,6 +1554,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (confirmResolveRef.current) confirmResolveRef.current(false);
     confirmResolveRef.current = (v) => resolve(typeof v === 'number' ? v : null);
     patch({ confirmDialog: { message, options } });
+  }), [patch]);
+  /** The question before a save: reads the entry back (SaveReview) with whatever looks wrong about it in the same dialog, so one press is asked about once. */
+  const askSave = useCallback((review: SaveReview) => new Promise<boolean>((resolve) => {
+    if (confirmResolveRef.current) confirmResolveRef.current(false);
+    confirmResolveRef.current = (v) => resolve(v === true);
+    patch({ confirmDialog: { message: [review.title, review.drug?.name, review.amount].filter(Boolean).join('\n'), review } });
   }), [patch]);
   const respondConfirm = useCallback((v: boolean | number) => {
     const resolve = confirmResolveRef.current;
@@ -2998,7 +3006,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    *  screen right before the deduction (one booking either way; `late.row`: the id of a drug's row, which follows from the days of the file, so that a repeated press
    *  and a colleague attaching the same file at the same moment both find it instead of booking it again). `one`: only that drug of the basket, from its own card;
    *  the page stays where it is (`onSend` = the questions are answered, it is on its way). True = on the shelf. */
-  const refill = useCallback(async (late?: { row: (medId: string) => string; cart: Record<string, number> }, one?: MedId, onSend?: () => void): Promise<boolean> => {
+  const refill = useCallback(async (late?: { row: (medId: string) => string; cart: Record<string, number> }, one?: MedId, onSend?: () => void, ask = false): Promise<boolean> => {
     const cart: Record<string, number> = one ? { [one]: state.cart[one] ?? 0 } : { ...(late ? late.cart : state.cart) }, from = screenNow.current;
     const ids = Object.keys(cart) as MedId[];
     if (!ids.length || (one && !(cart[one]! > 0))) return false;
@@ -3006,7 +3014,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const startedAt = Date.now();
     const overMax = late ? [] : ids.map((id) => { const m = state.meds.find((x) => x.id === id); return m && (cart[id] ?? 0) > wantTransferQty(m) ? { name: m.name, f: assessTransfer({ name: m.name, unit: m.unit, qty: cart[id] ?? 0, floor: m.floor, parFloor: shelfMaxOf(m) }) } : null; }) // never warns about the amount the app itself filled in (a full box may pass Max): asked every morning, nobody would read it any more
       .filter((x): x is { name: string; f: Finding[] } => !!x && x.f.length > 0);
-    if (overMax.length && !(await confirmAsync(summarizeFlagged('เติมหน้างาน', ids.length, overMax)))) return false;
+    if (!ask && overMax.length && !(await confirmAsync(summarizeFlagged('เติมหน้างาน', ids.length, overMax)))) return false;
     // Counted the shelf a moment ago and found about this many more? Then the refill was probably on the shelf already (see countLikelyIncludes).
     const undoneCounts = cancelledMoveIds(state.txs, isReversalReason);
     const alreadyIn = ids.flatMap((id) => {
@@ -3014,7 +3022,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const c = m ? countLikelyIncludes(state.txs, undoneCounts, id, cart[id] ?? 0) : null;
       return m && c ? ['• ' + m.name + ': นับหน้างานเมื่อ ' + hhmmBkk(c.ts) + ' น. ได้เพิ่ม ' + nf(c.qty) + ' ' + m.unit + ' · กำลังเติม ' + nf(cart[id] ?? 0) + ' → ชั้นจะเป็น ' + nf(m.floor + (cart[id] ?? 0))] : [];
     });
-    if (alreadyIn.length && !(await confirmAsync('⚠ ยาที่จะเติมอยู่บนชั้นแล้วตอนนับหรือเปล่า?\n' + alreadyIn.join('\n') + '\nถ้าอยู่แล้ว กด “ยกเลิก” แล้วไปยกเลิกการนับที่ท้ายหน้านับสต็อก จากนั้นค่อยเติม — ยอดชั้นและ substock จะถูกทั้งคู่\nถ้าเพิ่งหยิบมาเติมหลังนับ กด “ยืนยัน”'))) return false;
+    if (ask && one) {
+      const m = state.meds.find((x) => x.id === one), q = cart[one]!;
+      if (m && !(await askSave({
+        title: 'เติมชั้นหน้างาน ถูกต้องไหม?', drug: { id: m.id, name: m.name, code: m.code }, ...entered(q, m),
+        moves: [{ place: 'substock', from: subQty(state, m.id), to: subQty(state, m.id) - q, unit: m.unit }, { place: 'ชั้นหน้างาน', from: m.floor, to: m.floor + q, unit: m.unit }],
+        warn: [...overMax.flatMap((x) => x.f.map((y) => y.message)), ...(alreadyIn.length ? ['ยานี้อยู่บนชั้นแล้วตอนนับหรือเปล่า? ' + alreadyIn[0]!.slice(alreadyIn[0]!.indexOf(': ') + 2) + ' — ถ้าอยู่แล้ว กลับไปยกเลิกการนับที่ท้ายหน้านับสต็อกก่อน'] : [])],
+        stop: overMax.some((x) => x.f.some((y) => y.severity === 'stop')), yes: 'ยืนยันเติม ' + entered(q, m).amount,
+      }))) return false;
+    }
+    if (!ask && alreadyIn.length && !(await confirmAsync('⚠ ยาที่จะเติมอยู่บนชั้นแล้วตอนนับหรือเปล่า?\n' + alreadyIn.join('\n') + '\nถ้าอยู่แล้ว กด “ยกเลิก” แล้วไปยกเลิกการนับที่ท้ายหน้านับสต็อก จากนั้นค่อยเติม — ยอดชั้นและ substock จะถูกทั้งคู่\nถ้าเพิ่งหยิบมาเติมหลังนับ กด “ยืนยัน”'))) return false;
     const meds = state.meds;
     let resultRows: AppState['doneRows'] = [];
     onSend?.();
@@ -3294,7 +3311,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state.cart, state.meds, state.txs, userName, toast, toastErr, confirmAsync, runTx, netWaiting, bookings, keepBooking]);
   const bookRefill = useCallback(guardOnce('transfer', (late?: Parameters<typeof refill>[0]) => refill(late)), [guardOnce, refill]);
   /** One drug of the basket, straight from its card or the scan sheet. Live data: 473 of 477 refills in a month held a single drug, and each took three pages. */
-  const refillOne = useCallback(guardOnce('refill', (id: MedId, onSend?: () => void) => refill(undefined, id, onSend)), [guardOnce, refill]);
+  const refillOne = useCallback(guardOnce('refill', (id: MedId, onSend?: () => void, ask?: boolean) => refill(undefined, id, onSend, ask === true)), [guardOnce, refill]);
   const commitTransfer = useCallback(async () => { await bookRefill(); }, [bookRefill]);
   // A refill whose answer was lost, now seen in the live list: it is on the shelf, so it leaves the basket. Left there it would read as work still to be saved.
   useEffect(() => {
@@ -3707,7 +3724,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   /** Saves the receipt. `only`: the lines of a slip received straight from its card — they pass through the list (which survives a closed app) but wait for nobody there.
    * `sent`: every question is answered and the lines are safe on this device. `stay`: another slip is waiting, so no summary screen yet. True when all of it is saved. */
-  const commitReceive = useCallback(guardOnce('receive', async (only?: RecvItem[], { stay, sent }: { stay?: boolean; sent?: () => void } = {}): Promise<boolean> => {
+  const commitReceive = useCallback(guardOnce('receive', async (only?: RecvItem[] | unknown, { stay, sent, ask }: { stay?: boolean; sent?: () => void; ask?: boolean } = {}): Promise<boolean> => {
     // Every role receives from the central warehouse directly (short-staffed, no one to wait on for approval). The pending-approval path below, and
     // approvePendingReceive/rejectPendingReceive, are left in place: a request from before this change still gets its approve/reject, and the mechanism is there
     // again with a one-line change if staffing recovers.
@@ -3766,6 +3783,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Typed by hand from a paper slip while an advance of the same drug is still open: the one way left to book it twice.
     const waiting = [...new Set(incoming.filter((it) => !it.settle && it.advance === undefined && !it.src).map((it) => it.medId))].flatMap((id) => { const n = (state.advances ?? []).filter((a) => a.medId === id && !a.lender).reduce((x, a) => x + a.qty - a.settled, 0); return n > 0 ? ['• ' + incoming.find((x) => x.medId === id)!.name + ': รับล่วงหน้าไว้แล้ว ' + nf(n)] : []; });
     if (waiting.length && !(await confirmAsync('⚠ ยานี้รับล่วงหน้าไว้แล้ว ยังรอใบจริง\n' + waiting.join('\n') + '\nถ้าใบนี้คือของชุดเดิม ให้ยกเลิก แล้วแนบไฟล์ใบเบิกให้แอปหัก หรือปิดรายการในการ์ด “รอใบจริง”\nของที่กำลังรับเป็นของใหม่จริงใช่ไหม?'))) return false;
+    if (ask && !(await askSave(receiveReview(items, state.meds, (id) => subQty(state, id))))) return false;
     const before = new Set([...listed, ...original, ...items]), fresh = new Set<string>(), used = new Set(items.flatMap((it) => (it.rid ? [it.rid] : [])));
     // Two devices with the same slip: while the first is still sending (seconds, on slow wifi) the look-up above finds nothing yet, and both used to book the whole
     // slip. A line of a slip has one name on every device — slip, drug, batch, and which time round — so whoever comes second finds it there.
@@ -3910,7 +3928,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [state.recvItems, state.recvKind, state.recvLender, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, askCounted, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
 
   /** A slip straight from its card into stock. `sent` is called once every question is answered and the lines are safe, so the card can go. */
-  const receiveSlip = useCallback(async (lines: readonly RecvLine[], opts: { stay?: boolean; sent?: () => void } = {}): Promise<boolean> => {
+  const receiveSlip = useCallback(async (lines: readonly RecvLine[], opts: { stay?: boolean; sent?: () => void; ask?: boolean } = {}): Promise<boolean> => {
     const items = await checkLines(lines, 'รับตามไฟล์ใบเบิก');
     return !!items && !!(await commitReceive(items, opts));
   }, [checkLines, commitReceive]);
@@ -4048,7 +4066,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ยาเสีย — both a plain subtraction from floor, never an addition, so the old
   // `t === 'return' ? 1 : -1` sign ternary and the HN/DrugReturnRecord branch it guarded are
   // gone rather than left as unreachable dead code.
-  const commitAdjust = useCallback(guardOnce('adjust', async () => {
+  const commitAdjust = useCallback(guardOnce('adjust', async (ask?: unknown) => {
     const m = state.meds.find((x) => x.id === state.adjMed);
     const q = parseIntSafe(state.adjQty);
     // Bug fix (type-safety audit): this used to trust `state.adjType!` (a non-null assertion)
@@ -4066,17 +4084,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // fat-fingered extra digit (e.g. "500" instead of "50") used to silently clamp the floor to 0
     // (`after = Math.max(0, before - q)` below) with zero warning — worse than the typo flows
     // already guarded, since there's no "insufficient" rejection here to catch it by accident.
-    if (q > Math.max(m.parFloor, 20) * 8 && !(await confirmAsync(
+    const review = ask === true, huge = hugeQty(q, m);
+    if (!review && huge && !(await confirmAsync(
       'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + (boxSum(q, m.packSize) ? ' = ' + boxSum(q, m.packSize) : '') + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(m.parFloor) + ') ของ '
       + m.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
     ))) return;
     // Data-entry safety: deducting MORE than the floor holds silently clamps to 0 — e.g. floor 40,
     // "damaged 100" books −40 and nobody learns that 60 units never existed (a mistyped qty, or a
     // stale on-screen floor). Say so before committing, with the real applied number.
-    if (q > m.floor && !(await confirmAsync(
+    if (!review && q > m.floor && !(await confirmAsync(
       'ยอดหน้างานของ ' + m.name + ' ในระบบมี ' + nf(m.floor) + ' ' + m.unit + ' แต่จะตัด ' + nf(q) + ' — ระบบจะตัดได้จริงแค่ ' + nf(m.floor)
       + ' (ยอดเหลือ 0) ตรวจจำนวนที่กรอกและยอดจริงที่หน้างานแล้วใช่ไหม?'
     ))) return;
+    if (review && !(await askSave({
+      title: 'บันทึก' + adjTypeLabel(state.adjType) + ' ถูกต้องไหม?', drug: { id: m.id, name: m.name, code: m.code }, ...entered(q, m),
+      moves: [{ place: 'ชั้นหน้างาน', from: m.floor, to: Math.max(0, m.floor - q), unit: m.unit }],
+      facts: [['เหตุผล', state.adjReason], ...(state.adjNote ? [['หมายเหตุ', state.adjNote] as [string, string]] : [])],
+      warn: [...(huge ? [huge] : []), ...(q > m.floor ? ['ในแอปมีบนชั้นแค่ ' + nf(m.floor) + ' ' + m.unit + ' จะตัดได้จริงแค่นั้น — ตรวจจำนวนที่กรอกกับของจริงอีกครั้ง'] : [])],
+      yes: 'ยืนยันตัด ' + entered(q, m).amount,
+    }))) return;
     // Bug fix (ledger accuracy): a 'damaged'/'adjust' deduction used to log qty as a flat `-q`
     // regardless of what actually happened to floor — but the write below clamps at 0
     // (Math.max(0, ...)), same guard commitReconcile already needed for the exact same reason.
@@ -4795,23 +4821,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // complete, standalone action with no "next drug, same patient" expectation to preserve state
   // for, and clearing HN here closes off any risk of a later return being misattributed to a
   // patient from a commit that's already finished.
-  const commitSingleReturn = useCallback(guardOnce('returnSingle', async () => {
+  const commitSingleReturn = useCallback(guardOnce('returnSingle', async (ask?: unknown) => {
     const m = state.meds.find((x) => x.id === state.adjMed);
     const q = parseIntSafe(state.adjQty);
     if (!m || !q || !state.adjReason) { toast('ต้องเลือกยา จำนวน และเหตุผลให้ครบ'); return; }
     if (!state.adjHn.trim()) { toast('ต้องกรอก HN ผู้ป่วยสำหรับการคืนยา'); return; }
     // Bug fix (typo safety net, found auditing "หน้างานจริง" use): same gap as addToReturnCart's
     // own fix right above — this direct single-item commit path never went through that check.
-    if (q > Math.max(m.parFloor, 20) * 8 && !(await confirmAsync(
+    const review = ask === true, huge = hugeQty(q, m);
+    if (!review && huge && !(await confirmAsync(
       'จำนวนที่กรอก (' + nf(q) + ' ' + m.unit + (boxSum(q, m.packSize) ? ' = ' + boxSum(q, m.packSize) : '') + ') มากผิดปกติเมื่อเทียบกับ par (' + nf(m.parFloor) + ') ของ '
       + m.name + ' พิมพ์จำนวนถูกต้องแล้วใช่ไหม?'
     ))) return;
     const dupToday = returnedTodayFor(state.adjHn.trim(), m.id);
-    if (dupToday && !(await confirmAsync(
+    if (!review && dupToday && !(await confirmAsync(
       'HN ' + state.adjHn.trim() + ' เพิ่งคืน ' + m.name + ' ไปแล้ววันนี้ (' + nf(dupToday.qty) + ' ' + m.unit + ') — คืนซ้ำอีกครั้งใช่ไหม?\n(ถ้าเป็นการกดซ้ำ ให้ยกเลิกรายการที่ซ้ำจากรายการคืนวันนี้)'
     ))) return;
     const hn = state.adjHn.trim();
     const item: ReturnCartItem = { medId: m.id, medName: m.name, medCode: m.code, unit: m.unit, qty: q, reason: state.adjReason, note: state.adjNote || '—', category: categoryOf(m), unitPrice: m.price };
+    if (review && !(await askSave({
+      title: 'รับคืนยาจากผู้ป่วย ถูกต้องไหม?', drug: { id: m.id, name: m.name, code: m.code }, ...entered(q, m),
+      moves: [{ place: 'ชั้นหน้างาน', from: m.floor, to: m.floor + q, unit: m.unit }],
+      facts: [['HN', hn], ['เหตุผล', state.adjReason], ...(state.adjNote ? [['หมายเหตุ', state.adjNote] as [string, string]] : [])],
+      warn: [...(huge ? [huge] : []), ...(dupToday ? ['HN นี้เพิ่งคืนยานี้ไปแล้ววันนี้ ' + nf(dupToday.qty) + ' ' + m.unit + ' — คืนซ้ำอีกครั้งใช่ไหม?'] : [])],
+      yes: 'ยืนยันรับคืน ' + entered(q, m).amount,
+    }))) return;
     try {
       await writeReturnBatch([item], hn);
       void refreshTodayReturns();
@@ -4823,7 +4857,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }), [state.meds, state.adjMed, state.adjQty, state.adjReason, state.adjNote, state.adjHn, writeReturnBatch, toast, toastErr, patch, guardOnce, confirmAsync, returnedTodayFor, refreshTodayReturns]);
 
-  const commitReturnCart = useCallback(guardOnce('returnCart', async () => {
+  const commitReturnCart = useCallback(guardOnce('returnCart', async (ask?: unknown) => {
     const items = state.returnCart;
     if (!items.length) return;
     if (!state.adjHn.trim()) { toast('ต้องกรอก HN ผู้ป่วยสำหรับการคืนยา'); return; }
@@ -4838,16 +4872,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const hn = state.adjHn.trim();
     // Bug fix: a cart restored after a crash/reload comes back without its HN (HN is never stored on the device), so the HN in
     // the field may be the NEXT patient's. Ask once before saving it under that HN.
-    if (state.returnCartRestored && !(await confirmAsync(
+    const review = ask === true;
+    if (!review && state.returnCartRestored && !(await confirmAsync(
       'ตะกร้าคืนยานี้กู้คืนมาหลังแอปปิด/รีโหลด (' + items.length + ' รายการ: ' + items.slice(0, 3).map((i) => i.medName).join(', ') + (items.length > 3 ? ' …' : '') + ')\nเป็นยาที่ผู้ป่วย HN ' + hn + ' คืนใช่ไหม?'
     ))) return;
     // Bug fix: the "already returned today" question was asked only while adding a drug, against the HN typed at THAT moment. Filling the
     // cart first and typing (or correcting) the HN afterwards skipped it, and the same return could be booked twice.
     const repeats = items.filter((it) => returnedTodayFor(hn, it.medId) && !returnDupOkRef.current.has(hn + '|' + it.medId));
-    if (repeats.length && !(await confirmAsync(
+    if (!review && repeats.length && !(await confirmAsync(
       'HN ' + hn + ' เพิ่งคืนยาเหล่านี้ไปแล้ววันนี้:\n' + repeats.map((it) => '• ' + it.medName + ' (คืนไปแล้ว ' + nf(returnedTodayFor(hn, it.medId)!.qty) + ' ' + it.unit + ')').join('\n')
       + '\nบันทึกคืนซ้ำอีกครั้งใช่ไหม?'
     ))) return;
+    if (review && !(await askSave({
+      title: 'รับคืนยา ' + nf(items.length) + ' รายการ ถูกต้องไหม?', facts: [['HN', hn], ['เข้าที่', 'ชั้นหน้างาน']],
+      items: items.map((it) => ({ id: it.medId, name: it.medName, text: '+' + nf(it.qty) + ' ' + it.unit })),
+      warn: [...(state.returnCartRestored ? ['ตะกร้านี้กู้คืนมาหลังแอปปิด — ตรวจว่าเป็นยาของ HN ' + hn + ' จริง'] : []), ...repeats.map((it) => 'HN นี้เพิ่งคืน ' + it.medName + ' ไปแล้ววันนี้ ' + nf(returnedTodayFor(hn, it.medId)!.qty) + ' ' + it.unit)],
+      yes: 'ยืนยันรับคืน ' + nf(items.length) + ' รายการ',
+    }))) return;
     try {
       await writeReturnBatch(items, hn);
       returnDupOkRef.current.clear();
@@ -7468,7 +7509,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [bookGroup, trimShelfLots, userName, patch]);
 
   /** One drug. True once saved. `onSend`: every question has been answered and the count is on its way — the walk goes on to the next shelf without waiting for it. */
-  const countOne = useCallback(async (loc: 'floor' | 'sub', medId: MedId, quiet: boolean, value: number | undefined, placeKnown: boolean, onSend?: () => void): Promise<boolean> => {
+  const countOne = useCallback(async (loc: 'floor' | 'sub', medId: MedId, quiet: boolean, value: number | undefined, placeKnown: boolean, onSend?: () => void, ask = false): Promise<boolean> => {
     const q = value ?? parseInt((loc === 'sub' ? state.subCountInputs : state.countInputs)[medId] ?? '', 10);
     if (isNaN(q)) return false;
     const m = state.meds.find((x) => x.id === medId);
@@ -7480,7 +7521,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const odd = loc === 'sub'
       ? assessCount({ name: m.name, unit: m.unit, scope: 'sub', counted: q, system: subQty(state, m.id), other: m.floor, par: m.parSub })
       : assessCount({ name: m.name, unit: m.unit, scope: 'floor', counted: q, system: m.floor, other: subQty(state, m.id), par: shelfRoomOf(m), pack: m.packSize });
-    if (odd.length && !(await confirmAsync(describeFindings((loc === 'sub' ? 'นับ substock — ' : 'นับ หน้างาน — ') + m.name, odd)))) return false;
+    const had = loc === 'sub' ? subQty(state, m.id) : m.floor;
+    // Asked only when the balance is about to change: a count that agrees with the app enters nothing that could be wrong.
+    if (ask && q !== had) {
+      if (!(await askSave({
+        title: 'แก้ยอด' + (loc === 'sub' ? ' substock ' : 'ชั้นหน้างาน') + 'ตามที่นับได้ ถูกต้องไหม?', drug: { id: m.id, name: m.name, code: m.code }, amount: 'นับได้ ' + nf(q) + ' ' + m.unit, ...(boxSum(q, m.packSize) ? { eq: '= ' + boxSum(q, m.packSize) } : {}),
+        moves: [{ place: loc === 'sub' ? 'substock' : 'ชั้นหน้างาน', from: had, to: q, unit: m.unit }], warn: odd.map((f) => f.message), stop: odd.some((f) => f.severity === 'stop'), yes: 'ยืนยันยอด ' + nf(q),
+      }))) return false;
+    } else if (odd.length && !(await confirmAsync(describeFindings((loc === 'sub' ? 'นับ substock — ' : 'นับ หน้างาน — ') + m.name, odd)))) return false;
     onSend?.();
     try {
       const [r] = await bookCounts(loc, [{ m, q }], loc === 'sub' ? 'นับสต็อก substock ประจำรอบ' : 'นับสต็อกหน้างานประจำรอบ');
@@ -7489,12 +7537,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return true;
     } catch (e) { toastErr(e, (quiet ? m.name + ' — ' : '') + 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
   }, [state, toast, toastErr, confirmAsync, confirmCountPlace, noteCountPlace, bookCounts]);
-  type CountOne = [medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void];
-  const commitCount = useCallback(guardOnce('count', (...[id, quiet = false, value, known = false, onSend]: CountOne) => countOne('floor', id, quiet, value, known, onSend)), [guardOnce, countOne]);
-  const commitSubCount = useCallback(guardOnce('subCount', (...[id, quiet = false, value, known = false, onSend]: CountOne) => countOne('sub', id, quiet, value, known, onSend)), [guardOnce, countOne]);
+  type CountOne = [medId: MedId, quiet?: boolean, value?: number, placeKnown?: boolean, onSend?: () => void, ask?: boolean];
+  const commitCount = useCallback(guardOnce('count', (...[id, quiet = false, value, known = false, onSend, ask]: CountOne) => countOne('floor', id, quiet, value, known, onSend, ask === true)), [guardOnce, countOne]);
+  const commitSubCount = useCallback(guardOnce('subCount', (...[id, quiet = false, value, known = false, onSend, ask]: CountOne) => countOne('sub', id, quiet, value, known, onSend, ask === true)), [guardOnce, countOne]);
 
   /** Every number typed in the list, saved with one press. What could not be saved stays filled in and is named: a tablet on the ward has no console to look at. */
-  const countAll = useCallback(async (loc: 'floor' | 'sub') => {
+  const countAll = useCallback(async (loc: 'floor' | 'sub', ask = false) => {
     const place = loc === 'sub' ? 'นับ substock' : 'นับ หน้างาน';
     const entries = Object.entries(loc === 'sub' ? state.subCountInputs : state.countInputs).map(([medId, raw]) => ({ medId, q: parseInt(raw, 10), m: state.meds.find((x) => x.id === medId) })).filter((e) => !isNaN(e.q));
     if (!entries.length) { toast('ยังไม่ได้กรอกจำนวนที่นับได้สักรายการ'); return; }
@@ -7506,7 +7554,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     if (!(await confirmCountPlace(loc, entries.length))) return;
     noteCountPlace(loc);
-    if (odd.length && !(await confirmAsync(summarizeFlagged(place, entries.length, odd)))) return; // one question for the whole sheet
+    const had = (m: Med) => (loc === 'sub' ? subQty(state, m.id) : m.floor), moved = entries.flatMap(({ m, q }) => (m?.active && had(m) !== q ? [{ m, q }] : []));
+    if (ask && moved.length) {
+      if (!(await askSave({
+        title: 'แก้ยอด' + (loc === 'sub' ? ' substock ' : 'ชั้นหน้างาน') + 'ตามที่นับได้ ' + nf(moved.length) + ' รายการ ถูกต้องไหม?',
+        items: moved.map(({ m, q }) => ({ id: m.id, name: m.name, text: nf(had(m)) + ' → ' + nf(q) + ' ' + m.unit })),
+        facts: entries.length > moved.length ? [['นับตรงกับแอป', nf(entries.length - moved.length) + ' รายการ']] : [],
+        warn: odd.map((x) => x.name + ' — ' + (x.f.find((y) => y.severity === 'stop') ?? x.f[0]!).message), stop: odd.some((x) => x.f.some((y) => y.severity === 'stop')),
+        yes: 'ยืนยันแก้ ' + nf(moved.length) + ' รายการ',
+      }))) return;
+    } else if (odd.length && !(await confirmAsync(summarizeFlagged(place, entries.length, odd)))) return; // one question for the whole sheet
     const missed: string[] = [], good: { m: Med; q: number }[] = [];
     for (const { m, q, medId } of entries) if (m?.active) good.push({ m, q }); else missed.push((m?.name ?? medId) + ' (ไม่มีในระบบ/ปิดใช้งาน)');
     let ok = 0, diffs = 0, dead = false; // `dead`: no connection for a whole minute, the rest would only wait as long
@@ -7528,8 +7585,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? 'บันทึกแล้ว ' + ok + ' รายการ · ไม่สำเร็จ ' + missed.length + ' รายการ: ' + missed.slice(0, 5).join(', ') + (missed.length > 5 ? ' และอีก ' + (missed.length - 5) + ' รายการ' : '') + ' (ยังค้างอยู่ในหน้าจอ ลองกดบันทึกอีกครั้ง)'
       : 'บันทึกครบ ' + ok + ' รายการ' + (diffs > 0 ? ' · มีส่วนต่าง ' + diffs + ' รายการ (ดูได้ใน Discrepancy log)' : ' · ตรงกับระบบทุกรายการ'));
   }, [state, toast, confirmAsync, confirmCountPlace, noteCountPlace, bookCounts]);
-  const commitAllCounts = useCallback(guardOnce('countAll', () => countAll('floor')), [guardOnce, countAll]);
-  const commitAllSubCounts = useCallback(guardOnce('subCountAll', () => countAll('sub')), [guardOnce, countAll]);
+  const commitAllCounts = useCallback(guardOnce('countAll', (ask?: unknown) => countAll('floor', ask === true)), [guardOnce, countAll]);
+  const commitAllSubCounts = useCallback(guardOnce('subCountAll', (ask?: unknown) => countAll('sub', ask === true)), [guardOnce, countAll]);
   const setSubCountInput = useCallback((medId: MedId, v: string) => patch((st) => ({ subCountInputs: { ...st.subCountInputs, [medId]: digitsOnly(v) } })), [patch]);
 
   // ---------- hosxp reconcile ----------
@@ -8874,7 +8931,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state.historyFrom, state.historyTo, patch, toast, toastErr]);
 
   const value = useMemo<AppCtx>(() => ({
-    state, myProfile, theme, toggleTheme, sub, fefo, fefoFloor, userName, roleLabel, roleLabelOf, warn, toast, respondConfirm, confirmAsync, promptAsync, respondPrompt, applyUpdate, dismissUpdate, checkForUpdateNow, dismissIdleWarning,
+    state, myProfile, theme, toggleTheme, sub, fefo, fefoFloor, userName, roleLabel, roleLabelOf, warn, toast, respondConfirm, confirmAsync, askSave, promptAsync, respondPrompt, applyUpdate, dismissUpdate, checkForUpdateNow, dismissIdleWarning,
     notifyEnabled, notifyPermission, enableExpiryNotify, disableExpiryNotify,
     lowStockNotifyEnabled, enableLowStockNotify, disableLowStockNotify, go, back, setFormDirty, confirmLeaveIfDirty,
     setAuthMode, setAuthUsername, setAuthPassword, setAuthName, setAuthDept, setAuthRemember, signIn, signUp, logout, setDevice, seedDatabase,

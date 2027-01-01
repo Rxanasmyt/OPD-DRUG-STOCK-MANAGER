@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useApp } from '../store/AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import ReconcileScreen from './ReconcileScreen';
 import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs, keepTransactionWrites } from '../test-utils/firebaseTestDouble';
 
@@ -22,7 +23,7 @@ const heard = (id: string, x: object, delta: number, loc: string) => act(() => {
 describe('counting what the HOSxP file proved wrong', () => {
   beforeEach(() => localStorage.clear());
   it('walks the shelves from the result, then the substock, and never leaves the screen', async () => {
-    renderWithApp(<><Probe /><ReconcileScreen /></>);
+    renderWithApp(<><Probe /><ReconcileScreen /><SayYes /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
     await waitFor(() => expect(hasListener('txs')).toBe(true));
     act(() => { fireCollection('meds', meds as never); fireCollection('lots', LOTS as never); fireCollection('floorLots', []); fireCollection('txs', []); });

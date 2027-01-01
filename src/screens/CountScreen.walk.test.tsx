@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { screen, waitFor, within, fireEvent } from '@testing-library/react';
 import App from '../App';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import { signInAs, fireCollection, hasListener, seedDoc, getLastTransactionWrites, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
 
 const DAY = 86400000, now = Date.now();
@@ -12,7 +13,7 @@ const counted = (id: string, floor: number) => { MEDS = MEDS.map((m) => (m.id ==
 
 describe('นับทีละตัว', () => {
   it('walks the shelves in order, moves on by itself after a save, skips, and sums up', async () => {
-    renderWithApp(<App />);
+    renderWithApp(<><App /><SayYes /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     MEDS.forEach((m) => seedDoc('meds/' + m.id, m));
@@ -44,7 +45,7 @@ describe('นับทีละตัว', () => {
 
   it('puts the cursor in the next drug at once, and never takes it from a field the person has touched', async () => {
     MEDS = [med('1', 'Farone 10mg', 'B10', { packSize: 10 }), med('2', 'Neartwo 10mg', 'A2', { packSize: 20 }), med('3', 'Midthree 10mg', 'B9', { shortDays14: 9 })];
-    renderWithApp(<App />);
+    renderWithApp(<><App /><SayYes /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     MEDS.forEach((m) => seedDoc('meds/' + m.id, m));
@@ -64,7 +65,7 @@ describe('นับทีละตัว', () => {
 
   it('goes on to the next shelf at once, and comes back to a count that could not be saved', async () => {
     MEDS = [med('1', 'Farone 10mg', 'B10'), med('2', 'Neartwo 10mg', 'A2'), med('3', 'Midthree 10mg', 'B9', { shortDays14: 9 })];
-    renderWithApp(<App />);
+    renderWithApp(<><App /><SayYes /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     MEDS.forEach((m) => seedDoc('meds/' + m.id, m));
