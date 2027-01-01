@@ -61,6 +61,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Last night's figures first, when the nightly run has not come yet (GitHub starts it hours late): this job is started on time by the outside trigger. Does
+      # nothing when they are there; never holds the alert back.
+      - if: github.event_name == 'schedule' || inputs.target_time != ''
+        continue-on-error: true
+        timeout-minutes: 15
+        run: node scripts/recompute-usage-stats.mjs --once-a-day
+        env:
+          FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
       - run: node scripts/notify-low-stock.mjs ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           FIREBASE_SERVICE_ACCOUNT_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}

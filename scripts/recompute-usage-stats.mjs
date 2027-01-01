@@ -36,6 +36,7 @@ import { loadAppModule, runAutoPar } from './auto-par.mjs';
 import { runParModel } from './par-model.mjs';
 import { runParHistory } from './par-history.mjs';
 import { loadTxRows } from './tx-archive.mjs';
+import { stampRun } from './moph-notify.mjs';
 import { withLegacyReported } from './legacy-reported.mjs';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -166,6 +167,8 @@ function realStockoutDays(zeroDays, calendar, dayMap) {
   return empty >= 3 && normal * empty >= 2 && dispensed / empty < normal / 2 ? zeroDays.size : 0;
 }
 
+const bkkDate = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
+
 async function main() {
   const keyJson = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (!keyJson) {
@@ -175,6 +178,14 @@ async function main() {
   const serviceAccount = JSON.parse(keyJson);
   initializeApp({ credential: cert(serviceAccount) });
   const db = getFirestore();
+
+  // GitHub starts the nightly run hours late (9–16 Dec 2026: between 09:50 and 20:30, two Mondays among them), so the morning's work was done with the day before's
+  // figures and the weekly Min/Max changed in the middle of the day. The morning alert, which an outside clock starts on time, now makes up for it first
+  // (low-stock-notify.yml), and whichever comes second finds the day's figures done.
+  if (process.argv.includes('--once-a-day')) {
+    const last = await db.doc('meta/notifyStatus').get().then((d) => d.data()?.usage).catch(() => null);
+    if (last?.result === 'done' && bkkDate(last.ranAt) === bkkDate(Date.now())) { console.log('– Usage figures: already done today.'); return; }
+  }
 
   console.log(`Recomputing usage stats (project "${serviceAccount.project_id}")...`);
 
@@ -554,6 +565,7 @@ async function main() {
   catch (err) { console.error('Automatic Min/Max FAILED (usage figures are saved):', err); process.exitCode = 1; }
   try { console.log(await runParHistory(db, drugs, byKeyDay, effectiveLeadTimeDays, now)); }
   catch (err) { console.error('Min/Max history FAILED (everything above is saved):', err); process.exitCode = 1; }
+  await stampRun(db, 'usage', process.exitCode ? 'failed' : 'done');
 }
 
 main().catch((err) => {

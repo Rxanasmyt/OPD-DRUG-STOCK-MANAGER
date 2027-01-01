@@ -46,7 +46,7 @@ export async function fetchBackupStatus(): Promise<{ lastBackupAt: number } | nu
 export const fetchParHistory = async (): Promise<ParHistory | null> => readParHistory((await getDoc(doc(db, 'meta', 'parHistory'))).data());
 
 export interface NotifyRun { ranAt: number; result: string; error?: string; why?: string }
-export type NotifyStatus = Partial<Record<'stock' | 'hosxp' | 'monthly', NotifyRun>>;
+export type NotifyStatus = Partial<Record<'stock' | 'hosxp' | 'monthly' | 'usage', NotifyRun>>;
 
 /** One-off read of `meta/notifyStatus` — each scheduled LINE notifier (scripts/notify-*.mjs) stamps `{ranAt, result}` here after every run,
  * even a run that had nothing to send. Admin banner only; 1 read per sign-in. `null` = never written / unreadable. */
@@ -55,7 +55,7 @@ export async function fetchNotifyStatus(): Promise<NotifyStatus | null> {
   if (!snap.exists()) return null;
   const d = snap.data() as Record<string, { ranAt?: unknown; result?: unknown; error?: unknown; why?: unknown } | undefined>;
   const out: NotifyStatus = {};
-  for (const k of ['stock', 'hosxp', 'monthly'] as const) {
+  for (const k of ['stock', 'hosxp', 'monthly', 'usage'] as const) {
     const r = d[k];
     if (r && typeof r.ranAt === 'number' && isFinite(r.ranAt) && typeof r.result === 'string') {
       out[k] = { ranAt: r.ranAt, result: r.result, ...(typeof r.error === 'string' ? { error: r.error } : {}), ...(typeof r.why === 'string' ? { why: r.why } : {}) };
