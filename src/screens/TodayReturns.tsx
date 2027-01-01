@@ -1,5 +1,6 @@
 // "รายการคืนวันนี้" — today's returns grouped by patient (HN), each cancellable. A cancel appends a reversal row and takes
 // the qty back off the floor (see AppContext.reverseReturn); the original row stays visible, marked ยกเลิกแล้ว.
+import { MedText } from '../components/SameName';
 import { Glyph, iconText } from '../components/Glyph';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/AppContext';
@@ -49,7 +50,7 @@ export default function TodayReturns() {
                 return (
                   <div key={r.id ?? r.ts} className="rt-row" data-cancelled={isCancelled ? '1' : '0'}>
                     <div className="rt-row-main">
-                      <div className="rt-row-name">{r.medName}</div>
+                      <div className="rt-row-name"><MedText m={{ id: r.medId, name: r.medName }} /></div>
                       <div className="rt-row-sub">{timeOf(r.ts)} · {nf(r.qty)} {r.unit} · {r.reason}</div>
                     </div>
                     {isCancelled

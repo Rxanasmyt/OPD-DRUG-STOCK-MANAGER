@@ -34,6 +34,9 @@ describe('drugs that share a name', () => {
     expect(dropLeadingStrength('20 mg.DEMOPRIL 20 MG เม็ด')).toBe('DEMOPRIL 20 MG เม็ด');
     expect(dropLeadingStrength('10 mg DEMOPINE 100 mg เม็ด')).toBe('10 mg DEMOPINE 100 mg เม็ด');
     expect(dropLeadingStrength('5 mg DEMOPINE เม็ด')).toBe('5 mg DEMOPINE เม็ด');
+    expect(dropLeadingStrength('2.5 mg DEMOPINE 2.5 mg เม็ด')).toBe('DEMOPINE 2.5 mg เม็ด');
+    expect(dropLeadingStrength('2.5 mg DEMOPINE 25 mg เม็ด')).toBe('2.5 mg DEMOPINE 25 mg เม็ด');
+    expect(dropLeadingStrength('5 mg DEMOPINE 2.5 mg เม็ด')).toBe('5 mg DEMOPINE 2.5 mg เม็ด');
     expect(nameParts(m('1', '10 mg. DEMOPINE 10 mg. เม็ด'))).toEqual({ name: 'DEMOPINE', strength: '10 mg.' });
   });
 

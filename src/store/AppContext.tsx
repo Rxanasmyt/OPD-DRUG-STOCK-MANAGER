@@ -4030,11 +4030,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // there's no way to fix a wrong selection short of switching the adjustment type away and
   // back — this used to just patch adjSearch with nothing clearing adjMed, so options (which
   // only ever renders while !state.adjMed) could never reappear once something was picked.
-  const setAdjSearch = useCallback((v: string) => patch((st) => ({ adjSearch: v, adjMed: v ? null : st.adjMed })), [patch]);
+  const setAdjSearch = useCallback((v: string) => patch((st) => ({ adjSearch: v, adjMed: v ? null : st.adjMed, ...(v && st.adjMed ? { adjQty: '' } : {}) /* the amount was typed for the drug being left */ })), [patch]);
   const pickAdjMed = useCallback((medId: MedId) => {
     const m = state.meds.find((x) => x.id === medId);
     if (!m) return;
-    patch((st) => ({ adjMed: medId, adjSearch: m.name, ...(st.adjMed && st.adjMed !== medId ? { adjQty: '' } : {}) })); // the amount was typed for the other drug
+    patch((st) => ({ adjMed: medId, adjSearch: m.name, ...(st.adjMed === medId ? {} : { adjQty: '' }) })); // the amount was typed for the other drug
   }, [patch, state.meds]);
   const setAdjQty = useCallback((v: string) => patch({ adjQty: digitsOnly(v) }), [patch]);
   const setAdjReason = useCallback((v: string) => patch({ adjReason: v }), [patch]);

@@ -27,14 +27,14 @@ const kindIn = (s: string): FormKind | '' => KINDS.find(([, re]) => re.test(s))?
 /** What the name and unit say comes first: the "dosage form" field has tablets filed as capsules and creams as capsules. '' when nothing says. */
 export const medForm = (m: Pick<Med, 'name' | 'unit'> & { dosageForm?: string }): FormKind | '' => kindIn(m.name + ' | ' + m.unit) || kindIn(m.dosageForm ?? '');
 
-const same = (a: string) => a.replace(/[\s.]/g, '').toLowerCase();
 /** "10 mg. AMLODIPINE 10 mg. เม็ด" → "AMLODIPINE 10 mg. เม็ด": the strength was typed in front as well, to tell the two apart, and the name could no longer be
  * found at the start of the line. Only when the very same strength follows; for showing, the stored name is never changed. */
 export function dropLeadingStrength(name: string): string {
   const lead = /^\s*(\d[\d.,]*\s*(?:mg|mcg|g|ml|iu|u|%)\b\.?)\s*(?=[A-Za-zก-๙(])/i.exec(name);
   if (!lead) return name;
   const rest = name.slice(lead[0].length);
-  return new RegExp('(?:^|[\\s-])' + same(lead[1]!).replace(/(\d)([a-z%])/, '$1\\s*$2').replace(/,/g, ',') + '\\b', 'i').test(rest) ? rest.trim() : name;
+  const [, n, u] = /^([\d.,]*\d)\s*([a-z%]+)/i.exec(lead[1]!)!;
+  return new RegExp('(?:^|[^\\d.,])' + n!.replace(/\./g, '\\.') + '\\s*' + u + '(?![a-z/])', 'i').test(rest) ? rest.trim() : name;
 }
 
 export interface NameParts { /** "Furosemide tab (Lasix) - PL" */ name: string; /** "40 mg." */ strength: string }

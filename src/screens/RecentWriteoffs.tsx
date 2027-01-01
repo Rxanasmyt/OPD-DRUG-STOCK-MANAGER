@@ -1,5 +1,6 @@
 // "ตัดออกล่าสุด" under the write-off form: what was just recorded, by whom and why — the page used to be blank below the search box, and a double
 // entry could only be found on the drug's own card. Read-only: a wrong write-off is corrected with นับสต็อก (the hint says so).
+import { MedText } from '../components/SameName';
 import { useMemo } from 'react';
 import { useApp } from '../store/AppContext';
 import { Glyph } from '../components/Glyph';
@@ -20,7 +21,7 @@ export default function RecentWriteoffs({ kind }: { kind: 'damaged' | 'expired' 
       <h2><Glyph e="history" size={19} /> {kind === 'damaged' ? 'ตัดยาเสียล่าสุด' : 'ตัดหมดอายุล่าสุด'}</h2>
       {rows.map((t) => (
         <div key={t.id} className="wo-row">
-          <div><b>{t.name}</b><small>{when(t.ts)}{t.reason ? ' · ' + t.reason : ''}{t.by ? ' · ' + t.by : ''}</small></div>
+          <div><b><MedText m={{ id: t.medId, name: t.name }} /></b><small>{when(t.ts)}{t.reason ? ' · ' + t.reason : ''}{t.by ? ' · ' + t.by : ''}</small></div>
           <span className="wo-qty">{t.qty < 0 ? '−' : ''}{nf(Math.abs(t.qty))} <small>{t.unit}</small></span>
         </div>
       ))}

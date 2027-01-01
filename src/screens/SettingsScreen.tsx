@@ -1,3 +1,4 @@
+import { MedText } from '../components/SameName';
 import { Glyph } from '../components/Glyph';
 import { iconText } from '../components/Glyph';
 import { useEffect, useMemo, useState } from 'react';
@@ -296,7 +297,7 @@ export default function SettingsScreen() {
               return (
                 <div key={m.id} style={{ background: 'var(--bg-card)', borderRadius: 9, padding: '8px 10px', border: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35, flex: 1 }}>{m.name}</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35, flex: 1 }}><MedText m={m} /></span>
                     <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: 'var(--ipd)' }}>×{m.weekdayPeakFactor?.toFixed(2)}</span>
                   </div>
                   <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>
@@ -337,7 +338,7 @@ export default function SettingsScreen() {
               return (
                 <div key={m.id} style={{ background: 'var(--bg-card)', borderRadius: 9, padding: '8px 10px', border: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35, flex: 1 }}>{m.name}</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.35, flex: 1 }}><MedText m={m} /></span>
                     <span style={{ flex: 'none', fontSize: 11, fontWeight: 700, color: exceedsMax ? 'var(--red)' : 'var(--amber-ink)' }}>จ่ายสูงสุด 1 วัน {nf(m.peakDayQty || 0)} {m.unit}</span>
                   </div>
                   <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>

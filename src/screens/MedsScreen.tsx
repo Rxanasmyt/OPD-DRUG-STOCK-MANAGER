@@ -915,7 +915,7 @@ function SimilarMeds({ name, selfId }: { name: string; selfId?: MedId | undefine
   return (
     <div className="mf-same" role="status" data-testid="similar-meds">
       <b>มียาชื่อคล้ายกันในแอปแล้ว — ตรวจก่อนว่าไม่ใช่ตัวเดียวกัน</b>
-      {hits.map((m) => <div key={m.id}><MedDot code={m.code} /> <span>{m.name}</span><small>{m.code}{m.active ? '' : ' · ปิดใช้งานอยู่ (เปิดใช้แทนการเพิ่มใหม่ได้)'}</small></div>)}
+      {hits.map((m) => <div key={m.id}><MedDot code={m.code} /> <span><MedText m={m} /></span><small>{m.code}{m.active ? '' : ' · ปิดใช้งานอยู่ (เปิดใช้แทนการเพิ่มใหม่ได้)'}</small></div>)}
     </div>
   );
 }

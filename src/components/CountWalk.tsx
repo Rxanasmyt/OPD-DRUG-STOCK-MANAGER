@@ -157,7 +157,7 @@ export function CountWalk({ ids: given, shortages, forReq, place, onClose, onMor
               <button type="button" className="btn-outline" onPointerDown={keepKeyboard} onClick={() => { if (place) { type(''); onClose(); return; } const s = [...skipped, m.id as string]; setSkipped(s); setAt(after(m.id, s)); }}>{place ? 'ไม่นับแล้ว' : 'ข้าม'}</button>
               <button type="button" className="btn-primary" data-testid="walk-save" disabled={!has || busy} onPointerDown={keepKeyboard} onClick={save}>{busy ? 'กำลังบันทึก…' : place ? 'บันทึก' : next ? 'บันทึก แล้วไปตัวถัดไป' : 'บันทึกตัวสุดท้าย'}</button>
             </div>
-            {last && !place && <p className="cw-last" role="status" key={'last-' + last.id}><Glyph e="ok" size={16} /> {open > 0 ? 'กำลังบันทึก ' + nf(open) + ' ตัว · ล่าสุด' : 'บันทึกแล้ว'}: {last.name} {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
+            {last && !place && <p className="cw-last" role="status" key={'last-' + last.id}><Glyph e="ok" size={16} /> {open > 0 ? 'กำลังบันทึก ' + nf(open) + ' ตัว · ล่าสุด' : 'บันทึกแล้ว'}: <MedText m={last} /> {last.diff === 0 ? 'ตรงกับในแอป' : (last.diff > 0 ? 'ปรับเพิ่ม ' : 'ปรับลด ') + nf(Math.abs(last.diff)) + ' ' + last.unit}</p>}
             {next && <p className="cw-next">ถัดไป: ชั้น <b>{binOf(byId.get(next)!) || '–'}</b> · <MedText m={byId.get(next)!} /></p>}
           </>
         ) : ids && !place && (
