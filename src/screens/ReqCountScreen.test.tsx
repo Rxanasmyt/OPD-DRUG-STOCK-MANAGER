@@ -54,4 +54,30 @@ describe('ใบตรวจนับก่อนเบิกในแอป', (
     await open([{ ...A, lastSubCountTs: now }, { ...C, lastCountTs: now }] as never); const b = screen.getByTestId('to-desk'); expect(b).toHaveTextContent('นับครบแล้ว');
     fireEvent.click(b); expect(app.state.screen).toBe('receive'); expect(app.state.recvTab).toBe('order');
   });
+  const tx = (id: string, medId: string, qty: number, counted: number, o = {}) => ({ id, type: 'count', medId, name: 'x', qty, unit: 'เม็ด', by: 'ผู้นับ', ts: now, loc: 'substock', reason: 'นับสต็อก substock ประจำรอบ', note: 'n · ยอดที่นับ ' + counted + ' เม็ด', ...o });
+  const withCounts = async (rows: { id: string }[]) => {
+    await open([{ ...A, lastSubCountTs: now }, { ...B, lastSubCountTs: now }, C, D] as never); rows.forEach((t) => seedDoc('txs/' + t.id, t as never)); seedCollection('txs', rows as never);
+    await act(async () => { fireCollection('txs', rows as never); });
+  };
+  it('a corrected line says what was counted and by how much it differed, and can be looked at alone', async () => {
+    await withCounts([tx('t1', 'a', -50, 350), tx('t2', 'b', 0, 0)]);
+    expect(row('a')).toHaveTextContent('350'); expect(row('a')).toHaveTextContent('−50'); expect(row('a')).toHaveAttribute('data-diff', '1'); expect(within(row('a')).getByRole('checkbox')).not.toBeChecked();
+    expect(row('b')).not.toHaveAttribute('data-diff'); expect(within(row('b')).getByRole('checkbox')).toBeChecked();
+    fireEvent.click(screen.getByTestId('show-diff')); expect(ids()).toEqual(['a']); fireEvent.click(screen.getByTestId('hide-done')); expect(ids()).toEqual(['c']);
+  });
+  it('the wrong tick is taken back: no balance changes, and the drug is no longer counted', async () => {
+    await withCounts([tx('t2', 'b', 0, 0)]);
+    fireEvent.click(within(row('b')).getByRole('checkbox')); expect(screen.getByTestId('count-was')).toHaveTextContent('นับโดย ผู้นับ');
+    fireEvent.click(screen.getByRole('button', { name: 'ยกเลิกการนับนี้' }));
+    await waitFor(() => expect(getAllTransactionLogs().flatMap((l) => l.writes).find((w) => w.path === 'meds/b')?.data).toMatchObject({ lastSubCountTs: 0 })); expect(counts()).toEqual([['b', 'substock', 0]]);
+  });
+  it("somebody else's count is shown, not offered for cancelling; a cancelled one is no count", async () => {
+    await withCounts([tx('t2', 'b', 0, 0, { by: 'คนอื่น' }), tx('t1', 'a', -50, 350), tx('r1', 'a', 50, 0, { reason: 'ยกเลิก: x', note: '#t1 · y' })]);
+    fireEvent.click(within(row('b')).getByRole('checkbox')); expect(screen.getByTestId('count-was')).toHaveTextContent('คนอื่น'); expect(screen.queryByRole('button', { name: 'ยกเลิกการนับนี้' })).toBeNull();
+  });
+  it('leads to the next drug without counting it, then on to the category that is left', async () => {
+    await open(); fireEvent.click(screen.getByTestId('count-next')); expect(row('b')).toHaveAttribute('data-hot', '1'); expect(counts()).toEqual([]);
+    await act(async () => { fireCollection('meds', [{ ...A, lastSubCountTs: now }, D] as never); });
+    expect(screen.getByRole('status')).toHaveTextContent('นับครบ 1 รายการ'); fireEvent.click(screen.getByTestId('count-end')); expect(app.state.reqCountCat).toBe('injection');
+  });
 });

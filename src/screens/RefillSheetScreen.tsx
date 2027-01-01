@@ -7,6 +7,8 @@ import { useApp } from '../store/AppContext';
 import RecentMoves from './RecentMoves';
 import { CartQtyInput } from '../components/CartQtyInput';
 import { SheetCount, type CountPlace } from '../components/SheetCount';
+import { NextBar, SheetProgress, SheetTally, viewed, type SheetView } from '../components/SheetTally';
+import { canUndoCount, standingCounts } from '../utils/sheetCounts';
 import { SheetCountTable, placeOf, type CountLine } from '../components/SheetCountTable';
 import { binCompare } from '../utils/binRange';
 import { Glyph } from '../components/Glyph';
@@ -31,13 +33,14 @@ const when = (at: number) => (isoDate(at) === isoDate(Date.now()) ? '' : thDate(
 const titleOf = (s: RefillSheet) => (s.cart ? 'ใบจัดยาเติมชั้น' : s.gap ? 'ใบเติมหน้างานก่อนวันหยุด' : 'ใบเติมหน้างานประจำวัน');
 
 export default function RefillSheetScreen() {
-  const { state, sub, userName, refillSheet, refillSheetNow, reverseMove, startHadScan, openScanSearch, commitCount, commitSubCount, toast } = useApp();
+  const { state, sub, userName, refillSheet, refillSheetNow, reverseMove, startHadScan, openScanSearch, reverseCount, commitCount, commitSubCount, toast } = useApp();
   const uid = state.myUid;
   const [sheets, setSheets] = useState<RefillSheet[]>(() => keepSheets(readDraft<RefillSheet[]>('refill-sheets', uid) ?? [], Date.now()));
   const [loaded, setLoaded] = useState(false), [pick, setPick] = useState<number | null>(null);
   const [all, setAll] = useState<Record<string, Written>>(() => readDraft<Record<string, Written>>('refill-written', uid) ?? {});
   const [own, setOwn] = useState<RefillSheet | null>(() => { const s = readDraft<RefillSheet>('refill-own', uid); return s && (all[String(s.at)] || Date.now() - s.at < 2 * 3600000) ? s : null; }); // nothing written in it and hours old: the balances have moved on
   const [openId, openLine] = useState<string | null>(null), [counting, setCounting] = useState<CountPlace | null>(null), [hideDone, setHideDone] = useState(false);
+  const [view, setView] = useState<SheetView>('all'), [hot, setHot] = useState<string | null>(null), [lastId, setLastId] = useState<string | null>(null);
   const setOpenId = (id: string | null, count: CountPlace | null = null) => { openLine(id); setCounting(count); };
   const [mode, setMode] = useState<'fill' | CountPlace>('fill'); // one thing at a time: filling, or counting one of the two places
   const [find, setFind] = useState(''), [order, setOrder] = useState<SheetOrder>(readOrder);
@@ -59,6 +62,7 @@ export default function RefillSheetScreen() {
   }, [uid]);
   // The boxes to press open under the line: near the foot of a phone they would open behind the bar.
   useEffect(() => { if (openId) document.querySelector(counting || mode !== 'fill' ? '.rs-count' : '.rs-ed')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [openId, counting, mode]);
+  useEffect(() => { if (hot) document.querySelector('[data-hot]')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [hot]);
   useEffect(() => { writeDraft('refill-written', uid, Object.keys(all).length ? all : null); }, [all, uid]);
 
   const rows = useMemo(() => [...new Map([...older, ...state.txs].map((t) => [t.id, t])).values()], [older, state.txs]);
@@ -147,7 +151,7 @@ export default function RefillSheetScreen() {
   // Found by name or by its label: its line opens. Not on the sheet but picked all the same: it gets a line of its own at the foot.
   const show = (m: Med) => {
     setFind('');
-    if (counted.some((x) => x.m.id === m.id)) { setHideDone(false); setOpenId(m.id); return; }
+    if (counted.some((x) => x.m.id === m.id)) { setView('all'); setOpenId(m.id); return; }
     if (!usesSubstock(m) && !lines.some((x) => x.l.id === m.id)) { toast(m.name + ' ไม่มี substock — รับจากคลังใหญ่ขึ้นชั้นโดยตรง'); return; }
     setHideDone(false);
     if (!lines.some((x) => x.l.id === m.id)) {
@@ -159,7 +163,8 @@ export default function RefillSheetScreen() {
   };
   // The two counts: every drug the sheet names, along the shelves of the place that is being counted.
   const since = (m: Med, place: CountPlace) => { const t = (place === 'sub' ? m.lastSubCountTs : m.lastCountTs) ?? 0; return t >= from ? t : undefined; };
-  const countLine = (place: CountPlace, m: Med, n?: number, picked = 0): CountLine => ({ m, n, foot: n === undefined, picked, system: place === 'sub' ? sub(m.id) : m.floor, expired: expired.get(m.id) ?? 0, busy: !!state.busy[(place === 'sub' ? 'subCount:' : 'count:') + m.id], at: since(m, place) });
+  const standing = useMemo(() => standingCounts(rows), [rows]);
+  const countLine = (place: CountPlace, m: Med, n?: number, picked = 0): CountLine => { const at = since(m, place), tx = standing(m.id, place, at); return { m, place, n, foot: n === undefined, picked, system: place === 'sub' ? sub(m.id) : m.floor, expired: expired.get(m.id) ?? 0, busy: !!state.busy[(place === 'sub' ? 'subCount:' : 'count:') + m.id], at, tx, undo: canUndoCount(tx, uid, userName(), state.role === 'admin') ? () => { setOpenId(null); void reverseCount(tx!); } : undefined }; };
   const countList = (place: CountPlace): CountLine[] => {
     const on = new Set(lines.map((x) => x.l.id)), foot = [...new Set([...(sheet?.none ?? []), ...(sheet?.direct ?? [])].map((x) => x.id))].flatMap((id) => { const m = medOf.get(id); return m && !on.has(id) ? [countLine(place, m)] : []; });
     return [...lines.map((x) => countLine(place, x.m, x.n, settled(x.l.id) ? 0 : written.qty[x.l.id] ?? 0)), ...foot].filter((x) => place === 'floor' || usesSubstock(x.m))
@@ -168,6 +173,7 @@ export default function RefillSheetScreen() {
   const counted = mode === 'fill' ? [] : countList(mode), left = counted.filter((x) => !x.at);
   const saveLine = async (m: Med, n: number, how: string | undefined, typed: boolean) => {
     if (mode === 'fill') return;
+    setLastId(m.id); setHot(null);
     const k = counted.findIndex((x) => x.m.id === m.id), next = counted.slice(k + 1).find((x) => !x.at);
     if (await saveCount(m, mode, n, how) && typed) openLine((now) => (now === m.id ? next?.m.id ?? null : now)); // on to the next one, unless another was opened meanwhile
   };
@@ -186,6 +192,7 @@ export default function RefillSheetScreen() {
     </div>
   );
 
+  const toMode = (k: typeof mode) => { setMode(k); setOpenId(null); setFind(''); setView('all'); setHot(null); setLastId(null); };
   const note = (title: string, rs: SheetNote[], red = false) => { const xs = rs.flatMap((r) => { const m = medOf.get(r.id); return m ? [{ r, m }] : []; }); return xs.length > 0 && (
     <section className="rs-nil" data-red={red ? '1' : undefined}><h3>{title} {nf(xs.length)} รายการ <span>(ท้ายบรรทัด: คงเหลือ / Min)</span></h3>
       <div>{xs.map(({ r, m }) => <p key={r.id}><b>{binDisplayAll(m) || '—'}</b><span><MedText m={m} /></span><i>{nf(r.h)} / {nf(r.mn)}</i></p>)}</div></section>); };
@@ -200,11 +207,11 @@ export default function RefillSheetScreen() {
       <div className="rs-pick" role="group" aria-label="เลือกใบ">
         {choices.map((s) => <button key={s.at} type="button" className="chip" aria-pressed={s.at === sheet.at} data-on={s.at === sheet.at ? '1' : undefined} onClick={() => { setPick(s.at); setOpenId(null); }}>{s.own ? 'ยอดเมื่อ ' : s.cart ? 'ใบจัดยา ' : 'ใบพิมพ์ '}{when(s.at)}{left1(s) > 0 && s.at !== sheet.at ? ' · ค้าง ' + nf(left1(s)) : ''}</button>)}
         <button type="button" className="chip" data-testid="sheet-now" onClick={() => makeOwn()}>＋ ใบใหม่จากยอดตอนนี้</button>
-        {(mode === 'fill' ? open.length < lines.length && open.length > 0 : left.length < counted.length && left.length > 0) && <button type="button" className="chip" data-testid="hide-done" aria-pressed={hideDone} data-on={hideDone ? '1' : undefined} onClick={() => setHideDone(!hideDone)}>เหลือเท่านั้น ({nf(mode === 'fill' ? open.length : left.length)})</button>}
+        {mode === 'fill' && open.length < lines.length && open.length > 0 && <button type="button" className="chip" data-testid="hide-done" aria-pressed={hideDone} data-on={hideDone ? '1' : undefined} onClick={() => setHideDone(!hideDone)}>เหลือเท่านั้น ({nf(open.length)})</button>}
       </div>
 
       <div className="rs-mode" role="group" aria-label="ทำอะไรกับใบนี้" data-testid="sheet-mode">
-        {([['fill', 'เติมยา', 'หยิบขึ้นชั้น'], ['floor', 'นับชั้นวางยา', 'ยาบนชั้นจ่าย'], ['sub', 'นับ substock', 'ยาในห้อง substock']] as const).map(([k, t, d]) => <button key={k} type="button" data-m={k} aria-pressed={mode === k} onClick={() => { setMode(k); setOpenId(null); setFind(''); }}><b>{t}</b><small>{k === 'fill' && mode !== 'fill' && put.length > 0 ? 'ยังไม่บันทึก ' + nf(put.length) : d}</small></button>)}
+        {([['fill', 'เติมยา', 'หยิบขึ้นชั้น'], ['floor', 'นับชั้นวางยา', 'ยาบนชั้นจ่าย'], ['sub', 'นับ substock', 'ยาในห้อง substock']] as const).map(([k, t, d]) => <button key={k} type="button" data-m={k} aria-pressed={mode === k} onClick={() => toMode(k)}><b>{t}</b><small>{k === 'fill' && mode !== 'fill' && put.length > 0 ? 'ยังไม่บันทึก ' + nf(put.length) : d}</small></button>)}
       </div>
 
       <div className="rs-find">
@@ -223,8 +230,9 @@ export default function RefillSheetScreen() {
           <h2>{mode === 'fill' ? titleOf(sheet) : mode === 'sub' ? 'ใบนับ substock' : 'ใบนับชั้นวางยา'}</h2>
           <div className="rs-facts">{sheet.own ? 'ยอดเมื่อ ' : 'พิมพ์เมื่อ '}{thDate(sheet.at)} {hhmmBkk(sheet.at)} น.<br />ผู้จัดทำ {sheet.by || '—'}<br />{mode === 'fill' ? 'ลงแล้ว ' : 'นับแล้ว '}<b data-testid="sheet-done">{mode === 'fill' ? nf(lines.length - open.length) + ' / ' + nf(lines.length) : nf(counted.length - left.length) + ' / ' + nf(counted.length)}</b></div>
         </header>
+        {mode === 'fill' ? <SheetProgress done={lines.length - open.length} of={lines.length} word="ลงครบ" /> : <SheetTally lines={counted} view={view} onView={setView} />}
         {mode !== 'fill' && <><p className="rs-sub">ตรงกับในแอป แตะช่อง ✓ · ไม่ตรง แตะช่อง “นับได้จริง” แล้วใส่กล่องกับเศษ</p>
-          <SheetCountTable place={mode} lines={hideDone && left.length ? left : counted} openId={openId} onOpen={(id) => openLine(id)} onSave={(m, n, how, typed) => void saveLine(m, n, how, typed)} /></>}
+          <SheetCountTable place={mode} lines={viewed(counted, view)} openId={openId} hotId={hot} onOpen={(id) => openLine(id)} onSave={(m, n, how, typed) => void saveLine(m, n, how, typed)} /></>}
         {mode === 'fill' && <><p className="rs-sub">หยิบครบ แตะช่อง ✓ · หยิบไม่ครบ แตะช่อง “หยิบจริง” แล้วกด + ทีละกล่อง · ไม่ได้หยิบ เว้นไว้</p>
         {lines.length > 0 && <table className="rs-t">
           <thead><tr><th className="rs-no">ที่</th><th className="rs-w">หยิบจาก substock</th><th className="rs-w">เติมที่ชั้น</th><th>รายการยา</th><th className="rs-w">Min / Max</th><th className="rs-w">คงเหลือ</th><th className="rs-q">ต้องหยิบ</th><th className="rs-r">หยิบจริง</th><th className="rs-k">ครบ</th></tr></thead>
@@ -284,7 +292,8 @@ export default function RefillSheetScreen() {
         <footer className="rs-sign"><span>ผู้ลงข้อมูล <u>{userName()}</u></span><span>วันที่ <u>{thDate(Date.now())}</u></span></footer>
       </div>
 
-      <div style={{ padding: '0 10px 96px' }}>{mode === 'fill' && <RecentMoves kind="transfer" />}</div>
+      <div style={{ padding: mode === 'fill' ? '0 10px 96px' : '0 10px 20px' }}>{mode === 'fill' && <RecentMoves kind="transfer" />}</div>
+      {mode !== 'fill' && !openId && <NextBar lines={counted} after={lastId} onGo={(id) => { setView('all'); setHot(id); }} end={{ text: put.length ? 'กลับไปบันทึกที่เติม' : 'กลับไปเติมยา', go: () => toMode('fill') }} />}
       {mode === 'fill' && put.length > 0 && <div className="tf-bar rs-bar" data-testid="sheet-bar">
         <span>ใส่แล้ว <b>{nf(put.length)}</b> · เหลือ {nf(open.length - put.length)}{scan.length > 0 && <small>ยา high alert {nf(scan.length)} ตัว ต้องสแกนฉลากก่อน</small>}{over.length > 0 && <small className="rs-red">substock ไม่พอ {nf(over.length)} ตัว ยังบันทึกไม่ได้</small>}</span>
         {!go1.length && scan.length > 0 ? <button type="button" className="btn-primary" data-testid="sheet-scan" onClick={() => startHadScan(scan[0]!.m.id)}>สแกนฉลาก high alert</button>

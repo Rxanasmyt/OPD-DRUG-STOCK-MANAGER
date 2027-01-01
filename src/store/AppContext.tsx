@@ -4186,16 +4186,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (moveTo === 'sub' && !usesSubstock(med)) { toast(med.name + ' ไม่มี substock (ยาที่ไปจากคลังใหญ่ขึ้นชั้นโดยตรง) — ย้ายการนับไป substock ไม่ได้ ถ้านับผิดจำนวนให้กด “ยกเลิก” แล้วนับหน้างานใหม่'); return false; }
     const drawn = tx.qty < 0 ? countLotsOf(auth.currentUser?.uid, tx.id) : null;
     if (isSub && tx.qty < 0 && !drawn) { toast('การนับ substock ที่ตัดยอดออก ยกเลิกอัตโนมัติไม่ได้ (ตัดจาก lot จริง) — ให้ไปแท็บนับ substock แล้วนับใหม่ให้ตรงของจริง'); return false; }
-    if (tx.qty === 0) { toast('การนับนี้ตรงกับระบบ ไม่มีอะไรต้องยกเลิก'); return false; }
-    if (!(await confirmAsync(
+    if (tx.qty !== 0 && !(await confirmAsync( // a count that agreed changed no balance: only "counted" is taken back
+
       (moveTo ? '🔁 ลงผิดที่ — ย้ายการนับนี้ไป ' + (moveTo === 'sub' ? '📦 substock' : '🏥 หน้างาน') + '?\nขั้นที่ 1: ยกเลิกการนับ' + (isSub ? ' substock' : 'หน้างาน') + ' ครั้งนี้ · ขั้นที่ 2: แอปพาไปแท็บ' + (moveTo === 'sub' ? ' substock' : 'หน้างาน') + ' พร้อมตัวเลขเดิม ให้ตรวจแล้วกดบันทึก\n\n' : '')
       + 'ยกเลิกการนับ ' + (isSub ? 'substock' : 'หน้างาน') + ' นี้?\n' + tx.name + ' — การนับครั้งนั้นปรับยอด ' + (tx.qty > 0 ? '+' : '') + nf(tx.qty) + ' ' + tx.unit
       + '\nระบบจะปรับยอดกลับ ' + (tx.qty > 0 ? '−' : '+') + nf(Math.abs(tx.qty)) + ' ' + tx.unit + ' และบันทึกเป็นรายการ "ยกเลิก" (ประวัติเดิมไม่ถูกลบ)'
     ))) return false;
     const now = Date.now();
     let applied = 0, first = true;
+    // A cancelled count no longer vouches for the place: its stamp goes, unless a later count replaced it. Left behind, the sheet before a requisition would show
+    // the drug as counted, and the order would go out on a balance nobody had checked.
+    const mine = medRef(asMedId(tx.medId as string)), field = isSub ? 'lastSubCountTs' : 'lastCountTs';
+    const stampOf = async (trx: Transaction) => Number(((await trx.get(mine)).data() as Record<string, unknown> | undefined)?.[field] ?? 0);
+    const unstamp = (trx: Transaction, stamp: number) => { if (stamp > 0 && stamp <= tx.ts + 5000) trx.update(mine, { [field]: 0 }); };
     try {
-      if (!isSub) {
+      if (tx.qty === 0) {
+        first = await cancelOnce(tx.id, async (trx, row) => {
+          unstamp(trx, await stampOf(trx));
+          trx.set(row, {
+            type: 'count', name: tx.name, medId: tx.medId as string, qty: 0, unit: tx.unit, reason: REVERSAL_PREFIX + tx.reason,
+            note: '#' + tx.id + ' · ยกเลิกการนับที่ตรงกับระบบ ยอดไม่เปลี่ยน', loc: isSub ? 'substock' : 'floor', by: userName(), ts: now,
+          } satisfies Omit<import('../types').Tx, 'id'>);
+        });
+      } else if (!isSub) {
         first = await cancelOnce(tx.id, async (trx, row) => {
           const ref = medRef(asMedId(tx.medId as string));
           const snap = await trx.get(ref);
@@ -4215,9 +4228,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else if (tx.qty < 0) {
         first = await cancelOnce(tx.id, async (trx, row) => {
           const now0 = await Promise.all(drawn!.map(async (l) => ({ ...l, doc: (await trx.get(lotRef(l.id))).data() as { qty?: number } | undefined })));
+          const stamp = await stampOf(trx);
           applied = 0;
           for (const l of now0) if (l.doc) { trx.update(lotRef(l.id), { qty: Math.max(0, l.doc.qty ?? 0) + l.qty }); applied += l.qty; }
-          trx.update(medRef(asMedId(tx.medId as string)), { lastSubCountTs: now });
+          unstamp(trx, stamp);
           trx.set(row, {
             type: 'count', name: tx.name, medId: tx.medId as string, qty: applied, unit: tx.unit, reason: REVERSAL_PREFIX + tx.reason,
             note: '#' + tx.id + ' · ย้อนยอด substock กลับ ' + nf(applied) + ' ' + tx.unit + ' เข้า lot เดิม', loc: 'substock', by: userName(), ts: now,
@@ -4230,13 +4244,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           applied = 0;
           const lots: { id: string; qty: number; lotNo: string | undefined }[] = [];
           for (const id of lotIds) { const sn = await trx.get(lotRef(id)); const d = sn.data() as { qty?: number; lotNo?: string } | undefined; lots.push({ id, qty: d?.qty ?? 0, lotNo: d?.lotNo }); }
+          const stamp = await stampOf(trx);
           for (const l of lots.filter((x) => x.lotNo === COUNT_LOT && x.qty > 0)) {
             if (need <= 0) break;
             const take = Math.min(need, l.qty);
             trx.update(lotRef(l.id), { qty: l.qty - take });
             need -= take; applied -= take;
           }
-          trx.update(medRef(asMedId(tx.medId as string)), { lastSubCountTs: now });
+          unstamp(trx, stamp);
           trx.set(row, {
             type: 'count', name: tx.name, medId: tx.medId as string, qty: applied, unit: tx.unit, reason: REVERSAL_PREFIX + tx.reason,
             note: '#' + tx.id + ' · ย้อนยอด substock กลับ ' + nf(Math.abs(applied)) + ' ' + tx.unit + (need > 0 ? ' (lot ปรับยอดเหลือไม่พอ ย้อนได้เท่านี้)' : ''), loc: 'substock', by: userName(), ts: now,
@@ -4245,7 +4260,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (!first) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return false; }
       hapticSuccess();
-      toast('ยกเลิกการนับแล้ว · ' + tx.name + ' ' + (applied > 0 ? '+' : applied < 0 ? '−' : '') + nf(Math.abs(applied)) + ' ' + tx.unit);
+      toast('ยกเลิกการนับแล้ว · ' + tx.name + (tx.qty === 0 ? ' ยอดไม่เปลี่ยน' : ' ' + (applied > 0 ? '+' : applied < 0 ? '−' : '') + nf(Math.abs(applied)) + ' ' + tx.unit));
       return true;
     } catch (e) { toastErr(e, 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
   }, [state.txs, state.meds, state.role, userName, toast, toastErr, confirmAsync, cancelOnce]);
