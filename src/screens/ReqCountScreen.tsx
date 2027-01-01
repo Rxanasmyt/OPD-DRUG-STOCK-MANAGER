@@ -14,6 +14,8 @@ import { unsavedOnSheets, type Written } from '../utils/refillSheet';
 import { hhmmBkk, nf, thDate } from '../utils/format';
 import { Glyph } from '../components/Glyph';
 import { CountWalk } from '../components/CountWalk';
+import { NextBar, SheetTally, viewed, type SheetView } from '../components/SheetTally';
+import { canUndoCount, standingCounts } from '../utils/sheetCounts';
 import type { CountPlace } from '../components/SheetCount';
 import { MedText } from '../components/SameName';
 import { SheetCountTable, placeOf, type CountLine } from '../components/SheetCountTable';
@@ -23,28 +25,31 @@ const plain = (s: string) => s.replace(/^\S+\s/, '');
 const NONE = new Map<string, never>();
 
 export default function ReqCountScreen() {
-  const { state, commitCount, commitSubCount, goReqCount, openScanSearch, printRequisitionCheck, go, setRecvTab, toast, userName } = useApp();
+  const { state, commitCount, commitSubCount, goReqCount, openScanSearch, printRequisitionCheck, go, setRecvTab, toast, userName, reverseCount } = useApp();
   const cat = state.reqCountCat, meds = state.meds;
-  const [openId, setOpenId] = useState<string | null>(null), [hideDone, setHideDone] = useState(false), [find, setFind] = useState(''), [walk, setWalk] = useState<string[] | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null), [view, setView] = useState<SheetView>('all'), [hot, setHot] = useState<string | null>(null), [lastId, setLastId] = useState<string | null>(null), [find, setFind] = useState(''), [walk, setWalk] = useState<string[] | null>(null);
   const now = Date.now();
   const cats = useMemo(() => REQ_CATEGORIES.map((c) => { const all = requisitionMeds(meds, c.id); return { id: c.id, label: plain(c.label), all, left: all.filter((m) => !reqCountFresh(m, Date.now())).length }; }), [meds]);
   const all = cats.find((c) => c.id === cat)!.all;
+  const standing = useMemo(() => standingCounts(state.txs), [state.txs]);
   const line = (m: Med): CountLine & { place: CountPlace } => {
-    const s = reqCountPlace(m) === 'sub';
-    return { m, place: s ? 'sub' : 'floor', code: requisitionCodeOf(m) ?? '', foot: !!bulkOf(m), picked: 0, system: s ? subQty(state, m.id) : m.floor, expired: 0, busy: !!state.busy[(s ? 'subCount:' : 'count:') + m.id], at: reqCountFresh(m, now) ? reqCountedTs(m) : undefined };
+    const s = reqCountPlace(m) === 'sub', at = reqCountFresh(m, now) ? reqCountedTs(m) : undefined, tx = standing(m.id, s ? 'sub' : 'floor', at);
+    return { m, place: s ? 'sub' : 'floor', code: requisitionCodeOf(m) ?? '', foot: !!bulkOf(m), picked: 0, system: s ? subQty(state, m.id) : m.floor, expired: 0, busy: !!state.busy[(s ? 'subCount:' : 'count:') + m.id], at, tx, undo: canUndoCount(tx, state.myUid, userName(), state.role === 'admin') ? () => { setOpenId(null); void reverseCount(tx!); } : undefined };
   };
   // As on paper: numbered along the shelves. What comes in a large bottle has no number there (it is written by hand), but its small ones are counted here.
   const lines = all.map(line).sort((a, b) => Number(!!a.foot) - Number(!!b.foot) || Number(a.place === 'floor') - Number(b.place === 'floor') || binCompare(placeOf(a.m, a.place), placeOf(b.m, b.place)) || a.m.name.localeCompare(b.m.name, 'th')).map((x, i) => (x.foot ? x : { ...x, n: i + 1 }));
-  const left = lines.filter((x) => !x.at), shown = hideDone && left.length ? left : lines;
+  const left = lines.filter((x) => !x.at), shown = viewed(lines, view);
   const groups = ([['sub', 'ห้อง substock'], ['floor', 'ชั้นวางยา — ยาที่ไม่มี substock']] as const).map(([place, title]) => ({ place, title, rows: shown.filter((x) => x.place === place), of: lines.filter((x) => x.place === place) })).filter((g) => g.rows.length > 0);
   const hand = useMemo(() => sheetHandRows(meds, cat), [meds, cat]);
   const save = async (x: CountLine, n: number, typed: boolean) => {
     const order = groups.flatMap((g) => g.rows), k = order.findIndex((y) => y.m.id === x.m.id), next = [...order.slice(k + 1), ...order.slice(0, Math.max(0, k))].find((y) => !y.at);
+    setLastId(x.m.id); setHot(null);
     if (await (x.place === 'sub' ? commitSubCount : commitCount)(x.m.id, true, n, true, undefined, true) && typed) setOpenId((o) => (o === x.m.id ? next?.m.id ?? null : o));
   };
   useEffect(() => { if (openId) document.querySelector('.rs-count')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [openId]);
-  const pick = (id: ReqCategory) => { goReqCount(id); setOpenId(null); setFind(''); };
-  const show = (m: Med) => { const c = cats.find((x) => x.all.some((y) => y.id === m.id)); setFind(''); if (!c) { toast(m.name + ' ไม่อยู่ในใบขอเบิก'); return; } setHideDone(false); if (c.id !== cat) goReqCount(c.id); setOpenId(m.id); };
+  useEffect(() => { if (hot) document.querySelector('[data-hot]')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [hot]);
+  const pick = (id: ReqCategory) => { goReqCount(id); setOpenId(null); setView('all'); setHot(null); setLastId(null); setFind(''); };
+  const show = (m: Med) => { const c = cats.find((x) => x.all.some((y) => y.id === m.id)); setFind(''); if (!c) { toast(m.name + ' ไม่อยู่ในใบขอเบิก'); return; } setView('all'); if (c.id !== cat) goReqCount(c.id); setOpenId(m.id); };
   const scanned = state.sheetScan, seen = useRef(scanned?.at ?? 0);
   useEffect(() => {
     if (!scanned || scanned.at === seen.current) return;
@@ -56,6 +61,7 @@ export default function ReqCountScreen() {
   // Carried already and not entered: what is counted now would not agree, and would be put wrong again once they are saved.
   const picked = Object.keys(state.cart).length + unsavedOnSheets(readDraft<Record<string, Written>>('refill-written', state.myUid), state.txs), goods = state.recvItems.length;
   const label = cats.find((c) => c.id === cat)!.label;
+  const more = cats.find((c) => c.id !== cat && c.left > 0);
   const toDesk = () => { setRecvTab('order'); go('receive'); };
 
   return (
@@ -65,7 +71,6 @@ export default function ReqCountScreen() {
         {cats.map((c) => <button key={c.id} type="button" aria-pressed={c.id === cat} onClick={() => pick(c.id)}><b>{c.label}</b><small>{!c.all.length ? '—' : c.left ? nf(c.all.length - c.left) + '/' + nf(c.all.length) : '✓ ครบ ' + nf(c.all.length)}</small></button>)}
       </div>
       <div className="rs-pick" role="group" aria-label="ใบตรวจนับ">
-        {left.length > 0 && left.length < lines.length && <button type="button" className="chip" data-testid="hide-done" aria-pressed={hideDone} data-on={hideDone ? '1' : undefined} onClick={() => setHideDone(!hideDone)}>เหลือเท่านั้น ({nf(left.length)})</button>}
         {left.length > 0 && <button type="button" className="chip" data-testid="one-by-one" onClick={() => setWalk(left.map((x) => x.m.id as string))}>นับทีละตัว</button>}
         <button type="button" className="chip" disabled={!lines.length} onClick={() => printRequisitionCheck(cat)}>พิมพ์ใบตรวจนับ</button>
       </div>
@@ -84,16 +89,17 @@ export default function ReqCountScreen() {
           <h2>ใบตรวจนับก่อนเบิก — ยา{label}</h2>
           <div className="rs-facts">{thDate(now)} {hhmmBkk(now)} น.<br />ผู้นับ {userName()}<br />นับแล้ว <b data-testid="count-done">{nf(lines.length - left.length)} / {nf(lines.length)}</b></div>
         </header>
-        <div className="rs-prog" aria-hidden="true"><i style={{ width: lines.length ? ((lines.length - left.length) / lines.length) * 100 + '%' : 0 }} /></div>
+        <SheetTally lines={lines} view={view} onView={setView} />
         <p className="rs-sub">ตรงกับในแอป แตะช่อง ✓ · ไม่ตรง แตะช่อง “นับได้จริง” แล้วใส่กล่องกับเศษ</p>
-        {groups.map((g) => <SheetCountTable key={g.place} place={g.place} title={g.title + ' (' + nf(g.of.filter((x) => x.at).length) + '/' + nf(g.of.length) + ')'} footTitle="คลังจ่ายเป็นขวดใหญ่ — นับขวดเล็กที่แบ่งแล้ว" lines={g.rows} openId={openId} onOpen={setOpenId}
+        {groups.map((g) => <SheetCountTable key={g.place} place={g.place} title={g.title + ' (' + nf(g.of.filter((x) => x.at).length) + '/' + nf(g.of.length) + ')'} footTitle="คลังจ่ายเป็นขวดใหญ่ — นับขวดเล็กที่แบ่งแล้ว" lines={g.rows} openId={openId} hotId={hot} onOpen={setOpenId}
           onSave={(m, n, _how, typed) => { const x = lines.find((y) => y.m.id === m.id); if (x) void save(x, n, typed); }} />)}
         {!lines.length && <p className="rs-sub">หมวดนี้ยังไม่มีรายการยา</p>}
         {hand.length > 0 && <section className="rs-nil"><h3>แอปไม่มียอด {nf(hand.length)} รายการ <span>(นับแล้วเขียนในใบขอเบิกเอง)</span></h3><div>{hand.map((h) => <p key={h.name}><b>{h.whCode || '—'}</b><span>{h.name.trim()}</span><i>{h.unit}</i></p>)}</div></section>}
       </div>
-      <div style={{ padding: '14px 10px 96px', maxWidth: 842, margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
-        <button type="button" className={left.length ? 'btn-outline' : 'btn-primary'} data-testid="to-desk" style={{ width: '100%', minHeight: 52 }} onClick={toDesk}>{left.length ? 'กลับไปหน้าขอเบิก' : 'นับครบแล้ว ไปออกใบขอเบิก'}</button>
+      <div style={{ padding: '14px 10px 30px', maxWidth: 842, margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+        <button type="button" className={left.length || more ? 'btn-outline' : 'btn-primary'} data-testid="to-desk" style={{ width: '100%', minHeight: 52 }} onClick={toDesk}>{left.length ? 'กลับไปหน้าขอเบิก' : 'นับครบแล้ว ไปออกใบขอเบิก'}</button>
       </div>
+      {!openId && <NextBar lines={lines} after={lastId} onGo={(id) => { setView('all'); setHot(id); }} end={more ? { text: 'นับต่อ: ' + more.label + ' (' + nf(more.left) + ')', go: () => pick(more.id) } : null} />}
       <CountWalk ids={walk} shortages={NONE} forReq={label} onClose={() => setWalk(null)} onMore={null} />
     </div>
   );
