@@ -58,5 +58,5 @@ describe('counting what the HOSxP file proved wrong', () => {
     expect(await screen.findByTestId('walk-end')).toHaveTextContent('นับแล้ว 1 ตัว'); expect(screen.queryByTestId('walk-back')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'เสร็จแล้ว' }));
     expect(app.state.screen).toBe(at); expect(await screen.findByText('นับครบทุกตัวที่ยอดไม่พอแล้ว')).toBeInTheDocument();
-  });
+  }, 20000); // a whole walk in one go: 1.5 s alone, past the usual 5 s on a busy machine
 });

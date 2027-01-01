@@ -27,13 +27,13 @@ function Harness({ id }: { id: string }) {
   const tx = state.txs.find((t) => t.id === id);
   return <button onClick={() => tx && reverseMove(tx)} disabled={!tx}>undo</button>;
 }
-async function boot(id: string, txs: Record<string, unknown>[], opts: { floor: number; floorLotQty?: number; subLotQty: number }) {
+async function boot(id: string, txs: Record<string, unknown>[], opts: { floor: number; floorLotQty?: number; subLotQty: number; counted?: { lastCountTs?: number; lastSubCountTs?: number } }) {
   renderWithApp(<><Harness id={id} /><ConfirmDialog /><Toast /></>);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
-  fireCollection('meds', [{ ...MED, floor: opts.floor }]);
+  fireCollection('meds', [{ ...MED, floor: opts.floor, ...opts.counted }]);
   fireCollection('txs', txs);
-  seedDoc('meds/m1', { floor: opts.floor });
+  seedDoc('meds/m1', { floor: opts.floor, ...opts.counted });
   seedDoc('lots/lotA', { medId: 'm1', lotNo: 'A1', exp: EXP, qty: opts.subLotQty });
   seedCollection('lots', [{ id: 'lotA', medId: 'm1', lotNo: 'A1', exp: EXP, qty: opts.subLotQty }]);
   seedDoc('floorLots/m1__A1__' + EXP, { medId: 'm1', lotNo: 'A1', exp: EXP, qty: opts.floorLotQty ?? 0 });
@@ -54,6 +54,23 @@ describe('reverseMove — transfer', () => {
     const rows = w.filter((x) => (x.data as { type?: string }).type === 'count').map((x) => x.data as { qty: number; loc: string; reason: string; note: string });
     expect(rows.map((r) => [r.loc, r.qty]).sort()).toEqual([['floor', -60], ['substock', 60]]);
     expect(rows.every((r) => r.reason === REVERSAL_PREFIX + 'เติมหน้างาน' && r.note.startsWith('#tr1'))).toBe(true);
+  });
+  const moved = () => getLastTransactionWrites().filter((x) => (x.data as { type?: string }).type === 'count').map((x) => x.data as { qty: number; loc: string; note: string }).sort((a, b) => a.loc.localeCompare(b.loc)).map((r) => [r.loc, r.qty, /คงตามที่นับ/.test(r.note)]);
+  const at = (path: string) => getLastTransactionWrites().find((x) => x.path === path)?.data;
+  it('a shelf counted after the refill keeps what was counted; the substock gets the units back', async () => {
+    const user = userEvent.setup();
+    await boot('tr1', [TRANSFER], { floor: 40, floorLotQty: 25, subLotQty: 10, counted: { lastCountTs: now - 1000 } }); // fewer than were "refilled": used to be refused
+    await user.click(screen.getByRole('button', { name: 'undo' }));
+    await screen.findByText(/นับชั้นหลังเติมแล้ว ยอดชั้นจึงคงตามที่นับ · คืนยอดเฉพาะ substock/); await confirm(user);
+    await waitFor(() => expect(moved()).toEqual([['floor', 0, true], ['substock', 60, false]]));
+    expect(at('meds/m1')).toBeUndefined(); expect(at('lots/lotA')).toMatchObject({ qty: 70 }); expect(at('floorLots/m1__A1__' + EXP)).toMatchObject({ qty: 0 });
+  });
+  it('a substock counted after the refill keeps what was counted; the shelf loses the units', async () => {
+    const user = userEvent.setup();
+    await boot('tr1', [TRANSFER], { floor: 100, floorLotQty: 80, subLotQty: 10, counted: { lastSubCountTs: now - 1000, lastCountTs: now - 900000 } });
+    await user.click(screen.getByRole('button', { name: 'undo' })); await confirm(user);
+    await waitFor(() => expect(moved()).toEqual([['floor', -60, false], ['substock', 0, true]]));
+    expect(at('meds/m1')).toMatchObject({ floor: 40 }); expect(at('lots/lotA')).toBeUndefined();
   });
   it('undoing goods received before their slip also stops waiting for that slip — unless a real slip was already set against them', async () => {
     const ADV = { ...RECEIVE, note: RECEIVE.note + ' · รับล่วงหน้า รอใบจริง' };

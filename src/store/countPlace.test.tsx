@@ -66,6 +66,17 @@ describe('switching place asks first', () => {
   });
 });
 
+describe('a count something else rests on', () => {
+  const kept = (id: string, over: Record<string, unknown>) => ({ ...countTx({ id, qty: 0, ts: Date.now() - 1000 }), reason: '↩ ยกเลิกรายการคืน · เติมหน้างาน', note: '#t1 · ยกเลิกเติมหน้างาน 60 เม็ด · นับใหม่หลังจากนั้นแล้ว ยอดคงตามที่นับ', ...over }) as unknown as Tx;
+  it.each([['floor', true], ['substock', false]] as const)('a refill cancelled since, its %s left at what was counted', async (loc, refused) => {
+    const user = userEvent.setup(), c = countTx({ id: 'c1', qty: -60, ts: Date.now() - 60000 }), row = kept('t1x', { loc });
+    await setup(<Harness tx={c} />, [row, c]); seedCollection('txs', [row, c] as unknown as Record<string, unknown>[]);
+    await user.click(screen.getByRole('button', { name: 'reverse' }));
+    if (refused) { await screen.findByText(/ยึดยอดจากการนับนี้แล้ว/); expect(getLastTransactionWrites()).toHaveLength(0); }
+    else expect(await screen.findByText(/ยกเลิกการนับ หน้างาน นี้/)).toBeInTheDocument();
+  });
+});
+
 describe('saving without a connection', () => {
   it('says at once that nothing can be saved, instead of spinning for 15 seconds', async () => {
     const user = userEvent.setup();
