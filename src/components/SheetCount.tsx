@@ -9,14 +9,17 @@ import type { Med } from '../types';
 
 export type CountPlace = 'floor' | 'sub';
 
-export function SheetCount({ med, place, picked, system, busy, onSave, onClose }: {
+export function SheetCount({ med, place, picked, system, busy, draft = '', onType, onSave, onClose }: {
   med: Med; place: CountPlace; /** written on the line, not saved yet */ picked: number; system: number; busy: boolean;
+  /** typed earlier and not saved, in the drug's own unit; kept until it is saved or given up */ draft?: string; onType?: (v: string) => void;
   onSave: (before: number, how: string | undefined) => void; onClose: () => void;
 }) {
   const first = useRef<HTMLInputElement | null>(null), last = useRef<HTMLInputElement | null>(null);
   useEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
   const pack = med.packSize && med.packSize > 1 ? med.packSize : 0;
-  const [box, setBox] = useState(''), [rest, setRest] = useState(''), [moved, setMoved] = useState<boolean | null>(null);
+  const [box, setBox0] = useState(() => (pack && draft !== '' ? String(Math.floor(+draft / pack)) : '')), [rest, setRest0] = useState(() => (draft === '' ? '' : pack ? (+draft % pack ? String(+draft % pack) : '') : draft)), [moved, setMoved] = useState<boolean | null>(null);
+  const keep = (b: string, r: string) => onType?.(b === '' && r === '' ? '' : String((parseInt(b, 10) || 0) * pack + (parseInt(r, 10) || 0)));
+  const setBox = (v: string) => { setBox0(v); keep(v, rest); }, setRest = (v: string) => { setRest0(v); keep(box, v); };
   const typed = box !== '' || rest !== '', counted = (parseInt(box, 10) || 0) * pack + (parseInt(rest, 10) || 0);
   const asks = picked > 0, known = !asks || moved !== null, floor = place === 'floor';
   const before = asks && moved ? counted + (floor ? -picked : picked) : counted;
@@ -38,7 +41,7 @@ export function SheetCount({ med, place, picked, system, busy, onSave, onClose }
         ? <p className="rs-red" role="alert">นับได้น้อยกว่าที่เพิ่งเติม ({p}) ตรวจอีกครั้ง</p>
         : asks && <p>{floor ? 'ก่อนเติม' : 'ก่อนหยิบ'} {nf(before)} → ลงใบแล้ว <b>{nf(before + (floor ? picked : -picked))}</b> {med.unit}</p>)}
       <div className="rs-cb">
-        <button type="button" className="rs-cx" onClick={onClose}>ยกเลิก</button>
+        <button type="button" className="rs-cx" onClick={() => { onType?.(''); onClose(); }}>ยกเลิก</button>
         <button type="button" className="rs-full" aria-pressed="true" data-testid="sheet-count-save" disabled={!ok} onClick={() => onSave(before, how)}>{busy ? 'กำลังบันทึก…' : typed ? 'บันทึก ' + nf(counted) + ' ' + med.unit : 'บันทึกที่นับได้'}</button>
       </div>
     </div>
