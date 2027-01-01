@@ -883,6 +883,7 @@ export default function MedsScreen() {
             <StockHoldForm
               key={holdMedId}
               med={m}
+              inSub={sub(m.id)}
               onCancel={() => setHoldMedId(null)}
               onStart={async (reason, expectedReturnAt) => { await startStockHold(m.id, reason, expectedReturnAt); setHoldMedId(null); }}
               onEnd={async (note) => { await endStockHold(m.id, note); setHoldMedId(null); }}
@@ -1331,8 +1332,9 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
  * going into the permanent audit-log history via startStockHold()/endStockHold()
  * (AppContext.tsx) — see Med.outOfStockSince's own doc comment for why this isn't a separate
  * collection. */
-function StockHoldForm({ med, onCancel, onStart, onEnd }: {
+function StockHoldForm({ med, inSub, onCancel, onStart, onEnd }: {
   med: Med;
+  inSub: number;
   onCancel: () => void;
   onStart: (reason: string, expectedReturnAt?: number) => void;
   onEnd: (note?: string) => void;
@@ -1376,6 +1378,9 @@ function StockHoldForm({ med, onCancel, onStart, onEnd }: {
         "ยกเลิกขาดชั่วคราว" — ยอดคงเหลือจริงยังดูได้ตามปกติ แต่ระบบจะไม่แสดงยานี้ในรายการเติมหน้างาน
         และไม่ให้สแกนเติมเข้าตะกร้าจนกว่าจะยกเลิกสถานะ
       </div>
+      {inSub > 0 && <div style={{ fontSize: 13, lineHeight: 1.6, marginBottom: 10, background: 'var(--amber-bg)', color: 'var(--amber-ink)', borderRadius: 10, padding: '9px 11px' }}>
+        ตอนนี้ substock ยังมี {nf(inSub)} {med.unit} — เติมขึ้นชั้นก่อน แล้วค่อยทำเครื่องหมาย เพราะหลังจากนี้ยาจะไม่ขึ้นในรายการเติม
+      </div>}
       <div style={{ display: 'flex', gap: 8 }}>
         <button onClick={onCancel} className="btn-outline" style={{ flex: 1, padding: 12, borderRadius: 10, fontSize: 13.5, minHeight: 46 }}>ยกเลิก</button>
         <button

@@ -4373,7 +4373,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const adv = isReceive ? advanceOf(await fetchAdvancesByTx(tx.id)) : undefined;
       const allLots = await fetchLotsByMedId(medId);
       const lotsInfo = allLots.docs.map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number; qty?: number }) }));
-      const shelfLots = toFloorReceive ? (await fetchFloorLotsByMedId(asMedId(medId))).docs.map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number }) })) : [];
+      const shelfLots = toFloorReceive || isTransfer ? (await fetchFloorLotsByMedId(asMedId(medId))).docs.map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number; qty?: number }) })) : [];
       const matchLots = (label: string, expText: string) => lotsInfo.filter((l) => lotLabel(l.lotNo) === label && expLabel(l.exp) === expText).sort((a, b) => (b.qty ?? 0) - (a.qty ?? 0));
       const first = await cancelOnce(tx.id, async (trx, row) => {
         const medSnap = await trx.get(medRef(asMedId(medId)));
@@ -4386,28 +4386,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           trx.set(row, { ...mk(toFloorReceive ? 'floor' : 'substock', 0, 'ยกเลิกรับเข้า (' + (counted ? 'นับรวมไว้แล้ว' : 'นับสต็อกหลังรับแล้ว') + ' ยอดไม่เปลี่ยน) ' + nf(qty) + ' ' + tx.unit), reportedQty: -qty });
         } else if (isTransfer) {
           if (floor < qty) throw new Error('moved-on:หน้างานเหลือ ' + nf(floor) + ' น้อยกว่าที่เติมไป ' + nf(qty));
-          const plan: { flId: string; flQty: number; lotNo: string | undefined; exp: number | undefined; subId: string | null; subQty: number; take: number }[] = [];
-          // two substock lots with the same name and expiry read back as one: planned separately, the second write would overwrite the first and lose units
+          // Two substock lots with the same name and expiry read back as one: planned separately, the second write would overwrite the first and lose units.
           const merged = new Map<string, NonNullable<typeof takes>[number]>();
           for (const t of takes!) { const k = t.lotLabel + '|' + t.expText; const g = merged.get(k); merged.set(k, g ? { ...g, take: g.take + t.take } : t); }
+          // Lots that counts made share one name while each has a date of its own, so the note fits several: what went up is looked for in every shelf lot it fits, and
+          // each part goes back to the substock lot with that very date. Taking the fullest one instead refused to cancel a refill saved a moment ago ("หน้างานเหลือ 0").
+          const offShelf: { id: string; left: number; lotNo: string | undefined; exp: number | undefined }[] = [], back = new Map<string, { qty: number; take: number }>(), anew: { lotNo: string | undefined; take: number }[] = [];
           for (const t of merged.values()) {
-            const ref = matchLots(t.lotLabel, t.expText)[0];
-            if (!ref && t.expText !== 'ไม่ทราบวันหมดอายุ') throw new Error('lot-missing:' + t.lotLabel);
-            const lotNo = ref ? ref.lotNo : (t.lotLabel === 'ไม่ระบุ lot' ? undefined : t.lotLabel);
-            const exp = ref ? ref.exp : undefined;
-            const flId = floorLotDocId(asMedId(medId), lotNo, exp);
-            const flSnap = await trx.get(floorLotRef(flId));
-            const flQty = (flSnap.data() as { qty?: number } | undefined)?.qty ?? 0;
-            if (flQty < t.take) throw new Error('moved-on:lot ' + t.lotLabel + ' หน้างานเหลือ ' + nf(flQty) + ' น้อยกว่าที่เติมไป ' + nf(t.take));
-            let subQty = 0;
-            if (ref) { const sn = await trx.get(lotRef(ref.id)); subQty = (sn.data() as { qty?: number } | undefined)?.qty ?? 0; }
-            plan.push({ flId, flQty, lotNo, exp, subId: ref ? ref.id : null, subQty, take: t.take });
+            const inSub = matchLots(t.lotLabel, t.expText), hit = inSub[0];
+            if (!hit && t.expText !== 'ไม่ทราบวันหมดอายุ') throw new Error('lot-missing:' + t.lotLabel);
+            // the shelf lot of the substock lot itself, by its own id, whether or not the list had it yet
+            const own = { lotNo: hit ? hit.lotNo : t.lotLabel === 'ไม่ระบุ lot' ? undefined : t.lotLabel, exp: hit?.exp }, ownId = floorLotDocId(asMedId(medId), own.lotNo, own.exp);
+            const up = [...shelfLots, ...(shelfLots.some((l) => l.id === ownId) ? [] : [{ id: ownId as string, ...own, qty: 0 }])].filter((l) => lotLabel(l.lotNo) === t.lotLabel && expLabel(l.exp) === t.expText).sort((x, y) => (y.qty ?? 0) - (x.qty ?? 0));
+            let need = t.take;
+            for (const l of up) {
+              if (need <= 0) break;
+              const have = ((await trx.get(floorLotRef(l.id))).data() as { qty?: number } | undefined)?.qty ?? 0, take = Math.min(need, have);
+              if (take <= 0) continue;
+              need -= take; offShelf.push({ id: l.id, left: have - take, lotNo: l.lotNo, exp: l.exp });
+              const to = inSub.find((x) => (x.lotNo ?? '') === (l.lotNo ?? '') && (x.exp ?? null) === (l.exp ?? null)) ?? hit;
+              if (!to) { anew.push({ lotNo: l.lotNo, take }); continue; }
+              const b = back.get(to.id) ?? { qty: ((await trx.get(lotRef(to.id))).data() as { qty?: number } | undefined)?.qty ?? 0, take: 0 };
+              back.set(to.id, { ...b, take: b.take + take });
+            }
+            if (need > 0) throw new Error('moved-on:lot ' + t.lotLabel + ' หน้างานเหลือ ' + nf(t.take - need) + ' น้อยกว่าที่เติมไป ' + nf(t.take));
           }
-          for (const p of plan) {
-            trx.set(floorLotRef(p.flId), { medId, ...(p.lotNo ? { lotNo: p.lotNo } : {}), ...(p.exp != null ? { exp: p.exp } : {}), qty: p.flQty - p.take });
-            if (p.subId) trx.update(lotRef(p.subId), { qty: p.subQty + p.take });
-            else { const nr = newLotRef(); trx.set(nr, { code: genLotCode(med.code, asMedId(medId), nr.id), medId, ...(p.lotNo ? { lotNo: p.lotNo } : {}), qty: p.take, loc: 'ชั้น bulk' }); }
-          }
+          for (const l of offShelf) trx.set(floorLotRef(l.id), { medId, ...(l.lotNo ? { lotNo: l.lotNo } : {}), ...(l.exp != null ? { exp: l.exp } : {}), qty: l.left });
+          for (const [id, b] of back) trx.update(lotRef(id), { qty: b.qty + b.take });
+          for (const n of anew) { const nr = newLotRef(); trx.set(nr, { code: genLotCode(med.code, asMedId(medId), nr.id), medId, ...(n.lotNo ? { lotNo: n.lotNo } : {}), qty: n.take, loc: 'ชั้น bulk' }); }
           trx.update(medRef(asMedId(medId)), { floor: floor - qty });
           trx.set(row, mk('floor', -qty, 'ยกเลิกเติมหน้างาน หักหน้างาน ' + nf(qty) + ' ' + tx.unit));
           trx.set(newTxRef(), mk('substock', qty, 'ยกเลิกเติมหน้างาน คืน substock ' + nf(qty) + ' ' + tx.unit));
