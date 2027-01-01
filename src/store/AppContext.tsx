@@ -428,7 +428,7 @@ function collectDeductedByDay(docs: { data: () => unknown }[]): Map<string, Set<
 
 function freshState(): AppState {
   return {
-    meds: [], lots: [], floorLots: [], txs: [], users: [], authLog: [], dbReady: false,
+    meds: [], lots: [], floorLots: [], txs: [], users: [], authLog: [], dbReady: false, lotsReady: false,
 
     authStatus: 'loading', authMode: 'login', myUid: null,
     authUsername: '', authPassword: '', authName: '', authDept: 'เภสัชกรรม', authError: null, authBusy: false, authRemember: true,
@@ -1262,7 +1262,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // data that arrived AFTER this specific session's listeners went live.
         patch({
           authStatus: 'signedOut', myUid: null, role: null, screen: 'login', navStack: [],
-          meds: [], lots: [], floorLots: [], txs: [], users: [], authLog: [], pendingReceives: [], pending: 0, dbReady: false,
+          meds: [], lots: [], floorLots: [], txs: [], users: [], authLog: [], pendingReceives: [], pending: 0, dbReady: false, lotsReady: false,
           ...CLEARED_WORK, // a sign-out nobody pressed (password reset, account removed) must not hand this work to the next person either
         });
         setMyProfile(null);
@@ -1823,7 +1823,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toasted = true;
       listenerFailed(label, e);
       if (label === 'meds') patch({ dbReady: true });
+      if (label === 'lots') patch({ lotsReady: true });
     };
+    const waiting = new Set(['meds', 'lots']), arrived = (label: string) => { waiting.delete(label); if (!waiting.size) window.clearTimeout(stallTimer); };
     // Bug fix (real report): the onErr() safety net above only fires for a snapshot that
     // actively FAILS (permission-denied, rules error) — it does nothing for one that just
     // never fires at all, success or error, which a genuinely stalled connection (this
@@ -1839,11 +1841,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toasted = true;
         toast('เชื่อมต่อข้อมูลช้าผิดปกติ — ลองโหลดหน้าใหม่ ถ้ายังไม่หายให้แจ้งผู้ดูแลระบบ');
       }
-      patch({ dbReady: true });
+      patch({ dbReady: true, lotsReady: true });
     }, 20000);
     const redraw = latestOnly(REDRAW_MS);
     const unsubs = [
-      subscribeMeds((snap) => { window.clearTimeout(stallTimer); redraw.run('meds', () => {
+      subscribeMeds((snap) => { arrived('meds'); redraw.run('meds', () => {
         const meds = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;
           return {
@@ -1854,14 +1856,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } as Med;
         });
         patch({ meds, dbReady: true });
-      }); }, (e) => { window.clearTimeout(stallTimer); onErr('meds')(e); }),
-      subscribeLots((snap) => redraw.run('lots', () => {
+      }); }, (e) => { arrived('meds'); onErr('meds')(e); }),
+      subscribeLots((snap) => { arrived('lots'); redraw.run('lots', () => {
         const lots = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;
           return { id: d.id, ...raw, qty: numOr(raw, 'qty', 0) };
         }) as AppState['lots'];
-        patch({ lots });
-      }), onErr('lots')),
+        patch({ lots, lotsReady: true });
+      }); }, (e) => { arrived('lots'); onErr('lots')(e); }),
       subscribeFloorLots((snap) => redraw.run('floorLots', () => {
         const floorLots = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;

@@ -21,9 +21,9 @@ async function setup(ui: JSX.Element, meds: Record<string, unknown>[] = [MED], l
   renderWithApp(ui);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
-  fireCollection('meds', meds);
+  act(() => fireCollection('meds', meds));
   await waitFor(() => expect(hasListener('lots')).toBe(true));
-  fireCollection('lots', lots);
+  act(() => fireCollection('lots', lots)); // the figures are read right after: they must be on the screen, however busy the machine
   return screen.findByTestId('stock-snapshot');
 }
 

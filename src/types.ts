@@ -983,6 +983,8 @@ export interface AppState {
   users: User[];
   authLog: AuditEntry[];
   dbReady: boolean; // false until the first Firestore snapshot for meds arrives
+  /** False until the substock lots have arrived too. The two lists come separately; shown in between, every drug read "substock 0" and asked for a full refill. */
+  lotsReady: boolean;
 
   authStatus: AuthStatus;
   authMode: AuthMode;
