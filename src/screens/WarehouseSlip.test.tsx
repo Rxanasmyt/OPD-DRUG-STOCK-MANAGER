@@ -458,6 +458,7 @@ describe('รับล่วงหน้า รอใบจริง', () => {
   it('a slip fully covered by the earlier goods adds nothing to stock', async () => {
     waiting({ qty: 500 }); await open(); attach(REAL);
     fireEvent.click(within(await screen.findByTestId('slip-overlap')).getByRole('button', { name: 'ใช่ — ไม่ต้องรับเพิ่ม' }));
+    expect(screen.getByTestId('slip-add')).toHaveTextContent('ลงรับ 1 รายการ (ยอดไม่เพิ่ม)'); // not "receive": that reads as receiving twice
     fireEvent.click(screen.getByTestId('slip-add'));
     await waitFor(() => expect(writes().find((w) => w.path === 'advances/a1')?.data).toMatchObject({ settled: 350, open: true, real: ['7099002'] }));
     await waitFor(() => expect(screen.queryByTestId('recv-cart')).toBeNull());

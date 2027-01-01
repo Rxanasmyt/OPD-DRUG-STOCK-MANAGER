@@ -924,7 +924,7 @@ export interface ReconcileResult {
   /** Drugs where the floor held LESS than the file reported — only the part that existed was deducted. */
   clamped: { name: string; reported: number; deducted: number; unit: string }[];
   /** One entry per real deduction — the data the "ย้อนการตัดยอด" button replays in reverse. */
-  entries: { medId: string; name: string; txId: string; /** when the line was taken */ ts?: number; deducted: number; reported: number; unit: string; /** shelf counted after the covered days → left alone on purpose */ counted?: true }[];
+  entries: { medId: string; name: string; txId: string; /** when the line was taken */ ts?: number; deducted: number; reported: number; unit: string; /** shelf counted after the covered days → left alone on purpose */ counted?: true; /** lots on the shelf this drug was drawn from: an undo puts them back, expiry warnings included */ lots?: { id: string; qty: number }[] }[];
   /** Another device deducted files sharing a day with this one at the same moment: those days came off the shelf twice (racedFiles). */
   raced?: { files: { from: string; to: string }[]; drugs: number };
   undone: boolean;
@@ -1123,7 +1123,8 @@ export interface AppState {
   doneKind: 'transfer' | 'receive' | 'recvPending' | null;
   // medId is optional — a done row always has one going forward, but keeping it optional
   // avoids a false sense that every historical code path is guaranteed to set it.
-  doneRows: { name: string; sub: string; qty: string; medId?: MedId }[];
+  /** `still`: written down without changing the balance (goods received ahead of their slip, goods already counted). */
+  doneRows: { name: string; sub: string; qty: string; medId?: MedId; still?: boolean }[];
   /** which receipt was saved and how many lines it had */
   doneNote: string;
   /** The last drug refilled on its own (from its card or after a scan): the refill page says what became of it. */

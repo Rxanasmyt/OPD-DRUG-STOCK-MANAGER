@@ -3808,7 +3808,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     /** The lines of this saving in the receipt, whatever else has been added to it meanwhile. */
     const keep = (now: RecvItem[]) => patch((st) => ({ recvItems: [...st.recvItems.filter((it) => !before.has(it) && !(it.rid && mine.has(it.rid))), ...now] }));
     keep(items); sent?.();
-    const settledRows: { name: string; sub: string; qty: string; medId: MedId }[] = [];
+    const settledRows: AppState['doneRows'] = [];
     for (const it of items.filter((x) => (x.settle ?? 0) > 0)) {
       try { await settleAdvances(it, it.no ?? state.recvNo); }
       catch (e) {
@@ -3817,7 +3817,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       void savePrices([[it, '', it.settle!]]); // the goods came earlier; their price came with this slip
-      settledRows.push({ name: it.name, sub: 'หักจากที่รับล่วงหน้า · lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.settle!) + ' ' + it.unit, medId: asMedId(it.medId) });
+      settledRows.push({ name: it.name, sub: 'หักจากที่รับล่วงหน้า · lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.settle!) + ' ' + it.unit, medId: asMedId(it.medId), still: true });
       // Written down at once, so pressing save again after a dropped connection does not settle the line a second time.
       const { settle: _done, ...rest } = it; void _done;
       items = items.flatMap((x) => (x === it ? (it.qty > 0 ? [rest] : []) : [x]));
@@ -3933,7 +3933,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (taken.size) toast('อีกเครื่องรับเข้าใบเบิก ' + nos.join(', ') + ' อยู่พร้อมกัน — ' + (own1.length ? nf(taken.size) + ' รายการเข้าไปแล้วจากเครื่องนั้น' : 'เข้าไปแล้วทั้ง ' + nf(taken.size) + ' รายการ') + ' เครื่องนี้ไม่ลงซ้ำ');
     if (taken.size && !own1.length && !settledRows.length) { patch((st) => { const left = st.recvItems.filter((it) => !it.rid || !done.has(it.rid)); return { recvItems: left, recvNo: left.length ? st.recvNo : '', ...kindAfter(left) }; }); return true; }
     hapticSuccess();
-    receiveDone(from, done, [...settledRows, ...items.filter((it) => !taken.has(it.rid!)).map((it) => ({ name: it.name, sub: (it.counted ? 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน · ' : '') + 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId) }))], receiptNote(), !!stay);
+    receiveDone(from, done, [...settledRows, ...items.filter((it) => !taken.has(it.rid!)).map((it) => ({ name: it.name, sub: (it.counted ? 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน · ' : '') + 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId), ...(it.counted ? { still: true } : {}) }))], receiptNote(), !!stay);
     return true;
   }), [state.recvItems, state.recvKind, state.recvLender, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, askCounted, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
 
@@ -4509,7 +4509,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (owed) void refreshAdvances();
     }
     if (lost) { toastErr(lost, (undone.length ? 'ยกเลิกแล้ว ' + nf(undone.length) + ' จาก ' + nf(rows.length) + ' รายการ ที่เหลือ' : '') + 'ยกเลิกไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
-    if (kept.length) { await confirmAsync('ยกเลิกแล้ว ' + nf(undone.length) + ' รายการ · เว้นไว้ ' + nf(kept.length) + ' รายการที่ถูกเติม/ใช้ไปแล้ว\n' + kept.slice(0, 12).map((k) => '• ' + k.t.name + ' (รับ ' + nf(receivedOf(k.t)) + ' · ' + k.why + ')').join('\n') + (kept.length > 12 ? '\n… อีก ' + nf(kept.length - 12) + ' รายการ' : '') + '\nตัวที่เว้นไว้ ให้แก้ด้วย “ปรับยอด” พร้อมเหตุผล'); return; }
+    if (kept.length) { await confirmAsync('ยกเลิกแล้ว ' + nf(undone.length) + ' รายการ · เว้นไว้ ' + nf(kept.length) + ' รายการ\n' + kept.slice(0, 12).map((k) => '• ' + k.t.name + ' (รับ ' + nf(receivedOf(k.t)) + ' · ' + k.why + ')').join('\n') + (kept.length > 12 ? '\n… อีก ' + nf(kept.length - 12) + ' รายการ' : '') + '\nตัวที่เว้นไว้ ให้แก้ด้วย “ปรับยอด” พร้อมเหตุผล'); return; }
     toast('ยกเลิกรับเข้าแล้ว · ' + title + ' ' + nf(undone.length) + ' รายการ');
   }), [state.txs, state.meds, state.role, userName, toast, toastErr, guardOnce, confirmAsync, runTx, netWaiting, slipReceipts, rowsSince, unnoteReceipts, refreshAdvances, patch]);
 
@@ -7425,12 +7425,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * stands above the shelf's own balance — a run this step missed would otherwise leave the lots too high for good, and the expiry warnings with them. A shelf
    * counted after the file's days had its lots trimmed by that count: only the excess. A count or a write-off (`took: 0`) likewise leaves no more in the lots than
    * is on the shelf: counted down to 0, the refill list used to go on saying "บนชั้น: lot X เหลือ 60". */
-  const trimShelfLots = useCallback(async function trim(list: readonly { id: string; took: number; after: number }[]): Promise<void> {
+  const trimShelfLots = useCallback(async function trim(list: readonly { id: string; took: number; after: number }[], drew?: Map<string, { id: string; qty: number }[]>): Promise<void> {
     const LOTS = list.length === 1 && !list[0]!.took ? 12 : 7;
     const lots = new Map(list.map((x) => [x.id, stateForUpdateRef.current.floorLots.filter((l) => l.medId === x.id && l.qty > 0).sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity)).slice(0, LOTS)] as const));
     const some = list.filter((x) => lots.get(x.id)!.length);
     if (!some.length) return;
-    let left: { id: FloorLotId; qty: number }[] = [];
+    let left: { id: FloorLotId; qty: number; med: string; take: number }[] = [];
     const qtyOf = async (trx: Transaction, id: FloorLotId) => ((await trx.get(floorLotRef(id))).data() as { qty?: number } | undefined)?.qty ?? 0;
     try {
       await runTx(async (trx) => {
@@ -7438,11 +7438,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         left = [];
         for (const { x, l } of cur) {
           let need = Math.max(x.took, l.reduce((n, y) => n + Math.max(0, y.qty), 0) - x.after);
-          for (const y of l) { if (need <= 0) break; if (y.qty <= 0) continue; const take = Math.min(need, y.qty); left.push({ id: y.id, qty: y.qty - take }); need -= take; }
+          for (const y of l) { if (need <= 0) break; if (y.qty <= 0) continue; const take = Math.min(need, y.qty); left.push({ id: y.id, qty: y.qty - take, med: x.id, take }); need -= take; }
         }
         for (const y of left) trx.update(floorLotRef(y.id), { qty: y.qty });
       }, async (trx) => left.length > 0 && (await Promise.all(left.map(async (y) => (await qtyOf(trx, y.id)) === y.qty))).every(Boolean));
-    } catch (e) { if (some.length > 1 && !isLost(e)) for (const x of some) await trim([x]); /* best-effort — the real deduction is saved already */ }
+      if (drew) for (const y of left) drew.set(y.med, [...(drew.get(y.med) ?? []), { id: y.id, qty: y.take }]);
+    } catch (e) { if (some.length > 1 && !isLost(e)) for (const x of some) await trim([x], drew); /* best-effort — the real deduction is saved already */ }
+  }, [runTx]);
+
+  /** The opposite, for an undone deduction: the lots it drew on get their units back, earliest expiry first, and never more than stands on the shelf. Best effort
+   * like the above, in its own commit after the balances. */
+  const returnShelfLots = useCallback(async function put(list: readonly { id: string; lots: readonly { id: string; qty: number }[] }[]): Promise<void> {
+    const some = list.filter((x) => x.lots.length);
+    if (!some.length) return;
+    try {
+      await runTx(async (trx) => {
+        const cur = await Promise.all(some.map(async (x) => {
+          const ids = [...new Set([...x.lots.map((l) => l.id), ...stateForUpdateRef.current.floorLots.filter((l) => l.medId === x.id && l.qty > 0).map((l) => l.id as string)])].slice(0, 12);
+          const [med, ...docs] = await Promise.all([trx.get(medRef(asMedId(x.id))), ...ids.map((id) => trx.get(floorLotRef(id as FloorLotId)))]);
+          return { x, floor: (med!.data() as { floor?: number } | undefined)?.floor ?? 0, now: new Map(ids.flatMap((id, k) => (docs[k]!.exists() ? [[id, docs[k]!.data() as { qty?: number; exp?: number }] as const] : []))) };
+        }));
+        for (const { x, floor, now } of cur) {
+          let room = floor - [...now.values()].reduce((n, l) => n + Math.max(0, l.qty ?? 0), 0);
+          const back = new Map<string, number>(); for (const l of x.lots) back.set(l.id, (back.get(l.id) ?? 0) + l.qty);
+          for (const [id, q] of [...back].sort((a, b) => (now.get(a[0])?.exp ?? Infinity) - (now.get(b[0])?.exp ?? Infinity))) {
+            const l = now.get(id), add = Math.min(q, room); if (!l || add <= 0) continue;
+            trx.update(floorLotRef(id as FloorLotId), { qty: Math.max(0, l.qty ?? 0) + add }); room -= add;
+          }
+        }
+      });
+    } catch (e) { if (some.length > 1 && !isLost(e)) for (const x of some) await put([x]); }
   }, [runTx]);
 
   // Real incident (a substock count session where 8 rows in a row were saved on the หน้างาน tab): the place being counted is
@@ -8100,7 +8125,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
         noteSent(notes);
         const mine = part.filter((_, k) => !took[k]!.theirs);
-        await trimShelfLots([...new Set(mine.map((j) => j.m.id))].map((id) => ({ id, after: after.get(id)!, took: part.reduce((n, j, k) => n + (j.m.id === id && !took[k]!.theirs && !took[k]!.counted && !took[k]!.sentBefore ? j.r.qty : 0), 0) })));
+        const drew = new Map<string, { id: string; qty: number }[]>();
+        await trimShelfLots([...new Set(mine.map((j) => j.m.id))].map((id) => ({ id, after: after.get(id)!, took: part.reduce((n, j, k) => n + (j.m.id === id && !took[k]!.theirs && !took[k]!.counted && !took[k]!.sentBefore ? j.r.qty : 0), 0) })), drew);
+        for (const j of mine) { const lots = drew.get(j.m.id), e = resultEntries[j.i]; if (lots && e && !e.counted) { e.lots = lots; drew.delete(j.m.id); } } // kept on the line itself: an undo knows where the units came from
         noteSent(mine.map((j) => ({ i: j.i })));
       };
       // A lost connection, or three drugs refused, is not about one drug: no new group starts. The groups on their way finish and are remembered.
@@ -8738,7 +8765,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const res = state.reconcileResult;
     if (!res || res.undone || !res.entries.length) return;
     if (!(await confirmAsync(
-      'ย้อนการตัดยอด HOSxP ครั้งล่าสุด (' + res.entries.length + ' รายการ ของ ' + thRangeLabelIso(res.from, res.to) + ') — ยอดหน้างานของแต่ละยาจะถูกบวกคืนเท่าที่เคยตัด (ยาที่นับใหม่หลังตัดแล้วคงยอดที่นับไว้) และบันทึกรายการย้อนไว้ในประวัติ (ล็อตหน้างานไม่ถูกย้อน) ต้องการย้อนหรือไม่?'
+      'ย้อนการตัดยอด HOSxP ครั้งล่าสุด (' + res.entries.length + ' รายการ ของ ' + thRangeLabelIso(res.from, res.to) + ') — ยอดหน้างานของแต่ละยาจะถูกบวกคืนเท่าที่เคยตัด (ยาที่นับใหม่หลังตัดแล้วคงยอดที่นับไว้) และบันทึกรายการย้อนไว้ในประวัติ' + (res.entries.some((e) => e.lots) ? ' ล็อตบนชั้นคืนให้ด้วย' : ' (ล็อตหน้างานไม่ถูกย้อน)') + ' ต้องการย้อนหรือไม่?'
     ))) return;
     const left: typeof res.entries = [];
     let ok = 0;
@@ -8766,12 +8793,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     show();
     const giveBack = async (part: readonly (typeof todo)[number][]): Promise<void> => {
       const ids = [...new Set(part.map((e) => e.medId))], rowRefs = part.map((e) => (e.txId ? txRef(e.txId + 'u') : newTxRef())), at = Date.now();
-      let kept = 0;
+      let kept = 0, lots: { id: string; lots: { id: string; qty: number }[] }[] = [];
       try {
         await sendOnce(() => runTx(async (trx) => {
           const [medSnaps, rowSnaps] = await Promise.all([Promise.all(ids.map((id) => trx.get(medRef(id)))), Promise.all(part.map((e, k) => (e.txId ? trx.get(rowRefs[k]!) : null)))]);
           const live = new Map(ids.map((id, k) => [id, medSnaps[k]!.exists() ? (medSnaps[k]!.data() as { floor?: number; lastCountTs?: number }) : null])), floor = new Map<string, number>();
           kept = 0;
+          lots = ids.map((id) => ({ id, lots: part.flatMap((e) => (e.medId === id && e.lots && (live.get(id)?.lastCountTs ?? 0) <= (e.ts ?? res.at) ? e.lots : [])) }));
           part.forEach((e, k) => {
             if (rowSnaps[k]?.exists()) return; // given back by an earlier try whose answer was lost
             const m = live.get(e.medId); if (!m) throw new Error('not-found');
@@ -8790,6 +8818,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
           for (const [id, q] of floor) trx.update(medRef(id), { floor: q });
         }), netWaiting);
+        await returnShelfLots(lots);
         ok += part.length; keptCounts += kept; n += part.length; show();
       } catch (err) {
         console.error('undo reconcile failed', err);
@@ -8808,7 +8837,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .then(() => analyzeWeekdayUsage({ silent: true }))
         .catch((e) => console.error('Auto recompute after reconcile undo failed:', e));
     }
-  }), [state.reconcileResult, confirmAsync, runTx, userName, patch, toast, toastErr, guardOnce, recomputeUsageStats, analyzeWeekdayUsage, netWaiting]);
+  }), [state.reconcileResult, confirmAsync, runTx, userName, patch, toast, toastErr, guardOnce, recomputeUsageStats, analyzeWeekdayUsage, netWaiting, returnShelfLots]);
 
   const fetchDemandSeries = useCallback(async (days: number) => {
     const now = Date.now();
