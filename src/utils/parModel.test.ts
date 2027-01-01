@@ -1,6 +1,6 @@
 // The nightly Min/Max model: what it says on clear-cut histories, and that no history makes it say something absurd.
 import { describe, it, expect } from 'vitest';
-import { buildParModel, cycleNeed, forecastsFor, modelSeries, parModelInfoOf, shelfNeed, type ParModelDrug } from './parModel';
+import { buildParModel, cycleNeed, forecastsFor, modelSeries, parModelInfoOf, shelfNeed, Z_CYCLE, type ParModelDrug } from './parModel';
 
 const drug = (id: string, series: number[], over: Partial<ParModelDrug> = {}): ParModelDrug => ({ id, price: 1, highAlert: false, hasSubstock: true, series, ...over });
 const rep = <T,>(n: number, f: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => f(i));
@@ -48,7 +48,8 @@ describe('buildParModel', () => {
     expect(['dear', 'mid', 'cheap', 'free'].map((id) => f.get(id)!.cls)).toEqual(['A', 'B', 'C', 'C']);
     expect(f.get('dear')!.cycle.need).toBeLessThan(f.get('mid')!.cycle.need); expect(f.get('mid')!.cycle.need).toBeLessThan(f.get('cheap')!.cycle.need);
     expect(forecastsFor([drug('dear', s, { price: 100, highAlert: true }), drug('b', s, { price: 30 })], 24).get('dear')!.cls).toBe('B');
-    expect(forecastsFor([drug('a', s, { price: 100, hasSubstock: false })], 24).get('a')!.z).toBeGreaterThan(forecastsFor([drug('a', s, { price: 100 })], 24).get('a')!.z);
+    expect(forecastsFor([drug('a', s, { price: 100, hasSubstock: false })], 24).get('a')!.z).toBe(forecastsFor([drug('a', s, { price: 100 })], 24).get('a')!.z);
+    expect(Z_CYCLE).toEqual({ A: 1, B: 2, C: 3 }); // the owner's choice
   });
   it('learns from its own misses: when every drug of a kind has just used more than forecast, their Max goes up by that, at most ×1.6', () => {
     const lvl = (last: number) => rep(12, (k) => drug('d' + k, rep(60, (i) => (i >= 52 ? last : 1) * (10 + ((i * 7 + k) % 5)))));
