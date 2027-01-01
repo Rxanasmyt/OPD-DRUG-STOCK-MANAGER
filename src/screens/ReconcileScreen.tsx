@@ -9,13 +9,17 @@ import { useApp } from '../store/AppContext';
 import { printCountSheet } from '../utils/print';
 import { cancelledMoveIds } from '../utils/moveUndo';
 import { isReversalReason } from '../utils/returnReasons';
-import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, countBatch, shelfShortages, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, reconcileCoverage, reconcileHoles, crossingText, coveredTooLong, printedTooEarly, type ReconcileCoverage, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateStatus, autoSkipReason, isPlausibleCoveredDay } from '../store/selectors';
+import { isCutReversal } from '../utils/undoneCuts';
+import { dayCut, dayStartOf, mergeRows } from '../utils/liveWindow';
+import { getDocs } from '../store/repositories/serverRead';
+import { queryTxsByDateRange } from '../store/repositories/txsRepo';
+import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, countBatch, shelfShortages, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, liveReconcileRows, reconcileCoverage, reconcileHoles, crossingText, coveredTooLong, printedTooEarly, type ReconcileCoverage, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateStatus, autoSkipReason, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
 import { nf, thDate, isoDate, thRangeLabelIso } from '../utils/format';
 import { isWorkingDay } from '../utils/thaiHolidays';
-import type { HosxpMatch, Med, MedId, ReconcileGapDay, ReconcileMonthDay } from '../types';
+import type { HosxpMatch, Med, MedId, ReconcileGapDay, ReconcileMonthDay, Tx } from '../types';
 import { asMedId } from '../types';
 import { Badge } from '../components/Badge';
 import ReconcileCalendar, { ReconcileDayDetail } from './ReconcileCalendar';
@@ -352,25 +356,31 @@ export default function ReconcileScreen() {
   // formulary has plenty of genuinely-rare drugs that go days without being dispensed at all,
   // so limiting to used30 > 0 keeps this focused on "this one normally moves and didn't" instead
   // of listing half the formulary every single day.
+  // The file's rows may have been pushed out of the live list by a day of counting, and drugs that HAD been deducted
+  // would have been listed): that day is read whole first, and until then nothing is claimed.
+  const lastFileDay = useMemo(() => state.txs.reduce((a, t) => (t.type === 'reconcile_hosxp' && !isCutReversal(t) ? Math.max(a, dayStartOf(t.ts)) : a), 0), [state.txs]);
+  const [restOfDay, setRestOfDay] = useState<{ day: number; rows: readonly Tx[] } | null>(null);
+  const mustRead = lastFileDay > 0 && dayCut(state.txs, lastFileDay, Date.now()) && restOfDay?.day !== lastFileDay;
+  useEffect(() => {
+    if (!mustRead) return;
+    let live = true;
+    getDocs(queryTxsByDateRange(lastFileDay, lastFileDay + 86400000 - 1)).then((s) => { if (live) setRestOfDay({ day: lastFileDay, rows: s.docs.map((d) => ({ ...(d.data() as Omit<Tx, 'id'>), id: d.id }) as Tx) }); })
+      .catch(() => { /* offline: the list is not shown */ });
+    return () => { live = false; };
+  }, [mustRead, lastFileDay]);
   const notDeductedLatestDay = useMemo(() => {
-    let latestTs = 0;
-    for (const t of state.txs) {
-      if (t.type === 'reconcile_hosxp' && t.ts > latestTs) latestTs = t.ts;
-    }
-    if (!latestTs) return null;
-    const latestDayKey = new Date(latestTs).toDateString();
-    const deductedIds = new Set<string>();
-    for (const t of state.txs) {
-      if (t.type === 'reconcile_hosxp' && t.medId && new Date(t.ts).toDateString() === latestDayKey) deductedIds.add(t.medId);
-    }
+    if (!lastFileDay || mustRead) return null;
+    const rows = restOfDay?.day === lastFileDay ? mergeRows(state.txs, restOfDay.rows) : state.txs;
+    const deductedIds = new Set(liveReconcileRows(rows).flatMap((t) => (t.medId && dayStartOf(t.ts) === lastFileDay ? [t.medId as string] : [])));
+    if (!deductedIds.size) return null; // that day's file was taken back
     // isRegularlyDispensed() (selectors.ts), not the old plain `used30 > 0` — see its own doc
     // comment on why: a drug kept for rare emergency use was flooding this exact panel with
     // false positives.
     const missing = state.meds
       .filter((m) => m.active && isRegularlyDispensed(m) && !deductedIds.has(m.id))
       .sort((a, b) => b.used30 - a.used30);
-    return { dayLabel: thDate(latestTs), missing };
-  }, [state.txs, state.meds]);
+    return { dayLabel: thDate(lastFileDay), missing };
+  }, [state.txs, state.meds, lastFileDay, mustRead, restOfDay]);
 
   // Real-world request: "ป้องกันการหลุดยาที่มีในระบบแต่ไม่ได้ถูกตัดจำนวนยา และป้องกันการหลุดวันที่
   // ยังไม่ได้แนบไฟล์ เพื่อป้องกันจำนวนยาในระบบไม่ตรงกับจำนวนยาที่ใช้ยาจริง" — notDeductedLatestDay
