@@ -3,7 +3,7 @@ import { iconText } from './Glyph';
 import { useState } from 'react';
 import { useApp } from '../store/AppContext';
 import { isOnStockHold } from '../store/selectors';
-import { stockHoldDetail } from '../utils/format';
+import { nf, stockHoldDetail } from '../utils/format';
 
 /**
  * Real-world request: "บริษัทยาไม่มาส่งยา ล่าช้า หรือเลิกผลิต อยู่ระหว่างสั่งยาบริษัทอื่น คลังปิด
@@ -36,7 +36,7 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
    * (same spot their own screen-local banners sit), where the default margin is correct as-is. */
   margin?: string;
 }) {
-  const { state, endStockHold } = useApp();
+  const { state, endStockHold, sub, confirmAsync } = useApp();
   const [collapsed, setCollapsed] = useState(true);
   const canResolve = state.role === 'admin';
   const held = state.meds.filter((m) => m.active && isOnStockHold(m));
@@ -67,10 +67,12 @@ export default function StockHoldBanner({ margin = '10px 14px 0' }: {
                 <div style={{ fontSize: 11, color: 'var(--red)', lineHeight: 1.5 }}>
                   {holdLine(m)}
                 </div>
+                {/* a held drug is left out of the refill list on purpose, so what is still in the substock is said here */}
+                {sub(m.id) > 0 && <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.5 }}>substock ยังมี {nf(sub(m.id))} {m.unit} — ยกเลิกสถานะก่อนจึงเติมขึ้นชั้นได้</div>}
               </div>
               {canResolve && (
                 <button
-                  onClick={() => endStockHold(m.id)}
+                  onClick={async () => { if (await confirmAsync('ยกเลิกสถานะขาดชั่วคราวของ ' + m.name + '?\n' + holdLine(m) + '\nยานี้จะกลับมาอยู่ในรายการเติมหน้างานและขอเบิกตามปกติ')) void endStockHold(m.id); }}
                   style={{ flex: 'none', border: '1px solid var(--red)', background: 'var(--bg-card)', color: 'var(--red)', borderRadius: 8, padding: '5px 9px', fontSize: 11, fontWeight: 600, minHeight: 32 }}
                 >
                   ยกเลิกสถานะ
