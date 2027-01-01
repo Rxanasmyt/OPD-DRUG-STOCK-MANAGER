@@ -5,7 +5,7 @@ import ReqCountScreen from './ReqCountScreen';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useApp } from '../store/AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
+import { failNextTransactionCommitWritingPathPrefix, signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 
 const DAY = 86400000, now = Date.now();
 const med = (id: string, name: string, o = {}) => ({ id, code: 'MED-' + id, name, unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 1000, parFloor: 100, floorMin: 50, floor: 80, bin: 'F' + id, binSub: 'S' + id, noSubstock: false, reqCategory: 'liquid', packSize: 100, ...o });
@@ -79,5 +79,22 @@ describe('ใบตรวจนับก่อนเบิกในแอป', (
     await open(); fireEvent.click(screen.getByTestId('count-next')); expect(row('b')).toHaveAttribute('data-hot', '1'); expect(counts()).toEqual([]);
     await act(async () => { fireCollection('meds', [{ ...A, lastSubCountTs: now }, D] as never); });
     expect(screen.getByRole('status')).toHaveTextContent('นับครบ 1 รายการ'); fireEvent.click(screen.getByTestId('count-end')); expect(app.state.reqCountCat).toBe('injection');
+  });
+  it('a number typed and not saved stays on its line, also after leaving the page, and a tap on the tick does not overwrite it', async () => {
+    await open(); fireEvent.click(screen.getByRole('button', { name: 'นับได้จริง Aaazole 10 mg' })); fireEvent.change(screen.getByLabelText('นับได้กี่กล่อง Aaazole 10 mg'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'นับได้จริง Bbbpril 5 mg' })); expect(row('a')).toHaveTextContent('300'); expect(row('a')).toHaveTextContent('ยังไม่บันทึก');
+    fireEvent.click(within(row('a')).getByRole('checkbox')); expect(counts()).toEqual([]); expect(screen.getByLabelText('นับได้กี่กล่อง Aaazole 10 mg')).toHaveValue('3');
+    fireEvent.click(within(row('a')).getByRole('button', { name: 'ยกเลิก' })); expect(row('a')).not.toHaveTextContent('ยังไม่บันทึก');
+  });
+  it('a count that is refused keeps its number on the line', async () => {
+    await open(); seedCollection('lots', [{ id: 'la', medId: 'a', qty: 400, lotNo: 'L' }]); fireEvent.click(screen.getByRole('button', { name: 'นับได้จริง Aaazole 10 mg' })); fireEvent.change(screen.getByLabelText('นับได้กี่กล่อง Aaazole 10 mg'), { target: { value: '3' } });
+    failNextTransactionCommitWritingPathPrefix('txs/', 3); fireEvent.click(screen.getByTestId('sheet-count-save')); fireEvent.click(await screen.findByTestId('review-yes'));
+    await waitFor(() => expect(row('c')).toHaveAttribute('data-open', '1')); await waitFor(() => expect(row('a')).toHaveTextContent('ยังไม่บันทึก')); expect(row('a')).not.toHaveAttribute('data-state');
+  });
+  it('the list stands still: a line counted while only the uncounted are shown keeps its place', async () => {
+    await open(); fireEvent.click(screen.getByTestId('hide-done')); expect(ids()).toEqual(['b', 'a', 'c']);
+    await act(async () => { fireCollection('meds', [A, { ...B, lastSubCountTs: Date.now() }, C, D, OLD] as never); });
+    expect(ids()).toEqual(['b', 'a', 'c']); expect(row('b')).toHaveAttribute('data-state', 'done');
+    fireEvent.click(screen.getByTestId('show-all')); fireEvent.click(screen.getByTestId('hide-done')); expect(ids()).toEqual(['a', 'c']);
   });
 });

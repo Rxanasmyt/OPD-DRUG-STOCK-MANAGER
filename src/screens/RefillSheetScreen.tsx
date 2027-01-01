@@ -7,7 +7,7 @@ import { useApp } from '../store/AppContext';
 import RecentMoves from './RecentMoves';
 import { CartQtyInput } from '../components/CartQtyInput';
 import { SheetCount, type CountPlace } from '../components/SheetCount';
-import { NextBar, SheetProgress, SheetTally, viewed, type SheetView } from '../components/SheetTally';
+import { NextBar, SheetProgress, SheetTally, useSheetView } from '../components/SheetTally';
 import { canUndoCount, standingCounts } from '../utils/sheetCounts';
 import { SheetCountTable, placeOf, type CountLine } from '../components/SheetCountTable';
 import { binCompare } from '../utils/binRange';
@@ -33,14 +33,14 @@ const when = (at: number) => (isoDate(at) === isoDate(Date.now()) ? '' : thDate(
 const titleOf = (s: RefillSheet) => (s.cart ? 'ใบจัดยาเติมชั้น' : s.gap ? 'ใบเติมหน้างานก่อนวันหยุด' : 'ใบเติมหน้างานประจำวัน');
 
 export default function RefillSheetScreen() {
-  const { state, sub, userName, refillSheet, refillSheetNow, reverseMove, startHadScan, openScanSearch, reverseCount, commitCount, commitSubCount, toast } = useApp();
+  const { state, sub, userName, refillSheet, refillSheetNow, reverseMove, startHadScan, openScanSearch, reverseCount, setCountInput, setSubCountInput, commitCount, commitSubCount, toast } = useApp();
   const uid = state.myUid;
   const [sheets, setSheets] = useState<RefillSheet[]>(() => keepSheets(readDraft<RefillSheet[]>('refill-sheets', uid) ?? [], Date.now()));
   const [loaded, setLoaded] = useState(false), [pick, setPick] = useState<number | null>(null);
   const [all, setAll] = useState<Record<string, Written>>(() => readDraft<Record<string, Written>>('refill-written', uid) ?? {});
   const [own, setOwn] = useState<RefillSheet | null>(() => { const s = readDraft<RefillSheet>('refill-own', uid); return s && (all[String(s.at)] || Date.now() - s.at < 2 * 3600000) ? s : null; }); // nothing written in it and hours old: the balances have moved on
   const [openId, openLine] = useState<string | null>(null), [counting, setCounting] = useState<CountPlace | null>(null), [hideDone, setHideDone] = useState(false);
-  const [view, setView] = useState<SheetView>('all'), [hot, setHot] = useState<string | null>(null), [lastId, setLastId] = useState<string | null>(null);
+  const [hot, setHot] = useState<string | null>(null), [lastId, setLastId] = useState<string | null>(null);
   const setOpenId = (id: string | null, count: CountPlace | null = null) => { openLine(id); setCounting(count); };
   const [mode, setMode] = useState<'fill' | CountPlace>('fill'); // one thing at a time: filling, or counting one of the two places
   const [find, setFind] = useState(''), [order, setOrder] = useState<SheetOrder>(readOrder);
@@ -122,9 +122,9 @@ export default function RefillSheetScreen() {
 
   // Counted since the sheet was made, here or elsewhere: what the shelf holds now, and what that asks for.
   const countedIds = useMemo(() => new Set(state.txs.flatMap((t) => (t.type === 'count' && t.loc !== 'substock' && t.medId && t.ts >= from && !isReversalReason(t.reason) ? [t.medId as string] : []))), [state.txs, from]);
-  const saveCount = async (m: Med, place: CountPlace, before: number, how: string | undefined) => {
+  const saveCount = async (m: Med, place: CountPlace, before: number, how: string | undefined, onSend?: () => void) => {
     const was = place === 'sub' ? sub(m.id) : m.floor;
-    if (!(await (place === 'sub' ? commitSubCount : commitCount)(m.id, true, before, true, undefined, true, how))) return false;
+    if (!(await (place === 'sub' ? commitSubCount : commitCount)(m.id, true, before, true, onSend, true, how))) return false;
     setCounting(null);
     if (mode !== 'fill') return true; // the line itself turns green, and nothing lies over the next one
     toast((place === 'sub' ? 'substock ' : 'ยอดชั้น ') + m.name + (was === before ? ' ตรงแล้ว ' + nf(before) : ' แก้แล้ว ' + nf(was) + ' → ' + nf(before)) + ' ' + m.unit);
@@ -164,18 +164,19 @@ export default function RefillSheetScreen() {
   // The two counts: every drug the sheet names, along the shelves of the place that is being counted.
   const since = (m: Med, place: CountPlace) => { const t = (place === 'sub' ? m.lastSubCountTs : m.lastCountTs) ?? 0; return t >= from ? t : undefined; };
   const standing = useMemo(() => standingCounts(rows), [rows]);
-  const countLine = (place: CountPlace, m: Med, n?: number, picked = 0): CountLine => { const at = since(m, place), tx = standing(m.id, place, at); return { m, place, n, foot: n === undefined, picked, system: place === 'sub' ? sub(m.id) : m.floor, expired: expired.get(m.id) ?? 0, busy: !!state.busy[(place === 'sub' ? 'subCount:' : 'count:') + m.id], at, tx, undo: canUndoCount(tx, uid, userName(), state.role === 'admin') ? () => { setOpenId(null); void reverseCount(tx!); } : undefined }; };
+  const countLine = (place: CountPlace, m: Med, n?: number, picked = 0): CountLine => { const at = since(m, place), tx = standing(m.id, place, at); return { m, place, n, foot: n === undefined, picked, system: place === 'sub' ? sub(m.id) : m.floor, expired: expired.get(m.id) ?? 0, busy: !!state.busy[(place === 'sub' ? 'subCount:' : 'count:') + m.id], at, tx, typed: (place === 'sub' ? state.subCountInputs : state.countInputs)[m.id], undo: canUndoCount(tx, uid, userName(), state.role === 'admin') ? () => { setOpenId(null); void reverseCount(tx!); } : undefined }; };
   const countList = (place: CountPlace): CountLine[] => {
     const on = new Set(lines.map((x) => x.l.id)), foot = [...new Set([...(sheet?.none ?? []), ...(sheet?.direct ?? [])].map((x) => x.id))].flatMap((id) => { const m = medOf.get(id); return m && !on.has(id) ? [countLine(place, m)] : []; });
     return [...lines.map((x) => countLine(place, x.m, x.n, settled(x.l.id) ? 0 : written.qty[x.l.id] ?? 0)), ...foot].filter((x) => place === 'floor' || usesSubstock(x.m))
       .sort((a, b) => Number(!!a.foot) - Number(!!b.foot) || binCompare(placeOf(a.m, place), placeOf(b.m, place)) || a.m.name.localeCompare(b.m.name, 'th'));
   };
   const counted = mode === 'fill' ? [] : countList(mode), left = counted.filter((x) => !x.at);
+  const { view, setView, shown } = useSheetView(counted);
   const saveLine = async (m: Med, n: number, how: string | undefined, typed: boolean) => {
     if (mode === 'fill') return;
     setLastId(m.id); setHot(null);
-    const k = counted.findIndex((x) => x.m.id === m.id), next = counted.slice(k + 1).find((x) => !x.at);
-    if (await saveCount(m, mode, n, how) && typed) openLine((now) => (now === m.id ? next?.m.id ?? null : now)); // on to the next one, unless another was opened meanwhile
+    const k = counted.findIndex((x) => x.m.id === m.id), next = counted.slice(k + 1).find((x) => !x.at && !x.busy);
+    await saveCount(m, mode, n, how, () => { if (typed) openLine((now) => (now === m.id ? next?.m.id ?? null : now)); }); // on to the next one, unless another was opened meanwhile
   };
   const scanned = state.sheetScan, seenScan = useRef(scanned?.at ?? 0);
   useEffect(() => {
@@ -232,7 +233,7 @@ export default function RefillSheetScreen() {
         </header>
         {mode === 'fill' ? <SheetProgress done={lines.length - open.length} of={lines.length} word="ลงครบ" /> : <SheetTally lines={counted} view={view} onView={setView} />}
         {mode !== 'fill' && <><p className="rs-sub">ตรงกับในแอป แตะช่อง ✓ · ไม่ตรง แตะช่อง “นับได้จริง” แล้วใส่กล่องกับเศษ</p>
-          <SheetCountTable place={mode} lines={viewed(counted, view)} openId={openId} hotId={hot} onOpen={(id) => openLine(id)} onSave={(m, n, how, typed) => void saveLine(m, n, how, typed)} /></>}
+          <SheetCountTable place={mode} lines={shown} openId={openId} hotId={hot} onOpen={(id) => openLine(id)} onType={(m, place, v) => (place === 'sub' ? setSubCountInput : setCountInput)(m.id, v)} onSave={(m, n, how, typed) => void saveLine(m, n, how, typed)} /></>}
         {mode === 'fill' && <><p className="rs-sub">หยิบครบ แตะช่อง ✓ · หยิบไม่ครบ แตะช่อง “หยิบจริง” แล้วกด + ทีละกล่อง · ไม่ได้หยิบ เว้นไว้</p>
         {lines.length > 0 && <table className="rs-t">
           <thead><tr><th className="rs-no">ที่</th><th className="rs-w">หยิบจาก substock</th><th className="rs-w">เติมที่ชั้น</th><th>รายการยา</th><th className="rs-w">Min / Max</th><th className="rs-w">คงเหลือ</th><th className="rs-q">ต้องหยิบ</th><th className="rs-r">หยิบจริง</th><th className="rs-k">ครบ</th></tr></thead>
