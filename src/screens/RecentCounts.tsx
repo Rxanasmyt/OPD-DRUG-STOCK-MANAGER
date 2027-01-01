@@ -8,6 +8,7 @@ import { countedFromNote } from '../utils/countNote';
 import { usesSubstock } from '../store/selectors';
 import type { Tx } from '../types';
 import { useApp } from '../store/AppContext';
+import { countLotsOf } from '../utils/countLots';
 import { nf } from '../utils/format';
 import { isReversalReason } from '../utils/returnReasons';
 
@@ -56,7 +57,7 @@ export default function RecentCounts() {
         <div className="rt-today-body">
           {rows.map(({ t, cancelled }) => {
             const sub = t.loc === 'substock';
-            const lossy = sub && t.qty < 0;
+            const lossy = sub && t.qty < 0 && !countLotsOf(state.myUid, t.id);
             return (
               <div key={t.id} className="rt-row" data-cancelled={cancelled ? '1' : '0'}>
                 <div className="rt-row-main">

@@ -2,7 +2,7 @@
 // over_shelf in entryGuard.test.ts) and correction ("ลงผิดที่ → ย้ายไป…", and never undoing a count a later count replaced).
 import { describe, it, expect, vi } from 'vitest';
 import { useEffect } from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { asMedId, type Tx } from '../types';
@@ -10,6 +10,7 @@ import { renderWithApp } from '../test-utils/renderWithApp';
 import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Toast from '../components/Toast';
+import { SayYes } from '../test-utils/SayYes';
 import { countedFromNote, COUNTED_TAG } from '../utils/countNote';
 import { REVERSAL_PREFIX } from '../utils/returnReasons';
 
@@ -153,5 +154,34 @@ describe('switch prompt survives the 300-tx window', () => {
     await user.click(screen.getByRole('button', { name: 'type-floor' }));
     await user.click(screen.getByRole('button', { name: 'save-floor' }));
     expect(await screen.findByText(/สลับที่นับ/)).toBeInTheDocument();
+  });
+});
+
+describe('cancelling a count that was typed too low', () => {
+  const DAY = 86400000;
+  function Low({ loc }: { loc: 'floor' | 'sub' }) {
+    const { state, setCountInput, setSubCountInput, commitCount, commitSubCount, reverseCount } = useApp();
+    useEffect(() => { (loc === 'sub' ? setSubCountInput : setCountInput)(MED.id, '5'); }, [loc, setCountInput, setSubCountInput]);
+    const t = state.txs.find((x) => x.id === 'low');
+    return <div><button onClick={() => void (loc === 'sub' ? commitSubCount(MED.id) : commitCount(MED.id))}>save</button>{t && <button onClick={() => void reverseCount(t)}>reverse</button>}<SayYes /><ConfirmDialog /><Toast /></div>;
+  }
+  it.each(['floor', 'sub'] as const)('%s: the same lots get their units back', async (loc) => {
+    const user = userEvent.setup(), at = (loc === 'sub' ? 'lots/' : 'floorLots/');
+    const rows = [{ id: 'A', medId: MED.id, lotNo: 'A', qty: 8, exp: Date.now() + 30 * DAY }, { id: 'B', medId: MED.id, lotNo: 'B', qty: MED.floor - 8, exp: Date.now() + 900 * DAY }];
+    await setup(<Low loc={loc} />, []);
+    await waitFor(() => expect(hasListener(at.slice(0, -1))).toBe(true)); fireCollection(at.slice(0, -1), rows); seedCollection(at.slice(0, -1), rows);
+    for (const { id, ...r } of rows) seedDoc(at + id, r);
+    await user.click(screen.getByRole('button', { name: 'save' }));
+    await waitFor(() => expect(localStorage.getItem('opd-count-lots-u1')).toContain('"A"'));
+    const key = Object.keys(JSON.parse(localStorage.getItem('opd-count-lots-u1')!).value)[0]!, kept = JSON.parse(localStorage.getItem('opd-count-lots-u1')!).value[key];
+    expect(kept.lots).toEqual([{ id: 'A', qty: 8 }, { id: 'B', qty: MED.floor - 13 }]);
+    localStorage.setItem('opd-count-lots-u1', JSON.stringify({ ts: Date.now(), value: { low: kept } })); // the test double names the row itself
+    const low = countTx({ id: 'low', loc: loc === 'sub' ? 'substock' : 'floor', qty: 5 - MED.floor });
+    seedCollection('txs', [low] as unknown as Record<string, unknown>[]); act(() => fireCollection('txs', [low] as unknown as Record<string, unknown>[]));
+    seedDoc('meds/m1', { floor: MED.floor }); seedDoc(at + 'A', { ...rows[0]!, qty: 0 }); seedDoc(at + 'B', { ...rows[1]!, qty: 5 });
+    await user.click(await screen.findByRole('button', { name: 'reverse' })); await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
+    await screen.findByText(/ยกเลิกการนับแล้ว/);
+    const w = Object.fromEntries(getLastTransactionWrites().filter((x) => x.path.startsWith(at)).map((x) => [x.path.slice(at.length), x.data.qty]));
+    expect(w).toEqual({ A: 8, B: MED.floor - 8 });
   });
 });

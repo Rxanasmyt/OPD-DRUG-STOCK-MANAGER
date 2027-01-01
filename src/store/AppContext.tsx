@@ -79,6 +79,7 @@ import { fetchWhRequestSheet, watchWhRounds, whRequestRoundRef, whRequestSheetId
 import { WAREHOUSE_SHEET_ORDER } from '../data/warehouseSheetOrder';
 import { autoParRunOf } from '../utils/autoPar';
 import { parModelInfoOf } from '../utils/parModel';
+import { countLotsOf, keepCountLots } from '../utils/countLots';
 import { loadTxRows, fetchTxArchiveRefs } from './repositories/txArchiveRepo';
 import { COUNTED_IN_REASON, COUNT_LOT, countedAfter, countedBefore, countedFrom, isCountedIn, receivedOf, undoneIn, type CountRow } from '../utils/countedGoods';
 import { withCurrentNames } from '../utils/txArchive';
@@ -4159,7 +4160,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ---------- cancel a recent count (กลับไปแก้ไขการนับที่ลงผิด) ----------
   // txs are append-only (firestore.rules), so a cancel is a NEW 'count' row (reason = REVERSAL_PREFIX + original) with the opposite delta,
   // never an edit. Floor counts are lossless (one number). Substock counts that REMOVED stock were taken from real lots (FEFO) — their
-  // lot identity/expiry can't be rebuilt from the log, so those are refused with a pointer to "นับใหม่"; counts that ADDED stock went
+  // lot identity/expiry can't be rebuilt from the log: the device that saved the count remembers them (utils/countLots), any other is pointed to "นับใหม่"; counts that ADDED stock went
   // into one "ปรับยอด (นับสต็อก)" lot, which is reduced back (never below what is still in that lot).
   // Undo one count (cancel), optionally to move it to the other place (`moveTo` — "ลงผิดที่"). Returns whether it was undone.
   const doReverseCount = useCallback(async (tx: import('../types').Tx, moveTo?: 'floor' | 'sub'): Promise<boolean> => {
@@ -4190,7 +4191,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!med) { toast('ยานี้ถูกลบออกจากระบบแล้ว — ยกเลิกไม่ได้'); return false; }
     const isSub = tx.loc === 'substock';
     if (moveTo === 'sub' && !usesSubstock(med)) { toast(med.name + ' ไม่มี substock (ยาที่ไปจากคลังใหญ่ขึ้นชั้นโดยตรง) — ย้ายการนับไป substock ไม่ได้ ถ้านับผิดจำนวนให้กด “ยกเลิก” แล้วนับหน้างานใหม่'); return false; }
-    if (isSub && tx.qty < 0) { toast('การนับ substock ที่ตัดยอดออก ยกเลิกอัตโนมัติไม่ได้ (ตัดจาก lot จริง) — ให้ไปแท็บนับ substock แล้วนับใหม่ให้ตรงของจริง'); return false; }
+    const drawn = tx.qty < 0 ? countLotsOf(auth.currentUser?.uid, tx.id) : null;
+    if (isSub && tx.qty < 0 && !drawn) { toast('การนับ substock ที่ตัดยอดออก ยกเลิกอัตโนมัติไม่ได้ (ตัดจาก lot จริง) — ให้ไปแท็บนับ substock แล้วนับใหม่ให้ตรงของจริง'); return false; }
     if (tx.qty === 0) { toast('การนับนี้ตรงกับระบบ ไม่มีอะไรต้องยกเลิก'); return false; }
     if (!(await confirmAsync(
       (moveTo ? '🔁 ลงผิดที่ — ย้ายการนับนี้ไป ' + (moveTo === 'sub' ? '📦 substock' : '🏥 หน้างาน') + '?\nขั้นที่ 1: ยกเลิกการนับ' + (isSub ? ' substock' : 'หน้างาน') + ' ครั้งนี้ · ขั้นที่ 2: แอปพาไปแท็บ' + (moveTo === 'sub' ? ' substock' : 'หน้างาน') + ' พร้อมตัวเลขเดิม ให้ตรวจแล้วกดบันทึก\n\n' : '')
@@ -4214,6 +4216,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           trx.set(row, {
             type: 'count', name: tx.name, medId: tx.medId as string, qty: applied, unit: tx.unit, reason: REVERSAL_PREFIX + tx.reason,
             note: '#' + tx.id + ' · ย้อนยอดหน้างานกลับ ' + nf(Math.abs(applied)) + ' ' + tx.unit, loc: 'floor', by: userName(), ts: now,
+          } satisfies Omit<import('../types').Tx, 'id'>);
+        });
+        if (first && drawn) await returnShelfLots([{ id: tx.medId as string, lots: drawn }]);
+      } else if (tx.qty < 0) {
+        first = await cancelOnce(tx.id, async (trx, row) => {
+          const now0 = await Promise.all(drawn!.map(async (l) => ({ ...l, doc: (await trx.get(lotRef(l.id))).data() as { qty?: number } | undefined })));
+          applied = 0;
+          for (const l of now0) if (l.doc) { trx.update(lotRef(l.id), { qty: Math.max(0, l.doc.qty ?? 0) + l.qty }); applied += l.qty; }
+          trx.update(medRef(asMedId(tx.medId as string)), { lastSubCountTs: now });
+          trx.set(row, {
+            type: 'count', name: tx.name, medId: tx.medId as string, qty: applied, unit: tx.unit, reason: REVERSAL_PREFIX + tx.reason,
+            note: '#' + tx.id + ' · ย้อนยอด substock กลับ ' + nf(applied) + ' ' + tx.unit + ' เข้า lot เดิม', loc: 'substock', by: userName(), ts: now,
           } satisfies Omit<import('../types').Tx, 'id'>);
         });
       } else {
@@ -7513,8 +7527,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // surplus booked beside it would count them twice. A transaction cannot query, so the list is read immediately before.
     const lotIds = loc === 'sub' ? new Map(await Promise.all(list.map(async ({ m }) => [m.id, (await fetchActiveLotsByMedId(m.id)).map((d) => d.id)] as const))) : null;
     const jobs = list.map((x) => ({ ...x, slot: (lotIds ? 'subcount:' : 'count:') + x.m.id, sig: String(x.q) }));
+    const rowOf = new Map<string, string>(), subTook = new Map<string, { id: string; qty: number }[]>();
     const out = await bookGroup(jobs, async (trx, open) => {
       const ts = Date.now(), by = userName();
+      subTook.clear(); for (const { job, row } of open) rowOf.set(job.m.id, row.id);
       const write = (m: Med, q: number, delta: number, row: DocumentReference, less: string, more: string) => {
         const note = (delta < 0 ? 'นับได้น้อยกว่าระบบ ' + nf(Math.abs(delta)) + ' ' + m.unit + less : delta > 0 ? 'นับได้มากกว่าระบบ ' + nf(delta) + ' ' + m.unit + more : 'นับตรงกับระบบ ไม่มีส่วนต่าง') + COUNTED_TAG + nf(q) + ' ' + m.unit;
         trx.set(row, { type: 'count', name: m.name, medId: m.id, qty: delta, unit: m.unit, reason, note, loc: lotIds ? 'substock' : 'floor', by, ts } satisfies Omit<import('../types').Tx, 'id'>);
@@ -7536,7 +7552,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const lots = live[k]!, delta = q - lots.reduce((n, l) => n + l.qty, 0);
         if (delta < 0) {
           let need = -delta;
-          for (const l of lots.filter((x) => x.qty > 0).sort((a, b) => a.exp - b.exp)) { if (need <= 0) break; const take = Math.min(need, l.qty); trx.update(lotRef(l.id), { qty: l.qty - take }); need -= take; }
+          for (const l of lots.filter((x) => x.qty > 0).sort((a, b) => a.exp - b.exp)) { if (need <= 0) break; const take = Math.min(need, l.qty); trx.update(lotRef(l.id), { qty: l.qty - take }); need -= take; subTook.set(row.id, [...(subTook.get(row.id) ?? []), { id: l.id, qty: take }]); }
         } else if (delta > 0) {
           const old = lots.find((l) => l.lotNo === COUNT_LOT && l.qty > 0);
           if (old) trx.update(lotRef(old.id), { qty: old.qty + delta });
@@ -7546,7 +7562,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return write(m, q, delta, row, ' — ตัดออกจาก lot ที่ใกล้หมดอายุที่สุดก่อน', ' — ลงเป็น lot ปรับยอด ยังไม่ทราบวันหมดอายุจริง ควรแก้ไขเมื่อทราบ');
       });
     }, countOf);
-    if (!lotIds) { const low = list.filter((_, i) => out[i]!.delta < 0); if (low.length) void trimShelfLots(low.map(({ m, q }) => ({ id: m.id, took: 0, after: q }))); }
+    if (!lotIds) { const low = list.filter((_, i) => out[i]!.delta < 0); if (low.length) { const drew = new Map<string, { id: string; qty: number }[]>(); void trimShelfLots(low.map(({ m, q }) => ({ id: m.id, took: 0, after: q })), drew).then(() => keepCountLots(auth.currentUser?.uid, new Map([...drew].flatMap(([id, lots]) => (rowOf.has(id) ? [[rowOf.get(id)!, lots] as const] : []))))); } }
+    else keepCountLots(auth.currentUser?.uid, subTook);
     const saved = new Map(list.map(({ m, q }) => [m.id as string, q])), key = lotIds ? 'subCountInputs' : 'countInputs';
     patch((st) => ({ [key]: Object.fromEntries(Object.entries(st[key]).filter(([id, v]) => !saved.has(id) || parseInt(v, 10) !== saved.get(id))) })); // a number typed while this one was on its way stays
     return out;

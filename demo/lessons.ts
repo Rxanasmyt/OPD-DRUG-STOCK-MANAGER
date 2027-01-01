@@ -45,7 +45,7 @@ export const LESSONS: Lesson[] = [
     done: (l, s) => fresh(l, s, 'receive_from_central', (t) => note(t).includes(OOC_NO)) },
   { id: 'real', when: 'ใบจริงมาถึง', title: 'แนบใบจริงของยาที่รับไปก่อน', screen: 'receive', tab: 'in', file: 'real',
     steps: ['ทำข้อ “รับใบที่จ่ายก่อนตรวจรับ” ก่อน แล้วแนบไฟล์ใบจริง', 'แอปถามว่าเป็นของชุดเดิมไหม ตอบ “ใช่”', 'กดรับเข้า — ยอดไม่เพิ่มซ้ำ และแท็บ “รอตรวจรับ / ยืม” ว่างลง'],
-    done: (l) => l('advances').some((a) => (a.settled as number) > 0) },
+    done: (l) => l('advances').some((a) => (a.real as string[] | undefined)?.length) },
   { id: 'undo', when: 'เมื่อลงผิด', title: 'แก้ไขหรือยกเลิกรายการที่ลงผิด', screen: 'receive', tab: 'in',
     steps: ['ท้ายหน้าเติมหน้างาน รับเข้า หรือนับสต็อก มีรายการล่าสุดของฉัน', 'เปิดดู แล้วกด “ยกเลิก” หรือ “ยกเลิกทั้งใบ” ถ้ารับเข้าผิดแค่จำนวนหรือประเภทการรับเข้า กด “แก้ไข”', 'ยอดกลับเป็นตามจริง และประวัติยังอยู่ครบ'],
     done: (l, s) => l('txs').some((t) => (t.ts as number) > s && isReversalReason(t.reason as string | undefined)) },
