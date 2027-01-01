@@ -53,8 +53,19 @@ describe('saved, but the answer was lost', () => {
     await boot([med('a', { floor: 30 })], [], [{ id: 'f1', medId: 'a', lotNo: 'X', qty: 30 } as never]);
     loseNextTransactionAnswer();
     act(() => { void app.scrapFloorLot(asFloorLotId('f1')); });
-    act(() => { screen.queryByRole('button', { name: /ยืนยัน/ })?.click(); });
-    expect(await screen.findByText(/ตัดข้อมูล lot X บนชั้นยาแล้ว \(30 หน่วย\)/)).toBeInTheDocument();
+    act(() => { screen.getByRole('button', { name: /ไม่มีบนชั้นแล้ว/ }).click(); });
+    expect(await screen.findByText(/ลบข้อมูล lot X บนชั้นแล้ว · ยอดชั้นไม่เปลี่ยน/)).toBeInTheDocument();
+  });
+  it('throwing an expired shelf lot away: the balance goes down once, with its own row', async () => {
+    await boot([med('a', { floor: 50 })], [], [{ id: 'f1', medId: 'a', lotNo: 'X', qty: 30 } as never]);
+    loseNextTransactionAnswer();
+    act(() => { void app.scrapFloorLot(asFloorLotId('f1')); });
+    act(() => { screen.getByRole('button', { name: /ทิ้งครบ 30 .*เหลือ 20/ }).click(); });
+    expect(await screen.findByText(/ตัดยาหมดอายุบนชั้นแล้ว · ยา a −30/)).toBeInTheDocument();
+    expect(writes('meds/')).toEqual([{ floor: 20 }]);
+    expect(writes('floorLots/')).toEqual([{ qty: 0 }]);
+    expect(writes('txs/')).toHaveLength(1);
+    expect(writes('txs/')[0]).toMatchObject({ type: 'expired', qty: -30, loc: 'floor' });
   });
 });
 

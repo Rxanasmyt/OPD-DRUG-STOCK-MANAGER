@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { latestMoveTs, onSide, reanchor } from './ledger';
 
 describe('onSide', () => {
+  it('an expired pack thrown away belongs to the side it stood on', () => {
+    expect([onSide({ type: 'expired', loc: 'floor' }, 'floor'), onSide({ type: 'expired', loc: 'floor' }, 'sub')]).toEqual([true, false]);
+    expect([onSide({ type: 'expired', loc: 'substock' }, 'floor'), onSide({ type: 'expired', loc: 'substock' }, 'sub')]).toEqual([false, true]);
+  });
   it('puts every movement on the side whose balance it changed', () => {
     const t = (type: string, x: object = {}) => ({ type, ...x });
     expect([t('receive_from_central', { to: 'substock' }), t('receive_from_central', { to: 'floor' }), t('transfer_to_floor'), t('reconcile_hosxp'), t('count', { loc: 'substock' }), t('count', { loc: 'floor' }), t('expired', { loc: 'substock' }), t('med_edited')]

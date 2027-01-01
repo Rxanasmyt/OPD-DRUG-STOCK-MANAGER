@@ -307,7 +307,7 @@ function AdminActions() {
 describe('lastAdminGuardedWrite — role re-check regression', () => {
   it('blocks disabling an admin when the only other "admin" was concurrently demoted', async () => {
     const user = userEvent.setup();
-    renderWithApp(<><AdminActions /><Toast /></>);
+    renderWithApp(<><AdminActions /><AutoConfirmYes /><Toast /></>);
     // Acting user must be an admin: toggleUserActive gates on state.role === 'admin', and the
     // 'users' collection listener (needed for state.users, which toggleUserActive reads its
     // target from) only subscribes when myProfile.role === 'admin'.

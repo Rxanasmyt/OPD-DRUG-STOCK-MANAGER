@@ -4940,7 +4940,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // but this one, despite being the single most common destructive tap on the floor (scrapping
     // an expired lot), fired instantly. One line, not the heavier typed-confirmation used for
     // bulk/admin actions, since this is routine day-to-day work, not a rare admin operation.
-    if (!(await confirmAsync('ตัด lot ' + lotLabel(l.lotNo) + ' (' + m.name + ') จำนวน ' + nf(l.qty) + ' หน่วย ออกจาก substock ถาวร?\nกู้คืนไม่ได้'))) return;
+    if (!(await confirmAsync('ตัด lot ' + lotLabel(l.lotNo) + ' (' + m.name + ') จำนวน ' + nf(l.qty) + ' ' + m.unit + ' ออกจาก substock ถาวร?\nกู้คืนไม่ได้'))) return;
     try {
       // Bug fix (data integrity): re-read the lot's real qty inside the same transaction that
       // zeroes it and logs the write-off — the old plain updateDoc + separate logTx() could
@@ -5008,38 +5008,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (e) { toastErr(e, 'บันทึกวันหมดอายุไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
   }), [state.lots, state.meds, toast, toastErr, guardOnce, confirmAsync, runTx, logAudit]);
 
-  // Mirrors scrapLot() above exactly, but for a floorLots doc (see FloorLot in types.ts) —
-  // lets staff remove expired floor-level stock at the batch level. Deliberately does NOT touch
-  // Med.floor: that flat aggregate is adjusted separately via the existing commitAdjust (ยาเสีย/
-  // หมดอายุ บนชั้น) flow, same as it always was before floor-lot tracking existed — this action
-  // only corrects the floor-lot BOOKKEEPING, not the real floor quantity, so it stays purely
-  // additive and can never put floor stock out of sync with what commitAdjust already controls.
+  // An expired lot on the SHELF. Its number is an estimate (see FloorLot in types.ts), so there are two true answers and the app asks which: the pack was found and
+  // thrown away (the shelf balance goes down with it, booked as 'expired'), or it is no longer there (only the lot note goes, the balance was right all along).
+  // Until 3.456.4 it was always the second, under the same red "ตัดออก" that does lower the balance for a substock lot, so a discarded pack stayed in the balance.
   const scrapFloorLot = useCallback(guardOnce('scrapFloorLot', async (lotId: FloorLotId) => {
     const l = state.floorLots.find((x) => x.id === lotId);
     if (!l) return;
     const m = state.meds.find((x) => x.id === l.medId);
     if (!m) return;
-    if (!(await confirmAsync('ตัด lot ' + lotLabel(l.lotNo) + ' (' + m.name + ') จำนวน ' + nf(l.qty) + ' หน่วย ออกจากข้อมูล lot บนชั้นยา?\n(ไม่กระทบยอดคงเหลือบนชั้น ถ้ายามีจริง ให้บันทึก "ยาเสีย/หมดอายุ" แยกอีกครั้ง)\nกู้คืนไม่ได้'))) return;
+    const out = Math.min(l.qty, m.floor);
+    const note = 'lot ' + lotLabel(l.lotNo) + ' exp ' + expLabel(l.exp);
+    const pick = await chooseAsync(m.name + ' ' + note + '\nในแอปมี lot นี้บนชั้น ' + nf(l.qty) + ' ' + m.unit + ' · ยอดชั้นตอนนี้ ' + nf(m.floor) + '\nไปดูที่ชั้นก่อน แล้วเลือกตามที่เจอจริง ถ้าเจอไม่ครบ ' + nf(l.qty) + ' ให้ปิดหน้านี้แล้วนับชั้นแทน',
+      [...(out > 0 ? ['ทิ้งครบ ' + nf(out) + ' ' + m.unit + ' — หักยอดชั้นเหลือ ' + nf(m.floor - out)] : []), 'ไม่มีบนชั้นแล้ว — ลบแค่ข้อมูล lot ยอดไม่เปลี่ยน']);
+    if (pick === null) return;
+    const thrown = out > 0 && pick === 0;
     try {
       let realQty = l.qty;
       let alreadyEmpty = false;
-      await runTx(async (trx) => {
-        const ref = floorLotRef(lotId);
-        const snap = await trx.get(ref);
-        realQty = (snap.data() as { qty?: number } | undefined)?.qty ?? l.qty;
-        // Same guard as scrapLot: another device already emptied (or deleted) this lot while the confirm was open — writing again would
-        // either do nothing useful or throw "not found" on a deleted doc and show a misleading "ลองใหม่" error.
-        alreadyEmpty = !(realQty > 0);
-        if (alreadyEmpty) return;
-        trx.update(ref, { qty: 0 });
-      }, async (trx) => !alreadyEmpty && ((await trx.get(floorLotRef(lotId))).data() as { qty?: number } | undefined)?.qty === 0);
+      const ref = floorLotRef(lotId);
+      const live = async (trx: Transaction) => ((await trx.get(ref)).data() as { qty?: number } | undefined)?.qty ?? l.qty;
+      if (thrown) {
+        await bookOnce('scrapf:' + lotId, lotId, async (trx, row) => {
+          const have = await live(trx);
+          const floor = ((await trx.get(medRef(m.id))).data() as { floor?: number } | undefined)?.floor ?? m.floor;
+          // no more than was shown in the question, than the lot still has, than stands on the shelf
+          realQty = Math.min(out, have, floor);
+          alreadyEmpty = !(realQty > 0);
+          if (alreadyEmpty) return;
+          trx.update(ref, { qty: 0 });
+          trx.update(medRef(m.id), { floor: floor - realQty });
+          trx.set(row(0), {
+            type: 'expired', name: m.name, medId: m.id, qty: -realQty, unit: m.unit,
+            reason: 'หมดอายุ / ใกล้หมดอายุ', note: note + ' · บนชั้น · มูลค่า ' + nf(realQty * m.price) + ' บาท',
+            loc: 'floor', by: userName(), ts: Date.now(),
+          } satisfies Omit<import('../types').Tx, 'id'>);
+        }, (row) => { alreadyEmpty = false; realQty = -Number(row.qty ?? 0); });
+      } else {
+        await runTx(async (trx) => {
+          realQty = await live(trx);
+          // Another device already emptied this lot while the question was open.
+          alreadyEmpty = !(realQty > 0);
+          if (alreadyEmpty) return;
+          trx.update(ref, { qty: 0 });
+        }, async (trx) => !alreadyEmpty && ((await trx.get(ref)).data() as { qty?: number } | undefined)?.qty === 0);
+      }
       if (alreadyEmpty) { toast('lot ' + lotLabel(l.lotNo) + ' มียอด 0 อยู่แล้ว (มีคนตัดออกไปก่อนหน้านี้) — ไม่ได้บันทึกซ้ำ'); return; }
       hapticSuccess();
-      toast('ตัดข้อมูล lot ' + lotLabel(l.lotNo) + ' บนชั้นยาแล้ว (' + nf(realQty) + ' หน่วย)');
+      toast(thrown ? 'ตัดยาหมดอายุบนชั้นแล้ว · ' + m.name + ' −' + nf(realQty) + ' ' + m.unit : 'ลบข้อมูล lot ' + lotLabel(l.lotNo) + ' บนชั้นแล้ว · ยอดชั้นไม่เปลี่ยน');
     } catch (e) {
       toastErr(e, 'ตัด lot ไม่สำเร็จ ลองใหม่อีกครั้ง');
     }
-  }), [state.floorLots, state.meds, toast, toastErr, guardOnce, confirmAsync]);
+  }), [state.floorLots, state.meds, userName, toast, toastErr, guardOnce, chooseAsync, bookOnce, runTx]);
 
   // ---------- report ----------
   const setReportTab = useCallback((t: AppState['reportTab']) => patch({ reportTab: t }), [patch]);
@@ -8671,6 +8690,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!u) return;
     const next = !u.active;
     if (id === state.myUid && !next && !(await confirmAsync('คุณกำลังจะปิดใช้งานบัญชีของตัวเอง — จะออกจากระบบทันที และต้องให้ Admin คนอื่นเปิดให้ใหม่ ยืนยันหรือไม่?'))) return;
+    // Somebody else's: one tap locked a colleague out in the middle of a shift, and the button sits right under the role buttons.
+    if (id !== state.myUid && !next && !(await confirmAsync('ปิดใช้งานบัญชีของ ' + u.name + ' (@' + u.username + ')?\nคนนี้จะเข้าใช้แอปไม่ได้จนกว่า Admin จะเปิดให้ใหม่ ข้อมูลที่เคยบันทึกไว้ยังอยู่ครบ'))) return;
     try {
       let wasFirstApproval = false;
       await lastAdminGuardedWrite(id, (trx, live) => {

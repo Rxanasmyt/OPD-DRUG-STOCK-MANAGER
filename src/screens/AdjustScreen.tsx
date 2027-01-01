@@ -26,7 +26,7 @@ import { ADJUST_STYLE_REASONS } from '../utils/adjustReasons';
 const TYPES: [AdjType, string, string][] = [
   ['return', 'คืนยา', 'ผู้ป่วยคืน / เหลือจากหน่วยงาน'],
   ['damaged', 'ยาเสีย / ตัดออก', 'แตก หก ฉลากหลุด · ใช้ในหน่วยงาน'],
-  ['expired', 'ยาหมดอายุ', 'ตัดออกจาก substock'],
+  ['expired', 'ยาหมดอายุ', 'substock และชั้นวาง'],
 ];
 const TYPE_ICON: Record<AdjType, string> = { return: '↩️', damaged: '🗑️', expired: '⏳', adjust: '🔢' };
 
@@ -122,11 +122,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
     .map((l) => ({ l, m: meds.find((x) => x.id === l.medId) }))
     .filter((x): x is { l: typeof x.l; m: NonNullable<typeof x.m> } => !!x.m);
 
-  // Floor-lot tracking follow-up (see FloorLot in types.ts): same soonest-expiring-first scrap
-  // list as substock's scrapRows above, but for floorLots — best-effort by nature (see that
-  // type's own doc comment), so this is a secondary bookkeeping cleanup list, not a claim that
-  // real floor stock is being removed (that's still commitAdjust's "ยาเสีย/หมดอายุ" job, same as
-  // always — scrapFloorLot only corrects the floor-lot BATCH record, never Med.floor itself).
+  // The same list for the lots on the shelf. Their numbers are estimates, so scrapFloorLot asks whether the pack was really thrown away (see there).
   const floorScrapRows = state.floorLots
     .filter((l) => l.qty > 0 && l.exp != null && daysUntil(l.exp) <= 30)
     .sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity))
@@ -224,7 +220,7 @@ export default function AdjustScreen({ only }: { only?: 'return' | 'loss' } = {}
       {viewType === 'expired' && floorScrapRows.length > 0 && (
         <div className="card stagger" style={{ overflow: 'hidden', marginBottom: 13 }}>
           <div style={{ padding: '11px 13px', borderBottom: '1px solid var(--border-soft)', fontSize: 13, color: 'var(--muted)' }}>
-            lot บนชั้นยา (หน้างาน) ที่หมดอายุแล้วหรือเหลือไม่เกิน 30 วัน — ข้อมูล lot นี้เป็นค่าประมาณ (best-effort) ตัดออกเฉพาะข้อมูล lot เท่านั้น ถ้ายามีจริงบนชั้น ให้บันทึก "ยาเสีย/หมดอายุ" แยกอีกครั้ง
+            lot บนชั้นยา (หน้างาน) ที่หมดอายุแล้วหรือเหลือไม่เกิน 30 วัน — จำนวนเป็นค่าประมาณ ไปดูที่ชั้นก่อนกด แอปจะถามว่าทิ้งของจริง (หักยอดชั้นด้วย) หรือไม่มีบนชั้นแล้ว
           </div>
           {floorScrapRows.map(({ l, m }) => {
             const d = daysUntil(l.exp ?? Infinity);
