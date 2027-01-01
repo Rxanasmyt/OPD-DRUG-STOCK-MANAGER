@@ -189,7 +189,7 @@ if (await page.locator('text=ตรวจก่อนบันทึก').count(
 await page.waitForTimeout(1200); await shot('03d-transfer-done');
 // one drug saved on its own card, then the sheet after a scan (the code typed by hand: there is no camera here)
 await nav('หน้าหลัก'); await nav('เติมหน้างาน'); await page.locator('.chip:has-text("ต่ำกว่า Min")').first().click(); await page.waitForTimeout(700); await scrollMain(0); // shelves the file emptied wait to be counted, so they are not under "เติมได้เลย"
-await plus.first().click(); await page.click('[data-testid=card-save]'); await page.waitForSelector('[data-testid=filled-bar] button'); await page.waitForTimeout(3000); await shot('03f-transfer-saved');
+await plus.first().click(); await page.click('[data-testid=card-save]'); await page.waitForSelector('[data-testid=save-review]'); await page.waitForTimeout(500); await shot('03h-save-review'); await page.click('[data-testid=review-yes]'); await page.waitForSelector('[data-testid=filled-bar] button'); await page.waitForTimeout(3000); await shot('03f-transfer-saved');
 await page.click('[aria-label="สแกน QR เติมหน้างาน"]'); await page.locator('button:has-text("กรอกรหัสด้วยมือ")').first().click(); await page.waitForTimeout(400);
 await page.fill('input[placeholder="เช่น MED-0035"]', await page.evaluate(() => window.__demo.dump('meds').find((m) => /metformin/i.test(m.name)).code)); await page.click('button:has-text("ยืนยันรหัส")');
 await page.waitForSelector('[data-testid=scan-save-next]'); await page.waitForTimeout(3600); await shot('03g-transfer-scan');
@@ -272,7 +272,7 @@ await page.locator('.rs-qty input').first().fill('6'); // boxes
 await page.waitForTimeout(400); await shot('08d-receive-filled');
 await page.locator('button:has-text("เพิ่มลงใบรับ")').click();
 await page.waitForTimeout(900); await page.click('[data-testid=recv-kind-ok]'); await page.locator('button:has-text("รับเข้า substock")').last().scrollIntoViewIfNeeded(); await page.waitForTimeout(500); await shot('08e-receive-list');
-await page.locator('button:has-text("รับเข้า substock")').last().click();
+await page.locator('button:has-text("รับเข้า substock")').last().click(); await page.click('[data-testid=review-yes]'); 
 await page.waitForTimeout(1200); await shot('08f-receive-done');
 await probe('receive-done');
 // --- รับเข้าล่าสุดของฉัน: a slip received by mistake, taken back as a whole
@@ -315,7 +315,7 @@ await page.fill('input[placeholder="ค้นหาชื่อยา"]', 'PARAC
 await page.getByText('PARACETAMOL 500 mg เม็ด').first().click(); await page.waitForTimeout(500);
 await page.locator('label:has-text("จำนวนที่คืน") input').first().fill('20');
 await page.getByRole('button', { name: 'ไม่ประสงค์รับยา', exact: true }).click(); await page.waitForTimeout(300);
-await page.getByRole('button', { name: 'บันทึกรับคืน', exact: true }).click();
+await page.getByRole('button', { name: 'บันทึกรับคืน', exact: true }).click(); await page.click('[data-testid=review-yes]'); 
 await page.locator('[data-testid=return-saved]').waitFor({ timeout: 8000 }); await page.waitForTimeout(700);
 await scrollMain(0); await shot('11g-return-saved');
 // --- เพิ่มเติม และหน้าย่อย

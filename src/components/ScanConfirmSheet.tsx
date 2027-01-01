@@ -33,7 +33,7 @@ export default function ScanConfirmSheet() {
   const boxes = med ? boxBreakdown(qty, med.packSize, shortUnit(med.unit)) : null;
   const amount = med ? (boxes && !boxes.startsWith('ไม่ครบ') ? boxes : nf(qty) + ' ' + shortUnit(med.unit)) : '';
   // The camera is back as soon as the questions are answered; what became of the save is said over it. A refused one is still in the basket.
-  const save = (then: () => void) => { if (med) void refillOne(med.id, then).then((ok) => { if (ok) toast('เติม ' + med.name + ' ' + amount + ' แล้ว'); }); };
+  const save = (then: () => void) => { if (med) void refillOne(med.id, then, true).then((ok) => { if (ok) toast('เติม ' + med.name + ' ' + amount + ' แล้ว'); }); };
 
   return (
     <BottomSheet open={!!med} onClose={onClose} title={med ? med.name : undefined} header={med ? <MedNameBar variant="sheet" name={med.name} code={med.code} /> : undefined}>

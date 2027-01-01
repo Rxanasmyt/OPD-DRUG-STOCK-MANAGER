@@ -289,7 +289,7 @@ export default function TransferScreen() {
   const amountOf = (m: Med, qty: number) => { const b = boxBreakdown(qty, m.packSize, shortUnit(m.unit)); return b && !b.startsWith('ไม่ครบ') ? b : nf(qty) + ' ' + shortUnit(m.unit); };
   const saveOne = (m: Med) => {
     const qty = state.cart[m.id] ?? 0;
-    void refillOne(m.id, () => setSending((x) => new Set(x).add(m.id))).then((ok) => {
+    void refillOne(m.id, () => setSending((x) => new Set(x).add(m.id)), true).then((ok) => {
       setSending((x) => { const n = new Set(x); n.delete(m.id); return n; });
       if (ok && (!here.current || basket.current > 1)) toast('เติม ' + m.name + ' ' + amountOf(m, qty) + ' แล้ว'); // others are waiting in the basket: its bar has the place where the answer would stand
     });

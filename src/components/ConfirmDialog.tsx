@@ -3,6 +3,8 @@ import { Glyph } from './Glyph';
 import { readDialogText } from '../utils/dialogText';
 import { useEffect, useRef, useState } from 'react';
 import { useChrome } from '../store/AppContext';
+import type { SaveReview } from '../types';
+import { SaveReviewBody } from './SaveReviewBody';
 
 /** In-app replacement for window.confirm() — rendered once, globally, in App.tsx. See
  * confirmAsync()/respondConfirm() in AppContext.tsx and confirmDialog's doc comment in
@@ -22,7 +24,7 @@ export default function ConfirmDialog() {
   // anywhere in the app, the exact same gap Toast.tsx was already fixed for. See ChromeCtx's own
   // doc comment in AppContext.tsx.
   const { confirmDialog, respondConfirm } = useChrome();
-  const [shown, setShown] = useState<{ message: string; options?: string[] | undefined; exiting: boolean } | null>(null);
+  const [shown, setShown] = useState<{ message: string; options?: string[] | undefined; review?: SaveReview | undefined; exiting: boolean } | null>(null);
   const exitTimer = useRef<number>();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -38,7 +40,7 @@ export default function ConfirmDialog() {
     window.clearTimeout(exitTimer.current);
     if (confirmDialog) {
       triggerRef.current = document.activeElement;
-      setShown({ message: confirmDialog.message, options: confirmDialog.options, exiting: false });
+      setShown({ message: confirmDialog.message, options: confirmDialog.options, review: confirmDialog.review, exiting: false });
     } else {
       setShown((s) => (s ? { ...s, exiting: true } : s));
       exitTimer.current = window.setTimeout(() => setShown(null), 180);
@@ -89,7 +91,8 @@ export default function ConfirmDialog() {
   }, [confirmDialog, respondConfirm]);
 
   if (!shown) return null;
-  const text = readDialogText(shown.message);
+  const text = readDialogText(shown.message), review = shown.review;
+  if (review) text.tone = review.stop ? 'stop' : review.warn?.length ? 'warn' : 'ask';
   // ⛔ / irreversible: the filled button is the one that goes back. Both buttons stay where they always are, only the emphasis moves — a hurried
   // tap on "the coloured one" then cancels instead of confirming (a real substock-into-shelf count was confirmed straight past this warning).
   const stop = text.tone === 'stop';
@@ -104,22 +107,22 @@ export default function ConfirmDialog() {
     >
       <div
         ref={cardRef}
-        className="card dlg"
+        className={'card dlg' + (review ? ' dlg--review' : '')}
         data-tone={text.tone}
         role="alertdialog"
         aria-modal="true"
         aria-describedby="confirm-dialog-message"
         style={{ animation: shown.exiting ? 'popOut .18s var(--ease) both' : 'pop .2s var(--ease-out) both' }}
       >
-        <div className="dlg-ico" aria-hidden="true"><Glyph e={text.tone === 'ask' ? 'help' : 'warn'} size={26} /></div>
-        <div id="confirm-dialog-message" className="dlg-text">
+        {!review && <div className="dlg-ico" aria-hidden="true"><Glyph e={text.tone === 'ask' ? 'help' : 'warn'} size={26} /></div>}
+        {review ? <div id="confirm-dialog-message" className="dlg-text"><SaveReviewBody r={review} /></div> : <div id="confirm-dialog-message" className="dlg-text">
           <div className={'dlg-title' + (text.title.length > 90 ? ' dlg-title--long' : '')}>{text.title}</div>
           {text.body.length > 0 && (
             <div className="dlg-body">
               {text.body.map((l, i) => <div key={i} className={l.kind === 'bullet' ? 'dlg-bullet' : undefined}>{l.text}</div>)}
             </div>
           )}
-        </div>
+        </div>}
         {/* A question with answers of its own: none of them stands out, because none is the usual one. */}
         {shown.options?.map((o, i) => (
           <button key={o} type="button" onClick={() => respondConfirm(i)} className="btn-outline" style={{ width: '100%', padding: '10px 12px', marginBottom: 8, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}>{o}</button>
@@ -131,14 +134,15 @@ export default function ConfirmDialog() {
             className={stop ? 'btn-primary' : 'btn-outline'}
             style={{ flex: 1, padding: 12, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}
           >
-            ยกเลิก
+            {review ? 'กลับไปแก้' : 'ยกเลิก'}
           </button>
           {!shown.options && <button
-            onClick={() => respondConfirm(true)}
+            onClick={(e) => { if (review && e.detail > 1) return; respondConfirm(true); }} // the second tap of a double tap on the save button must not answer the question it has just opened
+            data-testid={review ? 'review-yes' : undefined}
             className={stop ? 'btn-danger' : 'btn-primary'}
-            style={{ flex: 1, padding: 12, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}
+            style={{ flex: review ? 1.7 : 1, padding: 12, borderRadius: 13, fontSize: 14.5, fontWeight: 700, minHeight: 50 }}
           >
-            ยืนยัน
+            {review ? review.yes : 'ยืนยัน'}
           </button>}
         </div>
       </div>

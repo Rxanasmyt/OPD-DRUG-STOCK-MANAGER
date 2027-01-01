@@ -5,6 +5,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AdjustScreen from './AdjustScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import { signInAs, fireCollection, hasListener, seedCollection } from '../test-utils/firebaseTestDouble';
 import { byWeekday, dailySeries } from '../utils/returnsDashboard';
 import { isoDate } from '../utils/format';
@@ -16,7 +17,7 @@ const rec = (o: Partial<DrugReturnRecord>): DrugReturnRecord => ({ medId: 'm1', 
 async function open(today: (DrugReturnRecord & { id: string })[] = []) {
   seedCollection('returns', today as unknown as Record<string, unknown>[]);
   const user = userEvent.setup();
-  renderWithApp(<AdjustScreen only="return" />);
+  renderWithApp(<><AdjustScreen only="return" /><SayYes /></>);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', [MED]);

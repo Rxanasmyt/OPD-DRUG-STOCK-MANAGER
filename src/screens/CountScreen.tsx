@@ -538,7 +538,7 @@ export default function CountScreen() {
                   )}
                   <button
                     disabled={!has || !!state.busy[oneBusyKey(m.id)]}
-                    onClick={() => commitOne(m.id)}
+                    onClick={() => commitOne(m.id, false, undefined, false, undefined, true)}
                     className="count-save"
                     style={{ opacity: state.busy[oneBusyKey(m.id)] ? 0.7 : 1 }}
                   >
@@ -569,7 +569,7 @@ export default function CountScreen() {
       {/* Batch save floats at the bottom in the place's colour while rows are typed — reachable from anywhere in a long list. */}
       {typedIds.length > 0 && (
         <button
-          onClick={commitAll}
+          onClick={() => commitAll(true)}
           disabled={!!state.busy[allBusyKey]}
           className="count-bar"
           data-testid="count-bar"

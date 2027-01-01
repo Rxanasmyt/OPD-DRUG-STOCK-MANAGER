@@ -8,6 +8,7 @@ import { useApp } from '../store/AppContext';
 import Toast from '../components/Toast';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import { signInAs, fireCollection, fireDoc, hasListener, seedCollection, seedDoc, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
 
 const base = { unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, active: true, parSub: 100, parFloor: 100, bin: 'A1', used30: 60, usedPrev30: 0, volatility: 0 };
@@ -21,7 +22,7 @@ describe('เติมหน้างาน → count one drug without leaving t
   const LOT = { id: 'lotB', medId: 'b1', qty: 80, lotNo: 'LB', exp: Date.now() + 200 * 86400000 };
   async function boot() {
     const user = userEvent.setup();
-    renderWithApp(<Page />);
+    renderWithApp(<><Page /><SayYes /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     act(() => { fireCollection('meds', [A, B]); fireCollection('lots', [LOT]); });
@@ -73,7 +74,7 @@ describe('เติมหน้างาน → save one drug on its own card', 
   const lots = [{ id: 'l1', medId: 'a1', qty: 90 }, { id: 'l2', medId: 'b1', qty: 80 }];
   async function boot(x: object = {}) {
     const user = userEvent.setup();
-    renderWithApp(<Page />);
+    renderWithApp(<><Page /><SayYes /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     act(() => { fireCollection('meds', [{ ...A, packSize: 30, binSub: 'C2', ...x }, { ...B, binSub: 'C1' }]); fireCollection('lots', lots); fireCollection('txs', []); });

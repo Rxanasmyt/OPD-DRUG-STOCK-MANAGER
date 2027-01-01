@@ -105,7 +105,7 @@ describe('AdjustScreen — คืนยา cancel + duplicate warning', () => {
     await user.type(within(qtyLabel).getByRole('textbox'), '5');
     await user.click(screen.getByRole('button', { name: 'ไม่ประสงค์รับยา' }));
     await user.click(screen.getByRole('button', { name: 'บันทึกรับคืน' }));
-    expect(await screen.findByText(/เพิ่งคืน Paracetamol500mg|เพิ่งคืน Paracetamol 500mg/)).toBeInTheDocument();
+    expect(await screen.findByText(/HN นี้เพิ่งคืนยานี้ไปแล้ววันนี้/)).toBeInTheDocument();
   });
 });
 void vi;

@@ -5,13 +5,14 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AdjustScreen from './AdjustScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import { signInAs, fireCollection, hasListener, seedDoc, getLastTransactionWrites } from '../test-utils/firebaseTestDouble';
 
 const MED = { dosageForm: 'เม็ด', unit: 'เม็ด', had: false, active: true, parSub: 500, parFloor: 100, used30: 0, usedPrev30: 0, volatility: 0, id: 'm1', code: 'MED-0001', name: 'Paracetamol 500mg', price: 1, floor: 40, bin: 'A1' };
 
 async function save(reason: string) {
   const user = userEvent.setup();
-  renderWithApp(<AdjustScreen />);
+  renderWithApp(<><AdjustScreen /><SayYes /></>);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   fireCollection('meds', [MED]);

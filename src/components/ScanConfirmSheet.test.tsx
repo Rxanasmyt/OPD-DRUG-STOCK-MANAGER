@@ -7,6 +7,7 @@ import Toast from './Toast';
 import { useApp } from '../store/AppContext';
 import { encodeQr } from '../utils/qr';
 import { renderWithApp } from '../test-utils/renderWithApp';
+import { SayYes } from '../test-utils/SayYes';
 import { signInAs, fireCollection, fireDoc, hasListener, seedCollection, seedDoc, getAllTransactionLogs, failNextTransactionCommitWritingPathPrefix } from '../test-utils/firebaseTestDouble';
 
 const MED = { id: 'a', code: 'MED-0001', name: 'Testazole 400 mg', unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: true, active: true, parSub: 1000, parFloor: 500, floor: 10, bin: 'A1', packSize: 50, used30: 0, usedPrev30: 0, volatility: 0 };
@@ -15,7 +16,7 @@ let app: ReturnType<typeof useApp>;
 const Page = () => { app = useApp(); return <><ScanConfirmSheet /><ConfirmDialog /><Toast /></>; };
 const booked = () => getAllTransactionLogs().flatMap((t) => t.writes).filter((w) => w.path.startsWith('txs/')).map((w) => w.data.qty);
 async function scan() {
-  renderWithApp(<Page />);
+  renderWithApp(<><Page /><SayYes /></>);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   act(() => { fireCollection('meds', [MED]); fireCollection('lots', [LOT]); fireDoc('meta/settings', { requireHadScan: true }); });
