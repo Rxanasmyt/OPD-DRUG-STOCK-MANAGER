@@ -5,10 +5,23 @@ import { getDocs, NotFromServer } from './serverRead';
 import { db } from '../../firebase';
 import { archiveRowOf, stitchArchive, type ArchiveDoc, type ArchiveRow } from '../../utils/txArchive';
 
+/** The packed documents last downloaded. They change once a night, but every report took the same megabytes again (about 5 s each on a slow line). What was written
+ * since is never kept: the stretch after the last document is read live every time. */
+const KEEP_MS = 10 * 60000;
+let kept: { since: number; at: number; docs: Promise<ArchiveDoc[]> } | null = null;
+export const forgetTxArchive = (): void => { kept = null; };
+function archiveDocs(since: number): Promise<ArchiveDoc[]> {
+  if (kept && kept.since <= since && Date.now() - kept.at < KEEP_MS && Date.now() >= kept.at) return kept.docs;
+  const mine = { since, at: Date.now(), docs: getDocs(query(collection(db, 'txArchive'), where('to', '>', since))).then((s) => s.docs.map((d) => d.data() as ArchiveDoc)) };
+  kept = mine;
+  mine.docs.then((d) => { if (!d.length && kept === mine) kept = null; }, () => { if (kept === mine) kept = null; }); // a failure, or nothing there yet, is asked again
+  return mine.docs;
+}
+
 /** Every transaction with since ≤ ts < until, from the archive where it reaches and live for the rest. Oldest first. */
 export async function loadTxRows(since: number, until = Infinity): Promise<ArchiveRow[]> {
   let docs: ArchiveDoc[] = [];
-  try { docs = (await getDocs(query(collection(db, 'txArchive'), where('to', '>', since)))).docs.map((d) => d.data() as ArchiveDoc); }
+  try { docs = await archiveDocs(since); }
   catch (e) { if (e instanceof NotFromServer) throw e; /* no connection is no reason to read months of rows one by one; no archive yet is */ }
   const { rows, gaps } = stitchArchive(docs, since, until);
   const live = await Promise.all(gaps.map((g) => {
@@ -21,4 +34,4 @@ export async function loadTxRows(since: number, until = Infinity): Promise<Archi
   return rows.filter((r) => r.ts >= since && r.ts < until).sort((a, b) => a.ts - b.ts);
 }
 
-export const fetchTxArchiveRefs = async () => (await getDocs(collection(db, 'txArchive'))).docs.map((d) => d.ref);
+export const fetchTxArchiveRefs = async () => { forgetTxArchive(); return (await getDocs(collection(db, 'txArchive'))).docs.map((d) => d.ref); };

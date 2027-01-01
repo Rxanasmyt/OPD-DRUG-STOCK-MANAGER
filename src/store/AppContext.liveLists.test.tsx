@@ -41,4 +41,12 @@ describe('live lists', () => {
     act(() => fireCollection('meds', [med(100)])); await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
     expect(low).toHaveBeenCalled(); expect(low.mock.calls.every((c) => (c as unknown[])[0] === 0)).toBe(true);
   });
+  it('today\'s returns: followed again after the list was lost, and the new day\'s from midnight on', async () => {
+    vi.setSystemTime(new Date('2027-01-05T23:58:00+07:00')); await open(); await waitFor(() => expect(hasListener('returns')).toBe(true));
+    act(() => failListener('returns')); expect(hasListener('returns')).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5200); }); expect(hasListener('returns')).toBe(true);
+    act(() => fireCollection('returns', [{ id: 'r', hn: '1', medId: '1', qty: 1, value: 1, ts: 1, reason: 'x', date: '2027-01-05' }])); await waitFor(() => expect(screen.getByTestId('peek')).toHaveTextContent(/\|1$/));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60000); }); act(() => fireCollection('returns', [])); // the double answers what the (new) query would
+    await waitFor(() => expect(screen.getByTestId('peek')).toHaveTextContent(/\|0$/)); expect(hasListener('returns')).toBe(true);
+  });
 });

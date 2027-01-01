@@ -366,13 +366,14 @@ export default function ReportScreen() {
   const [replRecords, setReplRecords] = useState<Tx[]>([]);
   const [replLoading, setReplLoading] = useState(false);
   const [replLoaded, setReplLoaded] = useState(false);
+  const [replRange, setReplRange] = useState({ from: replFrom, to: replTo }); // of the rows on screen, not of dates being changed
   const replReqId = useRef(0);
   const loadReplenish = () => {
     const reqId = ++replReqId.current;
     setReplLoading(true);
     fetchFloorRefills(replFrom, replTo).then((rows) => {
       if (reqId !== replReqId.current) return;
-      setReplRecords(rows); setReplLoaded(true);
+      setReplRecords(rows); setReplRange({ from: replFrom, to: replTo }); setReplLoaded(true);
     }).catch((e) => {
       // Same resilience fix every other tab's own fetch already has — no .catch here would
       // leave this tab silently empty forever with no toast on a timeout/offline error.
@@ -386,8 +387,8 @@ export default function ReportScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.reportTab]);
   const replByMed = useMemo(() => {
-    return replenishByMed(replRecords, meds, inclusiveDays(replFrom, replTo));
-  }, [replRecords, meds, replFrom, replTo]);
+    return replenishByMed(replRecords, meds, inclusiveDays(replRange.from, replRange.to));
+  }, [replRecords, meds, replRange]);
   // Same footer-matches-rows rounding convention catTotalValue/usageTotalValue/rtnTotalValue
   // above already use — summing the already-rounded per-row values the table itself displays.
   const replTotalValue = replByMed.reduce((s, r) => s + Math.round(r.totalValue), 0);
