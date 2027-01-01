@@ -39,7 +39,7 @@ export default function ConfirmDialog() {
   useEffect(() => {
     window.clearTimeout(exitTimer.current);
     if (confirmDialog) {
-      triggerRef.current = document.activeElement;
+      if (!cardRef.current?.contains(document.activeElement)) triggerRef.current = document.activeElement; // the second of two questions in a row opens from the first: focus still goes back to the button that began it
       setShown({ message: confirmDialog.message, options: confirmDialog.options, review: confirmDialog.review, exiting: false });
     } else {
       setShown((s) => (s ? { ...s, exiting: true } : s));
@@ -62,7 +62,7 @@ export default function ConfirmDialog() {
   useEffect(() => {
     if (shown && !shown.exiting) cancelRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown?.exiting]);
+  }, [shown?.exiting, shown?.message]);
 
   // Same reasoning as PromptDialog.tsx — backdrop tap and ยกเลิก already cancel; Escape from a
   // physical keyboard or accessibility switch device had no way to do the same.
@@ -115,7 +115,7 @@ export default function ConfirmDialog() {
         style={{ animation: shown.exiting ? 'popOut .18s var(--ease) both' : 'pop .2s var(--ease-out) both' }}
       >
         {!review && <div className="dlg-ico" aria-hidden="true"><Glyph e={text.tone === 'ask' ? 'help' : 'warn'} size={26} /></div>}
-        {review ? <div id="confirm-dialog-message" className="dlg-text"><SaveReviewBody r={review} /></div> : <div id="confirm-dialog-message" className="dlg-text">
+        {review ? <div id="confirm-dialog-message" className="dlg-text"><SaveReviewBody r={review} live={!shown.exiting} /></div> : <div id="confirm-dialog-message" className="dlg-text">
           <div className={'dlg-title' + (text.title.length > 90 ? ' dlg-title--long' : '')}>{text.title}</div>
           {text.body.length > 0 && (
             <div className="dlg-body">

@@ -28,6 +28,7 @@ import { SearchInput } from '../components/SearchInput';
 import StockHoldBanner from '../components/StockHoldBanner';
 import { WhRequestStatus } from '../components/WhRequestStatus';
 import type { Med, MedId } from '../types';
+import { receiveReview } from '../utils/saveReview';
 import { asMedId } from '../types';
 import MaxCompare from './MaxCompare';
 import RequisitionStatus from './RequisitionStatus';
@@ -66,7 +67,7 @@ let needsShown = 6;
 export default function ReceiveScreen() {
   const {
     state, sub, setRecvNo, setRecvSearch, pickRecvMed,
-    removeRecvItem, commitReceive, approvePendingReceive, rejectPendingReceive, openScanSearch,
+    removeRecvItem, commitReceive, askSave, approvePendingReceive, rejectPendingReceive, openScanSearch,
     printWarehouseRequestList, promptAsync, goSubstockCardFor, refreshWhRequested, goCountFor, setRecvTab, goReceiveTracker, setReportTab, go,
   } = useApp();
   // Which drugs are already on the last printed requisition (so a below-Min drug awaiting delivery is not shown as an emergency).
@@ -358,7 +359,7 @@ export default function ReceiveScreen() {
                   const rowBusy = !!state.busy[`approveReceive:${r.id}`] || !!state.busy[`rejectReceive:${r.id}`];
                   return (
                   <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                    <button onClick={stopRowNav(() => approvePendingReceive(r.id))} disabled={rowBusy} className="btn-primary" style={{ flex: 1, padding: '8px 10px', borderRadius: 8, fontSize: 12.5, fontWeight: 600, minHeight: 44, opacity: rowBusy ? 0.7 : 1 }}>
+                    <button onClick={stopRowNav(async () => { if (await askSave(receiveReview([{ medId: r.medId, name: r.name, unit: r.unit, qty: r.qty, ...(r.lotNo ? { lotNo: r.lotNo } : {}), ...(r.exp ? { exp: r.exp } : {}) }], state.meds, sub))) void approvePendingReceive(r.id); })} disabled={rowBusy} className="btn-primary" style={{ flex: 1, padding: '8px 10px', borderRadius: 8, fontSize: 12.5, fontWeight: 600, minHeight: 44, opacity: rowBusy ? 0.7 : 1 }}>
                       {state.busy[`approveReceive:${r.id}`] ? 'กำลังบันทึก…' : 'อนุมัติ'}
                     </button>
                     <button
