@@ -35,15 +35,20 @@ describe('substockOutflow', () => {
 describe('refills alone, before the substock has been counted often enough', () => {
   const fill = (day: number, qty = 100, o: Partial<OutflowRow> = {}) => row('transfer_to_floor', day, qty, o);
   it('units per calendar day from the first refill to the last; the last one is for the days to come', () => {
-    expect(per([fill(0), fill(10), fill(20), fill(30, 900)])).toBe(10);
+    expect(per([fill(0), fill(10), fill(20), fill(30, 900)], T0 + 31 * DAY)).toBe(10);
   });
   it('needs four different days over four weeks', () => {
     expect(per([fill(0), fill(20), fill(20), fill(40)])).toBeUndefined();
     expect(per([fill(0), fill(5), fill(10), fill(27)])).toBeUndefined();
   });
+  it('a drug no longer refilled slows down with the days that pass instead of keeping its old pace', () => {
+    const rs = [fill(0), fill(10), fill(20), fill(30)];
+    expect(per(rs, T0 + 38 * DAY)).toBe(10); // the last refill is still being used
+    expect(per(rs, T0 + 80 * DAY)).toBe(5);
+  });
   it('a cancelled refill is no refill, and counts decide once there are enough', () => {
     const wrong = fill(20, 4200), undo = count(20, 4200, { reason: REVERSAL_PREFIX + 'เติมหน้างาน', note: '#' + wrong.id + ' ยกเลิก' });
-    expect(per([fill(0), fill(10), fill(15), fill(30), wrong, undo])).toBe(10);
+    expect(per([fill(0), fill(10), fill(15), fill(30), wrong, undo], T0 + 31 * DAY)).toBe(10);
     expect(per([fill(0.1), fill(10), fill(20), fill(30), count(0, 0), count(21, 0), count(42, 0)])).toBe(9.524); // 400 in 42 days
   });
 });

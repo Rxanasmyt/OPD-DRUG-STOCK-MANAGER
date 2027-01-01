@@ -121,7 +121,7 @@ export default function RefillSheetScreen() {
   }, [rows, from, justSaved]);
 
   // Counted since the sheet was made, here or elsewhere: what the shelf holds now, and what that asks for.
-  const countedIds = useMemo(() => new Set(state.txs.flatMap((t) => (t.type === 'count' && t.loc !== 'substock' && t.medId && t.ts >= from && !isReversalReason(t.reason) ? [t.medId as string] : []))), [state.txs, from]);
+  const countedIds = useMemo(() => new Set(rows.flatMap((t) => (t.type === 'count' && t.loc !== 'substock' && t.medId && t.ts >= from && !isReversalReason(t.reason) ? [t.medId as string] : []))), [rows, from]);
   const saveCount = async (m: Med, place: CountPlace, before: number, how: string | undefined, onSend?: () => void) => {
     const was = place === 'sub' ? sub(m.id) : m.floor;
     if (!(await (place === 'sub' ? commitSubCount : commitCount)(m.id, true, before, true, onSend, true, how))) return false;

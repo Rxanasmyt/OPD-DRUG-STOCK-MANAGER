@@ -3,6 +3,7 @@
 // transaction ledger every commit action in this file appends to (never updates/deletes a doc,
 // only resetAllStockLedgers()'s own one-time "start the system over" admin action does) — by far
 // the most-referenced collection in AppContext.tsx.
+import { LIVE_TXS } from '../../utils/liveWindow';
 import {
   collection, doc, documentId, onSnapshot, orderBy, query, where, limit,
   type DocumentReference, type FirestoreError, type Query, type QuerySnapshot, type Unsubscribe,
@@ -29,12 +30,12 @@ export function newTxRef(): DocumentReference {
   return doc(txsCollection());
 }
 
-/** The live, on-screen "recent activity" feed — capped at the most recent 300 entries. */
+/** The live, on-screen "recent activity" feed — capped at the most recent 300 entries (AppContext adds the rest of today: utils/liveWindow). */
 export function subscribeRecentTxs(
   onNext: (snap: QuerySnapshot) => void,
   onError: (e: FirestoreError) => void,
 ): Unsubscribe {
-  return onSnapshot(query(txsCollection(), orderBy('ts', 'desc'), limit(300)), onNext, onError);
+  return onSnapshot(query(txsCollection(), orderBy('ts', 'desc'), limit(LIVE_TXS)), onNext, onError);
 }
 
 /** Every txs doc ever written, newest first — the full-history export query (exportReportCsv's
