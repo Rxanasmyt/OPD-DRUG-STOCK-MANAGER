@@ -47,6 +47,33 @@ describe('requisition day', () => {
     expect(writes()).toHaveLength(0); expect(sheet).not.toHaveBeenCalled();
   });
 
+  it('the sheet can be read before it is issued: the same lines and quantities as the one that is printed, and looking records nothing', async () => {
+    await open([A, B, { ...med('qc', 'Cccvir 1 mg'), lastSubCountTs: now, parSub: 0 }]);
+    fireEvent.click(screen.getByTestId('req-issue-liquid')); await waitFor(() => expect(screen.getByTestId('issue-sheet')).toHaveTextContent('ค้างจากใบก่อน 2 ตัว'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Bbbpril/ })); fireEvent.click(screen.getByTestId('issue-look'));
+    const line = (id: string) => document.querySelector(`[data-req="${id}"]`) as HTMLElement;
+    expect(line('qa')).toHaveTextContent('600'); expect(line('qb')).toHaveTextContent('600'); expect(line('qa')).toHaveTextContent('ยังไม่ได้นับยืนยัน');
+    expect(line('qc')).toBeNull(); expect(screen.getByTestId('req-view-mark')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('req-view-all')); expect(line('qc')).not.toHaveTextContent('ยังไม่ได้นับยืนยัน');
+    fireEvent.change(screen.getByLabelText('หายาในใบขอเบิก'), { target: { value: 'cccv' } }); expect(line('qa')).toBeNull(); expect(line('qc')).toBeTruthy();
+    expect(writes()).toHaveLength(0); expect(sheet).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'กลับ' })); expect(screen.getByRole('checkbox', { name: /Bbbpril/ })).toBeChecked(); // what was ticked is still ticked
+    fireEvent.click(screen.getByTestId('issue-look')); fireEvent.click(screen.getByTestId('issue-go'));
+    await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
+    expect(row('Aaa').qty).toBe(600); expect(row('Bbb').qty).toBe(600); expect(round().lines).toMatchObject({ qa: { qty: 600 }, qb: { qty: 1000, carried: 400 } });
+  });
+
+  it('an issued sheet opens as it was printed, with what has come of each drug', async () => {
+    const at = now - 3600000, rows = [{ id: 'qa', bin: 'S1', name: 'Aaazole', strength: '10 mg', unit: 'เม็ด', par: 1000, curBalance: 400, qty: 600 }, { id: 'qb', bin: 'S2', name: 'Bbbpril', strength: '5 mg', unit: 'เม็ด', par: 1000, curBalance: 0, qty: 1000 }];
+    seedDoc('whRequests/liquid-1', { category: 'liquid', printedAt: at, printedBy: 'x', sheet: JSON.stringify({ rows, held: [], heading: 'ใบทดสอบ', sub: '', dated: true }) });
+    await open([A, B], { printedAt: at, printedBy: 'x', sheetId: 'liquid-1', lines: { qa: { qty: 600, curBalanceAtPrint: 400, receivedQty: 600 }, qb: { qty: 1000, curBalanceAtPrint: 0, receivedQty: 300 } } });
+    fireEvent.click(await screen.findByTestId('req-look-liquid'));
+    await screen.findByText('ใบทดสอบ');
+    expect(within(document.querySelector('[data-req=qa]') as HTMLElement).getByLabelText('ได้ครบ')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('req-view-mark')); expect(document.querySelector('[data-req=qa]')).toBeNull(); expect(document.querySelector('[data-req=qb]')).toHaveTextContent('300');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'พิมพ์ซ้ำใบเดิม' })); await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1)); expect(writes()).toHaveLength(0);
+  });
+
   it('after a check print the issued sheet still says what the OLD sheet owes; the new one asks for the full shortage and replaces it', async () => {
     await open();
     fireEvent.click(within(screen.getByTestId('req-liquid')).getByRole('button', { name: 'หรือพิมพ์ใบตรวจนับ' }));
@@ -112,7 +139,7 @@ describe('requisition day', () => {
     const body = { rows: [{ bin: 'S', name: 'Kept row', qty: 7, unit: 'เม็ด' }], heading: 'ใบขอเบิก', sub: 'รอบที่ 1', held: [] };
     seedDoc('whRequests/s1', { category: 'liquid', printedAt: now - 1000, printedBy: 'ก', sheet: JSON.stringify(body) });
     await open([A, B], { ...PREV, printedAt: now - 1000, sheetId: 's1' });
-    fireEvent.click(await screen.findByRole('button', { name: 'พิมพ์ซ้ำใบเดิม' }));
+    fireEvent.click(await screen.findByTestId('req-look-liquid')); fireEvent.click(await screen.findByRole('button', { name: 'พิมพ์ซ้ำใบเดิม' }));
     await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
     expect(sheet.mock.calls[0]![0]).toEqual(body.rows); expect(sheet.mock.calls[0]![2]).toMatch(/^สำเนา ออกใบเมื่อ/);
     expect(writes()).toHaveLength(0);
@@ -121,7 +148,7 @@ describe('requisition day', () => {
   it('a copy names the round as it stands now, in case it was put right after printing', async () => {
     seedDoc('whRequests/s1', { category: 'liquid', printedAt: now - 1000, printedBy: 'ก', period: '2026-11-2', sheet: JSON.stringify({ rows: [], heading: 'ใบขอเบิก', dated: true, sub: 'นับแล้ว', held: [] }) });
     await open([A, B], { ...PREV, printedAt: now - 1000, sheetId: 's1' });
-    fireEvent.click(await screen.findByRole('button', { name: 'พิมพ์ซ้ำใบเดิม' }));
+    fireEvent.click(await screen.findByTestId('req-look-liquid')); fireEvent.click(await screen.findByRole('button', { name: 'พิมพ์ซ้ำใบเดิม' }));
     await waitFor(() => expect(sheet).toHaveBeenCalledTimes(1));
     expect(sheet.mock.calls[0]![7]).toMatchObject({ series: 'ประจำเดือนพฤศจิกายน 2569 รอบที่ 2' }); expect(sheet.mock.calls[0]![2]).toMatch(/^สำเนา ออกใบเมื่อ .* โดย ก · นับแล้ว$/);
   });

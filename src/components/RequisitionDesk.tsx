@@ -9,6 +9,7 @@ import { fetchWhRequestSheets, periodOf, type WhRequestSheet } from '../store/re
 import { isoDate, nf, thDate, thTime } from '../utils/format';
 import { BottomSheet } from './BottomSheet';
 import { Glyph, iconText } from './Glyph';
+import { IssuedRequisition, RequisitionPreview } from './RequisitionPaper';
 
 const plain = (label: string) => label.replace(/^\S+\s/, '');
 
@@ -20,9 +21,9 @@ const pill = (r: Pick<WhRoundInfo, 'sentOn'>): [string, string] => (r.sentOn ===
  * requisition; the sheet is issued once and can be printed again as it was. The month and round it belongs to, the day it was printed and the day it was handed
  * over are three separate things and are shown as such. */
 export function RequisitionDesk() {
-  const { state, goReqCount, printRequisitionCheck, reprintRequisition, editRequisitions, goReceiveTracker } = useApp();
+  const { state, goReqCount, printRequisitionCheck, editRequisitions, goReceiveTracker } = useApp();
   const [issue, setIssue] = useState<ReqCategory | null>(null);
-  const [edit, setEdit] = useState<SheetInfo | null>(null);
+  const [edit, setEdit] = useState<SheetInfo | null>(null), [look, setLook] = useState<string | null>(null);
   const now = Date.now();
   const info = requisitionRoundFor(isoDate(now)), key = roundKeyOf(info.current);
   // A count stands for 3 days, so the next round can be counted from 3 days before it — while this round's sheet is still the one shown.
@@ -63,7 +64,7 @@ export function RequisitionDesk() {
               {done ? (
                 <div className="rd-act">
                   {sheet.sentOn === undefined && <button type="button" className="btn-primary" data-testid={'req-sent-' + c.id} disabled={saving} onClick={() => sentToday([sheet])}>ส่งคลังแล้ววันนี้</button>}
-                  {sheet.sheetId && <button type="button" className="btn-outline" onClick={() => reprintRequisition(sheet.sheetId!)}>พิมพ์ซ้ำใบเดิม</button>}
+                  {sheet.sheetId && <button type="button" className="btn-outline" data-testid={'req-look-' + c.id} onClick={() => setLook(sheet.sheetId!)}>ดูใบ / พิมพ์ซ้ำ</button>}
                   {early && sheet.period === key && <button type="button" className="btn-outline" data-testid={'req-early-' + c.id} disabled={!n} onClick={() => goReqCount(c.id)}>นับล่วงหน้ารอบ {thDate(Date.parse(info.next.iso + 'T12:00:00+07:00'))}</button>}
                   {early && sheet.period === key && <button type="button" className="btn-outline" disabled={!n} onClick={() => printRequisitionCheck(c.id)}>พิมพ์ใบตรวจนับ</button>}
                 </div>
@@ -79,8 +80,9 @@ export function RequisitionDesk() {
         })}
       </div>
       <Signers />
-      <PastSheets onEdit={setEdit} />
+      <PastSheets onEdit={setEdit} onLook={setLook} />
       {issue && <IssueSheet key={issue} cat={issue} todo={cats.find((c) => c.id === issue)!.todo.length} onCount={() => goReqCount(issue)} onClose={() => setIssue(null)} />}
+      {look && <IssuedRequisition key={look} sheetId={look} onClose={() => setLook(null)} />}
       {edit && <EditSheet key={edit.category + edit.printedAt} sheet={edit} onReissue={() => { setEdit(null); setIssue(edit.category); }} onClose={() => setEdit(null)} />}
     </>
   );
@@ -157,7 +159,7 @@ function EditSheet({ sheet, onReissue, onClose }: { sheet: SheetInfo; onReissue:
 function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: number; onCount: () => void; onClose: () => void }) {
   const { state, printWarehouseRequestByCategory, refreshWhRequested } = useApp();
   useEffect(() => { void refreshWhRequested(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- what is owed must be as of now, not the ten-minute-old copy
-  const [coming, setComing] = useState<string[]>([]);
+  const [coming, setComing] = useState<string[]>([]), [look, setLook] = useState(false);
   const meds = requisitionMeds(state.meds, cat);
   const cur = state.whRounds[cat], at = cur?.printedAt ?? null;
   const key = roundKeyOf(requisitionRoundFor(isoDate(Date.now())).current);
@@ -169,12 +171,14 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
   const reissue = !!cur && cur.period === period;
   const busy = !!state.busy['issueReq:' + cat];
   const go = async () => { if (await printWarehouseRequestByCategory(cat, { seen: at, coming, period })) onClose(); };
+  const goButton = <button type="button" className="btn-primary ws-go" data-testid="issue-go" disabled={busy} onClick={() => void go()}>{busy ? 'กำลังบันทึก…' : todo > 0 ? 'ออกใบทั้งที่ยังนับไม่ครบ' : reissue ? 'ออกใบใหม่แทนใบเดิม' : 'ออกใบและพิมพ์'}</button>;
+  if (look) return <RequisitionPreview cat={cat} coming={coming} period={period} onBack={() => setLook(false)}><button type="button" className="btn-outline" onClick={() => setLook(false)}>กลับ</button>{goButton}</RequisitionPreview>;
   return (
     <BottomSheet open onClose={onClose} title={'ออกใบขอเบิก — ' + label}>
       <div className="rd-issue" data-testid="issue-sheet">
         <RoundPick value={period} onChange={setPeriod} min={cur?.period} />
         <p className="rd-day"><span>วันที่พิมพ์</span><b>{thDate(Date.now())} {thTime(Date.now())} (บันทึกให้เอง)</b></p>
-        {reissue && at && <p className="ws-note" data-tone="red"><Glyph e="⚠️" size={18} /> <span>{roundLabel(period).replace(' · ', ' ')} ออกใบ{label}ไปแล้วเมื่อ {thDate(at)} {thTime(at)} — ใบใหม่จะ<b>แทนใบนั้น</b> ต้องแจ้งคลังให้ทิ้งใบเดิม ถ้าแค่กระดาษหาย ใช้ “พิมพ์ซ้ำใบเดิม”</span></p>}
+        {reissue && at && <p className="ws-note" data-tone="red"><Glyph e="⚠️" size={18} /> <span>{roundLabel(period).replace(' · ', ' ')} ออกใบ{label}ไปแล้วเมื่อ {thDate(at)} {thTime(at)} — ใบใหม่จะ<b>แทนใบนั้น</b> ต้องแจ้งคลังให้ทิ้งใบเดิม ถ้าแค่กระดาษหาย ใช้ “ดูใบ / พิมพ์ซ้ำ”</span></p>}
         {state.recvItems.length > 0 && <p className="ws-note" data-tone="amber"><Glyph e="📦" size={18} /> <span>ในใบรับมี {nf(state.recvItems.length)} รายการที่ยังไม่ได้กดรับเข้า — รับเข้าก่อน ไม่อย่างนั้นใบนี้จะขอเกิน</span></p>}
         {todo > 0
           ? <p className="ws-note" data-tone="amber"><Glyph e="🔢" size={18} /> <span>ยังไม่ได้นับยืนยัน <b>{nf(todo)} จาก {nf(meds.length)} ตัว</b> — ยอดที่ผิดทำให้ขอผิด <button type="button" onClick={onCount}>นับตัวที่เหลือ</button></span></p>
@@ -198,7 +202,7 @@ function IssueSheet({ cat, todo, onCount, onClose }: { cat: ReqCategory; todo: n
             </div>
           </>
         )}
-        <button type="button" className="btn-primary ws-go" data-testid="issue-go" disabled={busy} onClick={() => void go()}>{busy ? 'กำลังบันทึก…' : todo > 0 ? 'ออกใบทั้งที่ยังนับไม่ครบ' : reissue ? 'ออกใบใหม่แทนใบเดิม' : 'ออกใบและพิมพ์'}</button>
+        <div className="rqp-foot"><button type="button" className="btn-outline" data-testid="issue-look" onClick={() => setLook(true)}>ดูใบก่อนออก</button>{goButton}</div>
       </div>
     </BottomSheet>
   );
@@ -230,8 +234,8 @@ function Signers() {
 }
 
 /** Every sheet by month and round, read only when somebody opens the list. */
-function PastSheets({ onEdit }: { onEdit: (s: SheetInfo) => void }) {
-  const { state, reprintRequisition } = useApp();
+function PastSheets({ onEdit, onLook }: { onEdit: (s: SheetInfo) => void; onLook: (sheetId: string) => void }) {
+  const { state } = useApp();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<WhRequestSheet[] | null | 'err'>(null);
   useEffect(() => { if (!open) return; let on = true; fetchWhRequestSheets().then((r) => { if (on) setRows(r); }, () => { if (on) setRows('err'); }); return () => { on = false; }; }, [open, state.whRounds]); // again after a sheet was issued, corrected or called off
@@ -259,7 +263,7 @@ function PastSheets({ onEdit }: { onEdit: (s: SheetInfo) => void }) {
                         + (now || s.closedAt ? ' · ขอ ' + nf(asked) + ' ได้ครบ ' + nf(full) + (part ? ' ได้บางส่วน ' + nf(part) : '') + ' ' + (now ? 'ยังไม่มา ' : 'ไม่ได้ ') + nf(Math.max(0, asked - full - part)) : '')}</small></span>
                   <p>
                     {!s.voidedAt && <button type="button" aria-label={'แก้ใบ' + nameOf(s.category) + ' ' + roundLabel(k)} onClick={() => onEdit({ ...s, period: k, sheetId: s.id, got: now ? full + part : null })}>แก้</button>}
-                    {s.sheet && !s.voidedAt && <button type="button" onClick={() => reprintRequisition(s.id)}>พิมพ์ซ้ำ</button>}
+                    {s.sheet && !s.voidedAt && <button type="button" aria-label={'ดูใบ' + nameOf(s.category) + ' ' + roundLabel(k)} onClick={() => onLook(s.id)}>ดูใบ / พิมพ์ซ้ำ</button>}
                   </p>
                 </div>
               );

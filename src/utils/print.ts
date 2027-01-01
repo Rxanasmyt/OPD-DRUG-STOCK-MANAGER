@@ -315,6 +315,8 @@ ${printFontCss()}
 
 export interface SheetSigner { role: string; name: string }
 export interface PickListRow {
+  /** the drug, for the sheet shown on the screen; never printed */
+  id?: string | undefined;
   bin: string;
   name: string;
   qty: number;
