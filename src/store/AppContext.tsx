@@ -304,6 +304,8 @@ const LARGE_EXPORT_WARN_AT = 5000;
 const PRICE_QUEUE = 'opd-price-queue';
 const readPriceQueue = (): PriceLine[] => { try { const v = JSON.parse(localStorage.getItem(PRICE_QUEUE) ?? '[]') as unknown; return Array.isArray(v) ? v as PriceLine[] : []; } catch { return []; } };
 const writePriceQueue = (v: readonly PriceLine[]) => { try { if (v.length) localStorage.setItem(PRICE_QUEUE, JSON.stringify(v)); else localStorage.removeItem(PRICE_QUEUE); } catch { /* storage full: the prices are lost, the stock is not */ } };
+/** A stock movement as one line of the audit log: what, its note, how many. */
+const txLine = (x: { name?: string; note?: string; qty?: number; unit?: string }) => (x.name ? x.name + ' — ' : '') + (x.note || '') + (x.qty != null ? ' (' + (x.qty > 0 ? '+' : '') + x.qty + ' ' + (x.unit || '') + ')' : '');
 /** Reading every movement ever recorded (14,000+ rows by Dec 2026) takes longer than the 15 s an ordinary save is given. */
 const WHOLE_HISTORY_TIMEOUT_MS = 90000;
 /** Everything one person can leave half-done on a shared device — cleared at every kind of sign-out, so the next person never saves someone else's numbers. */
@@ -5322,9 +5324,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const allReportsAuditQuery = queryAllAuditLog();
       if (!(await confirmLargeExport(confirmAsync, [allReportsTxsQuery, allReportsAuditQuery]))) return;
       toast('กำลังดึงประวัติธุรกรรมและ audit log ทั้งหมด…');
-      const [txSnap, auditSnap] = await withTimeout(Promise.all([
+      const [txSnap, auditSnap, lotSnap, shelfLotSnap] = await withTimeout(Promise.all([
         getDocs(allReportsTxsQuery),
         getDocs(allReportsAuditQuery),
+        fetchAllLots(), fetchAllFloorLots(), // the live lists hold only lots with something left in them
       ]), WHOLE_HISTORY_TIMEOUT_MS);
       const txDocs = txSnap.docs.map((d) => d.data() as {
         type: string; ts: number; name: string; qty: number; unit: string; loc?: string;
@@ -5361,11 +5364,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addSheet('ข้อมูลยา', [
         ['รหัส', 'ชื่อยา', 'รูปแบบยา', 'หอผู้ป่วย', 'หน่วย', 'ราคา', 'ชั้นหน้างาน', 'ชั้น IPD', 'ใช้ร่วม OPD/IPD',
          'หน้างาน', 'Min', 'Max หน้างาน', 'par substock', 'substock', 'จ่าย 30 วันล่าสุด', 'จ่าย 30 วันก่อนหน้า',
-         'ตัวคูณเผื่อ', 'ไม่มี substock', 'High Alert', 'ใช้งานอยู่'],
+         'ตัวคูณเผื่อ', 'ไม่มี substock', 'High Alert', 'ใช้งานอยู่', 'ชั้น substock', 'Min substock', 'หมวดกลุ่มยา', 'หมวดใบเบิก', 'รหัสคลัง', 'ขนาดกล่อง', 'ชั้นจุได้', 'ล็อก Min/Max', 'ชื่อใน HOSxP'],
         ...st.meds.map((m) => [
           m.code, m.name, m.dosageForm, wardOf(m), m.unit, m.price, m.bin, m.binIpd || '', isSharedMed(m) ? 'ใช่' : 'ไม่',
           m.floor, floorMinOf(m), m.parFloor, m.parSub, subQty(st, m.id), m.used30, m.usedPrev30,
           m.volatility, m.noSubstock ? 'ใช่' : 'ไม่', m.had ? 'ใช่' : 'ไม่', m.active ? 'ใช่' : 'ไม่',
+          m.binSub || '', m.subMin ?? '', m.category ? categoryLabel(m.category) : '', m.reqCategory ? reqCategoryLabel(m.reqCategory) : '', m.whCode || '', m.packSize ?? '', m.shelfCap || '', m.parLocked ? 'ใช่' : 'ไม่', (m.hosxpAliases ?? []).join(' | '),
         ]),
       ]);
 
@@ -5379,11 +5383,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // missing `exp` (a real past bug per this codebase's own comments) made `a.exp - b.exp`
       // a NaN comparison (undefined sort order for the WHOLE sheet, not just that row) and
       // `isoDate(l.exp)` render the literal string "NaN-NaN-NaN" in this admin/compliance export.
-      addSheet('Lot ทั้งหมด', [['ชื่อยา', 'Lot', 'วันหมดอายุ', 'คงเหลือ', 'สถานะ'],
-        ...st.lots
-          .slice()
-          .sort((a, b) => (a.exp ?? Infinity) - (b.exp ?? Infinity))
-          .map((l) => [st.meds.find((m) => m.id === l.medId)?.name || l.medId, l.lotNo || '-', expIso(l.exp), l.qty, l.qty > 0 ? 'คงเหลือ' : 'หมด/ตัดออกแล้ว'])]);
+      const medName = new Map(st.meds.map((m) => [m.id as string, m.name]));
+      type LotRow = { medId: string; lotNo?: string; exp?: number; qty?: number };
+      addSheet('Lot ทั้งหมด', [['ชื่อยา', 'ที่', 'Lot', 'วันหมดอายุ', 'คงเหลือ', 'สถานะ'],
+        ...[...lotSnap.docs.map((d) => ({ l: d.data() as LotRow, place: 'substock' })), ...shelfLotSnap.docs.map((d) => ({ l: d.data() as LotRow, place: 'floor' }))]
+          .sort((a, b) => (a.l.exp ?? Number.MAX_VALUE) - (b.l.exp ?? Number.MAX_VALUE))
+          .map(({ l, place }) => [medName.get(l.medId) || l.medId, placeName(place), l.lotNo || '-', expIso(l.exp), l.qty ?? 0, (l.qty ?? 0) > 0 ? 'คงเหลือ' : 'หมด/ตัดออกแล้ว'])]);
 
       // 10) Global settings (หน้าตั้งค่า → เกณฑ์แจ้งเตือน/par อัตโนมัติ) — real, saved app
       // configuration (see the meta/settings Firestore doc this app writes via
@@ -9047,8 +9052,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ]), WHOLE_HISTORY_TIMEOUT_MS);
       all = [
         ...auditSnap.docs.map((d) => d.data() as Entry),
-        ...txSnap.docs.map((d) => d.data() as { type: string; by: string; ts: number; name?: string; note?: string })
-          .map((x) => ({ type: x.type, by: x.by, ts: x.ts, note: (x.name ? x.name + ' — ' : '') + (x.note || '') })),
+        ...txSnap.docs.map((d) => d.data() as { type: string; by: string; ts: number; name?: string; note?: string; qty?: number; unit?: string })
+          .map((x) => ({ type: x.type, by: x.by, ts: x.ts, note: txLine(x) })),
       ];
     } catch (e) { toastErr(e, 'ดึงประวัติไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
     const outcome = await downloadCsv([['วันเวลา', 'เหตุการณ์', 'ผู้ทำรายการ', 'รายละเอียด'], ...all.sort((a, b) => b.ts - a.ts).map((e) => [stampText(e.ts), EVENT_TYPE_LABEL[e.type] || e.type, e.by, e.note])], 'audit_log.csv');
@@ -9076,7 +9081,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...auditSnap.docs.map((d) => d.data() as { type: string; by: string; ts: number; note: string }),
         ...txSnap.docs
           .map((d) => d.data() as { type: string; by: string; ts: number; name?: string; note?: string; qty?: number; unit?: string; loc?: string })
-          .map((x) => ({ type: x.type, by: x.by, ts: x.ts, loc: x.loc, note: (x.name ? x.name + ' — ' : '') + (x.note || '') + (x.qty != null ? ' (' + (x.qty > 0 ? '+' : '') + x.qty + ' ' + (x.unit || '') + ')' : '') })),
+          .map((x) => ({ type: x.type, by: x.by, ts: x.ts, loc: x.loc, note: txLine(x) })),
       ].sort((a, b) => b.ts - a.ts);
       patch({ historyResults: all.slice(0, CAP), historyLoading: false, historyTruncated: all.length > CAP });
       toast(
