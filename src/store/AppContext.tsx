@@ -12,7 +12,7 @@ import {
   runTransaction, getDoc, getCountFromServer, increment, deleteField, serverTimestamp, waitForPendingWrites, type Transaction, type Query, type DocumentData, type DocumentReference,
 } from 'firebase/firestore';
 import { getDocs } from './repositories/serverRead';
-import { onSide } from '../utils/ledger';
+import { onSide, ownLedgerRows } from '../utils/ledger';
 import { auth, db, usernameToEmail, normalizeUsername, USERNAME_RE } from '../firebase';
 import { COUNTED_TAG, countedFromNote } from '../utils/countNote';
 import type {
@@ -6267,38 +6267,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }), [canRecomputeUsageStats, state.meds, logAudit, toast, toastErr, guardOnce]);
 
-  // Persists to meta/settings (see the onSnapshot listener above) — a merge write so this
-  // can be called with just the one field that changed without clobbering the other two.
+  /** Adds to or takes from a list kept in the settings, starting from the list as it is on the server: the one on this screen can be older than what another admin
+   * has just saved (or not here yet), and saving that one back wiped the other admin's entry. */
+  const changeSettingsList = useCallback(<T,>(field: 'hosxpIgnoredNames' | 'reconcileAcks', change: (cur: T[]) => T[]) => runTx(async (trx) => {
+    const cur = (await trx.get(settingsRef())).data()?.[field] as unknown;
+    trx.set(settingsRef(), { [field]: change(Array.isArray(cur) ? (cur as T[]) : []) }, { merge: true });
+  }), [runTx]);
   // Admin: mark a HOSxP name as "not stock-tracked — skip every day" (or undo). Stored as normalised keys in meta/settings.
   const ignoreHosxpName = useCallback(async (fileText: string, ignore: boolean) => {
     if (state.role !== 'admin') { toast('เฉพาะ Admin ตั้งค่า “ข้ามทุกวัน” ได้'); return; }
     const key = hosxpNameKey(fileText);
     if (!key) return;
-    const cur = state.hosxpIgnoredNames;
-    const next = ignore ? (cur.includes(key) ? cur : [...cur, key]) : cur.filter((k) => k !== key);
     try {
-      await withTimeout(setDoc(settingsRef(), { hosxpIgnoredNames: next }, { merge: true }));
+      await changeSettingsList<string>('hosxpIgnoredNames', (cur) => (ignore ? (cur.includes(key) ? cur : [...cur, key]) : cur.filter((k) => k !== key)));
       logAudit({ type: 'par_updated', note: (ignore ? 'ตั้งให้ข้ามทุกวัน (ไม่ตามสต็อก) ในการตัดยอด HOSxP: ' : 'ยกเลิกการข้ามทุกวัน: ') + fileText });
       toast(ignore ? 'บันทึกแล้ว — ชื่อนี้จะถูกข้ามอัตโนมัติทุกวัน' : 'ยกเลิกแล้ว — ชื่อนี้จะกลับมาให้ตัดสินใจ');
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }, [state.role, state.hosxpIgnoredNames, toast, toastErr, logAudit]);
+  }, [state.role, changeSettingsList, toast, toastErr, logAudit]);
 
   const ackReconcileDay = useCallback(async (iso: string, ack: boolean, note?: string) => {
     if (state.role !== 'admin') { toast('เฉพาะ Admin ทำเครื่องหมายวันได้'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
     // An ack only explains a day with no import under its date; it never covers a day that really has none, so only past WORKING days can be marked.
     if (ack && iso >= isoDate(Date.now())) { toast('ทำเครื่องหมายได้เฉพาะวันที่ผ่านมาแล้ว'); return; }
-    const cur = state.reconcileAcks;
-    const next = ack
-      ? [...cur.filter((a) => a.iso !== iso), { iso, by: userName(), ts: Date.now(), note: (note || 'ตัดยอดไปแล้วในไฟล์ที่บันทึกวันที่ผิด').slice(0, 200) }]
-      : cur.filter((a) => a.iso !== iso);
+    const mark: ReconcileAck = { iso, by: userName(), ts: Date.now(), note: (note || 'ตัดยอดไปแล้วในไฟล์ที่บันทึกวันที่ผิด').slice(0, 200) };
     try {
-      await withTimeout(setDoc(settingsRef(), { reconcileAcks: next }, { merge: true }));
+      await changeSettingsList<ReconcileAck>('reconcileAcks', (cur) => [...cur.filter((a) => a?.iso !== iso), ...(ack ? [mark] : [])]);
       logAudit({ type: 'par_updated', note: (ack ? 'ทำเครื่องหมายว่าตัดยอด HOSxP แล้ว (ไฟล์บันทึกวันที่ผิด): ' : 'ยกเลิกเครื่องหมายตัดยอด HOSxP: ') + iso });
       toast(ack ? 'ทำเครื่องหมายแล้ว — ปฏิทินจะไม่ขึ้นว่ายังไม่แนบสำหรับวันนี้' : 'ยกเลิกเครื่องหมายแล้ว');
     } catch (e) { toastErr(e, 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
-  }, [state.role, state.reconcileAcks, toast, toastErr, logAudit, userName]);
+  }, [state.role, changeSettingsList, toast, toastErr, logAudit, userName]);
 
+  // Persists to meta/settings (see the onSnapshot listener above) — a merge write so this
+  // can be called with just the one field that changed without clobbering the other two.
   const updateGlobalSettings = useCallback(async (patchFields: Partial<{ expiryWarnDays: number; parFloorCoverDays: number; parSubCoverDays: number; idleLogoutMinutes: number; requireHadScan: boolean; autoPar: boolean; lineNotifyCategories: string[] | null }>) => {
     if (!canEditMeds) return;
     // Bug fix (data integrity): parFloorCoverDays/parSubCoverDays feed suggestPar()'s
@@ -7329,19 +7330,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // narrowing at all, blending the reactivated med's own ongoing activity into this one's
     // balance. SubstockCardScreen's own hasNameTwin already excludes an active med via
     // `(x.active || x.mergedInto !== med.id)` — must match that exactly.
-    const mergedFromIds = new Set(state.meds.filter((x) => x.id !== m.id && x.name === m.name && x.mergedInto === m.id && !x.active).map((x) => x.id));
-    const hasNameTwin = state.meds.some((x) => x.id !== m.id && x.name === m.name && !mergedFromIds.has(x.id));
+    const mine = ownLedgerRows(m, state.meds);
     const snap = await withTimeout(mode === 'full' ? fetchTxsByName(m.name, m.prevNames) : fetchTxsByNameSince(m.name, Date.now() - LEDGER_RECENT_DAYS * DAY, m.prevNames));
     const rows = snap.docs
       .map((d) => d.data() as { name?: string; type: string; ts: number; qty: number; note?: string; by: string; loc?: string; medId?: string })
-      .filter((x) => x.name === undefined || x.name === m.name || x.medId === m.id) // under an earlier name only this drug's own rows count
+      .filter(mine)
       // Bug-guard: 'count' is logged for BOTH floor counts (loc:'floor', commitCount) and
       // substock counts (loc:'substock', commitSubCount) — without this loc check, a floor
       // count would wrongly appear on this substock ledger the moment 'count' was added to
       // onSide() (same class of bug the pre-existing 'expired' guard here
       // was already written to prevent, generalized to the new type).
       .filter((x) => onSide(x, 'sub'))
-      .filter((x) => !hasNameTwin || x.medId === m.id || (x.medId != null && mergedFromIds.has(asMedId(x.medId))))
       .map((x) => ({ ts: x.ts, type: x.type, qty: x.type === 'transfer_to_floor' ? -Math.abs(x.qty) : x.qty, note: x.note || '', by: x.by }))
       .sort((a, b) => a.ts - b.ts);
     if (mode === 'full') {
@@ -7380,18 +7379,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // narrowing at all, blending the reactivated med's own ongoing activity into this one's
     // balance. SubstockCardScreen's own hasNameTwin already excludes an active med via
     // `(x.active || x.mergedInto !== med.id)` — must match that exactly.
-    const mergedFromIds = new Set(state.meds.filter((x) => x.id !== m.id && x.name === m.name && x.mergedInto === m.id && !x.active).map((x) => x.id));
-    const hasNameTwin = state.meds.some((x) => x.id !== m.id && x.name === m.name && !mergedFromIds.has(x.id));
+    const mine = ownLedgerRows(m, state.meds);
     const snap = await withTimeout(mode === 'full' ? fetchTxsByName(m.name, m.prevNames) : fetchTxsByNameSince(m.name, Date.now() - LEDGER_RECENT_DAYS * DAY, m.prevNames));
     const rows = snap.docs
       .map((d) => d.data() as { name?: string; type: string; ts: number; qty: number; note?: string; by: string; loc?: string; to?: string; medId?: string })
-      .filter((x) => x.name === undefined || x.name === m.name || x.medId === m.id)
+      .filter(mine)
       // receive_from_central needs its own guard unlike the rest: a med WITH substock has this
       // type land at substock (to:'substock'), not floor — only the noSubstock case (to:'floor')
       // belongs here. Every other floor type in onSide() is only ever logged against floor
       // in the first place (see fetchSubstockLedger's comment), so no further guard needed.
       .filter((x) => onSide(x, 'floor'))
-      .filter((x) => !hasNameTwin || x.medId === m.id || (x.medId != null && mergedFromIds.has(asMedId(x.medId))))
       .map((x) => ({ ts: x.ts, type: x.type, qty: x.qty, note: x.note || '', by: x.by }))
       .sort((a, b) => a.ts - b.ts);
     if (mode === 'full') {
@@ -7565,7 +7562,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try { records = await fetchFullRows(found.map((r) => r.id)); } catch (e) { toastErr(e, 'โหลดรายละเอียดเพื่อทำไฟล์ไม่สำเร็จ ลองใหม่อีกครั้ง'); return; }
     const header = ['วันที่', 'เวลา', 'ชื่อยา', 'จำนวนที่เติม', 'หน่วย', 'จากที่', 'ไปที่', 'ผู้บันทึก'];
     const sorted = records.slice().sort((a, b) => a.ts - b.ts);
-    const body = sorted.map((r) => [isoDate(r.ts), thDate(r.ts), r.name, Math.abs(r.qty), r.unit, r.from || '—', r.to || '—', r.by]);
+    const body = sorted.map((r) => [isoDate(r.ts), stampText(r.ts).slice(11), r.name, Math.abs(r.qty), r.unit, r.from || '—', r.to || '—', r.by]);
     await downloadCsv([header, ...body], 'เติมหน้างาน_' + (sorted[0] ? isoDate(sorted[0].ts) : '') + '_ถึง_' + (sorted[sorted.length - 1] ? isoDate(sorted[sorted.length - 1].ts) : '') + '.csv');
   }, [fetchFullRows, toastErr]);
 
@@ -8634,7 +8631,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // that redundant prompt. A HAD med added by SEARCH/TAP instead (no physical scan ever
         // happened) still has to go through it on TConfirmScreen, same as before — only the
         // already-scanned case skips it.
-        setState((st) => ({ ...st, hadOk: med.had ? { ...st.hadOk, [med.id]: true } : st.hadOk }));
+        // Only the drug's own label proves which drug is in hand. A shelf's label lets the APP choose one of the drugs kept there, so a high-alert drug still asks for its own.
+        if (med.had && payload.t !== 'loc') setState((st) => ({ ...st, hadOk: { ...st.hadOk, [med.id]: true } }));
         patch({ qrOpen: false, qrCode: '', qrManualOpen: false, qrManualReason: '', scanConfirmMedId: med.id });
       }
       return;

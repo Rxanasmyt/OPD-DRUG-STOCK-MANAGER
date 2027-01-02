@@ -15,15 +15,15 @@ const LOT = { id: 'l1', medId: 'a', qty: 300 };
 let app: ReturnType<typeof useApp>;
 const Page = () => { app = useApp(); return <><ScanConfirmSheet /><ConfirmDialog /><Toast /></>; };
 const booked = () => getAllTransactionLogs().flatMap((t) => t.writes).filter((w) => w.path.startsWith('txs/')).map((w) => w.data.qty);
-async function scan() {
+async function scan(code = encodeQr('med', MED.code), found = 'scan-save-next') {
   renderWithApp(<><Page /><SayYes /></>);
   await signInAs('u1', { role: 'pharm', name: 'ทดสอบ', username: 'test' });
   await waitFor(() => expect(hasListener('meds')).toBe(true));
   act(() => { fireCollection('meds', [MED]); fireCollection('lots', [LOT]); fireDoc('meta/settings', { requireHadScan: true }); });
   seedDoc('meds/a', MED); seedDoc('lots/l1', LOT); seedCollection('lots', [LOT]);
   act(() => { app.openScanSearch('transfer'); });
-  await act(async () => { await app.qrDecoded(encodeQr('med', MED.code)); });
-  return screen.findByTestId('scan-save-next');
+  await act(async () => { await app.qrDecoded(code); });
+  return screen.findByTestId(found);
 }
 
 describe('the sheet after a scan', () => {
@@ -48,5 +48,17 @@ describe('the sheet after a scan', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'บันทึกแล้วกลับ' })); });
     await waitFor(() => expect(app.state.busy['refill:a']).toBeFalsy());
     expect(app.state.cart).toEqual({ a: 50 }); expect(screen.queryByText(/กล่อง แล้ว$/)).toBeNull();
+  });
+  it('the label of a shelf does not prove a high-alert drug: its own label is asked for before anything can be saved', async () => {
+    const ask = await scan(encodeQr('loc', 'LOC-A1'), 'scan-had-first');
+    expect(app.state.hadOk).toEqual({}); expect(screen.queryByTestId('scan-save-next')).toBeNull();
+    expect(screen.getByRole('button', { name: 'บันทึกแล้วกลับ' })).toBeDisabled();
+    fireEvent.click(ask);
+    expect(app.state.qrOpen).toBe(true);
+    await act(async () => { await app.qrDecoded(encodeQr('med', 'MED-0999')); });
+    expect(app.state.hadOk).toEqual({});
+    await act(async () => { await app.qrDecoded(encodeQr('med', MED.code)); });
+    await act(async () => { fireEvent.click(await screen.findByTestId('scan-save-next')); });
+    await waitFor(() => expect(booked()).toEqual([50]));
   });
 });

@@ -92,4 +92,15 @@ describe('ReconcileScreen — retrospective "ฝั่งแอพ" miss-reasons
     await screen.findByText('Insulin NPH');
     expect(screen.queryByRole('button', { name: /แก้ไขชื่อยา/ })).not.toBeInTheDocument();
   });
+
+  it('no longer lists a file name that matches a drug by now', async () => {
+    await setup([MED_A, { ...MED_A, id: 'm-known', name: 'Zzquinol 50 mg', hosxpAliases: ['Zzquinol forte 50 mg (ใหม่)'] }]);
+    const note = (n: string) => 'จับคู่ไม่ได้ 1 รายการจากไฟล์ HOSxP\n' + n;
+    fireCollection('auditLog', [
+      { id: 'a1', type: 'hosxp_unmatched', by: 'x', ts: Date.now(), note: note('Zzquinol forte 50 mg (ใหม่) | Amoxicillin 500 mg dry syrup') },
+      { id: 'a2', type: 'hosxp_unmatched', by: 'x', ts: Date.now() - 5, note: note('Zzquinol forte 50 mg (ใหม่)') },
+    ]);
+    await screen.findByText('Amoxicillin 500 mg dry syrup');
+    expect(screen.queryByText('Zzquinol forte 50 mg (ใหม่)')).not.toBeInTheDocument();
+  });
 });

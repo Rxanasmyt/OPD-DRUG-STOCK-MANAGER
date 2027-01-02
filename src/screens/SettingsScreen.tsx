@@ -55,7 +55,8 @@ export default function SettingsScreen() {
   const allNotifyIds = NOTIFY_CAT_OPTIONS.map((o) => o.id);
   const savedNotifyIds = state.lineNotifyCategories && state.lineNotifyCategories.length ? state.lineNotifyCategories : allNotifyIds;
   const [notifyDraft, setNotifyDraft] = useState<string[]>(savedNotifyIds);
-  useEffect(() => setNotifyDraft(savedNotifyIds), [state.lineNotifyCategories]); // eslint-disable-line react-hooks/exhaustive-deps
+  const savedNotifyKey = savedNotifyIds.join('|'); // the settings arrive as a new list whenever ANY setting is saved; only a changed choice may replace what is being ticked here
+  useEffect(() => setNotifyDraft(savedNotifyIds), [savedNotifyKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const notifyDirty = notifyDraft.length !== savedNotifyIds.length || notifyDraft.some((x) => !savedNotifyIds.includes(x));
   const warnDirty = warnDraft !== '' && parseIntSafe(warnDraft) !== state.expiryWarnDays;
   const coverDirty = (floorDraft !== '' && parseIntSafe(floorDraft) !== state.parFloorCoverDays)
