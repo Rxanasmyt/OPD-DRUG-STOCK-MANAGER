@@ -52,7 +52,7 @@ import { preResetSnapshotRef } from './repositories/preResetSnapshotsRepo';
 import { safeToAutoUpdate, probeActiveElement, probeHands, keepPlace, takePlace, deployedEntryDiffers, forceFreshReload } from '../utils/autoUpdate';
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
-import { whOutstanding,  HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, shelfRoomOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
+import { liveReconcileRows, whOutstanding,  HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, shelfRoomOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
 import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, latinDigits, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
@@ -4215,9 +4215,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // later count already replaced this one's effect — undoing this delta now would knock the corrected number off by the same
     // amount again (real case: a shelf count typed by mistake at 12:38, recounted correctly at 13:43). Read the txs since this one
     // fresh (state.txs only holds the latest 300, which a single HOSxP import can push today's counts out of).
-    let since: import('../types').Tx[];
+    const medOf = state.meds.find((x) => x.id === tx.medId);
+    let since: import('../types').Tx[], earlier: import('../types').Tx[]; // `earlier`: this drug's own rows of the month before
     try {
-      since = (await withTimeout(fetchTxsAfter(tx.ts))).docs.map((d) => ({ ...(d.data() as import('../types').Tx), id: d.id }));
+      [since, earlier] = (await withTimeout(Promise.all([fetchTxsAfter(tx.ts), fetchTxsByNameSince(medOf?.name ?? tx.name, tx.ts - 31 * DAY, [tx.name, ...(medOf?.prevNames ?? [])])]))).map((q) => q.docs.map((d) => ({ ...(d.data() as import('../types').Tx), id: d.id }))) as [Tx[], Tx[]];
+      since = since.filter((t) => t.ts >= tx.ts);
     } catch { toast('ตรวจประวัติการนับไม่สำเร็จ (ออฟไลน์?) — ลองใหม่อีกครั้ง'); return false; }
     const samePlace = (t: import('../types').Tx) => (t.loc === 'substock') === (tx.loc === 'substock');
     if (since.some((t) => t.type === 'count' && isReversalReason(t.reason) && (t.note ?? '').startsWith('#' + tx.id))) { toast('รายการนี้ถูกยกเลิกไปแล้ว'); return false; }
@@ -4232,7 +4234,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (since.some((t) => isCountedIn(t) && t.medId === tx.medId && (t.to !== 'floor') === (tx.loc === 'substock') && !cancelledSince.has(t.id))) { toast('ยกเลิกไม่ได้ — มีใบเบิกที่ลงว่านับรวมกับการนับนี้แล้ว ให้ยกเลิกใบนั้นที่ “รับเข้าล่าสุดของฉัน” ก่อน หรือนับใหม่'); return false; }
     // Something cancelled since then left the balance alone because of this count: taking the count back now would bring that quantity in again.
     if (since.some((t) => t.medId === tx.medId && samePlace(t) && keptCount(t))) { toast('ยกเลิกไม่ได้ — มีรายการที่ยกเลิกไปโดยยึดยอดจากการนับนี้แล้ว ให้นับใหม่แทน'); return false; }
-    const med = state.meds.find((x) => x.id === tx.medId);
+    // With this count gone the place rests on the count before it, if there was one: that one's time comes back. Left at 0, a HOSxP file of days which that
+    // earlier count already knew of was deducted a second time.
+    const standing = tx.medId ? countedAfter(earlier.filter((t) => t.ts < tx.ts && t.id !== tx.id), { medId: tx.medId, loc: tx.loc === 'substock' ? 'substock' : 'floor', ts: 0 }, undoneIn([...earlier, ...since])) ?? 0 : 0;
+    // A file attached since left this shelf alone because of this very count: taken back, what those days dispensed would never be deducted.
+    if (tx.loc !== 'substock' && liveReconcileRows(since).some((t) => t.medId === tx.medId && t.reason === COUNTED_AFTER_REASON && !countedAfterRange(standing, t.coveredTo ?? ''))) {
+      toast('ยกเลิกไม่ได้ — ไฟล์ HOSxP ที่แนบหลังจากนั้นไม่ได้ตัดยานี้ เพราะยึดยอดจากการนับนี้ ให้นับใหม่แทน'); return false;
+    }
+    const med = medOf;
     if (!med) { toast('ยานี้ถูกลบออกจากระบบแล้ว — ยกเลิกไม่ได้'); return false; }
     const isSub = tx.loc === 'substock';
     if (moveTo === 'sub' && !usesSubstock(med)) { toast(med.name + ' ไม่มี substock (ยาที่ไปจากคลังใหญ่ขึ้นชั้นโดยตรง) — ย้ายการนับไป substock ไม่ได้ ถ้านับผิดจำนวนให้กด “ยกเลิก” แล้วนับหน้างานใหม่'); return false; }
@@ -4245,12 +4254,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       + '\nระบบจะปรับยอดกลับ ' + (tx.qty > 0 ? '−' : '+') + nf(Math.abs(tx.qty)) + ' ' + tx.unit + ' และบันทึกเป็นรายการ "ยกเลิก" (ประวัติเดิมไม่ถูกลบ)'
     ))) return false;
     const now = Date.now();
-    let applied = 0, first = true;
-    // A cancelled count no longer vouches for the place: its stamp goes, unless a later count replaced it. Left behind, the sheet before a requisition would show
+    let applied = 0, first = true, shelfNow = 0;
+    // A cancelled count no longer vouches for the place: its stamp goes back to the count before it, unless a later count replaced it. Left behind, the sheet before a requisition would show
     // the drug as counted, and the order would go out on a balance nobody had checked.
     const mine = medRef(asMedId(tx.medId as string)), field = isSub ? 'lastSubCountTs' : 'lastCountTs';
     const stampOf = async (trx: Transaction) => Number(((await trx.get(mine)).data() as Record<string, unknown> | undefined)?.[field] ?? 0);
-    const unstamp = (trx: Transaction, stamp: number) => { if (stamp > 0 && stamp <= tx.ts + 5000) trx.update(mine, { [field]: 0 }); };
+    const unstamp = (trx: Transaction, stamp: number) => { if (stamp > 0 && stamp <= tx.ts + 5000) trx.update(mine, { [field]: standing }); };
     try {
       if (tx.qty === 0) {
         first = await cancelOnce(tx.id, async (trx, row) => {
@@ -4267,16 +4276,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const cur = (snap.data() as { floor?: number } | undefined)?.floor ?? med.floor;
           const next = Math.max(0, cur - tx.qty);
           applied = next - cur;
-          // The cancelled count no longer vouches for this shelf: clear its time stamp (unless a later count replaced it), otherwise the HOSxP import would
+          // The cancelled count no longer vouches for this shelf: clear its time stamp, or go back to the count before it (unless a later count replaced it), otherwise the HOSxP import would
           // still treat the drug as "counted" and skip its deduction.
           const lastCount = (snap.data() as { lastCountTs?: number } | undefined)?.lastCountTs ?? 0;
-          trx.update(ref, { floor: next, ...(lastCount > 0 && lastCount <= tx.ts + 5000 ? { lastCountTs: 0 } : {}) });
+          trx.update(ref, { floor: next, ...(lastCount > 0 && lastCount <= tx.ts + 5000 ? { lastCountTs: standing } : {}) }); shelfNow = next;
           trx.set(row, {
             type: 'count', name: tx.name, medId: tx.medId as string, qty: applied, unit: tx.unit, reason: REVERSAL_PREFIX + tx.reason,
             note: '#' + tx.id + ' · ย้อนยอดหน้างานกลับ ' + nf(Math.abs(applied)) + ' ' + tx.unit, loc: 'floor', by: userName(), ts: now,
           } satisfies Omit<import('../types').Tx, 'id'>);
         });
         if (first && drawn) await returnShelfLots([{ id: tx.medId as string, lots: drawn }]);
+        else if (first && applied < 0) void trimShelf.current([{ id: tx.medId as string, took: 0, after: shelfNow }]);
       } else if (tx.qty < 0) {
         first = await cancelOnce(tx.id, async (trx, row) => {
           const now0 = await Promise.all(drawn!.map(async (l) => ({ ...l, doc: (await trx.get(lotRef(l.id))).data() as { qty?: number } | undefined })));
