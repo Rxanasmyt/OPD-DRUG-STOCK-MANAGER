@@ -193,8 +193,9 @@ export function mulberry32(seed: number) {
 // digits (999,999,999) is nowhere close to any real pharmacy quantity but keeps every parsed
 // value comfortably inside safe-integer arithmetic.
 const MAX_QTY_DIGITS = 9;
+export const latinDigits = (raw: string): string => raw.replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0E50));
 export function digitsOnly(raw: string): string {
-  const normalized = raw.replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0E50));
+  const normalized = latinDigits(raw);
   return normalized.replace(/\D/g, '').slice(0, MAX_QTY_DIGITS);
 }
 

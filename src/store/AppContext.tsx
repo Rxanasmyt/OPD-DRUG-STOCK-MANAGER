@@ -43,6 +43,7 @@ import { advanceRef, fetchSettledBySlip, fetchAdvancesByTx, fetchAdvancesByTxs, 
 import { ADVANCE_LOT } from '../utils/whSlip';
 import { boxSum } from '../utils/boxQty';
 import { adjTypeLabel, entered, hugeQty, receiveReview } from '../utils/saveReview';
+import { CLOSED_BY_HAND, unitsOnSlip } from '../utils/unaccepted';
 import { asKind, cleanLender, isTyped, lenderOf, loanText } from '../utils/loans';
 import { latestOnly } from '../utils/latestOnly';
 import { txRef, newTxRef, subscribeRecentTxs, queryAllTxs, queryTxsSince, fetchAllTxs, fetchTxsByName, fetchTxsByNameSince, fetchTxsByNotePrefix, fetchTxsByIds, fetchTxsAfter, queryTxsByDateRange, fetchTxsByCoveredRange, fetchTxsCoveringSince, fetchCoveredSpans, fetchLatestReconcileRow } from './repositories/txsRepo';
@@ -52,7 +53,7 @@ import { safeToAutoUpdate, probeActiveElement, probeHands, keepPlace, takePlace,
 import { reqNameParts, reqUnit } from '../utils/reqColumns';
 import { SHEET_MAX } from '../data/sheetMax';
 import { whOutstanding,  HOLE_LOOKBACK_DAYS, LATE_REFILL_REASON, coveredTooLong, crossingText, DELTA_NOTE, racedFiles, hosxpDateStatus, reconcileCoverage, reconcileHoles, type ReconcileCoverage, shelfAccuracy, shelfShortages, hasSubToMove, leftOutNote, hosxpReadWarnings, bulkOf, orderQty, sheetHandRows, reqCountFresh, requisitionMeds, unknownExpiry, countLikelyIncludes, COUNTED_AFTER_REASON, countedAfterRange, requisitionCodeOf, shelfSurplus, sheetOrderOf, summarizeCoveredRange, normalizeDisplayName, displayNameKey, assessFileCompleteness, dedupeConsecutiveCounts, whLeadStatsOf, needsPreGapTopUp, effectiveLastCoveredTo, hosxpNameKey, autoSkipReason, subQty, fefoLot, roleLabelFor, suggestPar, suggestedChange, defaultFloorMin, suggestTransferQty, wantTransferQty, daysUntil, matchHosxpMed, DAY, wardOf, wardLabel, usesSubstock, floorMinOf, shelfMinOf, shelfMaxOf, shelfParOf, shelfRoomOf, isUrgentLow, lastReconcileCoveredToIso, isPlausibleCoveredDay, APP_LIVE_FROM_ISO, priorReconcileByMed, priorLeftAfter, minFromSuggestion, isSharedMed, binFor, binDisplayAll, usageAnomalies, daysOfStockLeft, categoryStats, daysOnHand, toneFor, packStep, isOnStockHold, categoryOf, effectiveRouteOf, floorLotDocId, fefoFloorLot, boxBreakdownLabel, isNewerVersionAvailable, hosxpMissReasons, parseHosxpDayReport, buildReconcileMonth, isRegularlyDispensed, percentile, clampVolatility, coefficientOfVariation, effectiveSubCoverDays, reqCategoryOf } from './selectors';
-import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, stampText, thRangeLabelIso } from '../utils/format';
+import { nf, hhmmBkk, thDate, thTime, lotLabel, expLabel, hasRealExp, isRealUnit, isoDate, parseIntSafe, digitsOnly, latinDigits, stampText, thRangeLabelIso } from '../utils/format';
 import { downloadCsv } from '../utils/csv';
 import { withLegacyReported } from '../utils/legacyReported';
 import { mergeRows, withToday } from '../utils/liveWindow';
@@ -3363,7 +3364,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [state.txs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- receive ----------
-  const setRecvNo = useCallback((v: string) => patch({ recvNo: v }), [patch]);
+  const setRecvNo = useCallback((v: string) => patch({ recvNo: latinDigits(v) }), [patch]); // the files print 0-9: a number typed in Thai figures would never be found again
   const setRecvSearch = useCallback((v: string) => patch({ recvSearch: v, recvMed: v ? null : state.recvMed }), [patch, state.recvMed]);
   const pickRecvMed = useCallback((medId: MedId) => {
     const m = state.meds.find((x) => x.id === medId);
@@ -3508,7 +3509,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const same = lots.find((l) => (l.lotNo ?? '') === (it.lotNo ?? '') && (l.exp ?? null) === (it.exp ?? null) && !plan.some((p) => p.from?.id === l.id));
       const sameQty = moved > 0 && same ? ((await trx.get(lotRef(same.id))).data() as { qty?: number } | undefined)?.qty ?? 0 : 0;
       // gone straight to the shelf: now that the real expiry is known, watch what is still there
-      const onShelf = m && !usesSubstock(m) && it.exp != null ? Math.min(n, ((await trx.get(medRef(asMedId(it.medId)))).data() as { floor?: number } | undefined)?.floor ?? 0) : 0;
+      const onShelf = m && !usesSubstock(m) && it.exp != null ? Math.min(n, Math.max(0, (((await trx.get(medRef(asMedId(it.medId)))).data() as { floor?: number } | undefined)?.floor ?? 0) - stateForUpdateRef.current.floorLots.reduce((x, l) => x + (l.medId === it.medId ? l.qty : 0), 0))) : 0; // only what stands there without an expiry yet
       if (onShelf > 0) trx.set(floorLotRef(floorLotDocId(asMedId(it.medId), it.lotNo, it.exp)), shelfLot(it.medId, it.lotNo, it.exp!, onShelf), { merge: true });
       for (const p of plan) {
         trx.update(advanceRef(p.id), { settled: p.to, open: !p.full, real: p.real, ...(p.full ? { closedBy: userName(), closedTs: Date.now(), closedNote: recvNoLabel(slipNo) } : {}) });
@@ -3529,13 +3530,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const what = a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit, lent = a.lender;
     const typed = await promptAsync(lent ? 'ไม่ต้องคืน: ' + what + ' (' + lent + ')\nปิดรายการยืมนี้ ยอดใน substock ไม่เปลี่ยน\nใส่เหตุผล เช่น คลังใหญ่คืนให้แล้ว (เว้นว่างได้)' : 'ตรวจรับแล้ว: ' + what + '\nยอดใน substock ไม่เปลี่ยน แต่ไม่ขึ้นว่ารอตรวจรับอีก\nใส่เลขที่ใบจริง (ไม่มีให้เว้นว่าง แล้วกดตกลง)');
     if (typed === null) return;
-    const no = lent ? '' : typed.trim(), why = 'ไม่ต้องคืน' + (typed.trim() ? ' — ' + typed.trim().slice(0, 100) : '');
+    const no = lent ? '' : latinDigits(typed.trim()), why = 'ไม่ต้องคืน' + (typed.trim() ? ' — ' + typed.trim().slice(0, 100) : '');
     try {
       const at = Date.now(); let gone = false; // closed at exactly `at` = by this very press, whose answer was lost
       await sendOnce(() => runTx(async (trx) => {
         const cur = (await trx.get(advanceRef(id))).data() as Advance | undefined;
         gone = !cur?.open && cur?.closedTs !== at; if (!cur?.open) return;
-        trx.update(advanceRef(id), { open: false, ...(lent ? { settled: cur.qty } : {}), ...(no ? { real: [...new Set([...(cur.real ?? []), no])] } : {}), closedBy: userName(), closedTs: at, closedNote: lent ? why : no ? recvNoLabel(no) : 'ปิดเอง' });
+        trx.update(advanceRef(id), { open: false, ...(lent ? { settled: cur.qty } : {}), ...(no ? { real: [...new Set([...(cur.real ?? []), no])] } : {}), closedBy: userName(), closedTs: at, closedNote: lent ? why : no ? recvNoLabel(no) : CLOSED_BY_HAND });
       }), netWaiting);
       if (gone) { toast('รายการนี้ถูกบันทึกจากเครื่องอื่นแล้ว'); void refreshAdvances(); return; }
       void logAudit({ type: 'med_edited', note: lent ? 'ปิดรายการยืม ' + what + ' (' + lent + ') ' + why + ' — ยอดไม่เปลี่ยน' : 'ตรวจรับแล้ว ' + what + ' (' + (a.slip || '—') + (no ? ' → ใบ ' + no : '') + ') — ยอดไม่เปลี่ยน' });
@@ -3549,7 +3550,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const lines = (state.advances ?? []).filter((x) => ids.includes(x.id) && !x.lender && x.qty > x.settled); if (!lines.length) return;
     const typed = await promptAsync('ตรวจรับแล้วทั้งใบ: ' + title + '\n' + lines.map((a) => '• ' + a.name + ' ' + nf(a.qty - a.settled) + ' ' + a.unit).join('\n') + '\nกดตกลงเมื่อผ่านตรวจรับครบทั้ง ' + nf(lines.length) + ' รายการเท่านั้น ถ้าบางตัวไม่ผ่าน ให้ยกเลิกแล้วกดทีละตัว\nยอดใน substock ไม่เปลี่ยน · ใส่เลขที่ใบจริง (ไม่มีให้เว้นว่าง แล้วกดตกลง)');
     if (typed === null) return;
-    const no = typed.trim();
+    const no = latinDigits(typed.trim());
     try {
       const at = Date.now(), done = new Set<string>();
       for (let i = 0; i < lines.length; i += 100) {
@@ -3560,7 +3561,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           for (const { a, cur } of curs) {
             if (!cur?.open) { if (cur?.closedTs === at) ok.push(a.id); continue; } // closed at exactly `at` = by this very press, whose answer was lost
             ok.push(a.id);
-            trx.update(advanceRef(a.id), { open: false, ...(no ? { real: [...new Set([...(cur.real ?? []), no])] } : {}), closedBy: userName(), closedTs: at, closedNote: no ? recvNoLabel(no) : 'ปิดเอง' });
+            trx.update(advanceRef(a.id), { open: false, ...(no ? { real: [...new Set([...(cur.real ?? []), no])] } : {}), closedBy: userName(), closedTs: at, closedNote: no ? recvNoLabel(no) : CLOSED_BY_HAND });
           }
         }), netWaiting);
         ok.forEach((id) => done.add(id));
@@ -3607,18 +3608,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const lots = stage ? (await fetchActiveLotsByMedId(m.id)).map((d) => ({ id: d.id, ...(d.data() as { lotNo?: string; exp?: number }) }))
         .sort((x, y) => Number(y.lotNo === a.lotNo) - Number(x.lotNo === a.lotNo) || (x.exp ?? Infinity) - (y.exp ?? Infinity)).slice(0, 7) : [];
+      let shelfNow: number | null = null;
       await bookOnce('loan:' + id, String(want), async (trx, row) => {
         const cur = (await trx.get(advanceRef(id))).data() as Advance | undefined;
         if (!cur?.open || cur.qty - cur.settled < want) throw new Error('advance-gone');
-        let need = want; const takes: { id: string; to: number }[] = [];
+        let need = want; const takes: { id: string; to: number }[] = []; shelfNow = null;
         if (stage) for (const l of lots) { if (need <= 0) break; const q = ((await trx.get(lotRef(l.id))).data() as { qty?: number } | undefined)?.qty ?? 0; const t = Math.min(need, q); if (t > 0) { takes.push({ id: l.id, to: q - t }); need -= t; } }
-        else { const f = ((await trx.get(medRef(m.id))).data() as { floor?: number } | undefined)?.floor ?? 0; if (f < want) throw new Error('not-enough'); trx.update(medRef(m.id), { floor: f - want }); need = 0; }
+        else { const f = ((await trx.get(medRef(m.id))).data() as { floor?: number } | undefined)?.floor ?? 0; if (f < want) throw new Error('not-enough'); trx.update(medRef(m.id), { floor: f - want }); shelfNow = f - want; need = 0; }
         if (need > 0) throw new Error('not-enough');
         for (const t of takes) trx.update(lotRef(t.id), { qty: t.to });
         const to = cur.settled + want;
         trx.update(advanceRef(id), { settled: to, open: to < cur.qty, ...(to >= cur.qty ? { closedBy: userName(), closedTs: Date.now(), closedNote: a.lender ? 'คืนครบแล้ว' : 'คืนของแล้ว ' + nf(want) } : {}) });
         trx.set(row(0), { type: 'count', name: m.name, medId: m.id, qty: -want, unit: m.unit, reason: RETURN_LOAN_REASON, note: RETURN_LOAN + ' · ' + whose + (a.lender ? '' : cameNote(a.ts)), loc: stage ? 'substock' : 'floor', by: userName(), ts: Date.now() } satisfies Omit<import('../types').Tx, 'id'>);
       }, () => undefined);
+      if (shelfNow != null) void trimShelf.current([{ id: m.id, took: 0, after: shelfNow }]);
       if (!a.lender) void correctOnRound.current(m.id, -want, a.ts); // not with us any more: still to come, as far as the requisition goes
       toast('คืนของแล้ว · ' + a.name + ' ' + nf(want) + ' ' + a.unit + (want < left ? ' · ยังค้างคืน ' + nf(left - want) : ''));
       void refreshAdvances();
@@ -3633,7 +3636,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const slipReceipts = useCallback(async (recvNo: string, mine?: ReadonlySet<string>): Promise<{ rows: Tx[]; settled: Advance[]; ever: Tx[] }> => {
     const no = recvNo.trim(); if (!no) return { rows: [], settled: [], ever: [] };
     const label = recvNoLabel(no) + ' ·';
-    const [found, settled] = await Promise.all([withTimeout(fetchTxsByNotePrefix(label)), mine ? [] : withTimeout(fetchSettledBySlip(no))]);
+    const [found, settled] = await Promise.all([withTimeout(fetchTxsByNotePrefix(label)), mine ? [] : withTimeout(fetchSettledBySlip(no)).then((l) => l.map((a) => ({ ...a, settled: unitsOnSlip(a, no) })))]);
     const ever = found.filter((t) => t.type === 'receive_from_central' && !!t.note?.startsWith(label)), all = ever.filter((t) => !mine?.has(t.id));
     if (!all.length) return { rows: [], settled, ever };
     const gone = cancelledMoveIds([...found, ...stateForUpdateRef.current.txs, ...(await withTimeout(fetchTxsByIds(all.map((t) => t.id + 'x'))))], isReversalReason);

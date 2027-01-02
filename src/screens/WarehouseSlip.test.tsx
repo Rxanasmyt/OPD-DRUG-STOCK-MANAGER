@@ -479,6 +479,42 @@ describe('รับล่วงหน้า รอใบจริง', () => {
     expect(screen.getByTestId('slip-add')).toBeDisabled();
   });
 
+  describe('a drug that goes straight to the shelf', () => {
+    const shelf = async (floor: number, lots: { id: string; exp: number; qty: number }[], o = {}) => {
+      waiting(o); await open(); const m = { ...MEDS[0]!, noSubstock: true, floor }, fl = lots.map((l) => ({ ...l, medId: '1', lotNo: l.id }));
+      seedDoc('meds/1', m); fl.forEach((l) => seedDoc('floorLots/' + l.id, l)); seedCollection('floorLots', fl);
+      act(() => { fireCollection('meds', [m, ...MEDS.slice(1)]); fireCollection('floorLots', fl); });
+    };
+    it('handed back: the expiry notes of the shelf go down with it', async () => {
+      await shelf(150, [{ id: 'A', exp: 1893456000000, qty: 150 }]);
+      fireEvent.click(screen.getByTestId('recv-tab-wait')); fireEvent.click(await screen.findByRole('tab', { name: 'ตามใบ' }));
+      fireEvent.click(screen.getByRole('button', { name: 'คืนของ Testazole 400 mg' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^(ยืนยัน|ตกลง)/ }));
+      await waitFor(() => expect(writes().find((w) => w.path === 'meds/1')?.data.floor).toBe(10));
+      await waitFor(() => expect(writes().find((w) => w.path === 'floorLots/A')?.data.qty).toBe(10));
+    });
+    it('the real slip gives its expiry only to what stands on the shelf without one', async () => {
+      await shelf(150, [{ id: 'A', exp: 1893456000000, qty: 120 }]); attach(REAL);
+      fireEvent.click(within(await screen.findByTestId('slip-overlap')).getByRole('button', { name: 'ใช่ — รับเพิ่มอีก 210' }));
+      fireEvent.click(screen.getByTestId('slip-add'));
+      await waitFor(() => expect(writes().some((w) => w.path === 'advances/a1')).toBe(true));
+      expect(writes().find((w) => w.path.startsWith('floorLots/'))!.data.qty).toBe(30);
+    });
+  });
+  it('a slip accepted by hand under its number is known when its file comes: nothing goes in twice', async () => {
+    waiting({ open: false, closedTs: Date.now(), real: ['7099002'], closedNote: 'ใบเบิก 7099002' }); await open(); attach(REAL);
+    expect(await screen.findByText('เคยรับเข้าแล้ว')).toBeInTheDocument();
+    expect(screen.getByTestId('slip-add')).toBeDisabled();
+  });
+  it('accepted by hand without a number: the file that comes afterwards asks whether it is the same goods', async () => {
+    waiting({ open: false, closedTs: Date.now(), closedNote: 'ปิดเอง' }); await open(); attach(REAL);
+    const q = await screen.findByTestId('slip-twice');
+    expect(q).toHaveTextContent('รับล่วงหน้าและกดตรวจรับแล้ว 140 (ไม่ได้ใส่เลขที่ใบ) · ใบนี้ 350 เม็ด');
+    fireEvent.click(within(q).getByRole('button', { name: 'ใช่ — รับเพิ่มอีก 210' }));
+    fireEvent.click(screen.getByTestId('slip-add'));
+    await waitFor(() => expect(got().map((w) => w.data.qty)).toEqual([210]));
+  });
+
   it('รอตรวจรับ: which drug, how many, on which paper; accepting it by hand never touches stock', async () => {
     waiting({ settled: 40 }); seedDoc('advances/a1', record({ settled: 40 })); await open();
     const tab = screen.getByTestId('recv-tab-wait');
