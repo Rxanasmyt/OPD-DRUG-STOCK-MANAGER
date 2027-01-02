@@ -7,7 +7,7 @@ import { drugSearch } from '../utils/drugSearch';
 import { Glyph, iconText } from '../components/Glyph';
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../store/AppContext';
-import { nf, isoDate, digitsOnly, stockHoldDetail } from '../utils/format';
+import { nf, isoDate, decimalOnly, digitsOnly, stockHoldDetail } from '../utils/format';
 import { holdLine } from '../components/StockHoldBanner';
 import { downloadCsv } from '../utils/csv';
 import { MED_LIST_HEADER, medListRows } from '../utils/medListCsv';
@@ -1112,7 +1112,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
       <div className="grid-2" style={{ marginBottom: 9 }}>
         <label>
           <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>ราคา/หน่วย (บาท)</span>
-          <input value={v.price} onChange={(e) => set('price', e.target.value.replace(/[^0-9.]/g, ''))} inputMode="decimal" style={inputStyle} />
+          <input value={v.price} onChange={(e) => set('price', decimalOnly(e.target.value))} inputMode="decimal" style={inputStyle} />
         </label>
         <label>
           <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>
@@ -1282,7 +1282,7 @@ function MedForm({ heading, initial, submitLabel, onCancel, onSubmit, sibling, o
         <span className="muted" style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>ตัวคูณเผื่อที่ทีมตั้งเอง (volatility) — ปกติไม่ต้องแก้</span>
         <input
           value={v.volatility}
-          onChange={(e) => set('volatility', e.target.value.replace(/[^0-9.]/g, ''))}
+          onChange={(e) => set('volatility', decimalOnly(e.target.value))}
           inputMode="decimal"
           style={inputStyle}
         />

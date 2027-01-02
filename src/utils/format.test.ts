@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { nf, isoDate, daysUntil, fiscalYear, fiscalYearStartIso, digitsOnly, parseIntSafe, DAY, bangkokWeekday } from './format';
+import { nf, isoDate, daysUntil, fiscalYear, fiscalYearStartIso, digitsOnly, decimalOnly, parseIntSafe, DAY, bangkokWeekday } from './format';
 
 // isoDate/daysUntil/fiscalYear/fiscalYearStartIso all anchor to Asia/Bangkok explicitly now (see
 // format.ts's own "Bug fix (audit finding — device-timezone trust)" comment) — they no longer
@@ -104,6 +104,12 @@ describe('fiscalYear / fiscalYearStartIso (Thai fiscal year, Oct-Sep, named for 
   it('fiscalYearStartIso always lands on Oct 1 of the correct calendar year', () => {
     expect(fiscalYearStartIso(bangkokUtcMs(2026, 9, 15))).toBe('2026-10-01');
     expect(fiscalYearStartIso(bangkokUtcMs(2026, 8, 15))).toBe('2025-10-01');
+  });
+});
+
+describe('decimalOnly', () => {
+  it('reads a price as it is written here', () => {
+    for (const [typed, want] of [['1,250.50', '1250.50'], ['๑๒.๕', '12.5'], ['1.2.5', '1.25'], ['12.', '12.'], ['12 บาท', '12'], ['', '']] as const) expect(decimalOnly(typed)).toBe(want);
   });
 });
 
