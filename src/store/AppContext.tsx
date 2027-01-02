@@ -119,6 +119,9 @@ function pushNav(stack: Screen[], current: Screen): Screen[] {
 const PERSIST_MAX_AGE_MS = 8 * 60 * 60 * 1000; // one work shift — older than this reads as abandoned, not worth restoring
 function cartStorageKey(uid: string): string { return 'opd-cart-' + uid; }
 function recvStorageKey(uid: string): string { return 'opd-recv-' + uid; }
+/** What belongs to the whole receipt: lines that came back after a reload without their slip number were booked without one, and the same paper could then go in again unasked. */
+function recvHeadStorageKey(uid: string): string { return 'opd-recvhead-' + uid; }
+type RecvHead = Pick<AppState, 'recvNo' | 'recvKind' | 'recvLender'>;
 function returnCartStorageKey(uid: string): string { return 'opd-returncart-' + uid; }
 // Bug fix (stability audit finding): cart/recvItems/returnCart got crash recovery above, but
 // four other in-progress forms that also cost real staff time to rebuild — adjust/คืนยา,
@@ -1038,7 +1041,7 @@ interface OpenBooking { sig: string; key: string; at: number; who?: string }
 export const toastMs = (t: string): number => Math.min(9000, Math.max(2600, 700 + t.length * 45));
 /** Bookings that find themselves again (bookOnce, cancelOnce, sendOnce): pressing the button once more after a lost answer is safe, so nobody is asked to judge. */
 /** Nothing typed is left in the receipt: the next one is asked about afresh. */
-const kindAfter = (left: readonly RecvItem[]): Partial<Pick<AppState, 'recvKind' | 'recvLender'>> => (left.some(isTyped) ? {} : { recvKind: null, recvLender: '' });
+const kindAfter = (left: readonly RecvItem[]): Partial<RecvHead> => ({ ...(left.some(isTyped) ? {} : { recvKind: null, recvLender: '' }), ...(left.some((it) => !it.no) ? {} : { recvNo: '' }) }); // the number typed for one paper is never the next one's
 const SENT_ONCE = new Set(['transfer', 'refill', 'receive', 'reconcile', 'reconcile-undo', 'returnSingle', 'returnCart', 'returnReverse', 'adjust', 'count', 'countAll', 'subCount', 'subCountAll', 'countReverse', 'countMove', 'moveReverse', 'scrapLot', 'closeAdvance', 'approveReceive', 'issueReq']);
 const OFFLINE_OWN_MESSAGE = new Set(['signIn', 'signUp', 'exportAll']);
 
@@ -1436,6 +1439,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try { localStorage.removeItem('opd-usageimport-' + state.myUid); } catch { /* storage blocked */ } // left behind by the usage-file import, removed in 3.420.0
     const cart = readPersisted<Record<string, number>>(cartStorageKey(state.myUid));
     const recvItems = readPersisted<RecvItem[]>(recvStorageKey(state.myUid));
+    const recvHead = readPersisted<RecvHead>(recvHeadStorageKey(state.myUid));
     const returnCart = readPersisted<ReturnCartItem[]>(returnCartStorageKey(state.myUid));
     const adj = readPersisted<AdjPersisted>(adjStorageKey(state.myUid));
     const hosxp = readPersisted<HosxpPersisted>(hosxpStorageKey(state.myUid));
@@ -1452,7 +1456,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!hasCart && !hasRecv && !hasReturnCart && !hasAdj && !hasHosxp && !hasCounts) return;
     patch({
       ...(hasCounts ? { countInputs: counts!.floor ?? {}, subCountInputs: counts!.sub ?? {} } : {}),
-      ...(hasCart ? { cart: cart! } : {}), ...(hasRecv ? { recvItems: recvItems! } : {}), ...(hasReturnCart ? { returnCart: returnCart!, returnCartRestored: true } : {}),
+      ...(hasCart ? { cart: cart! } : {}), ...(hasRecv ? { recvItems: recvItems!, ...(recvHead ?? {}) } : {}), ...(hasReturnCart ? { returnCart: returnCart!, returnCartRestored: true } : {}),
       ...(hasAdj ? adj! : {}),
       // Bug fix (self-healing field transition): a blob persisted before hosxpAppliedRowIndexes
       // existed has no such key at all — `undefined` here (not `[]`) would make commitReconcile's
@@ -1485,6 +1489,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!state.myUid) return;
     writePersisted(recvStorageKey(state.myUid), state.recvItems);
   }, [state.myUid, state.recvItems]);
+  useEffect(() => {
+    if (!state.myUid) return;
+    writePersisted<RecvHead>(recvHeadStorageKey(state.myUid), { recvNo: state.recvNo, recvKind: state.recvKind, recvLender: state.recvLender });
+  }, [state.myUid, state.recvNo, state.recvKind, state.recvLender, state.recvItems]); // with the lines, so that both grow old together
   useEffect(() => {
     if (!state.myUid) return;
     writePersisted(returnCartStorageKey(state.myUid), state.returnCart);

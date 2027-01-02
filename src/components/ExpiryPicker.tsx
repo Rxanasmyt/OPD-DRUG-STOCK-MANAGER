@@ -20,12 +20,14 @@ export function ExpiryPicker({ value, onChange, name = '', withDay = true }: { v
   const now = new Date().getFullYear();
   const years = Array.from({ length: 11 }, (_, i) => String(now - 1 + i));
   if (p.y && !years.includes(p.y)) years.push(p.y);
+  const half = !(p.y && p.m) && (p.y ? 'เดือน' : p.m ? 'ปี' : p.d ? 'เดือนและปี' : '');
   const of = name ? ' ' + name : '';
   return (
     <div className="xp" data-day={withDay ? '1' : undefined}>
       <select value={p.m} onChange={(e) => set({ ...p, m: e.target.value })} aria-label={'เดือนหมดอายุ' + of}><option value="">เดือน</option>{MONTHS.map((x, i) => <option key={x} value={i + 1}>{x}</option>)}</select>
       <select value={p.y} onChange={(e) => set({ ...p, y: e.target.value })} aria-label={'ปีหมดอายุ' + of}><option value="">ปี</option>{years.map((y) => <option key={y} value={y}>{y} ({(Number(y) + 543) % 100})</option>)}</select>
       {withDay && <select value={p.d} onChange={(e) => set({ ...p, d: e.target.value })} aria-label={'วันที่หมดอายุ' + of}><option value="">สิ้นเดือน</option>{Array.from({ length: p.y && p.m ? daysIn(Number(p.y), Number(p.m)) - 1 : 30 }, (_, i) => <option key={i} value={i + 1}>วันที่ {i + 1}</option>)}</select>}
+      {half && <small className="xp-half" role="status">เลือก{half}ด้วย ไม่อย่างนั้นจะไม่บันทึกวันหมดอายุ</small>}
     </div>
   );
 }
