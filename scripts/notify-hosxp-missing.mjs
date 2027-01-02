@@ -125,7 +125,12 @@ export async function main() {
         const rows = latest.docs.map((x) => x.data()).filter((x) => typeof x.coveredTo === 'string' && x.coveredTo >= APP_LIVE_FROM_ISO);
         const row = rows[0];
         const reversed = !!row && rows.some((x) => x.coveredTo === row.coveredTo && String(x.reason || '').startsWith(HOSXP_REVERSAL_PREFIX));
-        if (row && !reversed) { lastCoveredTo = row.coveredTo; missing = missingWorkdays(row.coveredTo, now, holidays); }
+        if (row && !reversed) {
+          // days an admin marked in the app's calendar as deducted already (a file saved under another date) are not missing, as on the app's own screens
+          const acks = (await db.doc('meta/settings').get().catch(() => null))?.data()?.reconcileAcks;
+          const acked = Array.isArray(acks) ? acks.map((a) => a?.iso).filter((x) => typeof x === 'string') : [];
+          lastCoveredTo = row.coveredTo; missing = missingWorkdays(row.coveredTo, now, [...holidays, ...acked]);
+        }
       } catch (e) { console.error('could not read the last covered date:', e.message || e); }
     }
     const verdict = base.remind || base.reason === 'already-reconciled' ? needsReminder({ txs, now, holidays, missing, coveredKnown: lastCoveredTo !== null }) : base;

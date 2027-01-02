@@ -271,6 +271,7 @@ export default function ReportScreen() {
   const [kpiFrom, setKpiFrom] = useState(() => isoDate(Date.now() - 29 * DAY));
   const [kpiTo, setKpiTo] = useState(() => isoDate(Date.now()));
   const [kpiRows, setKpiRows] = useState<DailyMetrics[]>([]);
+  const [kpiRange, setKpiRange] = useState({ from: kpiFrom, to: kpiTo }); // of the rows on screen, not of dates being changed
   const [kpiLoading, setKpiLoading] = useState(false);
   const [kpiLoaded, setKpiLoaded] = useState(false);
   // Bug fix (stale report silently shown): no request-id guard here meant two overlapping
@@ -287,7 +288,7 @@ export default function ReportScreen() {
     setKpiLoading(true);
     fetchDailyMetrics(kpiFrom, kpiTo).then((rows) => {
       if (reqId !== kpiReqId.current) return;
-      setKpiRows(rows); setKpiLoaded(true);
+      setKpiRows(rows); setKpiRange({ from: kpiFrom, to: kpiTo }); setKpiLoaded(true);
     }).catch((e) => {
       // Bug fix (resilience audit): same unhandled-rejection + silent-failure shape the
       // insights-tab fetch above was already fixed for (see its own "Bug fix" comment) — this
@@ -411,6 +412,7 @@ export default function ReportScreen() {
   // real floor/subQty numbers elsewhere in the app before trusting an older date).
   const [stockAsOfDate, setStockAsOfDate] = useState(() => isoDate(Date.now()));
   const [stockAsOfRows, setStockAsOfRows] = useState<{ medId: MedId; medName: string; unit: string; category: string; floor: number; sub: number; value: number }[]>([]);
+  const [stockAsOfShown, setStockAsOfShown] = useState(stockAsOfDate); // the day the rows on screen are of, not the one being picked
   const [stockAsOfLoading, setStockAsOfLoading] = useState(false);
   const [stockAsOfLoaded, setStockAsOfLoaded] = useState(false);
   const [stockAsOfSearch, setStockAsOfSearch] = useState('');
@@ -424,7 +426,7 @@ export default function ReportScreen() {
     const dateMs = new Date(stockAsOfDate + 'T23:59:59.999+07:00').getTime();
     fetchStockAsOf(dateMs).then((rows) => {
       if (reqId !== stockAsOfReqId.current) return;
-      setStockAsOfRows(rows); setStockAsOfLoaded(true);
+      setStockAsOfRows(rows); setStockAsOfShown(stockAsOfDate); setStockAsOfLoaded(true);
     }).catch((e) => {
       // Bug fix (resilience audit): same gap as loadKpi above — no .catch meant a fetch
       // failure here silently left this tab empty forever with no toast.
@@ -573,7 +575,7 @@ export default function ReportScreen() {
         {state.reportTab === 'kpi' && (
           <KpiTab
             kpiFrom={kpiFrom} setKpiFrom={setKpiFrom} kpiTo={kpiTo} setKpiTo={setKpiTo}
-            kpiRows={kpiRows} kpiLoading={kpiLoading} kpiLoaded={kpiLoaded} loadKpi={loadKpi}
+            kpiRows={kpiRows} kpiRange={kpiRange} kpiLoading={kpiLoading} kpiLoaded={kpiLoaded} loadKpi={loadKpi}
             kpiLast={kpiLast} kpiSum={kpiSum} kpiDamagedLossSum={kpiDamagedLossSum} kpiExpiredLossSum={kpiExpiredLossSum}
             kpiReconcileMissedDays={kpiReconcileMissedDays} kpiStockoutRatePct={kpiStockoutRatePct} kpiLeadTimeWeightedHours={kpiLeadTimeWeightedHours}
             exportDailyMetricsCsv={exportDailyMetricsCsv} userName={userName} toast={toast}
@@ -611,7 +613,7 @@ export default function ReportScreen() {
 
         {state.reportTab === 'stockasof' && (
           <StockAsOfTab
-            stockAsOfDate={stockAsOfDate} setStockAsOfDate={setStockAsOfDate}
+            stockAsOfDate={stockAsOfDate} stockAsOfShown={stockAsOfShown} setStockAsOfDate={setStockAsOfDate}
             stockAsOfLoading={stockAsOfLoading} stockAsOfLoaded={stockAsOfLoaded} loadStockAsOf={loadStockAsOf}
             stockAsOfRows={stockAsOfRows} stockAsOfTotalValue={stockAsOfTotalValue} stockAsOfNegativeCount={stockAsOfNegativeCount}
             stockAsOfSearch={stockAsOfSearch} setStockAsOfSearch={setStockAsOfSearch} stockAsOfFiltered={stockAsOfFiltered}

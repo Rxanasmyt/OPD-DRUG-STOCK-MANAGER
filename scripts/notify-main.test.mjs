@@ -4,11 +4,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn(), cert: vi.fn((x) => x) }));
 
-function mockDb({ txs = [], returns = [] } = {}) {
+function mockDb({ txs = [], returns = [], settings = {} } = {}) {
   const calls = { txs: [], returns: [], stamps: [] };
   vi.doMock('firebase-admin/firestore', () => ({
     getFirestore: () => ({
-      doc: (path) => ({ set: async (d, o) => { calls.stamps.push([path, d, o]); }, get: async () => ({ data: () => ({}) }) }),
+      doc: (path) => ({ set: async (d, o) => { calls.stamps.push([path, d, o]); }, get: async () => ({ data: () => (path === 'meta/settings' ? settings : {}) }) }),
       collection: (name) => {
         const chain = { _f: [], where(f, op, v) { this._f.push([f, op, v]); calls[name]?.push(['where', f, op, v]); return this; }, orderBy(f, d) { calls[name]?.push(['orderBy', f, d]); return this; },
           limit(n) { calls[name]?.push(['limit', n]); return this; },
@@ -60,6 +60,19 @@ describe('notify-hosxp-missing main()', () => {
     const body = JSON.stringify(f.mock.calls[0]);
     expect(body).not.toContain('ค้างตัดยอด');
     vi.unstubAllGlobals();
+  });
+  it('a day an admin marked as deducted already is not outstanding', async () => {
+    const txs = [{ type: 'reconcile_hosxp', qty: -5, medId: 'a', coveredFrom: '2026-11-20', coveredTo: '2026-11-20', ts: Date.parse('2026-11-23T04:00:00Z') }];
+    const run = async (settings) => {
+      vi.resetModules(); mockDb({ txs, settings });
+      const f = fetchOk(); vi.stubGlobal('fetch', f);
+      await (await import('./notify-hosxp-missing.mjs')).main();
+      vi.unstubAllGlobals(); return JSON.stringify(f.mock.calls);
+    };
+    expect(await run({})).toContain('ค้างตัดยอด 2 วันทำการ'); // Mon 23 and Tue 24
+    expect(await run({ reconcileAcks: [{ iso: '2026-11-23' }, null, { iso: 5 }] })).not.toContain('ค้างตัดยอด');
+    expect(await run({ reconcileAcks: [{ iso: '2026-11-23' }, { iso: '2026-11-24' }] })).toBe('[]'); // nothing owed: no message
+    expect(await run({ reconcileAcks: 'x' })).toContain('ค้างตัดยอด 2 วันทำการ');
   });
   it('treats the last covered date as uncertain when a reversal shares the newest coveredTo, even if the cancelled original sorts first', async () => {
     const cov = { coveredFrom: '2026-11-18', coveredTo: '2026-11-18' };

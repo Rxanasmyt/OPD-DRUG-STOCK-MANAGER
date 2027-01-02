@@ -80,8 +80,8 @@ export default function ReconcileScreen() {
   // "ตัดยอดล่าสุดถึงวันที่เท่าไร" — before anyone's even attached a file yet. Same
   // lastReconcileCoveredToIso()/weekday-skip convention commitReconcile's own continuity check
   // and fetchReconcileGaps use (see their own doc comments, selectors.ts/AppContext.tsx).
-  const lastCoveredTo = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), [state.txs, state.lastReconcileFetched]);
-  const missingWeekdaysSoFar = useMemo(() => (lastCoveredTo ? missingReconcileDays(lastCoveredTo, Date.now()).length : 0), [lastCoveredTo]);
+  const lastCoveredTo = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched, state.reconcileAcks), [state.txs, state.lastReconcileFetched, state.reconcileAcks]);
+  const missingWeekdaysSoFar = useMemo(() => (lastCoveredTo ? missingReconcileDays(lastCoveredTo, Date.now(), state.reconcileAcks).length : 0), [lastCoveredTo, state.reconcileAcks]);
   const behind = missingWeekdaysSoFar > 1 ? { tone: 'red', bg: 'var(--red-bg)', ink: 'var(--red)' } : isWorkingDay(isoDate(Date.now())) ? { tone: 'amber', bg: 'var(--amber-bg)', ink: 'var(--amber-ink)' } : { tone: 'green', bg: 'var(--green-tint)', ink: 'var(--green)' };
 
   // Bug fix: `before` used to read `med.floor` fresh off live app state for every row
@@ -217,12 +217,12 @@ export default function ReconcileScreen() {
     : 0;
   // Is the attached file provably the one due? (see hosxpDateCheck) — otherwise the pharmacist must pick + confirm.
   const dueYesterday = isoDate(Date.now() - DAY);
-  const dueFrom = smartHosxpCoveredFrom(state.txs, dueYesterday);
+  const dueFrom = smartHosxpCoveredFrom(lastCoveredTo, dueYesterday);
   const holes = useMemo(() => reconcileHoles(state.hosxpSpans, state.txs, state.reconcileAcks, Date.now()), [state.hosxpSpans, state.txs, state.reconcileAcks]);
   const dateStatus = state.hosxpFileInfo ? hosxpDateStatus(state.hosxpFileInfo, state.hosxpCoveredFrom, state.hosxpCoveredTo, dueFrom, dueYesterday, holes) : 'verified';
   const shared = coveredValid && !isResuming && crossing.length ? crossingText(state.hosxpCoveredFrom, state.hosxpCoveredTo, crossing) : null;
   const dateBlocked = ((!!state.hosxpFileInfo && dateStatus !== 'verified') || !!shared) && !state.hosxpDateConfirmed && !isResuming; // a run that stopped halfway was confirmed when it began
-  const rangeSummary = coveredValid ? summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo: effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), yesterdayIso: dueYesterday }) : null;
+  const rangeSummary = coveredValid ? summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo, yesterdayIso: dueYesterday }) : null;
   const dueLabel = dueFrom === dueYesterday ? thDateWithWeekday(dueYesterday) : thDateWithWeekday(dueFrom) + ' – ' + thDateWithWeekday(dueYesterday);
   // Quantities far above what the drug normally moves over this period (wrong-range file, wrong unit, typo).
   const businessDays = weekdaysInRange(state.hosxpCoveredFrom, state.hosxpCoveredTo);

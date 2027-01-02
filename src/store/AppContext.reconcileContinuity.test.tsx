@@ -21,7 +21,7 @@ import ReconcileScreen from '../screens/ReconcileScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import Toast from '../components/Toast';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { signInAs, fireCollection, hasListener, getLastTransactionWrites, seedDoc } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, getLastTransactionWrites, seedDoc, fireDoc, seedCollection } from '../test-utils/firebaseTestDouble';
 
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 function bangkokNoon(y: number, m: number, d: number): number {
@@ -81,6 +81,33 @@ describe('smartHosxpCoveredFrom — catch-up default regression', () => {
 
     expect((screen.getByLabelText('จากวันที่') as HTMLInputElement).value).toBe(FRI);
     expect((screen.getByLabelText('ถึงวันที่') as HTMLInputElement).value).toBe(SUN);
+  });
+
+  it('starts after a day an admin marked as deducted already: taking it again would deduct it twice', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<><Harness /><Toast /><ConfirmDialog /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireDoc('meta/settings', { reconcileAcks: [{ iso: FRI, by: 'a', ts: 1, note: '' }] });
+    fireCollection('meds', [MED]);
+    await waitFor(() => expect(hasListener('txs')).toBe(true));
+    fireCollection('txs', [{ id: 't1', type: 'reconcile_hosxp', medId: MED.id, ts: bangkokNoon(2026, 11, 11), qty: -10, reportedQty: 10, coveredFrom: THU, coveredTo: THU }]);
+    await user.click(screen.getByRole('button', { name: 'process' }));
+    expect((await screen.findByLabelText('จากวันที่') as HTMLInputElement).value).toBe(SAT);
+  });
+
+  it('knows the last covered day when the newest rows hold no deduction (a morning of counting pushed it out)', async () => {
+    const user = userEvent.setup();
+    seedCollection('txs', [{ id: 'old', type: 'reconcile_hosxp', coveredTo: THU, ts: bangkokNoon(2026, 11, 11), reason: 'ตัดยอด' }]);
+    renderWithApp(<><Harness /><Toast /><ConfirmDialog /></>);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    await waitFor(() => expect(hasListener('txs')).toBe(true));
+    fireCollection('txs', [{ id: 't1', type: 'transfer_to_floor', name: 'Y', medId: MED.id, qty: 5, unit: 'เม็ด', by: 'u', ts: bangkokNoon(2026, 11, 14) }]);
+    await screen.findByText(/ล่าสุดถึงวันที่/);
+    await user.click(screen.getByRole('button', { name: 'process' }));
+    expect((await screen.findByLabelText('จากวันที่') as HTMLInputElement).value).toBe(FRI);
   });
 
   it('falls back to yesterday-only when the last reconcile already reaches yesterday (nothing left to catch up on)', async () => {

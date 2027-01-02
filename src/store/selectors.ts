@@ -2638,10 +2638,10 @@ export interface ReconcileReminder {
 
 /** The working days that wait for a file: after the last covered day, up to yesterday. A national holiday is like a Saturday: its dispensing comes with the
  * file of the working day before it, so it is not a day somebody forgot (31 Dec and 1 Jan used to be counted, and the red banner greeted 4 January). */
-export function missingReconcileDays(lastCoveredTo: string, nowTs: number): string[] {
-  const out: string[] = [];
+export function missingReconcileDays(lastCoveredTo: string, nowTs: number, acks: readonly { iso: string }[] = []): string[] {
+  const out: string[] = [], acked = new Set(acks.map((a) => a.iso)); // an admin said these were deducted already, in a file saved under another date
   const yesterdayIso = isoDate(nowTs - DAY);
-  for (let ts = new Date(lastCoveredTo + 'T12:00:00+07:00').getTime() + DAY; isoDate(ts) <= yesterdayIso; ts += DAY) if (isWorkingDay(isoDate(ts))) out.push(isoDate(ts));
+  for (let ts = new Date(lastCoveredTo + 'T12:00:00+07:00').getTime() + DAY; isoDate(ts) <= yesterdayIso; ts += DAY) if (isWorkingDay(isoDate(ts)) && !acked.has(isoDate(ts))) out.push(isoDate(ts));
   return out;
 }
 
@@ -2649,11 +2649,11 @@ export function missingReconcileDays(lastCoveredTo: string, nowTs: number): stri
  * those days never nag and are never counted as missing. One missing day = 'due' (shown from 08:00 Bangkok, when
  * yesterday's file exists); two or more = 'overdue' (shown any time). `lastCoveredTo` null = never reconciled / unknown → 'ok'
  * (never claim a delay we cannot prove). */
-export function reconcileReminder(lastCoveredTo: string | null, nowTs: number): ReconcileReminder {
+export function reconcileReminder(lastCoveredTo: string | null, nowTs: number, acks: readonly { iso: string }[] = []): ReconcileReminder {
   const none: ReconcileReminder = { level: 'ok', missingWeekdays: 0, firstMissingIso: null, lastMissingIso: null };
   if (!lastCoveredTo) return none;
   if (!isWorkingDay(isoDate(nowTs))) return none;
-  const days = missingReconcileDays(lastCoveredTo, nowTs);
+  const days = missingReconcileDays(lastCoveredTo, nowTs, acks);
   const n = days.length, first = days[0] ?? null, last = days[n - 1] ?? null;
   if (n === 0) return none;
   if (n === 1) {
@@ -2665,9 +2665,18 @@ export function reconcileReminder(lastCoveredTo: string | null, nowTs: number): 
 }
 
 /** Last day a reconcile covers: the live txs window first, else the one-off server read (see AppContext's fetchLatestReconcileRow).
- * An "uncertain" fetched row (the newest one was a reversal) is ignored — never claim coverage we cannot prove. */
-export function effectiveLastCoveredTo(txs: Tx[], fetched: { coveredTo: string | null; uncertain: boolean } | null): string | null {
-  return lastReconcileCoveredToIso(txs) ?? (fetched && !fetched.uncertain && isPlausibleCoveredDay(fetched.coveredTo) ? fetched.coveredTo : null);
+ * An "uncertain" fetched row (the newest one was a reversal) is ignored — never claim coverage we cannot prove. Days right after it that an admin marked as
+ * deducted already (with the days off before them) are behind us too: the next file starts after them, or they would be taken twice. */
+export function effectiveLastCoveredTo(txs: Tx[], fetched: { coveredTo: string | null; uncertain: boolean } | null, acks: readonly { iso: string }[] = []): string | null {
+  let last = lastReconcileCoveredToIso(txs) ?? (fetched && !fetched.uncertain && isPlausibleCoveredDay(fetched.coveredTo) ? fetched.coveredTo : null);
+  const acked = new Set(acks.map((a) => a.iso));
+  while (last) {
+    let d = addDaysIso(last, 1);
+    while (!acked.has(d) && !isWorkingDay(d)) d = addDaysIso(d, 1);
+    if (!acked.has(d)) break;
+    last = d;
+  }
+  return last;
 }
 
 

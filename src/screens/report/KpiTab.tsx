@@ -12,7 +12,7 @@ export const shelfPct = (r: DailyMetrics): number | null => (r.shelfWrongCount =
 const dayLabel = (iso: string) => new Date(iso + 'T00:00:00+07:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
 
 export function KpiTab({
-  kpiFrom, setKpiFrom, kpiTo, setKpiTo, kpiRows, kpiLoading, kpiLoaded, loadKpi,
+  kpiFrom, setKpiFrom, kpiTo, setKpiTo, kpiRows, kpiRange, kpiLoading, kpiLoaded, loadKpi,
   kpiLast, kpiSum, kpiDamagedLossSum, kpiExpiredLossSum, kpiReconcileMissedDays, kpiStockoutRatePct, kpiLeadTimeWeightedHours,
   exportDailyMetricsCsv, userName, toast,
 }: {
@@ -21,6 +21,8 @@ export function KpiTab({
   kpiTo: string;
   setKpiTo: (v: string) => void;
   kpiRows: DailyMetrics[];
+  /** the dates kpiRows were read for */
+  kpiRange: { from: string; to: string };
   kpiLoading: boolean;
   kpiLoaded: boolean;
   loadKpi: () => void;
@@ -89,7 +91,7 @@ export function KpiTab({
             </button>
             <button
               onClick={() => {
-                const ok = printKpiReportSheet(kpiRows, { fromDate: kpiFrom, toDate: kpiTo, printedBy: userName() });
+                const ok = printKpiReportSheet(kpiRows, { fromDate: kpiRange.from, toDate: kpiRange.to, printedBy: userName() });
                 if (!ok) toast('เปิดหน้าต่างพิมพ์ไม่ได้ — เบราว์เซอร์บล็อกป็อปอัป ลองอนุญาตป็อปอัปสำหรับเว็บนี้แล้วลองใหม่');
               }}
               className="btn-primary"

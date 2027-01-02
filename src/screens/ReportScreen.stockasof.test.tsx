@@ -4,7 +4,7 @@
 // renders it as a searchable table. This locks in that the fetched rows actually reach the
 // screen and render, through the real AppProvider/useApp() plumbing.
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReportScreen from './ReportScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
@@ -37,6 +37,11 @@ describe('ReportScreen — stockasof tab regression', () => {
 
     await screen.findByText(MED_A.name);
     expect(screen.getByText(MED_B.name)).toBeInTheDocument();
+
+    // picking another day does not relabel the figures on screen: they are still today's until they are read again
+    const label = screen.getByText(/มูลค่าคงคลังรวม ณ/).textContent;
+    fireEvent.change(document.querySelector('input[type="date"]')!, { target: { value: '2026-12-08' } });
+    expect(screen.getByText(/มูลค่าคงคลังรวม ณ/).textContent).toBe(label);
 
     const search = screen.getByPlaceholderText('ค้นหาชื่อยา');
     await user.type(search, 'Paracetamol');
