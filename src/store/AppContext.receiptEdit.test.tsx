@@ -103,8 +103,9 @@ describe('แก้จำนวน', () => {
   });
   it('goods that go straight to the shelf', async () => {
     await boot({ meds: [med({ noSubstock: true, floor: 1050 })], lots: [], floorLots: [{ id: 'f1', medId: 'a', lotNo: 'L1', exp: EXP, qty: 1000 }], txs: [receipt({ to: 'floor', note: note({ box: '10x100', tail: ' — ไม่มี substock ขึ้นหน้างานทันที' }) })] });
-    expect(await edit({ qty: 100 })).toBe('saved'); land();
-    expect(world.meds[0]!.floor).toBe(150); expect(world.floorLots[0]!.qty).toBe(100); expect(sum('floor')).toBe(100); expect(world.txs.find((t) => t.id === 'r1e')).toMatchObject({ to: 'floor', note: note({ box: '1x100' }) + ' · แก้จาก 1,000 เม็ด — ไม่มี substock ขึ้นหน้างานทันที' });
+    // the first write is the correction; the look at the lots that follows it reads this double's old numbers, where the server would show it there is nothing left to do
+    expect(await edit({ qty: 100 })).toBe('saved'); expect(writes().find((w) => w.path === 'floorLots/f1')!.data).toMatchObject({ qty: 100 }); land();
+    expect(world.meds[0]!.floor).toBe(150); expect(sum('floor')).toBe(100); expect(world.txs.find((t) => t.id === 'r1e')).toMatchObject({ to: 'floor', note: note({ box: '1x100' }) + ' · แก้จาก 1,000 เม็ด — ไม่มี substock ขึ้นหน้างานทันที' });
   });
   it('the shelf was put right by hand since: the person says so, and it is not taken off twice', async () => {
     await boot({ meds: [med({ noSubstock: true, floor: 150 })], lots: [], txs: [receipt({ to: 'floor' }), { id: 'j', type: 'adjust', name: 'ยา a', medId: 'a', qty: -900, unit: 'เม็ด', by: 'x', ts: Date.now() - 60000, loc: 'floor', reason: 'พิมพ์ผิด' }] });
