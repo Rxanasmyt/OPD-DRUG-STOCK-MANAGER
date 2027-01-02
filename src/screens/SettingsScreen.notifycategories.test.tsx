@@ -57,4 +57,16 @@ describe('SettingsScreen — LINE stock alert categories', () => {
     expect(within(card).queryByRole('button', { name: 'บันทึก' })).toBeNull();
     expect(within(card).getByText(/แก้ไขได้เฉพาะแอดมิน/)).toBeTruthy();
   });
+
+  it('keeps what is being ticked when another setting is saved meanwhile', async () => {
+    await setup();
+    fireDoc('meta/settings', { lineNotifyCategories: ['injection', 'tab'] });
+    const card = await screen.findByTestId('notify-categories-card');
+    await waitFor(() => expect(within(card).getAllByRole('button', { pressed: true })).toHaveLength(2));
+    fireEvent.click(within(card).getByRole('button', { name: /น้ำ/ }));
+    expect(within(card).getAllByRole('button', { pressed: true })).toHaveLength(3);
+    fireDoc('meta/settings', { lineNotifyCategories: ['injection', 'tab'], usageStatsRecomputedAt: 5 });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(within(card).getAllByRole('button', { pressed: true })).toHaveLength(3);
+  });
 });

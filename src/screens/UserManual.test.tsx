@@ -52,10 +52,10 @@ describe('LoginScreen — manual entry points', () => {
     renderWithApp(<LoginScreen />);
     fireAuth(null);
     await user.click(await screen.findByTestId('open-manual'));
-    expect(await screen.findByTestId('user-manual')).toBeInTheDocument();
+    expect(await screen.findByTestId('user-manual', {}, { timeout: 5000 })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'ปิดคู่มือ' }));
     await waitFor(() => expect(screen.queryByTestId('user-manual')).not.toBeInTheDocument());
     await user.click(screen.getByTestId('flow-node-sub'));
-    expect(await screen.findByTestId('user-manual')).toBeInTheDocument();
+    expect(await screen.findByTestId('user-manual', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 });

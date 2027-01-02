@@ -21,7 +21,7 @@ import { Glyph } from './Glyph';
  * refilled drugs the app never heard of. The basket is still there for those who want to look everything over first, and says that it is not saved.
  */
 export default function ScanConfirmSheet() {
-  const { state, sub, setCartQty, refillOne, toast, confirmScanAndNext, confirmScanAndStop, cancelScanConfirm } = useApp();
+  const { state, sub, setCartQty, refillOne, toast, confirmScanAndNext, confirmScanAndStop, cancelScanConfirm, startHadScan } = useApp();
   const medId = state.scanConfirmMedId;
   const med = medId ? state.meds.find((m) => m.id === medId) : null;
 
@@ -29,6 +29,8 @@ export default function ScanConfirmSheet() {
   // showing in the basket — same as "ใส่ตะกร้าไว้ก่อน" below — just without forcing a choice
   // first. Never silently discards: only the explicit "ยกเลิกรายการนี้" button does that.
   const onClose = () => confirmScanAndStop();
+  // Opened by the label of a shelf, which says where one stands and not which drug is in hand: a high-alert drug asks for its own label before it can be saved.
+  const unproved = !!med && med.had && state.requireHadScan && !state.hadOk[med.id];
   const qty = med ? state.cart[med.id] || 0 : 0;
   const boxes = med ? boxBreakdown(qty, med.packSize, shortUnit(med.unit)) : null;
   const amount = med ? (boxes && !boxes.startsWith('ไม่ครบ') ? boxes : nf(qty) + ' ' + shortUnit(med.unit)) : '';
@@ -36,7 +38,7 @@ export default function ScanConfirmSheet() {
   const save = (then: () => void) => { if (med) void refillOne(med.id, then, true).then((ok) => { if (ok) toast('เติม ' + med.name + ' ' + amount + ' แล้ว'); }); };
 
   return (
-    <BottomSheet open={!!med} onClose={onClose} title={med ? med.name : undefined} header={med ? <MedNameBar variant="sheet" name={med.name} code={med.code} /> : undefined}>
+    <BottomSheet open={!!med && !state.qrOpen} onClose={onClose} title={med ? med.name : undefined} header={med ? <MedNameBar variant="sheet" name={med.name} code={med.code} /> : undefined}>
       {med && (
         <div style={{ paddingBottom: 4 }}>
           <SameNameStrip med={med} />
@@ -70,9 +72,11 @@ export default function ScanConfirmSheet() {
           >
             ยกเลิกรายการนี้ — ไม่เติมยาตัวนี้
           </button>
-          <button type="button" data-testid="scan-save-next" className="btn-primary sc-save" disabled={qty <= 0} onClick={() => save(confirmScanAndNext)}><Glyph e="ok" size={20} /> บันทึกเติม{qty > 0 ? ' ' + amount : ''} แล้วสแกนต่อ</button>
+          {unproved
+            ? <button type="button" data-testid="scan-had-first" className="btn-primary sc-save" onClick={() => startHadScan(med.id)}><Glyph e="scan" size={20} /> ยา high alert — สแกนฉลากของยานี้ก่อน</button>
+            : <button type="button" data-testid="scan-save-next" className="btn-primary sc-save" disabled={qty <= 0} onClick={() => save(confirmScanAndNext)}><Glyph e="ok" size={20} /> บันทึกเติม{qty > 0 ? ' ' + amount : ''} แล้วสแกนต่อ</button>}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <button type="button" className="btn-outline sc-alt" disabled={qty <= 0} onClick={() => save(confirmScanAndStop)}>บันทึกแล้วกลับ</button>
+            <button type="button" className="btn-outline sc-alt" disabled={qty <= 0 || unproved} onClick={() => save(confirmScanAndStop)}>บันทึกแล้วกลับ</button>
             <button type="button" className="btn-outline sc-alt" onClick={confirmScanAndStop}>ใส่ตะกร้าไว้ก่อน<small>ยังไม่บันทึก</small></button>
           </div>
         </div>

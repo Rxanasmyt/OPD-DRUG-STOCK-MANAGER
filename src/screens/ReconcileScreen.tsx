@@ -13,7 +13,7 @@ import { isCutReversal } from '../utils/undoneCuts';
 import { dayCut, dayStartOf, mergeRows } from '../utils/liveWindow';
 import { getDocs } from '../store/repositories/serverRead';
 import { queryTxsByDateRange } from '../store/repositories/txsRepo';
-import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, countBatch, shelfShortages, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, liveReconcileRows, reconcileCoverage, reconcileHoles, crossingText, coveredTooLong, printedTooEarly, type ReconcileCoverage, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateStatus, autoSkipReason, isPlausibleCoveredDay } from '../store/selectors';
+import { hosxpReadWarnings, missingReconcileDays, subToPairCount, countedAfterRange, countBatch, shelfShortages, binDisplayAll, summarizeCoveredRange, effectiveLastCoveredTo, wardOf, hosxpMissReasons, isRegularlyDispensed, liveReconcileRows, reconcileCoverage, reconcileHoles, crossingText, coveredTooLong, printedTooEarly, type ReconcileCoverage, priorLeftAfter, suggestMedsForFileName, diagnoseMiss, unusualDispense, weekdaysInRange, hosxpDateStatus, autoSkipReason, matchHosxpMed, isPlausibleCoveredDay } from '../store/selectors';
 import { downloadCsv } from '../utils/csv';
 import { thDateWithWeekday } from '../utils/format';
 import { smartHosxpCoveredFrom } from '../store/AppContext';
@@ -301,8 +301,15 @@ export default function ReconcileScreen() {
         if (cur) { cur.count++; if (e.ts > cur.lastTs) cur.lastTs = e.ts; } else counts.set(name, { count: 1, lastTs: e.ts });
       }
     }
-    return Array.from(counts.entries()).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.count - a.count || b.lastTs - a.lastTs).slice(0, 10);
-  }, [state.authLog]);
+    // A name that has been dealt with since (added to a drug, or set to be skipped every day) is no longer one to look into, and took the place of one that is.
+    const sorted = Array.from(counts.entries()).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.count - a.count || b.lastTs - a.lastTs);
+    const open: typeof sorted = [];
+    for (const u of sorted) {
+      if (open.length >= 10) break;
+      if (matchHosxpMed(state.meds, u.name).kind === 'none' && !autoSkipReason(state.meds, state.hosxpIgnoredNames, u.name)) open.push(u);
+    }
+    return open;
+  }, [state.authLog, state.meds, state.hosxpIgnoredNames]);
 
   // The OTHER direction from unmatchedFreq above — a med THIS APP carries that regularly
   // dispenses but kept getting no deduction, WITH the specific reason, aggregated across

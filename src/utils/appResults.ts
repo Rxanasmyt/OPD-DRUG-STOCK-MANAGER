@@ -56,7 +56,7 @@ export function ledgerOf(rows: readonly ArchiveRow[], meds: readonly Med[]): Led
   const first = new Map<string, ArchiveRow>(), rest: Ledger['rest'] = [];
   for (const r of rows) {
     if (r.type === 'reconcile_hosxp' || isReversalReason(r.reason)) continue;
-    if (r.type === 'count' && r.loc === 'substock') { const k = r.medId ?? r.name, x = first.get(k); if (!x || r.ts < x.ts) first.set(k, r); }
+    if (r.type === 'count' && r.loc === 'substock' && !undone.has(r.id)) { const k = r.medId ?? r.name, x = first.get(k); if (!x || r.ts < x.ts) first.set(k, r); }
     if (!undone.has(r.id)) rest.push({ r, day: isoDate(r.type === 'receive_from_central' ? receivedTs(r) : r.ts) });
   }
   return {

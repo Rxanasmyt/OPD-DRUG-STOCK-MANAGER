@@ -38,8 +38,10 @@ describe('stepFigures', () => {
   });
 
   it('sums each step and leaves out what was cancelled together with its cancellation', () => {
+    const badCount = row('count', '2026-12-01', 700, { loc: 'substock' });
     const wrong = row('receive_from_central', '2026-12-03', 999), badReturn = row('return', '2026-12-03', 50);
     const rows = [
+      badCount, row('count', '2026-12-01', -700, { loc: 'substock', reason: REVERSAL_PREFIX + 'นับสต็อก', note: '#' + badCount.id }), // a cancelled count is nobody's first
       file('2026-12-01', '2026-12-02', 10),
       row('transfer_to_floor', '2026-12-02', 100), row('transfer_to_floor', '2026-12-03', 100, { medId: 'b', reason: LATE_REFILL_REASON }),
       row('count', '2026-12-03', 0), row('count', '2026-12-03', 50, { loc: 'substock' }), row('count', '2026-12-08', 30, { loc: 'substock' }), row('count', '2026-12-09', -5, { loc: 'substock' }),

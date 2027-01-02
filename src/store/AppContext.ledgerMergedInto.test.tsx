@@ -102,4 +102,17 @@ describe('fetchSubstockLedger — mergedInto disambiguation regression', () => {
     // activity into the survivor's balance.
     await waitFor(() => expect(screen.getByTestId('total').textContent).toBe('10'));
   });
+
+  it('leaves out the rows of a drug that had this name before it was renamed', async () => {
+    renderWithApp(<LedgerHarness medId={asMedId('opd1')} />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [SURVIVOR, { ...SURVIVOR, id: 'old1', name: 'Same Name Drug forte', prevNames: [SURVIVOR.name], bin: 'D1' }]);
+    seedCollection('txs', [
+      { id: 't1', name: SURVIVOR.name, medId: 'opd1', type: 'receive_from_central', to: 'substock', qty: 10, ts: 2, by: 'x' },
+      { id: 't2', name: SURVIVOR.name, medId: 'old1', type: 'receive_from_central', to: 'substock', qty: 700, ts: 1, by: 'x' },
+      { id: 't3', name: SURVIVOR.name, type: 'receive_from_central', to: 'substock', qty: 3, ts: 1, by: 'x' },
+    ]);
+    await waitFor(() => expect(screen.getByTestId('total').textContent).toBe('13'));
+  });
 });
