@@ -6308,6 +6308,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       + ' (' + nameConflict.code + ') — เพิ่มรายการใหม่จะเป็นคนละ record แยกจากของเดิม (รวมกันไม่ได้ทีหลัง '
       + 'เพราะไม่ใช่คู่ OPD/IPD คนละฝั่ง) ยืนยันว่าต้องการเพิ่มยาตัวใหม่จริงหรือไม่?'
     ))) return false;
+    // The same drug, switched off: a second record would split its history and its HOSxP names, and with both in use a file cannot tell which one to deduct.
+    const offTwin = nameConflict ? undefined : state.meds.find((x) => !x.active && !x.mergedInto && hosxpNameKey(x.name) === hosxpNameKey(name) && (input.shared || isSharedMed(x) || wardOf(x) === input.ward));
+    if (offTwin && !(await confirmAsync(
+      'มียา "' + offTwin.name + '" (' + offTwin.code + ') อยู่แล้ว แต่ปิดใช้งานอยู่\n\n'
+      + 'แนะนำ: กดยกเลิก แล้วไปที่ตัวกรอง “ปิดใช้งาน” กด “เปิดใช้งาน” ตัวเดิม ประวัติและรหัสจะอยู่ครบ\n\nยืนยันเพิ่มเป็นรายการใหม่อีกรายการหรือไม่?'
+    ))) return false;
     // Bug fix (patient-safety-adjacent data integrity): nothing ever checked whether a bin/
     // binIpd code being saved already belongs to a DIFFERENT active med — a shelf bin should
     // map to exactly one drug, but a fat-fingered/misread handwritten shelf list could give two
@@ -6753,6 +6759,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       'ปิดใช้งาน "' + m.name + '"?\n\nยานี้ยังมียอดคงเหลือ (หน้างาน ' + nf(m.floor) + ' · substock ' + nf(subQty(state, medId)) + ' ' + m.unit + ') '
       + 'ถ้าปิดใช้งาน จะไม่ขึ้นในหน้าเติมหน้างาน/รับเข้า/นับสต็อกอีก (ยอดยังอยู่ ไม่หาย) — ควรปรับยอดให้เป็น 0 ก่อนถ้าเลิกใช้จริง เปิดกลับได้ภายหลัง',
     ))) return;
+    const twin = next ? state.meds.find((x) => x.id !== medId && x.active && hosxpNameKey(x.name) === hosxpNameKey(m.name) && (isSharedMed(x) || isSharedMed(m) || wardOf(x) === wardOf(m))) : undefined;
+    if (twin && !(await confirmAsync(
+      'มียา "' + twin.name + '" (' + twin.code + ') ที่ชื่อเดียวกันใช้งานอยู่แล้ว\n\nถ้าเปิดทั้งสองรายการ ไฟล์ HOSxP จะจับคู่ไม่ได้ว่าเป็นตัวไหน และยอดจะแยกกันสองที่\n\nยืนยันเปิดใช้งาน "' + m.name + '" (' + m.code + ') ด้วยหรือไม่?'
+    ))) return;
     try {
       await withTimeout(updateDoc(medRef(medId), { active: next }));
       logAudit({ type: 'med_status_changed', note: (next ? 'เปิดใช้งานยา ' : 'ปิดใช้งานยา (ตัดออกจากบัญชี) ') + m.name });
@@ -6892,7 +6902,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Combine into one flat list of refs before chunking — chunking meds and lots
       // separately at 400 each could put up to 800 deletes in one batch, over Firestore's
       // hard 500-per-commit limit.
-      const allRefs = [...stillEmpty.map((m) => medRef(m.id)), ...lotDocs.filter((l) => stillEmptyIds.has(l.medId)).map((l) => l.ref)];
+      const shelfRefs: DocumentReference[] = []; // their shelf lots too, as when one drug is deleted
+      for (let i = 0; i < stillEmpty.length; i += 30) (await withTimeout(Promise.all(stillEmpty.slice(i, i + 30).map((m) => fetchFloorLotsByMedId(m.id))))).forEach((s) => s.docs.forEach((d) => shelfRefs.push(d.ref)));
+      const allRefs = [...stillEmpty.map((m) => medRef(m.id)), ...lotDocs.filter((l) => stillEmptyIds.has(l.medId)).map((l) => l.ref), ...shelfRefs];
       for (let i = 0; i < allRefs.length; i += 450) {
         const batch = writeBatch(db);
         allRefs.slice(i, i + 450).forEach((ref) => batch.delete(ref));
@@ -7548,8 +7560,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const returnShelfLots = useCallback(async function put(list: readonly { id: string; lots: readonly { id: string; qty: number }[] }[]): Promise<void> {
     const some = list.filter((x) => x.lots.length);
     if (!some.length) return;
+    let given: { id: string; qty: number }[] = [];
     try {
       await runTx(async (trx) => {
+        given = [];
         const cur = await Promise.all(some.map(async (x) => {
           const ids = [...new Set([...x.lots.map((l) => l.id), ...stateForUpdateRef.current.floorLots.filter((l) => l.medId === x.id && l.qty > 0).map((l) => l.id as string)])].slice(0, 12);
           const [med, ...docs] = await Promise.all([trx.get(medRef(asMedId(x.id))), ...ids.map((id) => trx.get(floorLotRef(id as FloorLotId)))]);
@@ -7560,10 +7574,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const back = new Map<string, number>(); for (const l of x.lots) back.set(l.id, (back.get(l.id) ?? 0) + l.qty);
           for (const [id, q] of [...back].sort((a, b) => (now.get(a[0])?.exp ?? Infinity) - (now.get(b[0])?.exp ?? Infinity))) {
             const l = now.get(id), add = Math.min(q, room); if (!l || add <= 0) continue;
-            trx.update(floorLotRef(id as FloorLotId), { qty: Math.max(0, l.qty ?? 0) + add }); room -= add;
+            const to = Math.max(0, l.qty ?? 0) + add; given.push({ id, qty: to }); trx.update(floorLotRef(id as FloorLotId), { qty: to }); room -= add;
           }
         }
-      });
+      }, async (trx) => given.length > 0 && (await Promise.all(given.map(async (y) => ((await trx.get(floorLotRef(y.id as FloorLotId))).data() as { qty?: number } | undefined)?.qty === y.qty))).every(Boolean));
     } catch (e) { if (some.length > 1 && !isLost(e)) for (const x of some) await put([x]); }
   }, [runTx]);
 

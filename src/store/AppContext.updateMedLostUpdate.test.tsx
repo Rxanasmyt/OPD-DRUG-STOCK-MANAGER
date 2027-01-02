@@ -5,14 +5,14 @@
 // stale snapshot — a true lost update, with no warning. See AppContext.tsx's own "Bug fix
 // (lost-update race, audit finding)" comment on updateMedFull.
 import { describe, it, expect, vi } from 'vitest';
-import { getDoc } from 'firebase/firestore';
+import { getDoc, updateDoc } from 'firebase/firestore';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import Toast from '../components/Toast';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { signInAs, fireCollection, getAllTransactionLogs, hasListener, keepTransactionWrites, loseNextTransactionAnswer, seedDoc } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, getAllTransactionLogs, getLastBatchWrites, hasListener, keepTransactionWrites, loseNextTransactionAnswer, seedCollection, seedDoc } from '../test-utils/firebaseTestDouble';
 import { asMedId } from '../types';
 
 const MED = {
@@ -146,5 +146,46 @@ describe('addMed', () => {
     await screen.findByText('เพิ่ม ยาทดลอง 10 mg แล้ว');
     const added = getAllTransactionLogs().flatMap((l) => l.writes).filter((w) => w.kind === 'set' && w.data.name === 'ยาทดลอง 10 mg');
     expect(added).toHaveLength(1);
+  });
+});
+
+function SwitchHarness() {
+  const { toggleMedActive, deleteAllInactiveMeds } = useApp();
+  return <><button onClick={() => void toggleMedActive(asMedId('off'))}>on</button><button onClick={() => void deleteAllInactiveMeds()}>purge</button></>;
+}
+describe('a drug that is switched off', () => {
+  const OFF = { ...MED, id: asMedId('off'), code: 'MED-0009', name: 'ยาทดลอง  10 MG', active: false, floor: 0 };
+  const open = async (meds: (typeof MED)[]) => {
+    const user = userEvent.setup();
+    renderWithApp(<><AddHarness /><SwitchHarness /><Toast /><ConfirmDialog /></>);
+    await signInAs('admin0', { role: 'admin', name: 'แอดมิน หนึ่ง', username: 'admin0' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', meds); fireCollection('lots', []);
+    return user;
+  };
+  it('is pointed out before the same drug is added as a second record', async () => {
+    const user = await open([OFF]);
+    await user.click(screen.getByRole('button', { name: 'add' }));
+    await screen.findByText(/MED-0009.*ปิดใช้งานอยู่/);
+    await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    expect(getAllTransactionLogs().flatMap((l) => l.writes)).toHaveLength(0);
+  });
+  it('asks before it is switched on beside a drug of the same name, and not otherwise', async () => {
+    const user = await open([OFF, { ...MED, id: asMedId('m3'), code: 'MED-0003', name: 'ยาทดลอง 10 mg' }]);
+    const before = vi.mocked(updateDoc).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'on' }));
+    await screen.findByText(/MED-0003.*ใช้งานอยู่แล้ว/);
+    await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    expect(vi.mocked(updateDoc).mock.calls.length).toBe(before);
+    fireCollection('meds', [OFF]);
+    await user.click(screen.getByRole('button', { name: 'on' }));
+    await screen.findByText(/เปิดใช้งาน ยาทดลอง.*แล้ว/);
+  });
+  it('takes its shelf lots with it when all of them are deleted at once', async () => {
+    const user = await open([OFF]);
+    seedDoc('meds/off', OFF); seedCollection('floorLots', [{ id: 'fl1', medId: 'off', qty: 3 }]);
+    await user.click(screen.getByRole('button', { name: 'purge' }));
+    await user.click(await screen.findByRole('button', { name: 'ยืนยัน' }));
+    await waitFor(() => expect(getLastBatchWrites().filter((w) => w.kind === 'delete').map((w) => w.path)).toEqual(['meds/off', 'floorLots/fl1']));
   });
 });
