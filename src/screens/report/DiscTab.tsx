@@ -6,13 +6,17 @@ import { txReasonLabel } from '../../utils/returnReasons';
 import { DISC_TYPES, DISC_TYPE_LABEL, chip } from './shared';
 
 export function DiscTab({
-  discSearch, setDiscSearch, discFilter, setDiscFilter, discRows, goSubstockCardFor,
+  discSearch, setDiscSearch, discFilter, setDiscFilter, discRows, found, span, goSubstockCardFor,
 }: {
   discSearch: string;
   setDiscSearch: (v: string) => void;
   discFilter: string;
   setDiscFilter: (v: string) => void;
   discRows: Tx[];
+  /** how many fit the search, of which discRows are the newest */
+  found: number;
+  /** what was searched, in words */
+  span: string;
   goSubstockCardFor: (id: MedId) => void;
 }) {
   return (
@@ -24,6 +28,7 @@ export function DiscTab({
           <button key={t} className="chip" style={chip(discFilter === t)} onClick={() => setDiscFilter(t)}>{DISC_TYPE_LABEL[t]}</button>
         ))}
       </div>
+      <div className="muted" role="status" style={{ fontSize: 11.5, margin: '0 2px 8px' }}>{span}: {nf(found)} รายการ{found > discRows.length ? ' · แสดง ' + nf(discRows.length) + ' รายการล่าสุด ค้นหาชื่อยาเพื่อดูที่เก่ากว่า' : ''}</div>
       <div className="card stagger" style={{ overflow: 'hidden' }}>
         {discRows.map((x) => {
           const Row: 'button' | 'div' = x.medId ? 'button' : 'div';
@@ -37,7 +42,7 @@ export function DiscTab({
                 <span style={{ fontSize: 13.5, fontWeight: 600, minWidth: 0, color: 'var(--ink)' }}>{x.name}</span>
                 <span style={{ fontSize: 13.5, fontWeight: 700, color: x.qty < 0 ? 'var(--red)' : 'var(--green)', flex: 'none' }}>{(x.qty > 0 ? '+' : '') + nf(x.qty) + ' ' + x.unit}</span>
               </div>
-              <div className="muted" style={{ fontSize: 11.5, marginTop: 3, lineHeight: 1.45 }}>{thDate(x.ts)} · {x.by} · {x.loc === 'floor' ? 'หน้างาน' : 'substock'}</div>
+              <div className="muted" style={{ fontSize: 11.5, marginTop: 3, lineHeight: 1.45 }}>{thDate(x.ts)}{x.by ? ' · ' + x.by : ''} · {x.loc === 'floor' ? 'หน้างาน' : 'substock'}</div>
               <div style={{ fontSize: 12, marginTop: 3, color: 'var(--ink)' }}>เหตุผล: {(txReasonLabel(x) || '—') + (x.note && x.note !== '—' ? ' — ' + x.note : '')}</div>
             </Row>
           );
