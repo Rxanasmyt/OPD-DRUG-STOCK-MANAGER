@@ -2,11 +2,9 @@ import { MedText } from '../components/SameName';
 import { iconText } from '../components/Glyph';
 // "การนับล่าสุดของฉัน" — the caller's own stock counts from the last 24h, each cancellable (ลงผิดที่/ผิดจำนวน แก้ไขได้ที่นี่).
 // A cancel appends a reversal row and puts the quantity back (see AppContext.reverseCount); the original stays in the log.
-import { useEffect, useMemo, useState } from 'react';
-import { fetchTxsAfter } from '../store/repositories/txsRepo';
+import { useMemo, useState } from 'react';
 import { countedFromNote } from '../utils/countNote';
 import { usesSubstock } from '../store/selectors';
-import type { Tx } from '../types';
 import { useApp } from '../store/AppContext';
 import { countLotsOf } from '../utils/countLots';
 import { nf } from '../utils/format';
@@ -14,34 +12,23 @@ import { isReversalReason } from '../utils/returnReasons';
 
 const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' }) + ' น.';
 
+const STEP = 30;
+
 export default function RecentCounts() {
   const { state, userName, reverseCount, moveCountPlace, myProfile } = useApp();
   const [open, setOpen] = useState(false);
-  // The last 24 h read fresh when the list is opened: state.txs is only the latest 300 txs of every kind, and one HOSxP import
-  // (150+ rows) pushes the morning's counts out of it — exactly the rows someone opens this list to fix.
-  const [fetched, setFetched] = useState<Tx[] | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    fetchTxsAfter(Date.now() - 24 * 3600000)
-      .then((snap) => { if (alive) setFetched(snap.docs.map((d) => ({ ...(d.data() as Tx), id: d.id }))); })
-      .catch(() => { /* offline: fall back to the live state.txs window */ });
-    return () => { alive = false; };
-  }, [open]);
+  const [max, setMax] = useState(STEP); // a count of the whole room is well over a hundred rows, and any of them may be the wrong one
   const me = userName();
   const rows = useMemo(() => {
     const cutoff = Date.now() - 24 * 3600000;
     const cancelled = new Set<string>();
-    const byId = new Map<string, Tx>();
-    for (const t of [...(fetched ?? []), ...state.txs]) byId.set(t.id, t);
-    const all = [...byId.values()];
+    const all = state.txs; // holds the whole of the last 24 hours (utils/liveWindow)
     for (const t of all) if (t.type === 'count' && isReversalReason(t.reason)) { const m = /^#([A-Za-z0-9]+)/.exec(t.note ?? ''); if (m?.[1]) cancelled.add(m[1]); }
     return all
       .filter((t) => t.type === 'count' && !isReversalReason(t.reason) && t.ts >= cutoff && (t.by === me || myProfile?.role === 'admin'))
       .sort((a, b) => b.ts - a.ts)
-      .slice(0, 30)
       .map((t) => ({ t, cancelled: cancelled.has(t.id) }));
-  }, [state.txs, fetched, me, myProfile?.role]);
+  }, [state.txs, me, myProfile?.role]);
   if (rows.length === 0) return null;
   const busy = !!state.busy['countReverse'] || !!state.busy['countMove'];
   // a shelf count can only move to substock for a drug that keeps one
@@ -55,7 +42,7 @@ export default function RecentCounts() {
       </button>
       {open && (
         <div className="rt-today-body">
-          {rows.map(({ t, cancelled }) => {
+          {rows.slice(0, max).map(({ t, cancelled }) => {
             const sub = t.loc === 'substock';
             const lossy = sub && t.qty < 0 && !countLotsOf(state.myUid, t.id);
             return (
@@ -77,6 +64,7 @@ export default function RecentCounts() {
               </div>
             );
           })}
+          {rows.length > max && <button type="button" className="rt-more" onClick={() => setMax((n) => n + STEP)}>ดูอีก {nf(rows.length - max)} รายการ</button>}
         </div>
       )}
     </section>
