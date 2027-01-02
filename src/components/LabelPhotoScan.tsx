@@ -1,5 +1,5 @@
 import { iconText } from './Glyph';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { scanLabelPhoto, type LabelScanResult } from '../utils/ocrEngine';
 import { LabelLiveScan } from './LabelLiveScan';
 
@@ -19,6 +19,10 @@ export function LabelPhotoScan({ onLot, onExp, currentLot, currentExp }: {
   const [thumb, setThumb] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [liveOpen, setLiveOpen] = useState(false);
+  // Reading takes seconds. By then the field may have been typed in, or the sheet may stand on another drug: what is read never goes over the one or into the other.
+  const now = useRef({ lot: currentLot, exp: currentExp }), here = useRef(true);
+  now.current = { lot: currentLot, exp: currentExp };
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
 
   async function onFile(f: File | undefined) {
     if (!f) return;
@@ -28,11 +32,12 @@ export function LabelPhotoScan({ onLot, onExp, currentLot, currentExp }: {
     setBusy('กำลังเตรียมภาพ…');
     try {
       const r = await scanLabelPhoto(f, setBusy);
+      if (!here.current) return;
       setRes(r);
       const e = r.expiryConfident ? r.expiries[0] : null;
       const l = r.lots[0] && (r.lots[0].anchored || (r.lots[0].votes || 0) >= 2) ? r.lots[0] : null;
-      if (e && !currentExp) onExp(e.iso);
-      if (l && !currentLot) onLot(l.value);
+      if (e && !now.current.exp) onExp(e.iso);
+      if (l && !now.current.lot) onLot(l.value);
     } catch (e) {
       console.error('label ocr failed:', e);
       setErr('อ่านฉลากไม่สำเร็จ (ตรวจสอบอินเทอร์เน็ตครั้งแรกที่ใช้งาน) — กรอก Lot/วันหมดอายุด้วยมือได้เลย');
