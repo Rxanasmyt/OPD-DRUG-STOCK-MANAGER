@@ -11,7 +11,7 @@ import { DISC_TYPE_LABEL } from './shared';
 
 export function InsightsTab({
   anomalies, stockoutRows, stockoutDoubt, leadTime, stockoutStreaks, frequentRefills, parOutcomes, parOutcomesVolatile, parOutcomesStable,
-  discByCategoryTotal, discByCategory, repeatAdr, autoPar, goCount, goSubstockCardFor,
+  patternSpan, discByCategoryTotal, discByCategory, repeatAdr, autoPar, goCount, goSubstockCardFor,
 }: {
   /** the weekly automatic Min/Max update is on: nothing here has to be adjusted by hand */ autoPar: boolean;
   goCount: () => void;
@@ -24,6 +24,8 @@ export function InsightsTab({
   parOutcomes: ParAdjustmentOutcome[];
   parOutcomesVolatile: ParAdjustmentOutcome[];
   parOutcomesStable: ParAdjustmentOutcome[];
+  /** what the two pattern cards cover, in words */
+  patternSpan: string;
   discByCategoryTotal: number;
   discByCategory: CategoryDiscAgg[];
   repeatAdr: AdrReturnAgg[];
@@ -235,7 +237,7 @@ export function InsightsTab({
             })}
           </div>
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, padding: '6px 2px 0' }}>
-            จากรายการล่าสุดในระบบ {nf(discByCategoryTotal)} รายการ: คืนยา ยาเสีย หมดอายุ ปรับยอด นับแล้วไม่ตรง และชั้นมีไม่พอตอนตัดยอด HOSxP
+            {patternSpan}: {nf(discByCategoryTotal)} รายการ — คืนยา ยาเสีย หมดอายุ ปรับยอด นับแล้วไม่ตรง และชั้นมีไม่พอตอนตัดยอด HOSxP
           </div>
         </>
       )}
@@ -266,7 +268,7 @@ export function InsightsTab({
             ))}
           </div>
           <div className="muted" style={{ fontSize: 11, lineHeight: 1.6, padding: '6px 2px 0' }}>
-            นับจากรายการคืนยาล่าสุดในระบบที่ระบุเหตุผล "แพ้ยา/ผลข้างเคียงการรักษา" ตั้งแต่ 2 ครั้งขึ้นไปของยาตัวเดียวกัน — ควรทบทวนว่าเป็นปัญหาของรุ่นผลิต/ล็อต หรือตัวยาเอง
+            นับจากรายการคืนยา ({patternSpan}) ที่ระบุเหตุผล "แพ้ยา/ผลข้างเคียงการรักษา" ตั้งแต่ 2 ครั้งขึ้นไปของยาตัวเดียวกัน — ควรทบทวนว่าเป็นปัญหาของรุ่นผลิต/ล็อต หรือตัวยาเอง
           </div>
         </>
       )}

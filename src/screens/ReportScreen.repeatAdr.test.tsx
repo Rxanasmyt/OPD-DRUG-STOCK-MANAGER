@@ -10,7 +10,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReportScreen from './ReportScreen';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedCollection } from '../test-utils/firebaseTestDouble';
 
 const ADR_REASON = 'แพ้ยา/ผลข้างเคียงการรักษา';
 
@@ -64,5 +64,27 @@ describe('ReportScreen — repeat ADR-return insight regression', () => {
     await user.click(screen.getByRole('button', { name: '🧠 วิเคราะห์อัตโนมัติ' }));
     await screen.findByText(/คำนวณจากยอดจ่ายจริงในระบบ/);
     expect(screen.queryByText('🩺 ยาที่มีรายงานแพ้ยา/ผลข้างเคียงซ้ำ')).toBeNull();
+  });
+
+  it('the same drug weeks apart: looks 90 days back, beyond the live list, and leaves out what was cancelled', async () => {
+    const D = 86400000, ret = (id: string, medId: string, days: number, x: object = {}) => ({ id, medId, name: medId === 'm1' ? PARACETAMOL.name : AMOXICILLIN.name, type: 'return', qty: 1, unit: 'เม็ด', by: 'ก', ts: Date.now() - days * D, reason: ADR_REASON, ...x });
+    seedCollection('txs', [ret('a', 'm1', 60), ret('b', 'm1', 20), ret('c', 'm2', 120), ret('d', 'm2', 50), ret('e', 'm2', 40), ret('f', 'm2', 39, { qty: -1, reason: '↩ ยกเลิกรายการคืน · ' + ADR_REASON, note: '#e' })]);
+    const user = userEvent.setup();
+    renderWithApp(<ReportScreen />);
+    await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [PARACETAMOL, AMOXICILLIN]);
+    fireCollection('lots', []);
+    fireCollection('txs', Array.from({ length: 300 }, (_, i) => ({ id: 'n' + i, medId: 'm1', name: PARACETAMOL.name, type: 'transfer_to_floor', qty: 1, unit: 'เม็ด', by: 'ก', ts: Date.now() - 2 * D - i * 60000 })));
+    await user.click(screen.getByRole('button', { name: '🧠 วิเคราะห์อัตโนมัติ' }));
+    await screen.findByText('🩺 ยาที่มีรายงานแพ้ยา/ผลข้างเคียงซ้ำ');
+    expect(screen.getByText('Paracetamol 500mg').closest('button')!.textContent).toContain('คืน 2 ครั้ง');
+    expect(screen.queryByText('Amoxicillin 500mg')).toBeNull(); // one too old, one cancelled: a single report is left
+    expect(screen.getByText(/90 วันที่ผ่านมา\) ที่ระบุเหตุผล/)).toBeTruthy();
+    const disc = screen.queryByRole('button', { name: /Discrepancy log/ });
+    if (!disc) await user.click(screen.getByRole('button', { name: /เปลี่ยนรายงาน/ }));
+    await user.click(disc ?? screen.getByRole('button', { name: /Discrepancy log/ }));
+    await user.type(screen.getByPlaceholderText('ค้นหาชื่อยาในประวัตินี้'), 'amox'); // five weeks old and more: the live list ends after two days
+    expect(await screen.findByText(/90 วันที่ผ่านมา: 3 รายการ/)).toBeTruthy();
   });
 });

@@ -30,12 +30,15 @@ import { ReportPicker, plainTabName } from './report/ReportPicker';
 import { ParBacktestTab } from './report/ParBacktestTab';
 import { ReturnsDashboardTab } from './report/ReturnsDashboardTab';
 
+/** How far back the discrepancy log and the two pattern cards of "วิเคราะห์อัตโนมัติ" look. */
+const PATTERN_DAYS = 90;
+
 export default function ReportScreen() {
   const {
     state, setReportTab, exportReportCsv, exportAllReports, printExecutiveSummary, goSubstockCardFor, fetchExecTxsThisMonth,
     fetchDailyMetrics, exportDailyMetricsCsv, fetchParAdjustments, fetchStockAsOf, exportStockAsOfCsv, fetchDrugReturns, fetchDispensedMonths, exportDrugReturnsCsv, fetchFloorRefills, exportFloorRefillsCsv, userName, toast,
     pickAdjType, go,
-    goCountList,
+    goCountList, rowsSince,
   } = useApp();
   // ยาเสีย + ยาหมดอายุ in baht for the returns dashboard's "นำกลับมาใช้ได้ เทียบกับ สูญเสีย" card (current list price; reversals net out by sign)
   const medsRef = useRef(state.meds); medsRef.current = state.meds;
@@ -179,24 +182,32 @@ export default function ReportScreen() {
   // exactly what a reader would get by adding up the rows they can actually see.
   const catTotalValue = catRows.reduce((s2, r) => s2 + Math.round(r.value), 0);
 
-  // Bug fix (performance audit): discByCategory/repeatAdr depend only on discAllTyped/meds —
-  // never on discFilter/discSearch below — but used to recompute on every keystroke in the
-  // Discrepancy-log search box regardless, since nothing here was memoized.
-  const discAllTyped = useMemo(() => state.txs.filter((x) => DISC_TYPES.indexOf(x.type) >= 0), [state.txs]);
+  // The log "ปรับยอดและคลาดเคลื่อน" and the two pattern cards of "วิเคราะห์อัตโนมัติ" look at the last 90 days: the live list holds two or three, so a search found
+  // nothing older, and the same drug coming back with a side effect weeks apart never met itself. Read once per visit, from the packed history (a handful of
+  // documents); until then, or without a connection, what is at hand.
+  const [patternFrom] = useState(() => Date.now() - PATTERN_DAYS * DAY);
+  const [older, setOlder] = useState<Awaited<ReturnType<typeof rowsSince>> | null>(null);
+  useEffect(() => {
+    if ((state.reportTab !== 'insights' && state.reportTab !== 'disc') || older || !state.dbReady) return;
+    let live = true;
+    rowsSince(patternFrom).then((rows) => { if (live) setOlder(rows); }, () => { /* the cards say what they cover */ });
+    return () => { live = false; };
+  }, [state.reportTab, older, state.dbReady, patternFrom, rowsSince]);
+  const discAllTyped = useMemo(() => {
+    const have = new Set(state.txs.map((t) => t.id as string));
+    return [...state.txs, ...((older ?? []) as unknown as Tx[]).filter((t) => !have.has(t.id) && t.ts >= patternFrom)].filter((t) => DISC_TYPES.indexOf(t.type) >= 0).sort((a, b) => b.ts - a.ts);
+  }, [state.txs, older, patternFrom]);
   const discQ = discSearch.trim().toLowerCase();
-  const discRows = useMemo(() => discAllTyped
+  const discFound = useMemo(() => discAllTyped
     .filter((x) => discFilter === 'all' || x.type === discFilter)
-    .filter((x) => !discQ || x.name.toLowerCase().indexOf(discQ) >= 0)
-    .slice(0, 60), [discAllTyped, discFilter, discQ]);
-  // Real-world request: "หมวดไหนเสียบ่อยผิดปกติ" — off `discAllTyped` (the whole recent
-  // discrepancy-type dataset), deliberately NOT `discRows` (the user's own current type/search
-  // filter on the Discrepancy-log tab) — a pattern insight should reflect the real picture
-  // regardless of whatever filter someone happens to have picked on a different tab.
-  const discByCategory = useMemo(() => discrepancyByCategory(discrepancyRows(discAllTyped), meds), [discAllTyped, meds]);
+    .filter((x) => !discQ || x.name.toLowerCase().indexOf(discQ) >= 0), [discAllTyped, discFilter, discQ]);
+  const discRows = discFound.slice(0, 60);
+  const patternSpan = older ? PATTERN_DAYS + ' วันที่ผ่านมา' : 'รายการล่าสุดในระบบ';
+  const patternRows = useMemo(() => discrepancyRows(discAllTyped), [discAllTyped]);
+  // regardless of the type and search picked on the Discrepancy tab
+  const discByCategory = useMemo(() => discrepancyByCategory(patternRows, meds), [patternRows, meds]);
   const discByCategoryTotal = discByCategory.reduce((s2, c) => s2 + c.count, 0);
-  // Same `discAllTyped` input as discByCategory above — the whole recent discrepancy-type
-  // dataset, not whatever filter the Discrepancy-log tab's own type/search picker happens to have.
-  const repeatAdr = useMemo(() => repeatAdrReturns(discAllTyped, meds), [discAllTyped, meds]);
+  const repeatAdr = useMemo(() => repeatAdrReturns(patternRows, meds), [patternRows, meds]);
 
   // "🧠 วิเคราะห์อัตโนมัติ" — real numbers computed on-device from usage data already synced
   // (used30/usedPrev30 from recomputeUsageStats), not a call to any AI
@@ -538,6 +549,7 @@ export default function ReportScreen() {
             parOutcomes={parOutcomes}
             parOutcomesVolatile={parOutcomesVolatile}
             parOutcomesStable={parOutcomesStable}
+            patternSpan={patternSpan}
             discByCategoryTotal={discByCategoryTotal}
             discByCategory={discByCategory}
             repeatAdr={repeatAdr}
@@ -553,7 +565,7 @@ export default function ReportScreen() {
             setDiscSearch={setDiscSearch}
             discFilter={discFilter}
             setDiscFilter={setDiscFilter}
-            discRows={discRows}
+            discRows={discRows} found={discFound.length} span={patternSpan}
             goSubstockCardFor={goSubstockCardFor}
           />
         )}
