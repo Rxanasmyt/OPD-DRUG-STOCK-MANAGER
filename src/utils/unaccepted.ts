@@ -34,3 +34,15 @@ export const daysToDue = (iso: string, now = Date.now()): number => Math.round((
 export const dueText = (iso: string, now = Date.now()): string => { const d = daysToDue(iso, now); return d < 0 ? 'เลยกำหนดคืน ' + -d + ' วัน' : d === 0 ? 'ครบกำหนดคืนวันนี้' : 'อีก ' + d + ' วันครบกำหนดคืน'; };
 /** The number of the paper it came with, if any, and who lent it. */
 export const paperOf = (a: Pick<Advance, 'slip' | 'lender'>): string => (a.lender ? a.lender + (a.slip.trim() ? ' · ใบ ' + a.slip.trim() : '') : a.slip.trim() || 'ไม่มีเลขที่ใบ');
+
+/** How an entry ends that somebody accepted by hand without giving the slip's number. */
+export const CLOSED_BY_HAND = 'ปิดเอง';
+/** Units of a waiting entry that came with this very slip. Accepted by hand, the whole rest of it did, though nothing was ever set against a file: `settled` stays as it
+ * was. Reading that alone, the file of a slip that had been accepted on paper said "received: 0" and took everything in a second time. */
+export const unitsOnSlip = (a: Advance, slipNo: string): number => (!a.open && !a.lender && a.settled < a.qty && a.closedNote === 'ใบเบิก ' + slipNo ? a.qty - a.settled : a.settled);
+const ACCEPTED_DAYS = 60;
+/** From when on entries accepted without a number may still meet their slip. */
+export const acceptedSince = (now: number): number => now - ACCEPTED_DAYS * 86400000;
+/** Accepted by hand, no number given: the slip that comes as a file afterwards may be about these very goods. A slip dated after the acceptance is a later one. */
+export const acceptedWithoutNo = (closed: readonly Advance[], slipDate: string | undefined): Advance[] =>
+  closed.filter((a) => !a.open && !a.lender && a.closedNote === CLOSED_BY_HAND && a.settled < a.qty && (!slipDate || slipDate <= isoDate(a.closedTs ?? a.ts)));
