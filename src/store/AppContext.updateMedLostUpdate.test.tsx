@@ -4,14 +4,15 @@
 // meant whoever saved second silently reverted the other's change back to their own form's
 // stale snapshot — a true lost update, with no warning. See AppContext.tsx's own "Bug fix
 // (lost-update race, audit finding)" comment on updateMedFull.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { getDoc } from 'firebase/firestore';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
 import Toast from '../components/Toast';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { signInAs, fireCollection, hasListener, seedDoc } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, getAllTransactionLogs, hasListener, keepTransactionWrites, loseNextTransactionAnswer, seedDoc } from '../test-utils/firebaseTestDouble';
 import { asMedId } from '../types';
 
 const MED = {
@@ -91,5 +92,59 @@ describe('updateMedFull — lost-update race regression', () => {
     await screen.findByText(/มีคนอื่นแก้ไข.*ราคา/);
     await user.click(screen.getByRole('button', { name: 'ยืนยัน' }));
     await screen.findByText('บันทึกข้อมูล Paracetamol 500mg แล้ว');
+  });
+
+  const open = async (price: number, meds: (typeof MED)[] = [MED]) => {
+    const user = userEvent.setup();
+    renderWithApp(<><UpdateHarness baseline={MED} price={price} /><Toast /><ConfirmDialog /></>);
+    await signInAs('admin0', { role: 'admin', name: 'แอดมิน หนึ่ง', username: 'admin0' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', meds);
+    return user;
+  };
+
+  it('says that nothing was saved when the connection drops before the save, and saves on the next press', async () => {
+    const user = await open(5);
+    seedDoc('meds/m1', MED);
+    vi.mocked(getDoc).mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'unavailable' }));
+    await user.click(screen.getByRole('button', { name: 'save' }));
+    await screen.findByText(/ยังไม่ได้บันทึก ที่กรอกไว้ยังอยู่/);
+    await user.click(screen.getByRole('button', { name: 'save' }));
+    await screen.findByText('บันทึกข้อมูล Paracetamol 500mg แล้ว');
+  });
+
+  it('does not take its own earlier save, whose answer was lost, for somebody else’s', async () => {
+    const user = await open(5);
+    seedDoc('meds/m1', { ...MED, price: 5 });
+    await user.click(screen.getByRole('button', { name: 'save' }));
+    await screen.findByText('บันทึกข้อมูล Paracetamol 500mg แล้ว');
+    expect(screen.queryByText(/มีคนอื่นแก้ไข/)).not.toBeInTheDocument();
+  });
+
+  it('a shelf shared with another drug is not asked about again when only the price changes', async () => {
+    const user = await open(5, [MED, { ...MED, id: asMedId('m2'), code: 'MED-0002', name: 'Ibuprofen 400mg' }]);
+    seedDoc('meds/m1', MED);
+    await user.click(screen.getByRole('button', { name: 'save' }));
+    await screen.findByText('บันทึกข้อมูล Paracetamol 500mg แล้ว');
+    expect(screen.queryByText(/ใช้ซ้ำเสี่ยง/)).not.toBeInTheDocument();
+  });
+});
+
+function AddHarness() {
+  const { addMed } = useApp();
+  return <button onClick={() => void addMed({ name: 'ยาทดลอง 10 mg', unit: 'เม็ด', dosageForm: 'เม็ด', price: 1, had: false, bin: 'Z9', parSub: 10, parFloor: 5, ward: 'opd', noSubstock: false })}>add</button>;
+}
+describe('addMed', () => {
+  it('adds the drug once when the answer to the save is lost', async () => {
+    const user = userEvent.setup();
+    renderWithApp(<><AddHarness /><Toast /><ConfirmDialog /></>);
+    await signInAs('admin0', { role: 'admin', name: 'แอดมิน หนึ่ง', username: 'admin0' });
+    await waitFor(() => expect(hasListener('meds')).toBe(true));
+    fireCollection('meds', [MED]);
+    keepTransactionWrites(); loseNextTransactionAnswer();
+    await user.click(screen.getByRole('button', { name: 'add' }));
+    await screen.findByText('เพิ่ม ยาทดลอง 10 mg แล้ว');
+    const added = getAllTransactionLogs().flatMap((l) => l.writes).filter((w) => w.kind === 'set' && w.data.name === 'ยาทดลอง 10 mg');
+    expect(added).toHaveLength(1);
   });
 });

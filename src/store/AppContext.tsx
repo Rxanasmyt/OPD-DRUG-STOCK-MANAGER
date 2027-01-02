@@ -6283,6 +6283,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [canEditMeds, logAudit, toast, toastErr]);
 
   // ---------- meds (formulary) management ----------
+  const addingMed = useRef<{ sig: string; id: MedId } | null>(null);
   const addMed = useCallback(guardOnce('addMed', async (input: { name: string; unit: string; dosageForm: string; price: number; had: boolean; fridge?: boolean | undefined; bin: string; binSub?: string | undefined; parSub: number; parFloor: number; floorMin?: number | undefined; subMin?: number | undefined; ward: Ward; noSubstock: boolean; volatility?: number | undefined; shared?: boolean | undefined; binIpd?: string | undefined; category?: string | undefined; packSize?: number | undefined; route?: RouteType | undefined; hosxpAliases?: string[] | undefined; whCode?: string | undefined; reqCategory?: ReqCategory | undefined }): Promise<boolean> => {
     // Data-entry safety: a blank unit used to be saved silently as the placeholder "หน่วย" — which then
     // makes unrelated meds compare as the same unit (ward-move equality guard) and prints a meaningless
@@ -6336,7 +6337,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // code. A Firestore transaction against a single counter doc makes the increment atomic
       // regardless of how many people are adding meds at once — Firestore itself retries the
       // transaction if another client's commit lands first.
+      // The id is fixed beforehand and the same form sent again keeps it: after a lost answer the second run finds the drug instead of adding it twice.
+      const sig = JSON.stringify(input);
+      if (addingMed.current?.sig !== sig) addingMed.current = { sig, id: newMedRef().id as MedId };
+      const newMed = medRef(addingMed.current.id);
       const code = await runTx(async (trx) => {
+        const there = await trx.get(newMed);
+        if (there.exists()) return { code: String((there.data() as { code?: string }).code ?? ''), id: newMed.id };
         const seqRef = medSeqRef();
         const seqSnap = await trx.get(seqRef);
         let next: number;
@@ -6359,7 +6366,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const c = 'MED-' + String(next).padStart(4, '0');
         const binIpd = input.binIpd ? normBin(input.binIpd) : '';
         const binSub = input.binSub ? normBin(input.binSub) : '';
-        const newMed = newMedRef();
         trx.set(newMed, {
           code: c, name, unit: input.unit.trim() || 'หน่วย', dosageForm: input.dosageForm.trim(),
           // Bug fix (data integrity): every other numeric field on this same write (parSub,
@@ -6389,6 +6395,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
         return { code: c, id: newMed.id };
       });
+      addingMed.current = null;
       logAudit({ type: 'med_added', note: 'เพิ่มยาใหม่ ' + name + ' (' + code.code + ')' });
       toast('เพิ่ม ' + name + ' แล้ว');
       // Bug fix (flow friction): a new med is essentially never useful on the shelf without
@@ -6430,34 +6437,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const clash = before && hosxpNameKey(before.name) !== hosxpNameKey(name)
       ? state.meds.find((x) => x.id !== medId && x.active && hosxpNameKey(x.name) === hosxpNameKey(name) && (input.shared || isSharedMed(x) || wardOf(x) === input.ward)) : undefined;
     if (clash && !(await confirmAsync('ชื่อ "' + name + '" ตรงกับยา "' + clash.name + '" (' + clash.code + ') ที่เปิดใช้งานอยู่แล้ว — ถ้าใช้ชื่อเดียวกัน ไฟล์ HOSxP จะจับคู่ไม่ได้ว่าเป็นตัวไหน ยืนยันว่าต้องการใช้ชื่อนี้จริงหรือไม่?'))) return false;
-    // Bug fix (lost-update race, audit finding): updateMedFull always wrote the form's FULL
-    // snapshot — every master-data field, not a diff — straight over whatever the live doc
-    // currently held, with no check at all for whether it had changed since this admin's form
-    // was opened. Two admins editing the SAME med around the same time, each changing a
-    // DIFFERENT field (one fixes a bin typo, another updates a quarterly price), meant whoever
-    // saved second silently reverted the other's change back to its own form's stale snapshot —
-    // a true lost update, with no warning and nothing in the audit log showing a value got
-    // clobbered. `baseline` (frozen by the caller at form-open time — see MedsScreen.tsx's
-    // editBaselineRef) is compared against a fresh live read right before writing: any
-    // difference means someone else's change would otherwise be silently overwritten, so this
-    // asks first, naming exactly what changed, same "warn, don't silently act" convention
-    // guardOnce's own timeout-retry confirm and processHosxp's paste-mistake safety net already
-    // use elsewhere in this file.
-    if (baseline) {
-      const liveSnap = await withTimeout(getDoc(medRef(medId)));
-      if (!liveSnap.exists()) { toast('ยานี้ถูกลบออกจากระบบไปแล้ว — บันทึกไม่ได้'); return false; }
-      const live = liveSnap.data() as Record<string, unknown>;
-      const baselineRec = baseline as unknown as Record<string, unknown>;
-      // JSON.stringify (not a bare !==) since hosxpAliases is an array — two freshly-read
-      // arrays with the same contents are never === by reference, which would otherwise flag
-      // every single save as a "lost update" even when nothing about this field actually changed.
-      const changedFields = Object.keys(MED_FIELD_LABEL).filter((k) => JSON.stringify(live[k] ?? null) !== JSON.stringify(baselineRec[k] ?? null));
-      if (changedFields.length && !(await confirmAsync(
-        'มีคนอื่นแก้ไข ' + changedFields.map((k) => MED_FIELD_LABEL[k]).join(', ') + ' ของ "' + (typeof live.name === 'string' ? live.name : name)
-        + '" ไปแล้วตั้งแต่เปิดฟอร์มนี้ — บันทึกต่อจะเขียนทับค่าที่คนอื่นแก้ไว้ด้วยค่าที่กรอกในฟอร์มนี้ทั้งหมด\n\n'
-        + 'ยืนยันว่าต้องการบันทึกทับหรือไม่? (แนะนำ: ยกเลิก แล้วเปิดฟอร์มนี้ใหม่เพื่อดูค่าล่าสุดก่อน)'
-      ))) return false;
-    }
     const binIpd = input.binIpd ? normBin(input.binIpd) : '';
     const binSub = input.binSub ? normBin(input.binSub) : '';
     // Bug fix (patient-safety-adjacent data integrity): same gap as addMed's own fix — check
@@ -6465,12 +6444,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // shelf code can't silently collide with a different, unrelated drug's bin. Excludes this
     // med's own current record (medId) since re-saving its own unchanged bin isn't a conflict.
     const normBinVal = normBin(input.bin);
-    const binConflict = normBinVal && state.meds.find((x) => x.id !== medId && x.active && normBin(x.bin) === normBinVal);
+    // Asked about a code that is new to this drug only: on a shelf several drugs share on purpose it used to come back with every save, whatever had been edited.
+    const binConflict = normBinVal && normBinVal !== normBin(before?.bin || '') && state.meds.find((x) => x.id !== medId && x.active && normBin(x.bin) === normBinVal);
     if (binConflict && !(await confirmAsync(
       'รหัสชั้นวาง "' + normBinVal + '" ถูกใช้กับยา "' + binConflict.name + '" (' + binConflict.code + ') อยู่แล้ว — '
       + 'ใช้ซ้ำเสี่ยงหยิบยาผิดตัวตอนนับ/เบิก ยืนยันว่าต้องการใช้รหัสนี้ซ้ำจริงหรือไม่?'
     ))) return false;
-    const binIpdConflict = binIpd && state.meds.find((x) => x.id !== medId && x.active && normBin(x.binIpd || '') === binIpd);
+    const binIpdConflict = binIpd && binIpd !== normBin(before?.binIpd || '') && state.meds.find((x) => x.id !== medId && x.active && normBin(x.binIpd || '') === binIpd);
     if (binIpdConflict && !(await confirmAsync(
       'รหัสชั้นวาง IPD "' + binIpd + '" ถูกใช้กับยา "' + binIpdConflict.name + '" (' + binIpdConflict.code + ') อยู่แล้ว — '
       + 'ใช้ซ้ำเสี่ยงหยิบยาผิดตัวตอนนับ/เบิก ยืนยันว่าต้องการใช้รหัสนี้ซ้ำจริงหรือไม่?'
@@ -6499,33 +6479,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
+    const gone = deleteField();
     const patch = {
       name, unit: input.unit.trim() || 'หน่วย', dosageForm: input.dosageForm.trim(),
       // Bug fix (data integrity): same clamp gap as addMed — see its own comment above.
       price: Math.max(0, input.price || 0), had: input.had,
-      fridge: input.fridge ? true : deleteField(),
+      fridge: input.fridge ? true : gone,
       bin: normBin(input.bin),
       parSub: Math.max(0, input.parSub || 0), parFloor: Math.max(0, input.parFloor || 0),
-      floorMin: input.floorMin !== undefined ? Math.max(0, input.floorMin || 0) : deleteField(),
-      subMin: input.subMin !== undefined ? Math.max(0, input.subMin || 0) : deleteField(),
-      parLocked: input.parLocked ? true : deleteField(),
-      shelfCap: input.shelfCap && input.shelfCap > 0 ? input.shelfCap : deleteField(),
+      floorMin: input.floorMin !== undefined ? Math.max(0, input.floorMin || 0) : gone,
+      subMin: input.subMin !== undefined ? Math.max(0, input.subMin || 0) : gone,
+      parLocked: input.parLocked ? true : gone,
+      shelfCap: input.shelfCap && input.shelfCap > 0 ? input.shelfCap : gone,
       ward: input.ward, noSubstock: input.noSubstock,
       volatility: clampVolatility(input.volatility),
       // Toggling the form's "ใช้ยอดร่วมกัน" checkbox off un-shares a med with no separate-stock
       // sibling to worry about (see MedsScreen) — deleteField both so isSharedMed() reads
       // false cleanly and no dangling IPD bin code survives the un-share.
-      shared: input.shared ? true : deleteField(),
-      binIpd: binIpd ? binIpd : deleteField(),
-      binSub: binSub ? binSub : deleteField(),
-      category: input.category ? input.category : deleteField(),
-      packSize: input.packSize && input.packSize > 1 ? Math.round(input.packSize) : deleteField(),
-      route: input.route ? input.route : deleteField(),
-      hosxpAliases: input.hosxpAliases && input.hosxpAliases.length ? input.hosxpAliases : deleteField(),
-      whCode: input.whCode && input.whCode.trim() ? input.whCode.trim() : deleteField(),
-      reqCategory: input.reqCategory ? input.reqCategory : deleteField(),
+      shared: input.shared ? true : gone,
+      binIpd: binIpd ? binIpd : gone,
+      binSub: binSub ? binSub : gone,
+      category: input.category ? input.category : gone,
+      packSize: input.packSize && input.packSize > 1 ? Math.round(input.packSize) : gone,
+      route: input.route ? input.route : gone,
+      hosxpAliases: input.hosxpAliases && input.hosxpAliases.length ? input.hosxpAliases : gone,
+      whCode: input.whCode && input.whCode.trim() ? input.whCode.trim() : gone,
+      reqCategory: input.reqCategory ? input.reqCategory : gone,
       ...(before && before.name !== name ? { prevNames: [...new Set([...(before.prevNames ?? []), before.name])].filter((n) => n !== name).slice(-9) } : {}),
     };
+    // Bug fix (lost-update race, audit finding): updateMedFull always wrote the form's FULL
+    // snapshot — every master-data field, not a diff — straight over whatever the live doc
+    // currently held, with no check at all for whether it had changed since this admin's form
+    // was opened. Two admins editing the SAME med around the same time, each changing a
+    // DIFFERENT field (one fixes a bin typo, another updates a quarterly price), meant whoever
+    // saved second silently reverted the other's change back to its own form's stale snapshot —
+    // a true lost update, with no warning and nothing in the audit log showing a value got
+    // clobbered. `baseline` (frozen by the caller at form-open time — see MedsScreen.tsx's
+    // editBaselineRef) is compared against a fresh live read right before writing: any
+    // difference means someone else's change would otherwise be silently overwritten, so this
+    // asks first, naming exactly what changed, same "warn, don't silently act" convention
+    // guardOnce's own timeout-retry confirm and processHosxp's paste-mistake safety net already
+    // use elsewhere in this file.
+    if (baseline) {
+      // Until 3.468.5 a lost connection here ended the save without a word: the button stopped turning and the form stayed open.
+      let liveSnap;
+      try { liveSnap = await withTimeout(getDoc(medRef(medId))); }
+      catch (e) { if (isLost(e)) toast('เน็ตช้าหรือหลุด — ยังไม่ได้บันทึก ที่กรอกไว้ยังอยู่ กด “บันทึกการแก้ไข” อีกครั้ง'); else toastErr(e, 'บันทึกไม่สำเร็จ'); return false; }
+      if (!liveSnap.exists()) { toast('ยานี้ถูกลบออกจากระบบไปแล้ว — บันทึกไม่ได้'); return false; }
+      const live = liveSnap.data() as Record<string, unknown>;
+      const baselineRec = baseline as unknown as Record<string, unknown>;
+      // JSON.stringify (not a bare !==) since hosxpAliases is an array — two freshly-read
+      // arrays with the same contents are never === by reference, which would otherwise flag
+      // every single save as a "lost update" even when nothing about this field actually changed.
+      // What already stands as this form would write it is nobody else's change to lose: mostly this very form, sent again after its answer was lost.
+      const wanted = (k: string) => { const v = (patch as Record<string, unknown>)[k]; return v === gone ? null : v ?? null; };
+      const changedFields = Object.keys(MED_FIELD_LABEL).filter((k) => JSON.stringify(live[k] ?? null) !== JSON.stringify(baselineRec[k] ?? null) && JSON.stringify(live[k] ?? null) !== JSON.stringify(wanted(k)));
+      if (changedFields.length && !(await confirmAsync(
+        'มีคนอื่นแก้ไข ' + changedFields.map((k) => MED_FIELD_LABEL[k]).join(', ') + ' ของ "' + (typeof live.name === 'string' ? live.name : name)
+        + '" ไปแล้วตั้งแต่เปิดฟอร์มนี้ — บันทึกต่อจะเขียนทับค่าที่คนอื่นแก้ไว้ด้วยค่าที่กรอกในฟอร์มนี้ทั้งหมด\n\n'
+        + 'ยืนยันว่าต้องการบันทึกทับหรือไม่? (แนะนำ: ยกเลิก แล้วเปิดฟอร์มนี้ใหม่เพื่อดูค่าล่าสุดก่อน)'
+      ))) return false;
+    }
     try {
       await withTimeout(updateDoc(medRef(medId), patch));
       logAudit({ type: 'med_edited', note: 'แก้ไขข้อมูลยา ' + name });
