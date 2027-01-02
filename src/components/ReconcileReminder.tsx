@@ -14,8 +14,8 @@ export default function ReconcileReminder() {
   const [dismissedFor, setDismissedFor] = useState<string | null>(() => { try { return sessionStorage.getItem(DISMISS_KEY); } catch { return null; } });
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 10 * 60 * 1000); return () => window.clearInterval(t); }, []);
 
-  const lastCovered = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), [state.txs, state.lastReconcileFetched]);
-  const r = useMemo(() => reconcileReminder(lastCovered, now), [lastCovered, now]);
+  const lastCovered = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched, state.reconcileAcks), [state.txs, state.lastReconcileFetched, state.reconcileAcks]);
+  const r = useMemo(() => reconcileReminder(lastCovered, now, state.reconcileAcks), [lastCovered, now, state.reconcileAcks]);
 
   if (r.level === 'ok' || state.screen === 'reconcile' || state.screen === 'login' || state.authStatus !== 'signedIn') return null;
   const key = r.level + '|' + r.lastMissingIso;

@@ -152,8 +152,8 @@ function reconcileResultStorageKey(uid: string): string { return 'opd-hosxp-resu
 /** Least time between two redraws while many drugs change one after the other (see latestOnly). Tests look at the screen right after each change. */
 const REDRAW_MS = import.meta.env.MODE === 'test' ? 0 : 200;
 const HOSXP_AUTO_CATCHUP_MAX_DAYS = 14;
-export function smartHosxpCoveredFrom(txs: Tx[], yesterdayIso: string): string {
-  const lastCoveredTo = lastReconcileCoveredToIso(txs);
+/** `lastCoveredTo`: effectiveLastCoveredTo(), the day the home screen counts from — the newest 300 rows alone may hold no deduction after a morning of counting. */
+export function smartHosxpCoveredFrom(lastCoveredTo: string | null, yesterdayIso: string): string {
   if (!lastCoveredTo) return yesterdayIso;
   const nextDayTs = new Date(lastCoveredTo + 'T00:00:00+07:00').getTime() + DAY;
   if (nextDayTs < Date.now() - HOSXP_AUTO_CATCHUP_MAX_DAYS * DAY) return yesterdayIso;
@@ -7791,6 +7791,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ---------- hosxp reconcile ----------
   const setHosxpText = useCallback((v: string) => patch({ hosxpText: v }), [patch]);
 
+  const lastCoveredNow = useCallback(() => { const st = stateForUpdateRef.current; return effectiveLastCoveredTo(st.txs, st.lastReconcileFetched, st.reconcileAcks); }, []);
   const processHosxp = useCallback(async () => {
     const lines = state.hosxpText.split('\n').map((l) => l.trim()).filter(Boolean);
     // Bug fix (data integrity): see splitNameQty's own doc comment (usageImport.ts) — a plain
@@ -7827,7 +7828,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // smartHosxpCoveredFrom's own doc comment just above) — zero extra taps for the ordinary
     // single-day case, and no longer silently wrong for the real Monday-catch-up case either.
     const yesterdayIso = isoDate(Date.now() - DAY);
-    const coveredFrom = smartHosxpCoveredFrom(state.txs, yesterdayIso);
+    const coveredFrom = smartHosxpCoveredFrom(lastCoveredNow(), yesterdayIso);
     patch({ hosxpKey: newKey(), hosxpRows: rows, hosxpConfirmFuzzy: false, hosxpCoveredFrom: coveredFrom, hosxpCoveredTo: yesterdayIso, hosxpAppliedRowIndexes: [], hosxpFileInfo: null });
   }, [state.hosxpText, state.meds, state.txs, patch, toast, confirmAsync]);
 
@@ -7903,7 +7904,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const todayIso = isoDate(Date.now()), yIso = isoDate(Date.now() - DAY);
       const named = useFileRange ? null : detectDaysFromFilename(file.name, todayIso, APP_LIVE_FROM_ISO);
       const nameRange = named && named.to < todayIso ? named : null;
-      const due = !useFileRange && !fileDateRange && !nameRange && !named && parseExtra.printedOn?.slice(0, 10) === todayIso ? { from: smartHosxpCoveredFrom(state.txs, yIso), to: yIso } : null;
+      const due = !useFileRange && !fileDateRange && !nameRange && !named && parseExtra.printedOn?.slice(0, 10) === todayIso ? { from: smartHosxpCoveredFrom(lastCoveredNow(), yIso), to: yIso } : null;
       const range = useFileRange ? fileDateRange : nameRange ?? due;
       const coveredFrom = range?.from ?? '', coveredTo = range?.to ?? '';
       const totalQty = rows.reduce((s, r) => s + r.qty, 0);
@@ -8042,7 +8043,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // covered range and that range is what is due — or the pharmacist explicitly confirmed the date.
     if (state.hosxpFileInfo) {
       const yIso = isoDate(Date.now() - DAY);
-      const dateStatus = hosxpDateStatus(state.hosxpFileInfo, state.hosxpCoveredFrom, state.hosxpCoveredTo, smartHosxpCoveredFrom(state.txs, yIso), yIso, reconcileHoles(state.hosxpSpans, state.txs, state.reconcileAcks, Date.now()));
+      const dateStatus = hosxpDateStatus(state.hosxpFileInfo, state.hosxpCoveredFrom, state.hosxpCoveredTo, smartHosxpCoveredFrom(lastCoveredNow(), yIso), yIso, reconcileHoles(state.hosxpSpans, state.txs, state.reconcileAcks, Date.now()));
       if (dateStatus !== 'verified' && !state.hosxpDateConfirmed && !isResuming) { toast('ยังตัดยอดไม่ได้ — ยืนยันวันที่ของไฟล์ก่อน (ติ๊กยืนยันว่าไฟล์นี้เป็นของวันที่เลือกจริง)'); return; }
     }
     if (state.hosxpCoveredTo >= isoDate(Date.now())) { toast('ช่วงวันที่ต้องไม่รวมวันนี้ — ใส่แค่เมื่อวานหรือก่อนหน้านั้น (ของวันนี้ยังไม่ควรมีไฟล์มาตัดยอด)'); return; }
@@ -8085,7 +8086,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const dayNotes: string[] = [];
     if (shared) dayNotes.push('⚠ จะหักซ้ำ: ' + shared.text);
     if (deltaMode && !isResuming) dayNotes.push('ℹ วันเหล่านี้เคยตัดยอด HOSxP ไปแล้ว ' + nf(priorByMed.size) + ' รายการยา — ระบบจะตัดเฉพาะส่วนที่ไฟล์นี้มีมากกว่าเดิม ไม่ตัดซ้ำ');
-    const lastCoveredTo = effectiveLastCoveredTo(state.txs, state.lastReconcileFetched);
+    const lastCoveredTo = lastCoveredNow();
     const skippedDays = isResuming ? null : summarizeCoveredRange({ fromIso: state.hosxpCoveredFrom, toIso: state.hosxpCoveredTo, lastCoveredTo, yesterdayIso: isoDate(Date.now() - DAY) })?.skippedBefore;
     if (skippedDays && !queueRef.current.some((q) => q.door === 'hosxp')) dayNotes.push('⚠ ยังไม่มีไฟล์ของ ' + thRangeLabelIso(skippedDays.fromIso, skippedDays.toIso) + ' (' + nf(skippedDays.workdays) + ' วันทำการ) — แนบตามทีหลังได้ แอปจะเตือนไว้ที่หน้าหลัก');
     if (!state.hosxpFileInfo && dayNotes.length && !(await confirmAsync(dayNotes.join('\n') + '\nตัดยอดต่อไหม?'))) return; // a file gets these lines in its own question below

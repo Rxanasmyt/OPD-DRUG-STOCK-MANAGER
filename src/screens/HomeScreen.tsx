@@ -157,8 +157,8 @@ export default function HomeScreen() {
   // newest-first), so this needs no extra query.
   const reconciledToday = useMemo(() => lastReconcileDateIso(state.txs) === todayIso, [state.txs, todayIso]);
   // Working days no file covers yet. Done means none is left — a file attached today for last Tuesday does not finish the job, and a weekend asks for nothing.
-  const lastCovered = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched), [state.txs, state.lastReconcileFetched]);
-  const owedDays = useMemo(() => (lastCovered ? missingReconcileDays(lastCovered, Date.parse(todayIso + 'T12:00:00+07:00')) : []), [lastCovered, todayIso]);
+  const lastCovered = useMemo(() => effectiveLastCoveredTo(state.txs, state.lastReconcileFetched, state.reconcileAcks), [state.txs, state.lastReconcileFetched, state.reconcileAcks]);
+  const owedDays = useMemo(() => (lastCovered ? missingReconcileDays(lastCovered, Date.parse(todayIso + 'T12:00:00+07:00'), state.reconcileAcks) : []), [lastCovered, todayIso, state.reconcileAcks]);
   const yesterdayIso = isoDate(Date.now() - 86400000);
   const dueFrom = lastCovered ? isoDate(Date.parse(lastCovered + 'T12:00:00+07:00') + 86400000) : yesterdayIso;
   // Days in the middle that never got a file (a newer one was attached first): the job is not done until they are in, or marked as deducted already.

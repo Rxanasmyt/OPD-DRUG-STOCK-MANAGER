@@ -3,10 +3,10 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReconcileReminder from './ReconcileReminder';
-import { reconcileReminder } from '../store/selectors';
+import { effectiveLastCoveredTo, reconcileReminder } from '../store/selectors';
 import { useApp } from '../store/AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedCollection } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireDoc, fireCollection, hasListener, seedCollection } from '../test-utils/firebaseTestDouble';
 
 const at = (iso: string) => Date.parse(iso + '+07:00');
 
@@ -37,6 +37,21 @@ describe('reconcileReminder (pure)', () => {
   });
 });
 
+describe('days an admin marked as deducted already', () => {
+  const acks = (...iso: string[]) => iso.map((x) => ({ iso: x }));
+  it('are not counted as missing', () => {
+    expect(reconcileReminder('2026-11-16', at('2026-11-19T10:00:00'), acks('2026-11-17'))).toMatchObject({ level: 'due', missingWeekdays: 1, lastMissingIso: '2026-11-18' });
+    expect(reconcileReminder('2026-11-16', at('2026-11-19T10:00:00'), acks('2026-11-17', '2026-11-18')).level).toBe('ok');
+  });
+  it('move the last covered day on when they follow it, over a weekend too; one further on does not', () => {
+    const f = (coveredTo: string) => ({ coveredTo, uncertain: false });
+    expect(effectiveLastCoveredTo([], f('2026-11-20'), acks('2026-11-23'))).toBe('2026-11-23'); // Friday, then Monday marked
+    expect(effectiveLastCoveredTo([], f('2026-11-16'), acks('2026-11-18'))).toBe('2026-11-16'); // the 17th is still open
+    expect(effectiveLastCoveredTo([], f('2026-11-16'))).toBe('2026-11-16');
+    expect(effectiveLastCoveredTo([], null, acks('2026-11-18'))).toBeNull();
+  });
+});
+
 function GoProbe() { const { state } = useApp(); return <div data-testid="screen">{state.screen}</div>; }
 afterEach(() => { vi.useRealTimers(); sessionStorage.clear(); });
 
@@ -59,6 +74,13 @@ describe('ReconcileReminder banner', () => {
     const user = userEvent.setup({ advanceTimers: () => {} });
     await user.click(screen.getByRole('button', { name: /ตัดยอดเลย/ }));
     await waitFor(() => expect(screen.getByTestId('screen')).toHaveTextContent('reconcile'));
+  });
+  it('stays quiet when the days left were marked as deducted already', async () => {
+    await boot();
+    fireCollection('txs', [rec('2026-11-16')]);
+    await screen.findByTestId('reconcile-reminder');
+    fireDoc('meta/settings', { reconcileAcks: [{ iso: '2026-11-17', by: 'a', ts: 1, note: '' }, { iso: '2026-11-18', by: 'a', ts: 1, note: '' }] });
+    await waitFor(() => expect(screen.queryByTestId('reconcile-reminder')).not.toBeInTheDocument());
   });
   it('stays quiet when yesterday is covered', async () => {
     await boot();

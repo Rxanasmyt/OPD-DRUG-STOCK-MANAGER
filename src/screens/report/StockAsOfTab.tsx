@@ -9,11 +9,13 @@ import { ExecStat } from './shared';
 type StockAsOfRow = { medId: MedId; medName: string; unit: string; category: string; floor: number; sub: number; value: number; inactive?: boolean };
 
 export function StockAsOfTab({
-  stockAsOfDate, setStockAsOfDate, stockAsOfLoading, stockAsOfLoaded, loadStockAsOf, stockAsOfRows,
+  stockAsOfDate, stockAsOfShown, setStockAsOfDate, stockAsOfLoading, stockAsOfLoaded, loadStockAsOf, stockAsOfRows,
   stockAsOfTotalValue, stockAsOfNegativeCount, stockAsOfSearch, setStockAsOfSearch, stockAsOfFiltered,
   goSubstockCardFor, exportStockAsOfCsv,
 }: {
   stockAsOfDate: string;
+  /** the day stockAsOfRows are of */
+  stockAsOfShown: string;
   setStockAsOfDate: (v: string) => void;
   stockAsOfLoading: boolean;
   stockAsOfLoaded: boolean;
@@ -50,7 +52,7 @@ export function StockAsOfTab({
       {stockAsOfLoaded && !stockAsOfLoading && stockAsOfRows.length > 0 && (
         <div style={{ opacity: stockAsOfLoading ? 0.45 : 1, pointerEvents: stockAsOfLoading ? 'none' : undefined, transition: 'opacity .15s var(--ease-out)' }}>
           <button
-            onClick={() => exportStockAsOfCsv(stockAsOfRows, stockAsOfDate)}
+            onClick={() => exportStockAsOfCsv(stockAsOfRows, stockAsOfShown)}
             className="btn-outline"
             style={{ width: '100%', padding: 12, borderRadius: 11, fontSize: 13, fontWeight: 600, minHeight: 44, marginBottom: 14 }}
           >
@@ -58,7 +60,7 @@ export function StockAsOfTab({
           </button>
 
           <div className="grid-2 stagger" style={{ marginBottom: 14 }}>
-            <ExecStat label={'มูลค่าคงคลังรวม ณ ' + thDate(new Date(stockAsOfDate + 'T00:00:00+07:00').getTime())} value={nf(Math.round(stockAsOfTotalValue)) + ' บาท'} />
+            <ExecStat label={'มูลค่าคงคลังรวม ณ ' + thDate(new Date(stockAsOfShown + 'T00:00:00+07:00').getTime())} value={nf(Math.round(stockAsOfTotalValue)) + ' บาท'} />
             <ExecStat
               label="รายการที่คำนวณได้ติดลบ"
               value={nf(stockAsOfNegativeCount) + ' รายการ'}
