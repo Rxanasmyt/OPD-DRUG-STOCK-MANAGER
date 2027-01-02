@@ -27,6 +27,9 @@ describe('exports', () => {
     await signInAs('u1', { role: 'admin', name: 'ทดสอบ Admin', username: 'test' });
     await waitFor(() => expect(hasListener('lots')).toBe(true));
     fireCollection('meds', [MED]);
+    seedCollection('lots', [{ id: 'l1', medId: 'm1', qty: 4, lotNo: 'X', exp: Date.now() + 100 * 365 * 86400000 }, { id: 'l2', medId: 'm1', qty: 4, lotNo: 'Y', exp: Date.parse('2028-05-31T00:00:00+07:00') },
+      { id: 'l3', medId: 'm1', qty: 0, lotNo: 'USED', exp: Date.parse('2026-05-31T00:00:00+07:00') }]);
+    seedCollection('floorLots', [{ id: 'f1', medId: 'm1', qty: 2, lotNo: 'Z', exp: Date.parse('2027-05-31T00:00:00+07:00') }]);
     fireCollection('lots', [{ id: 'l1', medId: 'm1', qty: 4, lotNo: 'X', exp: Date.now() + 100 * 365 * 86400000 }, { id: 'l2', medId: 'm1', qty: 4, lotNo: 'Y', exp: Date.parse('2028-05-31T00:00:00+07:00') }]);
     return user;
   }
@@ -38,6 +41,7 @@ describe('exports', () => {
     const [rows] = vi.mocked(downloadCsv).mock.calls[0]!;
     expect(rows[0]).toEqual(['วันเวลา', 'เหตุการณ์', 'ผู้ทำรายการ', 'รายละเอียด']);
     expect(rows.slice(1).map((r) => r[0])).toEqual(['2026-12-26 06:00', '2026-12-26 06:00']);
+    expect(rows.slice(1).map((r) => r[3])).toContain('ยา ก —  (-3 เม็ด)'); // how many, as on the screen
   });
   it('the report being looked at: types and places in words', async () => {
     const user = await open();
@@ -52,7 +56,8 @@ describe('exports', () => {
     await user.click(screen.getByText('all'));
     await waitFor(() => expect(sheets['การตั้งค่า']).toBeTruthy());
     expect(sheets['ธุรกรรมทั้งหมด']![1]).toEqual(['2026-12-26 06:00', 'ปรับยอด', 'ยา ก', -3, 'เม็ด', '', '', 'หน้างาน', 'r', '', 'ก']);
-    expect(sheets['Lot ทั้งหมด']!.slice(1).map((r) => [r[1], r[2]])).toEqual([['Y', '2028-05-31'], ['X', '-']]);
+    expect(sheets['Lot ทั้งหมด']!.slice(1).map((r) => r.slice(1))).toEqual([ // used-up lots and those on the shelf too
+      ['substock', 'USED', '2026-05-31', 0, 'หมด/ตัดออกแล้ว'], ['หน้างาน', 'Z', '2027-05-31', 2, 'คงเหลือ'], ['substock', 'Y', '2028-05-31', 4, 'คงเหลือ'], ['substock', 'X', '-', 4, 'คงเหลือ']]);
     for (const [name, rows] of Object.entries(sheets)) { expect(name.length, name).toBeLessThanOrEqual(31); expect(rows.slice(1).every((r) => r.length === rows[0]!.length), name).toBe(true); expect(String(rows[0]![0]), name).toMatch(/[ก-๙]/); }
   });
 });
