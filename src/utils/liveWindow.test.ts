@@ -5,10 +5,11 @@ const NOW = Date.parse('2027-01-04T15:00:00+07:00'), T = dayStartOf(NOW);
 /** rows n … m-1 of the day, one a minute, newest first */
 const rows = (n: number, m: number, at = T) => Array.from({ length: m - n }, (_, i) => ({ id: 'r' + (m - 1 - i), ts: at + (m - 1 - i) * 60000 }));
 
-describe('everything of today stays at hand', () => {
-  it('a window that reaches back before today is used as it is', () => {
+const FROM = NOW - 86400000;
+describe('everything of the last 24 hours stays at hand', () => {
+  it('a window that reaches back more than 24 hours is used as it is', () => {
     expect(dayStartOf(NOW)).toBe(Date.parse('2027-01-04T00:00:00+07:00'));
-    const w = rows(0, LIVE_TXS, T - 60 * 60000);
+    const w = rows(0, LIVE_TXS, FROM - 60 * 60000);
     expect(withToday(w, rows(0, 5), NOW, true)).toEqual({ rows: w, missing: null });
     expect(withToday(rows(0, 20), [], NOW, false).missing).toBeNull();
   });
@@ -18,14 +19,14 @@ describe('everything of today stays at hand', () => {
     expect(withToday(rows(100, 400), next.rows, NOW, true).rows).toHaveLength(400);
   });
   it('asks for what it never saw: opened late on a long day, or asleep while more than a window was written', () => {
-    expect(withToday(rows(200, 500), [], NOW, false).missing).toEqual({ from: T, to: T + 200 * 60000 });
+    expect(withToday(rows(200, 500), [], NOW, false).missing).toEqual({ from: FROM, to: T + 200 * 60000 });
     const gap = withToday(rows(300, 600), rows(0, 250), NOW, true);
-    expect(gap.missing).toEqual({ from: T, to: T + 300 * 60000 });
+    expect(gap.missing).toEqual({ from: FROM, to: T + 300 * 60000 });
     expect(mergeRows(gap.rows, rows(0, 301)).map((r) => r.id)).toEqual(rows(0, 600).map((r) => r.id));
   });
-  it('yesterday is not carried along', () => {
-    const had = [...rows(0, 10), { id: 'old', ts: T - 1 }];
-    expect(withToday(rows(5, 305), had, NOW, true).rows.some((r) => r.id === 'old')).toBe(false);
+  it('yesterday afternoon can still be cancelled in the morning; what is older than that is not carried along', () => {
+    const had = [...rows(0, 10), { id: 'eve', ts: T - 3600000 }, { id: 'old', ts: FROM - 1 }], got = withToday(rows(5, 305), had, NOW, true).rows.map((r) => r.id);
+    expect(got).toContain('eve'); expect(got).not.toContain('old');
   });
 });
 

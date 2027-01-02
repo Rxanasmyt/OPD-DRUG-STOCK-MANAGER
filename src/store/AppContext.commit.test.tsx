@@ -80,6 +80,9 @@ import {
   getLastTransactionReads, getLastBatchWrites,
 } from '../test-utils/firebaseTestDouble';
 
+/** An ordinary expiry, two years off. A fixed date stood here until it passed on 1 Jan 2027 and every receipt in this file asked "expired?". */
+const EXP_ISO = new Date().getFullYear() + 2 + '-01-01';
+
 // printLabelSheet/printPickListSheet actually open a real browser print window — mocked here so
 // the row-building logic of printLabels()/printTodayReplenishList()/printWarehouseRequestList()
 // can be exercised (and its arguments inspected) without a DOM popup.
@@ -734,7 +737,7 @@ function ReceiveHarness() {
   useEffect(() => { if (state.recvItems.length && !state.recvKind) setRecvKind('ok'); }, [state.recvItems.length, state.recvKind, setRecvKind]);
   useEffect(() => { if (!state.recvMed && !state.recvItems.length) pickRecvMed(MED.id); }, [state.recvMed, state.recvItems.length, pickRecvMed]);
   useEffect(() => { if (state.recvMed && !state.recvLot) setRecvLot('LOT1'); }, [state.recvMed, state.recvLot, setRecvLot]);
-  useEffect(() => { if (state.recvLot && !state.recvExp) setRecvExp('2027-01-01'); }, [state.recvLot, state.recvExp, setRecvExp]);
+  useEffect(() => { if (state.recvLot && !state.recvExp) setRecvExp(EXP_ISO); }, [state.recvLot, state.recvExp, setRecvExp]);
   useEffect(() => { if (state.recvExp && !state.recvQty) setRecvQty('10'); }, [state.recvExp, state.recvQty, setRecvQty]);
   useEffect(() => { if (state.recvQty && !state.recvItems.length) addRecv(); }, [state.recvQty, state.recvItems.length, addRecv]);
   return (
@@ -843,7 +846,7 @@ describe('approvePendingReceive — data-integrity regression', () => {
     fireCollection('meds', [{ ...MED, reqCategory: 'tab' }]);
     seedDoc('pendingReceives/pr1', {
       recvNo: 'RX1', medId: MED.id, name: MED.name, unit: MED.unit, lotNo: 'LOT1',
-      exp: new Date('2027-01-01').getTime(), qty: 10, requestedBy: 'เทค หนึ่ง', requestedByUid: 'tech1',
+      exp: new Date(EXP_ISO).getTime(), qty: 10, requestedBy: 'เทค หนึ่ง', requestedByUid: 'tech1',
       ts: Date.now(), status: 'pending',
     });
     seedDoc('meds/m1', {});
@@ -862,7 +865,7 @@ describe('approvePendingReceive — data-integrity regression', () => {
 
     seedDoc('pendingReceives/pr1', {
       recvNo: 'RX1', medId: MED.id, name: MED.name, unit: MED.unit, lotNo: 'LOT1',
-      exp: new Date('2027-01-01').getTime(), qty: 10, requestedBy: 'เทค หนึ่ง', requestedByUid: 'tech1',
+      exp: new Date(EXP_ISO).getTime(), qty: 10, requestedBy: 'เทค หนึ่ง', requestedByUid: 'tech1',
       ts: Date.now(), status: 'pending',
     });
     seedDoc('meds/m1', {});
@@ -871,7 +874,7 @@ describe('approvePendingReceive — data-integrity regression', () => {
     // shelf. Seeded both as a collection row (for the live getDocs() lookup) and as an
     // individual doc (for the transaction's own trx.get() re-check of that one candidate) —
     // AppContext.commit.test.tsx's own test double keeps those two stores separate.
-    const existingLot = { medId: MED.id, lotNo: 'LOT1', exp: new Date('2027-01-01').getTime(), qty: 20 };
+    const existingLot = { medId: MED.id, lotNo: 'LOT1', exp: new Date(EXP_ISO).getTime(), qty: 20 };
     seedCollection('lots', [{ id: 'existing-lot-1', ...existingLot }]);
     seedDoc('lots/existing-lot-1', existingLot);
 
@@ -1103,7 +1106,7 @@ describe('guardOnce — double-submit-on-timeout regression', () => {
   // Only for the actions that cannot tell by themselves whether the first try was saved (moving part of a lot to its real expiry date is one). Everything
   // that carries its own id — see SENT_ONCE — is simply sent again, without a question.
   const LOT = { id: 'l1', medId: 'm1', qty: 50, loc: 'ชั้น bulk' };
-  const Harness = () => { const { setLotExpiry } = useApp(); return <button onClick={() => void setLotExpiry(asLotId('l1'), { exp: new Date('2099-01-01').getTime(), qty: 10 })}>set-expiry</button>; };
+  const Harness = () => { const { setLotExpiry } = useApp(); return <button onClick={() => void setLotExpiry(asLotId('l1'), { exp: new Date(EXP_ISO).getTime(), qty: 10 })}>set-expiry</button>; };
   const timedOut = async (user: ReturnType<typeof userEvent.setup>) => {
     renderWithApp(<><Harness /><Toast /><ConfirmDialog /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
@@ -1143,9 +1146,9 @@ describe('commitReceive — lot duplication regression', () => {
     fireCollection('meds', [MED]);
     seedDoc('meds/m1', {});
     // An existing, still-active lot for the exact same physical batch ReceiveHarness fills in
-    // (lotNo 'LOT1', exp '2027-01-01', qty 10) — e.g. an earlier delivery of this exact batch
+    // (lotNo 'LOT1', exp EXP_ISO, qty 10) — e.g. an earlier delivery of this exact batch
     // still sitting on the shelf.
-    const existingExp = new Date('2027-01-01').getTime();
+    const existingExp = new Date(EXP_ISO).getTime();
     fireCollection('lots', [{ id: 'existing-lot-1', medId: 'm1', lotNo: 'LOT1', exp: existingExp, qty: 20 }]);
     seedDoc('lots/existing-lot-1', { medId: 'm1', lotNo: 'LOT1', exp: existingExp, qty: 20 });
     await waitFor(() => expect(screen.getByRole('button', { name: 'commit-receive' })).not.toBeDisabled());
@@ -1202,7 +1205,7 @@ describe('commitReceive — lot duplication regression', () => {
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
     seedDoc('meds/m1', {});
-    const existingExp = new Date('2027-01-01').getTime();
+    const existingExp = new Date(EXP_ISO).getTime();
     // The live getDocs() query still returns this candidate (qty 20, looks mergeable)...
     seedCollection('lots', [{ id: 'existing-lot-1', medId: 'm1', lotNo: 'LOT1', exp: existingExp, qty: 20 }]);
     // ...but the transaction's own trx.get() re-read sees it was scrapped to 0 in the meantime.
@@ -1554,7 +1557,7 @@ describe('addRecv — past-expiry-date regression', () => {
 
   it('adds directly with no confirm prompt for a normal future expiry date', async () => {
     const user = userEvent.setup();
-    renderWithApp(<><ReceivePlausibilityHarness exp="2027-01-01" qty="10" /><ConfirmDialog /></>);
+    renderWithApp(<><ReceivePlausibilityHarness exp={EXP_ISO} qty="10" /><ConfirmDialog /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
@@ -1588,7 +1591,7 @@ describe('addRecv — implausible-quantity regression', () => {
     const user = userEvent.setup();
     // MED.parSub=500 (MED uses substock — noSubstock is unset) → threshold = max(500,20)*8 =
     // 4000; 5000 is well past it.
-    renderWithApp(<><ReceivePlausibilityHarness exp="2027-01-01" qty="5000" /><ConfirmDialog /></>);
+    renderWithApp(<><ReceivePlausibilityHarness exp={EXP_ISO} qty="5000" /><ConfirmDialog /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
@@ -1603,7 +1606,7 @@ describe('addRecv — implausible-quantity regression', () => {
 
   it('adds directly with no confirm prompt for a plausible quantity', async () => {
     const user = userEvent.setup();
-    renderWithApp(<><ReceivePlausibilityHarness exp="2027-01-01" qty="10" /><ConfirmDialog /></>);
+    renderWithApp(<><ReceivePlausibilityHarness exp={EXP_ISO} qty="10" /><ConfirmDialog /></>);
     await signInAs('u1', { role: 'pharm', name: 'ทดสอบ ภก.', username: 'test' });
     await waitFor(() => expect(hasListener('meds')).toBe(true));
     fireCollection('meds', [MED]);
