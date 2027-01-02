@@ -198,6 +198,12 @@ export function digitsOnly(raw: string): string {
   return normalized.replace(/\D/g, '').slice(0, MAX_QTY_DIGITS);
 }
 
+/** A price or a factor as typed: Thai digits count, one decimal point, thousands commas dropped. */
+export function decimalOnly(raw: string): string {
+  const [whole = '', ...rest] = raw.replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0E50)).replace(/[^0-9.]/g, '').split('.');
+  return rest.length ? whole + '.' + rest.join('') : whole;
+}
+
 export function parseIntSafe(raw: string, fallback = 0): number {
   const n = parseInt(digitsOnly(String(raw)), 10);
   return isNaN(n) ? fallback : n;

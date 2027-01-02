@@ -3303,7 +3303,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toastErr(e, 'เติมหน้างานไม่สำเร็จ' + (cartNames ? ' (รายการ: ' + cartNames + ')' : '') + ' ลองใหม่อีกครั้ง');
       return false;
     }
-  }, [state.cart, state.meds, state.txs, userName, toast, toastErr, confirmAsync, runTx, netWaiting, bookings, keepBooking]);
+  }, [state.cart, state.meds, state.lots, state.txs, userName, toast, toastErr, confirmAsync, askSave, runTx, netWaiting, bookings, keepBooking]);
   const bookRefill = useCallback(guardOnce('transfer', (late?: Parameters<typeof refill>[0]) => refill(late)), [guardOnce, refill]);
   /** One drug of the basket, straight from its card or the scan sheet. Live data: 473 of 477 refills in a month held a single drug, and each took three pages. */
   const refillOne = useCallback(guardOnce('refill', (id: MedId, onSend?: () => void, ask?: boolean) => refill(undefined, id, onSend, ask === true)), [guardOnce, refill]);
@@ -3953,7 +3953,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     hapticSuccess();
     receiveDone(from, done, [...settledRows, ...items.filter((it) => !taken.has(it.rid!)).map((it) => ({ name: it.name, sub: (it.counted ? 'นับรวมไว้แล้ว ยอดไม่เปลี่ยน · ' : '') + 'lot ' + lotLabel(it.lotNo) + ' · exp ' + expLabel(it.exp), qty: nf(it.qty) + ' ' + it.unit, medId: asMedId(it.medId), ...(it.counted ? { still: true } : {}) }))], receiptNote(), !!stay);
     return true;
-  }), [state.recvItems, state.recvKind, state.recvLender, state.recvNo, state.myUid, state.meds, state.txs, userName, toastErr, logAudit, guardOnce, runTx, askCounted, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
+  }), [state.recvItems, state.recvKind, state.recvLender, state.recvNo, state.myUid, state.meds, state.lots, state.txs, userName, toastErr, logAudit, guardOnce, runTx, askCounted, noteReceiptsAgainstRounds, savePrices, slipReceipts, netWaiting, state.advances, settleAdvances, refreshAdvances, confirmAsync, patch, toast, receiveDone]);
 
   /** A slip straight from its card into stock. `sent` is called once every question is answered and the lines are safe, so the card can go. */
   const receiveSlip = useCallback(async (lines: readonly RecvLine[], opts: { stay?: boolean; sent?: () => void; ask?: boolean } = {}): Promise<boolean> => {

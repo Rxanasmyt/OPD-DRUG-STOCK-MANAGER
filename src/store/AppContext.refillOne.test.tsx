@@ -48,6 +48,12 @@ describe('one drug, one press', () => {
     await act(async () => { await app.refillOne(A); });
     expect(getAllTransactionLogs().flatMap((t) => t.writes).filter((w) => w.path.startsWith('floorLots/')).map((w) => [w.data.lotNo, w.data.qty])).toEqual([['NEW', 107]]);
   });
+  it('the question reads the substock of this moment, also when only the lots changed since the amount was typed', async () => {
+    await boot(); act(() => { app.setCartQty(A, '100'); });
+    act(() => { fireCollection('lots', [lot('1', 'a', 320), lot('2', 'b', 500)]); });
+    act(() => { void app.refillOne(A, undefined, true); });
+    await waitFor(() => expect(app.state.confirmDialog?.review?.moves?.[0]).toMatchObject({ place: 'substock', from: 320, to: 220 }));
+  });
   it('nothing in the basket for it: nothing is written', async () => {
     await boot();
     await act(async () => { await app.refillOne(A); });
