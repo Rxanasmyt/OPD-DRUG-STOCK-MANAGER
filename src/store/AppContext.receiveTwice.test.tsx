@@ -4,7 +4,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useApp } from './AppContext';
 import { renderWithApp } from '../test-utils/renderWithApp';
-import { signInAs, fireCollection, hasListener, seedDoc, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
+import { signInAs, fireCollection, hasListener, seedDoc, seedCollection, getAllTransactionLogs } from '../test-utils/firebaseTestDouble';
 import { asMedId } from '../types';
 import { REVERSAL_PREFIX } from '../utils/returnReasons';
 
@@ -15,6 +15,7 @@ function Harness() {
   return (
     <div>
       {b('pick', () => a.pickRecvMed(MED.id))}{b('qty', () => a.setRecvQty('200'))}{b('add', () => { a.setRecvKind('ok'); void a.addRecv(); })}{b('save', () => void a.commitReceive())}
+      {b('no9001', () => a.setRecvNo('9001'))}{b('no9002', () => a.setRecvNo('9002'))}
       {b('yes', () => a.respondConfirm(true))}{b('no', () => a.respondConfirm(false))}
       <div data-testid="cart">{state.recvItems.length}</div><div data-testid="screen">{state.screen}</div><div data-testid="confirm">{state.confirmDialog?.message ?? ''}</div>
     </div>
@@ -57,6 +58,17 @@ describe('receiving a drug that was already received today', () => {
     await press('save');
     await waitFor(() => expect(text('screen')).toBe('done'));
     expect(text('confirm')).toBe('');
+  });
+
+  it('a paper slip typed in again on a later day: asks by its number, for the same drug only', async () => {
+    const ts = Date.now() - 2 * 86400000, row = recv('t0', 200, ts, { note: 'ใบเบิก 9001 · lot ไม่ระบุ lot exp ไม่ทราบวันหมดอายุ', to: 'substock' });
+    seedCollection('txs', [row, { ...row, id: 't9', medId: 'm9', note: 'ใบเบิก 9002 · lot ไม่ระบุ lot exp ไม่ทราบวันหมดอายุ' }]);
+    const press = await setup([row]);
+    await press('no9001', 'save');
+    await waitFor(() => expect(text('confirm')).toMatch(/ใบเบิก 9001 เคยรับยานี้เข้าไปแล้ว[^]*รับแล้ว 200 แคปซูล .*โดย ภก\.ก/));
+    await press('no'); expect(text('cart')).toBe('1');
+    await press('no9002', 'save'); // another drug of that slip came before: nothing to ask
+    await waitFor(() => expect(text('screen')).toBe('done'));
   });
 
   // From 3.422.0 on everything this device had booked counted as "sent before, answer lost", so the one case the question is there for — the same person, a minute later — was not asked.

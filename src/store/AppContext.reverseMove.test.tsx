@@ -93,6 +93,16 @@ describe('reverseMove — transfer', () => {
     await waitFor(() => expect(getLastTransactionWrites().find((x) => x.path === 'meds/m1')?.data).toMatchObject({ floor: 200 }));
     expect(getLastTransactionWrites().find((x) => x.path === 'floorLots/m1__A1__' + EXP)!.data).toMatchObject({ qty: 120 });
   });
+  it('… and what was dispensed from it meanwhile comes out of the other shelf lot: the lots never claim more than stands there', async () => {
+    const user = userEvent.setup();
+    // 200 stood there, 500 came, 50 were dispensed out of the new lot: 650 on the shelf = 450 new + 200 old
+    await boot('rc1', [{ ...RECEIVE, to: 'floor', note: RECEIVE.note + ' — ไม่มี substock ขึ้นหน้างานทันที' }], { floor: 650, floorLotQty: 450, subLotQty: 0 });
+    const old = { medId: 'm1', lotNo: 'B2', exp: EXP + 9e9, qty: 200 }; seedDoc('floorLots/old', old);
+    await waitFor(() => expect(hasListener('floorLots')).toBe(true)); fireCollection('floorLots', [{ id: 'old', ...old }]);
+    await user.click(screen.getByRole('button', { name: 'undo' })); await confirm(user);
+    await waitFor(() => expect(getLastTransactionWrites().find((x) => x.path === 'floorLots/old')?.data).toMatchObject({ qty: 150 }));
+  });
+
   it('refuses (writes nothing) when the shelf already used the stock', async () => {
     const user = userEvent.setup();
     await boot('tr1', [TRANSFER], { floor: 100, floorLotQty: 25, subLotQty: 10 });
